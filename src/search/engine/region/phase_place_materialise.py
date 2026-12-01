@@ -19,9 +19,12 @@ from typing import Any, Final, Literal, cast
 import dc_graph
 from code_index.members import FamilyQuery
 from code_index.shared import get_index
+from code_index.types import NationalCurrency, UnitPin
 from dfo_platform.executor import submit_with_context
 from dfo_platform.trace import get_trace_id
+from materialise.facets import nominal_currency
 from materialise.roles import RoleAxis, axis_for_role
+from origin_catalogue import unit_held_reads
 from search.engine.bind import (
     SlotBindingDraft,
     grounded_drafts,
@@ -51,6 +54,7 @@ from search.engine.envelope import _emit_step, now_ms
 from search.engine.errors import (
     RATE_TABLE_REFUSALS,
     DefaultScopeIndexSourcedError,
+    EngineInfraError,
     FamilyNotResolvableError,
     GraphInfraError,
     RoleSignatureError,
@@ -96,6 +100,8 @@ from search.engine.region.decisions import (
     PlaceSetRefusedError,
     PlaceSetTooLargeError,
 )
+from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
+from search.engine.region.facets import CurrencyHold, cluster_currency
 from search.engine.region.grounding import (
     SuggestionRead,
     _suggest_nearest_real,
@@ -164,7 +170,11 @@ from search.engine.region.reading import ElectedReads, ElectionFacts, ReadBindin
 from search.engine.region.refs import provenance_labels
 from search.engine.region.related_read import cancel_related_reads
 from search.engine.region.requirements import record_reading, settle_answer, stray_values
-from search.engine.region.result import FacetAxisFilter, RegionResult
+from search.engine.region.result import (
+    FacetAxisFilter,
+    RegionResult,
+    source_code_refusal_result,
+)
 from search.engine.region.state import (
     AlternateUnevaluatedReason,
     CountriesListings,
@@ -218,14 +228,17 @@ from search.engine.shape import (
     ShapeDraft,
     is_role_bearing,
 )
+from search.engine.source_code import pin_binding, unit_refusal
 from search.engine.source_scope import SourceScope
 from search.engine.unit.base_year import declared_base_year
-from search.engine.unit.bind import UnitDefaultPolicy, bind_unit_text
+from search.engine.unit.bind import BoundUnitRequest, UnitDefaultPolicy, bind_unit_text
+from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies
 from search.heading.departure_fact import UndirectedReading
 from search.models import (
     CandidateBasis,
     FacetBasis,
+    IdentityCurrencyRole,
     IdentityUnitRequest,
     NearestRealSpec,
     NoDataDenominator,
@@ -2131,12 +2144,24 @@ async def _read_alternates_presence(
     return unread
 
 
+# Completes a constant-price phrase under a series-code pin without reading the
+# conversion tables. The completed request is refused.
+_PINNED_PART_BASE_YEAR = 2000
+
+
 async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     """Bind parsed-door unit text or return its terminal refusal.
 
     Resubmit calls have no unit text. Expressible unit requests continue with narrowed
     facets. Parse errors and unsupported units terminate here.
+
+    A part whose series code pins a unit (`SeriesCodeMembers.unit`) binds the unit facet to
+    the pin (`_bind_code_unit`). Unit text whose stated members agree with the pin adds
+    nothing (`_states_pin`), and unit text stating another currency or constant prices
+    refuses `source_code_not_held` with cause `unit`, since the code names its series in
+    one unit and serves it as published.
     """
+    pin = state.source_code.unit if state.source_code is not None else None
     # Unit parse failures return ``unit_not_resolved`` or ``unit_request_unsupported``. The
     # binder emits only ISO codes and role shapes, every one expressible, and a bound unit
     # narrows later reads. Completion reads the conversion tables' base year only
@@ -2144,9 +2169,15 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     # such read in a process goes to the graph.
     if state.unit_text is not None:
         graph, deadline = state.graph, state.deadline
+        # A pinned part completes with a stand-in base year, since `_states_pin` refuses
+        # stated constant prices whatever year completes them.
         policy = UnitDefaultPolicy(
             currency=settings().unit_default_currency,
-            base_year=lambda: declared_base_year(graph, deadline=deadline),
+            base_year=(
+                (lambda: _PINNED_PART_BASE_YEAR)
+                if pin is not None
+                else (lambda: declared_base_year(graph, deadline=deadline))
+            ),
         )
         unit_outcome = await asyncio.to_thread(
             bind_unit_text,
@@ -2171,29 +2202,43 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
                 detail=unit_outcome.message,
                 llm_usage=state.var_usage,
             )
-        _unit_request = state.unit_request = IdentityUnitRequest(
-            currency=unit_outcome.currency,
-            prices=unit_outcome.prices,
-            base_year=unit_outcome.base_year,
-        )
-        _bound_unit_outcome = state.bound_unit_outcome = unit_outcome
-        # Use the literal predicate for display facets and coverage. Observation fetches use
-        # the request-aware election so converted native facets remain eligible.
-        _unit_facet_filter = state.unit_facet_filter = {
-            "unit": FacetAxisFilter(
-                predicate=lambda f: (
-                    f.unit is not None
-                    and _unit_satisfies(state.graph, _unit_request, f.unit, deadline=state.deadline)
+        if state.source_code is not None and pin is not None:
+            if not _states_pin(unit_outcome, pin, places=state.place.roles.where_dcids):
+                return source_code_refusal_result(
+                    state.variable,
+                    unit_refusal(state.source_code, index=get_index()),
+                    timing_by_step=state.timing,
+                    warnings=tuple(state.warnings),
+                    llm_usage=state.var_usage,
                 )
+        else:
+            _unit_request = state.unit_request = IdentityUnitRequest(
+                currency=unit_outcome.currency,
+                prices=unit_outcome.prices,
+                base_year=unit_outcome.base_year,
             )
-        }
+            state.bound_unit_outcome = unit_outcome
+            # Use the literal predicate for display facets and coverage. Observation fetches
+            # use the request-aware election so converted native facets remain eligible.
+            state.unit_facet_filter = {
+                "unit": FacetAxisFilter(
+                    predicate=lambda f: (
+                        f.unit is not None
+                        and _unit_satisfies(
+                            state.graph, _unit_request, f.unit, deadline=state.deadline
+                        )
+                    )
+                )
+            }
+    if pin is not None:
+        _bind_code_unit(state, pin)
 
     # Read the optional outcome from state after the unit-text branch.
     _bound_unit_outcome = state.bound_unit_outcome
 
     # Share bound axes and request basis across candidate and single-shape observation fetches.
     _bound_facet_axes: dict[str, FacetBasis] = (
-        {"unit": "bound"} if _bound_unit_outcome is not None else {}
+        {"unit": "bound"} if _bound_unit_outcome is not None or state.code_unit is not None else {}
     )
     state.bound_facet_axes = _bound_facet_axes
     _unit_request_basis = state.unit_request_basis = (
@@ -2201,6 +2246,56 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     )
 
     return None
+
+
+def _states_pin(outcome: BoundUnitRequest, pin: UnitPin, *, places: Sequence[str]) -> bool:
+    """Whether the bound unit text `outcome` names what the code pin `pin` names, judged on
+    the members the text states (`BoundUnitRequest.request_basis`): a currency or price
+    basis `UnitDefaultPolicy` filled is unstated and conflicts with no pin. Stated
+    constant prices never match, since a pin names its currency at current prices.
+
+    A stated currency matches a unit dcid when it is the pin's (`nominal_currency`: "in US
+    dollars" states `CurrencyUSD`), and a role-shaped currency ("in local currency") matches
+    it when the loaded conversion catalogue names the pin's currency the national currency
+    of every place in `places`, the places the part names (NGDPD for the United States). A
+    stated currency matches a national-currency pin as the role-shaped currency of the pin's
+    role, or as an ISO code the catalogue names the national currency of every place in
+    `places` ("in Kenyan shillings" for Kenya). Reading the catalogue with none loaded raises
+    a retryable `EngineInfraError`."""
+    if outcome.prices != "current":
+        return False
+    if outcome.request_basis.get("currency") != "bound":
+        return True
+    currency = outcome.currency
+    if isinstance(pin, NationalCurrency):
+        if isinstance(currency, IdentityCurrencyRole):
+            return currency.role == pin.role
+        return _national_currency_of_each(currency, places)
+    if isinstance(currency, IdentityCurrencyRole):
+        return _national_currency_of_each(nominal_currency(pin), places)
+    return currency == nominal_currency(pin)
+
+
+def _national_currency_of_each(currency: str | None, places: Sequence[str]) -> bool:
+    """Whether the loaded conversion catalogue names the ISO code `currency` the national
+    currency of each of `places`, false for no places or no currency. With no catalogue
+    loaded, raises a retryable `EngineInfraError`."""
+    if currency is None or not places:
+        return False
+    catalogue = current_conversion_catalogue()
+    if catalogue is None:
+        raise EngineInfraError(
+            "no conversion catalogue is loaded, so each place's national currency is unread"
+        )
+    own = catalogue.national_currencies
+    return all(own.get(place) == currency for place in places)
+
+
+def _bind_code_unit(state: ResolveState, pin: UnitPin) -> None:
+    """Bind the part's unit facet to its series code's pin, served unconverted
+    (`source_code.pin_binding`). Every read of the part already holds the pin's facets
+    (`pipeline._unit_hold`)."""
+    state.code_unit = pin_binding(pin)
 
 
 type _MaterialiseOutcome = Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft
@@ -2215,6 +2310,44 @@ class _ElectedRead:
     place: PlaceContext
     outcome: _MaterialiseOutcome
     reading: ReadingDecision | None
+    cluster_currency: str | None = None
+
+
+def _cluster_hold(
+    state: ResolveState, shape: ShapeDraft, target: PlaceContext | UnsettledPlace
+) -> CurrencyHold | None:
+    """The hold the elected read takes when its StatVars form one twin cluster naming a
+    currency and the facets they hold at the part's places report it beside others
+    (`facets.cluster_currency`), read before the answer is: every read of the answer then
+    sees only facets in that currency, so its window gap, year span and coverage are that
+    currency's. None when the request binds a unit or its series code pins one, for a
+    role-bearing shape, or places not yet bound. The hold keeps the cluster's members to
+    the currency and leaves any other StatVar the read reaches whole (`CurrencyHold`)."""
+    if (
+        state.unit_request is not None
+        or state.unit_facet_filter is not None
+        or state.code_unit is not None
+        or is_role_bearing(shape)
+        or not shape.sv_arc_facts
+        or not isinstance(target, PlaceContext)
+        or target.mode != "bound"
+        or not target.roles.where_dcids
+    ):
+        return None
+    stat_vars = list(shape.sv_arc_facts)
+    clusters = {CLUSTER_BY_MEMBER.get(dcid) for dcid in stat_vars}
+    cluster = clusters.pop() if len(clusters) == 1 else None
+    if cluster is None or cluster.currency is None:
+        return None
+    probe = state.graph.observation_facets_batch(
+        stat_vars, list(target.roles.where_dcids), deadline=state.deadline
+    )
+    facets_by_sv = {
+        sv: [facet for facets in by_place.values() for facet in facets]
+        for sv, by_place in probe.items()
+    }
+    currency = cluster_currency(stat_vars, facets_by_sv)
+    return None if currency is None else CurrencyHold(currency, frozenset(cluster.members))
 
 
 def _materialise_task(state: ResolveState) -> asyncio.Task[_ElectedRead]:
@@ -2257,7 +2390,8 @@ def _elected_read(
     that settles on a composite is read once, as a resubmit of the composite reads it. The
     read the sets settle on carries its own election, and the place it was read at stays as
     the request named it: a total the composite binds on an axis the part leaves out enters
-    the read's entities alone (`reading.ReadBinding`).
+    the read's entities alone (`reading.ReadBinding`). A twin cluster's currency holds the
+    read's facets (`_cluster_hold`).
     """
 
     def read(
@@ -2287,8 +2421,15 @@ def _elected_read(
         facts=ElectionFacts(coverage=state.coverage, operations=state.operations),
         read=read,
     )
-    place, outcome = settle_sets(target, reads)
-    return _ElectedRead(place=place, outcome=outcome, reading=reads.settled(place))
+    hold = _cluster_hold(state, shape, target)
+    with unit_held_reads(hold):
+        place, outcome = settle_sets(target, reads)
+    return _ElectedRead(
+        place=place,
+        outcome=outcome,
+        reading=reads.settled(place),
+        cluster_currency=None if hold is None else hold.currency,
+    )
 
 
 class _RelaxedPartRefused(Exception):
@@ -2487,6 +2628,7 @@ async def _run_materialise_task(state: ResolveState) -> _MaterialiseOutcome:
             )
         state.mat_result = mat_result
         state.reading = elected.reading
+        state.cluster_currency = elected.cluster_currency
     finally:
         # Cancel and await unfinished materialisation so cancellation cannot detach it.
         if not materialise_task.done():

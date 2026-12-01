@@ -20,10 +20,12 @@ from dc_sdmx import SdmxCapExceededError
 from entity_resolution import Admission, EntityResolver, Resolution
 from materialise.member_conversion import request_conversion_reader
 from origin_catalogue import (
+    UnitHold,
     current_catalogue,
     note_un_unserved,
     recording_un_blocked_places,
     scoped_reads,
+    unit_held_reads,
 )
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.bind import SlotBindingDraft
@@ -68,6 +70,7 @@ from search.engine.region.coverage_series import (
     years_held_anywhere,
 )
 from search.engine.region.decisions import PartyReadingWithdrawn
+from search.engine.region.facets import identity_unit_hold, unit_binding_unheld
 from search.engine.region.phase_answer import _phase_outcome
 from search.engine.region.phase_election import _phase_settle, judge_coverage, log_would_refuse
 from search.engine.region.phase_intake import (
@@ -89,7 +92,7 @@ from search.engine.region.phase_rank_bind import (
     _phase_prune_and_rank,
     exclusion_records,
 )
-from search.engine.region.phase_shared import settle_unjudged_refusal
+from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
 from search.engine.region.place_roles import (
     bound_entity_refs,
@@ -128,9 +131,14 @@ from search.engine.retrieval.bound_values import (
     shape_family,
 )
 from search.engine.role_text import DoorRole
-from search.engine.shape import Pool, ShapeDraft
-from search.engine.source_code import SeriesCodeMembers
-from search.engine.source_scope import SourceScope, compile_sources, source_label
+from search.engine.shape import Pool, ShapeDraft, is_role_bearing
+from search.engine.source_code import SeriesCodeMembers, pin_binding
+from search.engine.source_scope import (
+    SourceScope,
+    compile_sources,
+    read_provenances,
+    source_label,
+)
 from search.engine.spec_build import measure_label_for_partition
 from search.heading.departure_fact import DepartureFact
 from search.models import (
@@ -272,7 +280,10 @@ async def resolve_variable(
     provenances that served it, and a no-data result carries the scope
     (`RegionResult.source_scope`). `source_code` is the StatVars the part's series code names
     (`search.engine.source_code`), which recall reads in place of the embedding resolve
-    (`ResolveState.source_code`); such a part gets no UN pass (`_un_pass_skip`).
+    (`ResolveState.source_code`); such a part gets no UN pass (`_un_pass_skip`). It reads
+    only the dataset that files the code, every member of it, as a part naming that source
+    does, and each answer's identity binds it (`_read_scope`, `_pin_scope`); its scope and stated sources stay the ones its
+    mentions name.
     `unit_text` carries a parsed-door request and the raw-text door's typed unit phrase. A bound, expressible unit narrows
     observation facets. With `unit_text_best_effort`, a unit the elected data cannot convert
     to is withdrawn and the leg answers unconverted (`phase_shared.withdraw_typed_unit`).
@@ -399,7 +410,7 @@ async def resolve_variable(
             scope=scope,
             request_catalogue=request_catalogue,
             source_code=source_code,
-            pin_scope=scope,
+            pin_scope=_pin_scope(scope, source_code),
             materialise_graph=materialise_graph,
             materialise_sdmx=_options.materialise_sdmx,
             rate_cache=_options.rate_cache,
@@ -449,7 +460,8 @@ async def resolve_variable(
             with (
                 held_family_memo(),
                 recording_degraded_reads() as lost,
-                scoped_reads(allowed if source_scope is not None and source_scope.named else None),
+                scoped_reads(_read_scope(source_scope, source_code)),
+                unit_held_reads(_unit_hold(source_code)),
             ):
                 if carried is not None:
                     carry(carried, consulted=carried_consulted)
@@ -607,21 +619,108 @@ def binds_each_party(result: RegionResult, named: Sequence[PartyWord]) -> bool:
     )
 
 
+def _read_scope(
+    source_scope: SourceScope | None, source_code: SeriesCodeMembers | None
+) -> frozenset[str] | None:
+    """The provenances every read of a part admits from its start (`scoped_reads`): the
+    members of the dataset that files the part's series code (`SeriesCodeMembers.provenance`,
+    `source_scope.read_provenances`), which its source mentions allow
+    (`source_code.compile_part_code`); else the ones a part naming a source allows
+    (`SourceScope.provenances`); else none, for a part that names no source or only excludes
+    some."""
+    if source_code is not None:
+        return read_provenances({source_code.provenance}, code_index=get_index())
+    if source_scope is not None and source_scope.named:
+        return source_scope.provenances
+    return None
+
+
+def _pin_scope(
+    scope: SourceScope | None, source_code: SeriesCodeMembers | None
+) -> SourceScope | None:
+    """The scope under which each answer's identity binds the datasets that served it
+    (`ResolveState.pin_scope`): the pass's source scope where the part names or excludes a
+    source; else, for a part naming a series code, the one dataset that files the code
+    (`SeriesCodeMembers.provenance`), so the identity binds it as a part naming that source
+    does; else none."""
+    if scope is not None:
+        return scope
+    if source_code is not None:
+        return SourceScope(allowed=frozenset({source_code.provenance}), named=True)
+    return None
+
+
+def _unit_hold(source_code: SeriesCodeMembers | None) -> UnitHold | None:
+    """The hold every read of a part admits facets under from its start (`unit_held_reads`):
+    the unit its series code pins (`SeriesCodeMembers.unit`) over the code's StatVars
+    (`SeriesCodeMembers.dcids`), held as the identity binding it mints holds it
+    (`facets.identity_unit_hold`, `source_code.pin_binding`), so a related measure read
+    under it keeps every unit. None for a part naming no pinning code, and for a
+    national-currency pin on a role other than `observationAbout`, which the shape phase
+    refuses (`_phase_unit_hold_shape`). Raises a retryable `EngineInfraError` for a
+    national-currency pin with no conversion catalogue loaded."""
+    if source_code is None or source_code.unit is None:
+        return None
+    binding = pin_binding(source_code.unit)
+    if unit_binding_unheld(binding) is not None:
+        return None
+    return identity_unit_hold(binding, stat_vars=source_code.dcids)
+
+
+_SUBJECT_ROLE: Final = "observationAbout"
+
+
+async def _phase_unit_hold_shape(state: ResolveState) -> RegionResult | None:
+    """Refuse `facet_binding_unsupported` for a part whose series code pins a unit
+    (`_unit_hold`) when the elected shape is role-bearing or a national-currency pin names
+    a role other than the subject's: a hold admits facets by place, which a role-bearing
+    read does not reach through. Every declared pin is subject-only."""
+    code = state.source_code
+    if code is None or code.unit is None:
+        return None
+    if not is_role_bearing(state.shape_draft) and (
+        isinstance(code.unit, str) or code.unit.role == _SUBJECT_ROLE
+    ):
+        return None
+    return _unsupported(
+        state,
+        "facet_binding_unsupported",
+        pointer="/identity/facets/unit",
+        detail=(
+            f"the series code {code.code!r} pins a unit, which serves a subject-only variable "
+            "at its observationAbout places; this answer binds other roles"
+        ),
+        llm_usage=state.var_usage,
+        facets={"unit": state.code_unit} if state.code_unit is not None else None,
+    )
+
+
 def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, or the refusal of a part whose series code named its StatVars
     (`ResolveState.source_code`) and one of whose Specs mints an identity whose Datasets
     mint serves StatVars outside them, or ones the code index does not resolve in memory
-    (`bound_values.elects_within`). The orchestrator fetches the Spec by its spec_id, so
-    such an answer would serve another series than the code's."""
+    (`bound_values.elects_within`), or that binds a provenance outside the dataset that files
+    the code and its members (`source_choice.answer_provenances`,
+    `CodeIndex.provenances_of`). The orchestrator fetches the Spec by its spec_id,
+    so such an answer would serve another series than the code's. A code that shares its
+    StatVars answers only when it pins a unit (`source_code.compile_part_code`), and every
+    Spec of such a part binds its unit facet to the pin (`ResolveState.code_unit`), so the
+    unit needs no check here."""
     code = state.source_code
     if code is None:
         return result
+    filing = {code.provenance, *get_index().provenances_of(code.provenance)}
     for spec in result.specs:
-        if not elects_within(spec.definition.identity, code.dcids):
+        served = answer_provenances([spec])
+        if not elects_within(spec.definition.identity, code.dcids) or (
+            served is not None and (not served or not served <= filing)
+        ):
             logger.info(
-                "source code %s: spec %s serves StatVars outside the code's",
+                "source code %s: spec %s serves StatVars outside the code's, ones the code "
+                "index does not resolve, or another provenance than %s",
                 code.code,
                 spec.spec_id,
+                code.provenance,
             )
             return state.no_data("variable_not_resolved", llm_usage=result.llm_usage)
     return result
@@ -1637,6 +1736,7 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
     _phase_settle,
     _phase_place_bindings,
     _phase_facet_requests,
+    _phase_unit_hold_shape,
     _phase_materialise,
     _phase_outcome,
 )

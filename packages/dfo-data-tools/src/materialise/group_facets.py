@@ -43,7 +43,9 @@ from materialise.facets import (
     _narrow_by_currency_native_request,
     _preferred_native_unit_selection,
     _require_currency_native_unit,
+    _select_national_currency,
     _selection,
+    binds_national_currency,
     cadences_by_member,
     continued_election,
     continuing_facet_ids,
@@ -331,6 +333,15 @@ def _resolve_group_axis_selections(
                 axis, value, basis="bound", dispatch_facet_id=top.facet_id
             )
             continue
+        if binding.state == "national_currency":
+            assert binding.national_currency is not None  # `FacetBinding.__post_init__`.
+            selections[axis] = _select_national_currency(
+                axis,
+                binding.national_currency,
+                dispatchable=shared_candidates,
+                all_bindings=bindings,
+            )
+            continue
         # Preserve request metadata on `FacetSelection` for the wire and
         # currency-native validation.
         if binding.state == "request" and axis != "unit":
@@ -538,7 +549,11 @@ def elect_group(
     facet's series count summed across the members (`group_breadth`), with
     `variable_breadth`, each facet's places across the members' whole variables
     (`group_variable_breadth`), breaking a tie that remains before the unit. Each remaining
-    axis resolves from the top candidate (`_resolve_group_axis_selections`).
+    axis resolves from the top candidate (`_resolve_group_axis_selections`). A unit bound to
+    each place's national currency selects no one unit (`facets._select_national_currency`)
+    and ranks each provenance and method across its units (`rank_pool`); the members'
+    candidates already hold only each place's own-currency facets
+    (`national_currency.narrow_to_currencies`), as Search's read plan of one member does.
 
     The group's cadence is the one at which the most members hold a candidate matching every
     selected ref, counting under a range window only candidates with a point in it when any
@@ -565,6 +580,7 @@ def elect_group(
         declared=declared_in_pool(policies, pool),
         breadth=breadth,
         variable_breadth=variable_breadth,
+        national_currency=binds_national_currency(bindings),
     )
     selections = _resolve_group_axis_selections(
         ranked_pool,
@@ -673,19 +689,21 @@ def elect_probes(
     window: RequestedWindow | None,
     index_sourced: bool = False,
     policies: Mapping[str, FacetDefaultPolicy | None] | None = None,
+    bindings: Mapping[str, FacetBinding] | None = None,
 ) -> GroupElection | None:
-    """The one group the members of `probes`, keyed by StatVar, serve under `window` when no
-    axis is bound, under the declared defaults of `policies` (`elect_group`, members in
-    `probes` order), led by the series each facet holds (`group_breadth`), with a tie broken on each
-    facet's places across the whole variables (`group_variable_breadth`). A top carrying no
-    provenance serves, since such a read need not cite a source. None when no candidate
-    carries a `facet_id`."""
+    """The one group the members of `probes`, keyed by StatVar, serve under `window` and
+    `bindings`, none when no axis is bound, under the declared defaults of `policies`
+    (`elect_group`, members in `probes` order), led by the series each facet holds
+    (`group_breadth`), with a tie broken on each facet's places across the whole variables
+    (`group_variable_breadth`). A top carrying no provenance serves, since such a read need
+    not cite a source. None when no candidate carries a `facet_id`."""
     return elect_group(
         [probe.candidates for probe in probes.values()],
         stat_vars=list(probes),
         window=window,
         index_sourced=index_sourced,
         requires_provenance=False,
+        bindings=bindings,
         policies=policies,
         breadth=group_breadth(list(probes.values()), window=window),
         variable_breadth=group_variable_breadth(list(probes.values())),

@@ -208,6 +208,7 @@ def _bind(
     *,
     frame: Frame,
     admitted_qualifiers: Sequence[tuple[QualifierMatch, ...]] = (),
+    availability: Sequence[bool | None] = (),
 ) -> BindResult:
     """The Gemini binder's answer to `reply`, through the engine's house-policy step."""
     qualifiers = list(admitted_qualifiers) or [() for _ in shapes]
@@ -215,7 +216,7 @@ def _bind(
         shapes=shapes,
         frame=frame,
         admitted_qualifiers=qualifiers,
-        availability=[],
+        availability=availability,
         code_index=get_index(),
     )
     request = BindRequest(
@@ -223,6 +224,7 @@ def _bind(
         shapes=shapes,
         admitted_qualifiers=qualifiers,
         frame=frame,
+        availability=availability,
         query_text=None,
         apply_policies=step,
     )
@@ -255,6 +257,7 @@ _VALUE_ADDED = _shape(
     "value_added", population_type="EconomicProduction", measured_property="valueAdded"
 )
 _GRANT_EQUIVALENT = _shape("grant_equivalent", measured_property="grantEquivalent")
+_INCOME = _shape("income", population_type="EconomicUnit", measured_property="primaryIncome")
 
 
 def test_where_no_policy_fires_the_reply_is_gemini_s():
@@ -1047,8 +1050,12 @@ def test_the_bind_call_asks_for_ratings_bounded_to_its_menu():
     assert schema.model_json_schema()["properties"]["measuring"]["maxItems"] == 2
 
 
-def _rated_bind(shapes: list[ShapeDraft], reply: _UniversalBindOutput) -> BindResult:
-    return _bind(shapes, reply, frame=_NO_PLACE)
+def _rated_bind(
+    shapes: list[ShapeDraft],
+    reply: _UniversalBindOutput,
+    availability: Sequence[bool | None] = (),
+) -> BindResult:
+    return _bind(shapes, reply, frame=_NO_PLACE, availability=availability)
 
 
 _PER_CAPITA_OUTPUT = replace(_OUTPUT, shape_id="output_per_capita", meas_denom_dcid="Count_Person")
@@ -1060,30 +1067,45 @@ _GROSS_AMOUNT = _shape(
 
 
 @pytest.mark.parametrize(
-    ("shapes", "ratings", "pool", "elected"),
+    ("shapes", "ratings", "availability", "pool", "elected"),
     [
         # The best-rated shape is a grant-equivalent series, and a lower-rated amount series
         # that offers Gross stays out of the pool.
-        pytest.param([_GRANT_EQUIVALENT, _GROSS_AMOUNT], {0: 0.9, 1: 0.5}, (0,), 0, id="guard"),
+        pytest.param([_GRANT_EQUIVALENT, _GROSS_AMOUNT], {0: 0.9, 1: 0.5}, (), (0,), 0, id="guard"),
         # Rated far below value added, the output series cannot win on policy 1.
-        pytest.param([_VALUE_ADDED, _OUTPUT], {0: 0.9, 1: 0.5}, (0,), 0, id="guard-gdp"),
+        pytest.param([_VALUE_ADDED, _OUTPUT], {0: 0.9, 1: 0.5}, (), (0,), 0, id="guard-gdp"),
         # Rated near the best, it joins, and nominal output beats value added.
         pytest.param(
             [_VALUE_ADDED, _OUTPUT],
             {0: 0.9, 1: 0.9 * (1 - RATED_POOL_FRACTION)},
+            (),
             (0, 1),
             1,
             id="near-gdp",
+        ),
+        # A top-rated pick with no data where the part asks sets no bar: the reading rated
+        # best among those with data joins, and the shape with data elects.
+        pytest.param(
+            [_INCOME, _OUTPUT], {0: 1.0, 1: 0.8}, (False, True), (0, 1), 1, id="pick-without-data"
+        ),
+        # With data unknown, the pick sets the bar and stands.
+        pytest.param(
+            [_INCOME, _OUTPUT], {0: 1.0, 1: 0.8}, (None, True), (0,), 0, id="pick-data-unknown"
+        ),
+        # A reading with data rated below the decline floor never joins on the lowered bar.
+        pytest.param(
+            [_INCOME, _OUTPUT], {0: 1.0, 1: 0.5}, (False, True), (0,), 0, id="weak-with-data"
         ),
     ],
 )
 def test_only_shapes_rated_near_the_best_reach_the_policies(
     shapes: list[ShapeDraft],
     ratings: Mapping[int, float],
+    availability: Sequence[bool | None],
     pool: tuple[int, ...],
     elected: int,
 ):
-    result = _rated_bind(shapes, _rated(0, ratings))
+    result = _rated_bind(shapes, _rated(0, ratings), availability)
 
     assert result.policy_pool == PolicyPool(measuring=pool)
     assert result.output.chosen_shape_index == elected

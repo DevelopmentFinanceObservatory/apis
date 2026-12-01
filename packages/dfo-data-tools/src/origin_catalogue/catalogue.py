@@ -51,7 +51,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import urlsplit
 
 from artifact_publication.jobs import Ingestion
@@ -69,6 +69,9 @@ from origin_catalogue.origins import BASE, DFO, UN_ID_PREFIX, UN_SYSTEM, DataCom
 from origin_catalogue.schema import CatalogueManifest, ScanLevel
 from origin_catalogue.topic_walk import TOPIC_EXPAND_MAX_MEMBERS
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, UnMirror, UnVariable
+
+if TYPE_CHECKING:
+    from origin_catalogue.unit_hold import UnitHold
 
 STALE_AFTER: Final[timedelta] = timedelta(days=14)
 """Answers carry a staleness warning once the loaded build is older than this."""
@@ -566,7 +569,20 @@ class Catalogue(Protocol):
         ...
 
     def unscoped(self) -> Catalogue:
-        """This catalogue with no scope (`scope` None). Every other answer is unchanged."""
+        """This catalogue with no scope (`scope` None) and no unit hold (`unit_hold` None).
+        Every other answer is unchanged."""
+        ...
+
+    @property
+    def unit_hold(self) -> UnitHold | None:
+        """The unit pin facet admission holds each pair's facets to
+        (`origin_catalogue.graph.admit_facets`), or `None` for none. `scoped` keeps it and
+        `unscoped` clears it. Every other answer of the catalogue ignores it."""
+        ...
+
+    def holding_unit(self, hold: UnitHold | None) -> Catalogue:
+        """This catalogue with its unit hold replaced by `hold`. Every other answer is
+        unchanged."""
         ...
 
     def is_admitted(self, provenance_id: str) -> bool: ...
@@ -709,7 +725,8 @@ class CatalogueSnapshot:
     given with `arcs`.
     `un_system_enabled` gates UN admission; with it off, no UN provenance or
     candidate is admitted and the UN tables answer nothing.
-    `scope` narrows `admit_series` to a request's allowed provenances (`scoped`).
+    `scope` narrows `admit_series` to a request's allowed provenances (`scoped`), and
+    `unit_hold` holds facet admission to a series code's unit pin (`holding_unit`).
     `arc_answers` keeps the `->*` answer its tables give each dcid read (`arc_answer`)."""
 
     manifest: CatalogueManifest
@@ -719,6 +736,7 @@ class CatalogueSnapshot:
     families: FamilyTables = EMPTY_FAMILY_TABLES
     un_system_enabled: bool = True
     scope: frozenset[str] | None = None
+    unit_hold: UnitHold | None = None
     base_families: Mapping[FamilyKey, FamilySummary] = field(default_factory=dict)
     # `scoped` copies share it, so every request of the build reads one memo.
     arc_answers: ArcAnswers = field(default_factory=ArcAnswers, compare=False, repr=False)
@@ -773,7 +791,10 @@ class CatalogueSnapshot:
         return replace(self, scope=scope)
 
     def unscoped(self) -> CatalogueSnapshot:
-        return replace(self, scope=None)
+        return replace(self, scope=None, unit_hold=None)
+
+    def holding_unit(self, hold: UnitHold | None) -> CatalogueSnapshot:
+        return replace(self, unit_hold=hold)
 
     def admits_in_scope(self, provenance_id: str) -> bool:
         return (self.scope is None or provenance_id in self.scope) and self.is_admitted(

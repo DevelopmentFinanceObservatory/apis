@@ -21,6 +21,7 @@ from entity_resolution import shared_membership_policy
 from materialise import GraphReader
 from materialise.enrichment import read_party_kinds
 from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
+from materialise.facets import currency_native_matches
 from materialise.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
@@ -29,7 +30,7 @@ from materialise.recipes import (
     RoleAxisNotDeclaredError,
     cause_from_recipe_error,
 )
-from origin_catalogue import current_catalogue, recording_un_blocked_places
+from origin_catalogue import current_catalogue, recording_un_blocked_places, unit_lifted_reads
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.materialise_bridge import observation_facets_via_materialise
 from search.engine.config import settings
@@ -72,9 +73,11 @@ from search.engine.retrieval.read_plan import (
     plan_years,
     reads_dates,
 )
+from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.models import (
     GraphRef,
     IdentityFacetBinding,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     OptionsRequest,
     OptionsResponse,
@@ -460,6 +463,37 @@ def _coverage_probe_failed() -> Warning:
     )
 
 
+def _in_national_currency(facets_batch: dict, unit: IdentityFacetBinding | None) -> dict:
+    """`facets_batch` holding, at each place, only its facets in that place's own currency
+    when `unit` binds each place's national currency, by the rule the answer serves
+    (`facets.currency_native_matches`, as `national_currency.narrow_to_currencies` applies
+    it): nominal amounts in that currency, so a place with none (Panama, whose WEO GDP the
+    graph holds only in US dollars while it names the balboa its currency) is left out of
+    the options, and a constant-price unit in that currency offers nothing. Any other unit
+    binding returns `facets_batch` unchanged. Each place's currency is the loaded conversion catalogue's
+    (`ConversionCatalogue.national_currencies`); with none loaded the read raises a
+    retryable `EngineInfraError`."""
+    if not isinstance(unit, IdentityFacetValueNationalCurrency):
+        return facets_batch
+    catalogue = current_conversion_catalogue()
+    if catalogue is None:
+        raise EngineInfraError(
+            "no conversion catalogue is loaded, so each place's national currency is unread"
+        )
+    own = catalogue.national_currencies
+    return {
+        sv: {
+            place: (
+                []
+                if (code := own.get(place)) is None
+                else currency_native_matches(facets, "unit", code)
+            )
+            for place, facets in by_place.items()
+        }
+        for sv, by_place in facets_batch.items()
+    }
+
+
 def _filter_present_by_facets(
     graph: EngineGraphClient,
     present: list[str],
@@ -629,15 +663,19 @@ def _observation_about_options_set(
     # date it reads none, since no election there judges a facet by its dates. A read for
     # membership alone reads none either: `facets_satisfy_bindings` reads no dates.
     date_request = _date_request_from_window(target.requested_window)
-    facets_batch, warning = _fetch_facets_batch(
-        facet_bindings,
-        include_coverage=include_coverage,
-        sv_dcids=sv_dcids,
-        present=present,
-        materialise_graph=materialise_graph,
-        needs_dates=include_coverage and reads_dates(date_request),
-        deadline=deadline,
-    )
+    # The unit menu lists every currency the scope admits, so the read lifts a series code's
+    # unit hold (`origin_catalogue.unit_lifted_reads`) and narrows by the identity's own unit
+    # (`_in_national_currency`).
+    with unit_lifted_reads():
+        facets_batch, warning = _fetch_facets_batch(
+            facet_bindings,
+            include_coverage=include_coverage,
+            sv_dcids=sv_dcids,
+            present=present,
+            materialise_graph=materialise_graph,
+            needs_dates=include_coverage and reads_dates(date_request),
+            deadline=deadline,
+        )
     if facets_batch is not None:
         # A member of an index-resolved family is judged on its elected dataset's facets.
         facets_batch = {
@@ -648,6 +686,8 @@ def _observation_about_options_set(
             for sv, by_entity in facets_batch.items()
         }
 
+    if facets_batch is not None:
+        facets_batch = _in_national_currency(facets_batch, facet_bindings.get("unit"))
     present = _filter_present_by_facets(
         graph, present, sv_dcids, facet_bindings, facets_batch, elected_units, deadline=deadline
     )

@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from code_index.types import NationalCurrency
+from materialise.facets import nominal_currency
 from materialise.roles import axis_noun
 from search.models import (
     Departure,
@@ -21,6 +23,7 @@ from search.models import (
     SentenceToken,
     Spec,
 )
+from unit_words.currency_nouns import currency_noun
 
 from .departures import departure_tokens
 from .heading import Heading, heading_for, sibling_how_properties
@@ -525,8 +528,9 @@ def _source_code_phrase(reason: NoDataReason, refusal: SourceCodeRefusal | None)
     """The phrase of a source-code refusal, quoting the code and the sources or codes
     `refusal` names. A `source_code_not_held` phrase states its cause: no source this search
     reads holds the code (`unknown`), the query's sources leave out its holders
-    (`excluded`), the search serves none of its series (`not_served`), or its series cannot
-    answer the query as asked (`unanswerable`)."""
+    (`excluded`), the search serves none of its series (`not_served`), its series cannot
+    answer the query as asked (`unanswerable`), or the query asks for another unit than the
+    one the code names (`unit`)."""
     if refusal is None:
         return _NO_DATA_PHRASES[reason]
     code = f'"{refusal.code}"'
@@ -551,10 +555,28 @@ def _source_code_phrase(reason: NoDataReason, refusal: SourceCodeRefusal | None)
             )
         case "unanswerable":
             verdict = f"The series of the code {code}{of} cannot answer this query as asked."
+        case "unit":
+            return (
+                f"The series code {code}{of} names its values {_code_unit_words(refusal)}, "
+                "and this query asks for another unit. Ask without the unit, or ask for the "
+                "indicator in words."
+            )
         case _:
             held = f" The search holds the series codes{of}." if sources else ""
             verdict = f"No source this search reads holds the series code {code}.{held}"
     return f"{verdict} {_ASK_IN_WORDS}"
+
+
+def _code_unit_words(refusal: SourceCodeRefusal) -> str:
+    """The words naming the unit a series code pins (`SourceCodeRefusal.unit`): "in US
+    dollars" for a currency, "in each place's own currency" for the national currency."""
+    unit = refusal.unit
+    if unit is None:
+        return "in one unit"
+    if isinstance(unit, NationalCurrency):
+        return "in each place's own currency"
+    currency = nominal_currency(unit)
+    return f"in {currency_noun(currency, label=None) if currency else unit}"
 
 
 def _scope_verdict(scope: ScopeSources) -> str:

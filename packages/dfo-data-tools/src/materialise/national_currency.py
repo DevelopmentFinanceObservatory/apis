@@ -8,8 +8,11 @@ it (`narrow_to_national_currency`).
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Literal, Protocol
 
 from materialise.errors import FacetBindingUnsupportedError, UpstreamResponseError
@@ -128,15 +131,22 @@ def narrow_to_national_currency(
     reader: NationalCurrencyReader,
     deadline: float | None,
 ) -> tuple[MemberProbe, tuple[CoverageGap, ...]]:
-    """`probe` holding, at each probed place, only its facets in the one currency the graph
-    names for it (`read_national_currency_codes`), `Currency<ISO>` units first
-    (`facets.currency_native_matches`), and the places left with none, by reason. The
-    candidates, admission and series breadth are rebuilt from the narrowed places
-    (`facets.subject_probe`), so a row serves only at a place whose currency its facet
-    carries, and the election ranks each facet by the places it serves.
+    """`probe` narrowed to each probed place's facets in its one national currency, read
+    from the graph (`read_national_currency_codes`), and the places left with none, by
+    reason (`narrow_to_currencies`). A probe holding no place reads nothing.
 
     Raises `FacetBindingUnsupportedError`, before any read, for a role other than
     `observationAbout` or a role-bearing probe, which holds no facets by place."""
+    _require_subject_probe(probe, national_currency)
+    if not probe.by_place:
+        return probe, ()
+    codes = read_national_currency_codes(reader, deadline=deadline)
+    return narrow_to_currencies(probe, national_currency, codes=codes)
+
+
+def _require_subject_probe(probe: MemberProbe, national_currency: NationalCurrency) -> None:
+    """Raise `FacetBindingUnsupportedError` unless the binding names `observationAbout` and
+    `probe` holds facets by place."""
     if national_currency.role != _SUBJECT_ROLE or not isinstance(probe.admission, PlaceAdmission):
         raise FacetBindingUnsupportedError(
             "a national-currency unit binding serves a subject-only variable at its "
@@ -144,24 +154,78 @@ def narrow_to_national_currency(
             "or a variable with other roles",
             facet_pointer="/facets/unit",
         )
+
+
+def national_currency_facets(
+    facets: Sequence[Facet], held: frozenset[str]
+) -> tuple[list[Facet], GapReason | None]:
+    """The facets of one place in its one national currency, `Currency<ISO>` units first
+    (`facets.currency_native_matches`), and why none serve: `held` is the ISO codes of the
+    currencies whose `nationalCurrencyOf` names the place, and a place two or none name holds
+    no facet. A mint (`narrow_to_currencies`) and a Search read under a national-currency
+    hold (`NationalCurrencyHold`) keep the same facets."""
+    if len(held) != 1:
+        return [], "no_national_currency" if not held else "several_national_currencies"
+    (code,) = held
+    own = currency_native_matches(facets, "unit", code)
+    return own, None if own else "no_facet_in_national_currency"
+
+
+@dataclass(frozen=True)
+class NationalCurrencyHold:
+    """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping, at each place, the facets
+    of `stat_vars` in its one national currency (`national_currency_facets`). `codes` is the
+    ISO codes of the currencies whose `nationalCurrencyOf` names each place. The hold's key
+    carries a digest of `codes` and `stat_vars`, so a memo keyed on it never serves a read
+    made under another map, as after a conversion catalogue reload."""
+
+    codes: Mapping[str, frozenset[str]] = field(compare=False)
+    stat_vars: frozenset[str]
+
+    @cached_property
+    def key(self) -> str:
+        listed = json.dumps(
+            [
+                sorted((place, sorted(held)) for place, held in self.codes.items()),
+                sorted(self.stat_vars),
+            ],
+            separators=(",", ":"),
+        )
+        return f"national_currency:{hashlib.sha256(listed.encode()).hexdigest()[:16]}"
+
+    def admit(self, stat_var: str, entity: str, facets: Sequence[Facet]) -> list[Facet]:
+        own, _ = national_currency_facets(facets, self.codes.get(entity, frozenset()))
+        return own
+
+
+def narrow_to_currencies(
+    probe: MemberProbe,
+    national_currency: NationalCurrency,
+    *,
+    codes: Mapping[str, frozenset[str]],
+) -> tuple[MemberProbe, tuple[CoverageGap, ...]]:
+    """`probe` holding, at each probed place, only its facets in the one currency `codes`
+    names for it (the ISO codes of the currencies whose `nationalCurrencyOf` names the
+    place), `Currency<ISO>` units first (`facets.currency_native_matches`), and the places
+    left with none, by reason. The candidates, admission and series breadth are rebuilt
+    from the narrowed places (`facets.subject_probe`), so a row serves only at a place
+    whose currency its facet carries, and the election ranks each facet by the places it
+    serves. A mint reads `codes` from the graph (`narrow_to_national_currency`), and a
+    Search answer from its loaded conversion catalogue.
+
+    Raises `FacetBindingUnsupportedError` for a role other than `observationAbout` or a
+    role-bearing probe, which holds no facets by place."""
+    _require_subject_probe(probe, national_currency)
     if not probe.by_place:
         return probe, ()
-    codes = read_national_currency_codes(reader, deadline=deadline)
     narrowed: dict[str, list[Facet]] = {}
     left_out: dict[GapReason, list[str]] = {}
     for place, facets in probe.by_place.items():
-        held = codes.get(place, frozenset())
-        if len(held) != 1:
-            reason: GapReason = (
-                "no_national_currency" if not held else "several_national_currencies"
-            )
+        own, reason = national_currency_facets(facets, codes.get(place, frozenset()))
+        if reason is not None:
             left_out.setdefault(reason, []).append(place)
-            continue
-        (code,) = held
-        own = currency_native_matches(facets, "unit", code)
-        if not own:
-            left_out.setdefault("no_facet_in_national_currency", []).append(place)
-        narrowed[place] = own
+        if reason in (None, "no_facet_in_national_currency"):
+            narrowed[place] = own
     gaps = tuple(
         CoverageGap(role=_SUBJECT_ROLE, reason=reason, entities=tuple(sorted(left_out[reason])))
         for reason in _GAP_REASONS

@@ -604,6 +604,15 @@ def test_a_corrupted_platform_file_fails_the_dfo_rebuild(tmp_path):
     assert result[0].examples == ("code_index_blocks",)
 
 
+def test_a_dfo_rebuild_without_the_national_currencies_part_is_a_mismatch(tmp_path):
+    parts, staged = _staged_release(tmp_path)
+    without = [part for part in staged if part.ref.name != "national_currencies"]
+    assert len(without) == len(staged) - 1
+
+    result = check_dfo_rebuild(parts, staged=without, declarations=SLICE_DECLARATIONS)
+    assert _codes(result) == ["dfo_rebuild_mismatch"]
+
+
 def test_a_dfo_rebuild_the_export_refuses_names_the_refusal(tmp_path):
     parts, staged = _staged_release(tmp_path)
     base_parties = next(part for part in staged if part.ref.name == "base_parties")

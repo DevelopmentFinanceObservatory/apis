@@ -43,7 +43,8 @@ class SourceCode(StrictModel):
             "no other: a part naming the code as its source_code and the provenance as its "
             "source accepts this Spec as its answer. The answer reads its observations from "
             "the provenance alone, the provenance gives none of the code's StatVars another "
-            "code, and every StatVar a Datasets mint of the Spec serves is one of the "
+            "code or the Spec binds the unit the code names where every such code names "
+            "another, and every StatVar a Datasets mint of the Spec serves is one of the "
             "code's. False, the default, is omitted: the code names a StatVar the answer "
             "serves, and the answer may hold other series or data of another source"
         ),

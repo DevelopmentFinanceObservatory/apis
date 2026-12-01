@@ -301,9 +301,9 @@ def test_a_set_whose_elected_reading_cannot_be_minted_fails_closed(
     closed: list[Any] = []
     close = candidate_collapse.failed_closed
 
-    def closing(state: Any, mark: Any, *, candidate: Any = None) -> Any:
+    def closing(state: Any, mark: Any, *, candidate: Any = None, refusal: Any = None) -> Any:
         closed.append(candidate)
-        return close(state, mark, candidate=candidate)
+        return close(state, mark, candidate=candidate, refusal=refusal)
 
     monkeypatch.setattr(candidate_collapse, "failed_closed", closing)
 

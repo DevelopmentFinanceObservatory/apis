@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from dc_graph import SubjectPage
 from dc_graph.errors import GraphReadError
 from graph_release import rebuild
 from graph_release.declarations import Declarations
@@ -107,7 +108,9 @@ def _as_format(source: Path, format_version: int) -> str:
     earlier = dataclasses.replace(
         stored,
         format=format_version,
-        parts=tuple(ref for ref in stored.parts if ref.name != "entities"),
+        parts=tuple(
+            ref for ref in stored.parts if ref.name not in {"entities", "national_currencies"}
+        ),
     )
     (source / "manifests" / f"{earlier.release_id}.json").write_bytes(earlier.to_json())
     (source / pointer_path()).unlink()
@@ -121,7 +124,7 @@ def test_a_release_of_the_declared_earlier_format_upgrades_to_the_running_format
     source: Path, tmp_path: Path
 ):
     """The format-`UPGRADES_FROM` release keeps its platform parts, hard-linked, and gains the
-    DFO parts the running code builds, the `entities` part among them, as a release of
+    DFO parts the running code builds, the `entities` and `national_currencies` parts among them, as a release of
     `FORMAT` the running reader opens."""
     stored = open_release(source.as_uri(), local_dir=tmp_path / "stored").manifest
     assert UPGRADES_FROM is not None
@@ -131,7 +134,7 @@ def test_a_release_of_the_declared_earlier_format_upgrades_to_the_running_format
 
     assert manifest.format == FORMAT
     assert manifest.release_id == stored.release_id
-    assert "entities" in opened.blobs
+    assert {"entities", "national_currencies"} <= opened.blobs.keys()
     assert not (tmp_path / "rebuilt" / pointer_path(format_version=UPGRADES_FROM)).exists()
     for ref in manifest.parts:
         if ref.layer != DFO:
@@ -161,7 +164,7 @@ class _WiderMixer(RecordedMixer):
     """`RecordedMixer` answering one more arc, as a tree reading another base-party property
     gets from the graph."""
 
-    def node_arcs_many(self, dcids, *, properties):
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
         found = super().node_arcs_many(dcids, properties=properties)
         return {
             dcid: None if arcs is None else {**arcs, "dacCode": ("1",)}
@@ -184,12 +187,48 @@ def test_the_base_parties_are_read_from_the_graph_not_the_stored_part(source: Pa
     assert manifest.release_id != stored.manifest.release_id
 
 
+class _KenyaShillingMixer(RecordedMixer):
+    """`RecordedMixer` listing one `CurrencyUnit` node, `CurrencyKES`, that names Kenya
+    through `nationalCurrencyOf`."""
+
+    def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
+        if dcid != "CurrencyUnit":
+            return super().node_subjects(
+                dcid, property=property, filters=filters, max_results=max_results
+            )
+        return SubjectPage(dcids=("CurrencyKES",), truncated=False)
+
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
+        if list(dcids) != ["CurrencyKES"]:
+            return super().node_arcs_many(dcids, properties=properties)
+        return {
+            "CurrencyKES": {"nationalCurrencyOf": ("country/KEN",), "typeOf": ("CurrencyUnit",)}
+        }
+
+
+def test_the_national_currencies_are_read_from_the_graph_not_the_stored_part(
+    source: Path, tmp_path: Path
+):
+    stored = open_release(source.as_uri(), local_dir=tmp_path / "stored")
+
+    _, opened = _rebuild(source, tmp_path / "rebuilt", SLICE_DECLARATIONS, _KenyaShillingMixer())
+
+    assert json.loads(stored.blobs["national_currencies"]) == {}
+    assert json.loads(opened.blobs["national_currencies"]) == {"country/KEN": ["KES"]}
+
+
 # `None` answers no node for any party, so `read_base_parties` raises `MissingBaseParties`; a
-# truncated population raises `EntityPopulationOverCeiling`.
+# truncated population raises `EntityPopulationOverCeiling`, and a truncated listing of currency
+# units `UpstreamResponseError`.
 @pytest.mark.parametrize(
     ("failure", "truncated"),
-    [(GraphReadError("mixer down"), False), (None, False), (GraphReadError("unread"), True)],
-    ids=["read_error", "missing_party", "population_over_ceiling"],
+    [
+        (GraphReadError("mixer down"), False),
+        (None, False),
+        (GraphReadError("unread"), True),
+        (None, "CurrencyUnit"),
+    ],
+    ids=["read_error", "missing_party", "population_over_ceiling", "currency_units_truncated"],
 )
 def test_a_graph_that_cannot_answer_the_base_parties_exits_unavailable(
     source: Path, tmp_path: Path, monkeypatch, failure, truncated
@@ -198,11 +237,11 @@ def test_a_graph_that_cannot_answer_the_base_parties_exits_unavailable(
         def __init__(self, **_kwargs):
             pass
 
-        def node_subjects(self, dcid, *, property, filters=None, max_results):
+        def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
             page = super().node_subjects(
                 dcid, property=property, filters=filters, max_results=max_results
             )
-            return dataclasses.replace(page, truncated=truncated)
+            return dataclasses.replace(page, truncated=truncated in (True, dcid))
 
         def __enter__(self):
             return self
@@ -210,9 +249,11 @@ def test_a_graph_that_cannot_answer_the_base_parties_exits_unavailable(
         def __exit__(self, *_exc):
             return None
 
-        def node_arcs_many(self, dcids, *, properties):
+        def node_arcs_many(self, dcids, *, properties, deadline=None):
             if failure is not None:
                 raise failure
+            if truncated == "CurrencyUnit":
+                return RecordedMixer().node_arcs_many(dcids, properties=properties)
             return dict.fromkeys(dcids)
 
     monkeypatch.setattr(rebuild, "GraphClient", Graph)

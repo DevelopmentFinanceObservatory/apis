@@ -15,12 +15,14 @@ from materialise import member_conversion as member_conversion_module
 from materialise.errors import (
     DatasetDisagreementError,
     DefaultFacetUndefinedError,
+    FacetBindingUnsupportedError,
     FacetNotAvailableError,
     MembersNotHeldError,
     OverCeilingError,
     UpstreamVersionChangedError,
 )
 from materialise.facets import FacetSelection, subject_probe
+from materialise.national_currency import NationalCurrencyHold
 from materialise.rate_tables import RateTableCache, RateTableInvalidError
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
@@ -31,6 +33,7 @@ from search.engine.region import candidate_grounding as candidate_grounding_modu
 from search.engine.region import candidate_unit_election as candidate_unit_election_module
 from search.engine.region import convertibility as convertibility_module
 from search.engine.region import phase_election as phase_election_module
+from search.engine.region import pipeline as pipeline_module
 from search.engine.region import promote_ground as promote_ground_module
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.candidate_unit_election import (
@@ -236,7 +239,7 @@ def _graph(
     )
 
 
-def _run(*, materialise_graph: FakeGraphReader | None = None):
+def _run(*, materialise_graph: FakeGraphReader | None = None, unit_text: str | None = "USD"):
     return asyncio.run(
         resolve_variable(
             "amount",
@@ -250,7 +253,7 @@ def _run(*, materialise_graph: FakeGraphReader | None = None):
             llm=_FixedBindLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             base_timing={},
-            unit_text="USD",
+            unit_text=unit_text,
             coverage=empty_coverage_snapshot(),
             options=EngineOptions(
                 include_observations=True,
@@ -903,3 +906,48 @@ def test_a_rate_table_that_fails_to_load_leaves_a_carve_out_answer_as_it_was(mon
     result = _sparse_resolve(svs=(_SV_B,), include_observations=False)
 
     assert (result.status, result.no_data_reason) == ("no_data", "qualifier_not_bound")
+
+
+def _pin_national_currency(monkeypatch, currency: str) -> None:
+    """Hold every read of the part to Kenya's national currency `currency`, as a series code
+    pinning each place's own currency does (`pipeline._unit_hold`)."""
+    hold = NationalCurrencyHold(
+        codes={_KEN: frozenset({currency})}, stat_vars=frozenset({_SV_A, _SV_B})
+    )
+    monkeypatch.setattr(pipeline_module, "_unit_hold", lambda _source_code: hold)
+
+
+@pytest.mark.parametrize(
+    ("currency", "members"),
+    [("GBP", [_SV_B]), ("USD", [_SV_A])],
+    ids=["pound", "dollar"],
+)
+def test_a_national_currency_pin_holds_each_candidate_to_its_places_own_currency(
+    monkeypatch, currency, members
+):
+    """Under a hold to Kenya's own currency each candidate reads only its facets in it, so
+    the one holding none has no data there and drops out, and the other answers alone: the
+    GBP candidate with the pound Kenya's currency, the USD one with the dollar."""
+    _pin_national_currency(monkeypatch, currency)
+    result = _run(unit_text=None)
+    assert result.status == "definite", result
+    assert [item.ref.ref for spec in result.specs for item in spec.resolved.members] == members
+
+
+def test_an_elected_candidate_the_national_currency_binding_cannot_serve_refuses_unsupported(
+    monkeypatch,
+):
+    """An elected candidate whose plan a national-currency pin cannot serve
+    (`phase_shared.code_unit_unservable`) answers `facet_binding_unsupported`, as the
+    definite door does (`phase_shared.national_currency_refusal`)."""
+
+    def _unservable(_state, _plan):
+        return FacetBindingUnsupportedError(
+            "a role-bearing population read in bulk", facet_pointer="/facets/unit"
+        )
+
+    monkeypatch.setattr(candidate_grounding_module, "code_unit_unservable", _unservable)
+    result = _run(unit_text=None)
+    assert result.status == "unsupported", result
+    assert result.unsupported is not None
+    assert result.unsupported.code == "facet_binding_unsupported"

@@ -33,6 +33,10 @@ build id and UN System setting of the origin catalogue the request bound, which 
 what provenances the options admit and which places the UN front door refuses. A
 catalogue reload changes them and not the graph generation. The caller reads the bound
 catalogue once and passes it to the key; `compute_options` reads the same bound snapshot.
+Under a unit bound to each place's national currency the key also holds the revision of
+the conversion catalogue the request bound (`ConversionCatalogue.revision`), whose
+currency map decides which facets each place offers (`options.surface._in_national_currency`),
+so a reload that changes the map never serves options built under the old one.
 
 The cache stores results whose reads all answered (`is_cacheable`), with their
 warnings. A coverage probe failure, a failed UN System Data Commons read and a UN
@@ -86,7 +90,8 @@ from search.engine.options.surface import (
     _directional_bound,
     _entities_with_role,
 )
-from search.models import OptionsRequest
+from search.engine.unit.conversion_catalogue import current_conversion_catalogue
+from search.models import IdentityFacetValueNationalCurrency, OptionsRequest
 from series_coverage.shared import CoverageSnapshot
 
 # ---------------------------------------------------------------------------
@@ -142,6 +147,16 @@ def _directional_key_component(
     return {coverage_role: sorted(dcids) for coverage_role, dcids in bound.items()}
 
 
+def _national_currency_revision(target: ResolvedOptionsTarget) -> str | None:
+    """The revision of the request's bound conversion catalogue when `target` binds its
+    unit to each place's national currency, else None. None too where none is bound, as
+    `compute_options` then refuses the request and nothing is stored."""
+    if not isinstance((target.facets or {}).get("unit"), IdentityFacetValueNationalCurrency):
+        return None
+    catalogue = current_conversion_catalogue()
+    return catalogue.revision if catalogue is not None else None
+
+
 def options_response_cache_key(
     req: OptionsRequest,
     target: ResolvedOptionsTarget,
@@ -157,7 +172,9 @@ def options_response_cache_key(
     one `current_catalogue()` read per request and threads them here and into
     `compute_options`, rather than this function reading either again on its own)
     rather than read here, keeping this function pure -- no I/O, no config import --
-    the same discipline `response_cache_keys.py`'s own key builders follow.
+    the same discipline `response_cache_keys.py`'s own key builders follow. The one
+    ambient read is the conversion catalogue the request scope bound
+    (`_national_currency_revision`), the same binding `compute_options` reads.
     """
     if req.for_.role == "observationAbout":
         axis_component: object = _observation_about_key_component(req, target)
@@ -191,6 +208,7 @@ def options_response_cache_key(
         "coverage_stamp": coverage.stamp,
         "origin_catalogue": catalogue.build_id,
         "un_system_enabled": catalogue.un_system_enabled,
+        "conversion_catalogue": _national_currency_revision(target),
     }
     canonical = rfc8785.dumps(document)
     return f"opt_{hashlib.sha256(canonical).hexdigest()}"

@@ -178,9 +178,13 @@ class FakeMixer:
         self.missing: set[str] = set()
         self.extra: dict[str, dict[str, tuple[str, ...]]] = {}
 
-    def node_arcs_many(self, dcids: Sequence[str], *, properties: Sequence[str]):
+    def node_arcs_many(
+        self, dcids: Sequence[str], *, properties: Sequence[str], deadline: float | None = None
+    ):
         if self.error is not None:
             raise self.error
+        if not dcids:
+            return {}
         arcs = release_arcs(self._edges, self._nodes, list(dcids))
         answers: dict[str, dict[str, tuple[str, ...]] | None] = {}
         for dcid in dcids:
@@ -203,6 +207,7 @@ class FakeMixer:
         property: str,
         filters: Mapping[str, str] | None = None,
         max_results: int,
+        deadline: float | None = None,
     ) -> SubjectPage:
         if self.error is not None:
             raise self.error
@@ -787,6 +792,17 @@ def _unreadable_bucket(error: Exception):
         ),
         pytest.param(
             lambda b, m: b.mixer.missing.add(UNHELD_PARTY), "mixer", 1, id="mixer_without_a_party"
+        ),
+        pytest.param(
+            lambda b, m: m.setattr(
+                b.mixer,
+                "node_subjects",
+                # Entity populations read whole, so only the currency-unit listing truncates.
+                lambda dcid, **_kwargs: SubjectPage(dcids=(), truncated=dcid == "CurrencyUnit"),
+            ),
+            "mixer",
+            1,
+            id="mixer_truncating_the_currency_units",
         ),
         pytest.param(lambda b, m: setattr(b.admin, "status", 503), "admin_api", 1, id="admin_api"),
         pytest.param(

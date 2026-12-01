@@ -10,6 +10,7 @@ import re
 import pytest
 
 from code_index import IndexFormatError, parse_index
+from code_index.types import NationalCurrency
 from tests.code_index.support import INDEX_FIXTURE, load_index
 
 from .conftest import FIXTURE_PATH
@@ -86,6 +87,96 @@ def test_a_code_names_its_statvars_by_provenance_and_each_statvar_its_codes():
     assert index.shared_codes(_OTHER, "SHARED.CD") == ()
     assert index.shared_codes(_WEO, "DT.TDS.DEGG.CD") == ()
     assert index.shared_codes(_IDS, "NOT.HELD") == ()
+
+
+_UNIT_ROWS = [
+    {"provenance": _IDS, "code": "DT.TDS.DEGG.CD", "dcids": ["Ids_Aggregate"]},
+    {
+        "provenance": _WEO,
+        "code": "NGDP",
+        "dcids": ["Weo_Gdp"],
+        "unit": {"national_currency": {"role": "observationAbout"}},
+    },
+    {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
+]
+
+
+def test_a_code_row_loads_its_unit_pin_and_a_row_without_one_pins_nothing():
+    index = parse_index(_document(_UNIT_ROWS))
+
+    assert index.source_code_unit(_WEO, "NGDPD") == "CurrencyUSD"
+    assert index.source_code_unit(_WEO, "ngdp") == NationalCurrency(role="observationAbout")
+    assert index.source_code_unit(_IDS, "DT.TDS.DEGG.CD") is None
+    assert index.source_code_unit(_WEO, "NOT.HELD") is None
+    assert index.source_code_unit(_OTHER, "NGDP") is None
+    assert [row.unit for row in parse_index(_document(_ROWS)).source_codes] == [None] * 5
+    # `shared_codes` keeps naming every co-held code, whatever the pins.
+    assert index.shared_codes(_WEO, "NGDP") == ("NGDPD",)
+
+
+_NATIONAL = NationalCurrency(role="observationAbout")
+# NGDPD pinned to US dollars beside an unpinned sibling, which the release refuses
+# (`SOURCE_CODE_UNIT_PINS_INCOMPLETE`) and the index still reads as not standing alone.
+_HALF_PINNED_ROWS = [
+    {"provenance": _WEO, "code": "NGDP", "dcids": ["Weo_Gdp"]},
+    {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
+]
+
+
+# NGDPD pinned to US dollars with no sibling code sharing its StatVar.
+_LONE_PINNED_ROWS = [
+    {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
+]
+
+
+@pytest.mark.parametrize(
+    ("rows", "code", "unit", "stands"),
+    [
+        (_UNIT_ROWS, "NGDPD", "CurrencyUSD", True),
+        (_LONE_PINNED_ROWS, "NGDPD", "CurrencyUSD", True),
+        (_LONE_PINNED_ROWS, "NGDPD", "CurrencyEUR", False),
+        (_LONE_PINNED_ROWS, "NGDPD", None, False),
+        (_UNIT_ROWS, "NGDP", _NATIONAL, True),
+        (_UNIT_ROWS, "NGDP", "CurrencyUSD", False),
+        (_UNIT_ROWS, "NGDPD", None, False),
+        (_ROWS, "NGDP", None, False),
+        (_HALF_PINNED_ROWS, "NGDPD", "CurrencyUSD", False),
+    ],
+    ids=[
+        "pin-in-its-unit",
+        "lone-pin-in-its-unit",
+        "lone-pin-in-another-unit",
+        "lone-pin-in-no-unit",
+        "national-pin",
+        "pin-in-another-unit",
+        "pin-in-no-unit",
+        "unpinned-pair",
+        "pin-beside-an-unpinned-sibling",
+    ],
+)
+def test_a_pinned_code_stands_alone_only_in_its_own_distinct_pin(rows, code, unit, stands):
+    index = parse_index(_document(rows))
+
+    assert index.code_stands_alone(_WEO, code, unit) is stands
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "",
+        " CurrencyUSD",
+        7,
+        {"national_currency": {"role": "somewhere"}},
+        {"national_currency": {"role": "origin"}, "extra": 1},
+        {"currency": {"role": "origin"}},
+    ],
+    ids=["empty", "unstripped", "number", "unknown-role", "extra-key", "other-form"],
+)
+def test_refuses_a_malformed_unit_pin(unit):
+    row = {"provenance": _WEO, "code": "NGDP", "dcids": ["Weo_Gdp"], "unit": unit}
+
+    with pytest.raises(IndexFormatError, match="unit"):
+        parse_index(_document([row]))
 
 
 def test_an_index_without_the_block_holds_no_code():
