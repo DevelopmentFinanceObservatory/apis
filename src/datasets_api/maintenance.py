@@ -2958,8 +2958,9 @@ class FrameSummedOutcome(StrEnum):
     """The record already says what the version's own frame holds
     (`recorded_rendering.own_frame_mode`), so the row is left alone."""
     PAST_FOLD_CEILING = "past_fold_ceiling"
-    """The base version records more frame rows than the job holds, its fold ceiling, so its
-    frame is not decoded (`_backfill_frame_summed_of`)."""
+    """The cut frame is not the version's own, and the base frame a recorded groupby would be
+    tried on holds more rows than the job folds, its fold ceiling, by its recorded count or its
+    decoded rows, so no collapse is tried (`_matched_frame_summed`)."""
 
 
 FRAME_SUMMED_PAGE = 100
@@ -2996,11 +2997,21 @@ def _matched_frame_summed(
     renderings: Sequence[Mapping[str, object]],
     base_frame: Frame,
     code_index: CodeIndex,
+    recorded_rows: int | None,
+    fold_max_rows: int,
 ) -> FrameSummedOutcome:
     """Match `version`'s frame (`_is_own_frame`) against `base_frame` less the party cut its
     trace records (`CUT`), else against a groupby its files record collapsing the cut frame
     (`SUMMED`), else `UNMATCHED`. The cut replays the trace's entries, so a party classified
-    otherwise since the mint cuts as it did then. The collapse reads `code_index`."""
+    otherwise since the mint cuts as it did then. The collapse reads `code_index`.
+
+    A cut folds nothing, so the cut is matched whatever the base holds. The collapse folds
+    beside the whole base frame, and the job's ledger prices one frame of up to `fold_max_rows`
+    rows, its fold ceiling: a base whose rows, the more of `recorded_rows`, its record's count,
+    and its decoded rows, pass the ceiling is tried for no collapse (`PAST_FOLD_CEILING`) and
+    logs one `datasets_frame_summed_past_fold_ceiling` line. Measured locally, the collapse of
+    a 2,000,000-row base cut to 1,999,500 rows, one group a row, peaks at 2,126 to 2,167 MiB
+    above idle, within the 3,358 MiB `single_holder_bytes` holds at the defaults."""
     # Only a dataset version names a base.
     assert isinstance(version.facts, ManifestFacts)
     trace = version.facts.trace
@@ -3018,6 +3029,9 @@ def _matched_frame_summed(
     for minting in recorded_mintings(renderings):
         if minting.groupby is not None and minting.groupby not in groupbys:
             groupbys.append(minting.groupby)
+    held = max(recorded_rows or 0, base_frame.num_rows)
+    if groupbys and _past_fold_ceiling(version, rows=held, fold_max_rows=fold_max_rows):
+        return FrameSummedOutcome.PAST_FOLD_CEILING
     for groupby in groupbys:
         try:
             collapsed = groupby_collapse_sha256(
@@ -3079,16 +3093,10 @@ def _backfill_frame_summed_of(
     fold_max_rows: int,
 ) -> FrameSummedOutcome | None:
     """Set `frame_summed` on one derived version row when its frame hash matches
-    (`_matched_frame_summed`), and return the outcome, `None` for a row no longer recorded.
-
-    The process folds one version at a time and holds no ledger. It decodes the base frame
-    whole and holds it beside the cut and the collapse, and a cut only removes rows, so the base
-    frame's rows bound what it holds. A base version that records more than `fold_max_rows`
-    rows, the job's fold ceiling, which `single_holder_bytes` prices, is not decoded
-    (`PAST_FOLD_CEILING`) and logs one `datasets_frame_summed_past_fold_ceiling` line; one that
-    records no row count is checked on its decoded rows. Measured locally, the collapse of a
-    2,000,000-row base cut to 1,999,500 rows, one group a row, peaks at 2,126 to 2,167 MiB
-    above idle, within the 3,358 MiB `single_holder_bytes` holds at the defaults."""
+    (`_matched_frame_summed`, which bounds the collapse by `fold_max_rows`), and return the
+    outcome, `None` for a row no longer recorded. The base frame is decoded whole: within the
+    raw-fetch guard, about 3,000,000 rows at about 160 bytes a row, it fits beside the idle
+    process."""
     state = reader.read_version_state(subject_id, content_version)
     if state is None:
         return None
@@ -3099,22 +3107,19 @@ def _backfill_frame_summed_of(
     assert version.base_content_version is not None
     base = reader.read_version_state(subject_id, version.base_content_version)
     recorded = _recorded_frame_rows(base.version) if base is not None else None
-    if recorded is not None and _past_fold_ceiling(
-        version, rows=recorded, fold_max_rows=fold_max_rows
-    ):
-        return FrameSummedOutcome.PAST_FOLD_CEILING
     base_frame = _stored_frame(
         artifact_store,
         reader.read_artifact_locations(subject_id, version.base_content_version),
     )
     if base_frame is None:
         return FrameSummedOutcome.BASE_FRAME_GONE
-    if recorded is None and _past_fold_ceiling(
-        version, rows=base_frame.num_rows, fold_max_rows=fold_max_rows
-    ):
-        return FrameSummedOutcome.PAST_FOLD_CEILING
     outcome = _matched_frame_summed(
-        version, renderings=renderings, base_frame=base_frame, code_index=code_index
+        version,
+        renderings=renderings,
+        base_frame=base_frame,
+        code_index=code_index,
+        recorded_rows=recorded,
+        fold_max_rows=fold_max_rows,
     )
     if outcome in (FrameSummedOutcome.SUMMED, FrameSummedOutcome.CUT):
         with store.transaction() as tx:
@@ -3140,8 +3145,9 @@ def run_backfill_frame_summed(
     Rows are read `FRAME_SUMMED_PAGE` at a time in key order. The update holds the row to
     `frame_summed IS NULL`, so a second run, or a row the previous image left, changes no value
     already set. A version that fails is logged with its traceback and left NULL. A version
-    whose base frame holds more than `fold_max_rows` rows, the job's fold ceiling, is logged and
-    left NULL with its base frame unread (`PAST_FOLD_CEILING`)."""
+    whose cut does not match, and whose base frame, by its recorded count or its decoded rows,
+    holds more than `fold_max_rows` rows, the job's fold ceiling, is tried for no collapse,
+    logged and left NULL (`PAST_FOLD_CEILING`)."""
     reader = LiveSnapshotReader(store=store)
     counts = dict.fromkeys(FrameSummedOutcome, 0)
     failed = 0

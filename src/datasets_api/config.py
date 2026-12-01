@@ -184,15 +184,19 @@ class LedgerPastMemory(DatasetsConfigError):
             f"single_holder_bytes) and the idle process ({idle_bytes} bytes, "
             "DATASETS_PROCESS_IDLE_BYTES)"
         )
-        found = (
-            f"pass the container's memory limit ({limit_bytes} bytes)"
-            if limit_bytes is not None
-            else "cannot be checked: this Linux host reads no cgroup memory limit"
-        )
-        super().__init__(
-            f"{held} {found}. Give the instance more memory, lower DATASETS_ASYNC_MAX_ROWS, or "
-            "set DATASETS_ALLOW_LEDGER_PAST_MEMORY=1 to start anyway"
-        )
+        if limit_bytes is None:
+            message = (
+                f"{held} cannot be checked: this Linux host reads no cgroup memory limit. Set a "
+                "cgroup memory limit on the container, or set "
+                "DATASETS_ALLOW_LEDGER_PAST_MEMORY=1 to start anyway"
+            )
+        else:
+            message = (
+                f"{held} pass the container's memory limit ({limit_bytes} bytes). Give the "
+                "instance more memory, lower DATASETS_ASYNC_MAX_ROWS, or set "
+                "DATASETS_ALLOW_LEDGER_PAST_MEMORY=1 to start anyway"
+            )
+        super().__init__(message)
         self.ledger_bytes = ledger_bytes
         self.idle_bytes = idle_bytes
         self.limit_bytes = limit_bytes
@@ -892,10 +896,11 @@ def container_memory_limit(
     `CGROUP_MEMORY_LIMITS` when `None`: v2 `memory.max`, then v1 `memory.limit_in_bytes`),
     lowered to `MemTotal` (`meminfo`, `MEMINFO` when `None`) where that is smaller. `None` where
     no cgroup limit is readable, a file missing, `max` or at least `_CGROUP_UNLIMITED`, as on
-    macOS or under gVisor: `MemTotal` alone can then be the whole host, where the limit sits on
-    a parent cgroup. Measured on dev, Cloud Run reports cgroup v1 with the exact limit: a
-    4 GiB job gives `memory.limit_in_bytes` 4,294,967,296 and `MemTotal` 4,008,864 kB, a 4 GiB
-    service 4,294,967,296 and 4,194,304 kB, and a 6 GiB job 6,442,450,944 and 6,067,100 kB."""
+    macOS: `MemTotal` alone can then be the whole host, where the limit sits on a parent cgroup.
+    Measured on dev, Cloud Run reports the exact limit through cgroup v1 on both a service and
+    a job: a 4 GiB job gives `memory.limit_in_bytes` 4,294,967,296 and `MemTotal` 4,008,864 kB,
+    a 4 GiB service 4,294,967,296 and 4,194,304 kB, and a 6 GiB job 6,442,450,944 and
+    6,067,100 kB."""
     cgroup = _cgroup_memory_limit(CGROUP_MEMORY_LIMITS if paths is None else paths)
     if cgroup is None:
         return None
