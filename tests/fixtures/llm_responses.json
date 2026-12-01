@@ -26587,5 +26587,85 @@
     ],
     "dropped_qualifiers": [],
     "dates": []
+  },
+  "ExclusionRead@3c024839b279:eb5a77eb6a7837c9e11dc0a00d1d0a9a4dc98fdb": {
+    "exclusions": []
+  },
+  "Extraction@840d8db0c01a:9c3c62cce84e08bf7f5d2c26718a33e31e7c6e66": {
+    "kind": "resolution",
+    "variables": [
+      "IATI disbursements"
+    ],
+    "entities": [
+      {
+        "text": "United Kingdom",
+        "span": "UK",
+        "variables": [
+          0
+        ],
+        "cue": "from",
+        "role": "source",
+        "members": false
+      },
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2024",
+        "end": "2024"
+      }
+    ]
+  },
+  "ExclusionRead@3c024839b279:bb5c3db54e00a425581fb62a921fa1611f7b04ab": {
+    "exclusions": []
+  },
+  "Extraction@840d8db0c01a:5ee0c93e0e989d87c0fad1278ffb8340c18a2368": {
+    "kind": "resolution",
+    "variables": [
+      "IATI disbursements"
+    ],
+    "entities": [
+      {
+        "text": "Sweden",
+        "span": "Sweden",
+        "variables": [
+          0
+        ],
+        "cue": "from",
+        "role": "source",
+        "members": false
+      },
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2023",
+        "end": "2023"
+      }
+    ]
   }
 }
