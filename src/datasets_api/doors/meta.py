@@ -70,7 +70,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from code_index.query import CodeIndex
-from code_index.shared import get_index, per_index
+from code_index.shared import per_index
 from dataset_store.clock import Clock
 from dataset_store.snapshot import SnapshotNotFound, SnapshotReader, SnapshotRevoked
 from datasets_api.adapter import family_basis
@@ -84,7 +84,7 @@ from datasets_api.config import (
 )
 from datasets_api.current import served_trace
 from datasets_api.delivery import record_manifest
-from datasets_api.deps import DepsCell
+from datasets_api.deps import DepsCell, index_source
 from datasets_api.doors.snapshot import read_snapshot_manifest
 from datasets_api.headers import no_store_headers
 from datasets_api.manifest_models import Manifest
@@ -410,11 +410,17 @@ def _resolve_operation(
     raise OperationFailed(operation_id=operation.id, refusal_code="internal_error", retryable=True)
 
 
-def build_meta_door(*, deps: DepsCell, settings: DatasetsBuildSettings) -> DoorContribution:
+def build_meta_door(
+    *, deps: DepsCell, settings: DatasetsBuildSettings, code_index: CodeIndex | None = None
+) -> DoorContribution:
     """Build the meta door over the surface's dependency cell. `settings` sets the published
-    capability limits. Operation polls run on the read executor.
+    capability limits. The capabilities document reads the serving code index as a request
+    does (`datasets_api.deps.index_source`): `code_index` when given, else `get_index()`. It
+    reads no lifespan dependency, so it answers before the lifespan opens them. Operation
+    polls run on the read executor.
     """
     router = APIRouter()
+    serving_index = index_source(code_index)
 
     @router.get("/api/datasets/healthz", response_model=HealthResponse)
     async def get_health() -> HealthResponse:
@@ -446,12 +452,12 @@ def build_meta_door(*, deps: DepsCell, settings: DatasetsBuildSettings) -> DoorC
         return freeze_public_json(payload.model_dump(mode="json"), max_age=300)
 
     # Built at construction, so a build failure stops startup.
-    capabilities_document(get_index())
+    capabilities_document(serving_index())
 
     @router.get("/api/datasets/capabilities", response_model=Capabilities)
     async def get_capabilities(request: Request) -> Response:
         # The document carries the serving code index's stamp, so it is frozen per index.
-        return capabilities_document(deps.get().code_index).respond(request)
+        return capabilities_document(serving_index()).respond(request)
 
     @router.get(
         "/api/datasets/operations/{operation_id}",
