@@ -12,6 +12,7 @@ from typing import cast
 import pytest
 from fastapi.testclient import TestClient
 
+import datasets_api.doors.observations as observations_door
 import search.engine.region.observations.bulk_role_series
 import search.observations
 import tests.fixtures
@@ -1071,6 +1072,26 @@ def test_an_observations_read_frees_its_frame_before_its_permit_is_released():
 
     assert resp.status_code == 200, resp.text
     assert len(permits.read) == 1
+    assert permits.freed_at_release == [True]
+
+
+def test_an_observations_read_holds_its_permit_until_its_decoded_series_are_freed(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The series the read decodes from the frame stay under the permit while the answer is
+    assembled from them, and nothing references them when the permit is given back."""
+    permits = ledger_of(1, _FrameTrackingLedger)
+
+    class _Tracked(observations_door.SeriesRead):
+        def __init__(self, **fields: object) -> None:
+            super().__init__(**fields)  # ty: ignore[invalid-argument-type]
+            permits.watch(self)
+
+    monkeypatch.setattr(observations_door, "SeriesRead", _Tracked)
+    resp = _standard_world(permits=permits).get()
+
+    assert resp.status_code == 200, resp.text
+    assert permits.read
     assert permits.freed_at_release == [True]
 
 

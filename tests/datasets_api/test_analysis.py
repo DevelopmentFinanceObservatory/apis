@@ -5,6 +5,7 @@ the bounds."""
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import logging
 from datetime import timedelta
@@ -18,9 +19,10 @@ import pytest
 import rfc8785
 from dfo_frame_grammar import Frame
 
-from artifact_store import Tier
+from artifact_store import LiveArtifactStore, Tier
 from dataset_store.snapshot import SnapshotRevoked
-from datasets_api import analysis, analysis_roots, publish_models
+from datasets_api import analysis, analysis_roots, publish_models, render
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisPending,
@@ -39,10 +41,14 @@ from datasets_api.analysis import (
     run_prepared,
     stored_answer,
 )
+from datasets_api.config import DatasetsBuildSettings
+from datasets_api.deps import build_ledger
 from datasets_api.doors.analysis import classify_analysis_exception
+from datasets_api.ledger import CallerClass, Charge
 from datasets_api.manifest_models import ArtifactEntryModel, MoveFactsModel
 from datasets_api.output_digest import output_digest
 from datasets_api.recipe_store import RecipeFormRefused, ReplayedFrame
+from datasets_api.render import CANONICAL_FRAME_RENDERING, stored_frame_read_bytes
 from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.calls import CarriedFacts, derive_frame_content_version
 from dfo_analysis_engine.evaluate import RootFrame, evaluate
@@ -512,6 +518,75 @@ def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
     assert moved.evaluation.ref == _ELSEWHERE
     replayed = stores.analysis().recipe_store.read_replay(replay_key=replay_key)
     assert replayed == ReplayedFrame(**pair(_ELSEWHERE))
+
+
+@pytest.mark.parametrize("frame_file", ["served", "aged-out"])
+def test_a_run_reserves_the_hashless_stored_frame_it_reads_beside_its_own(
+    frame_file: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rerun over a pair whose record holds no frame hash reads the pair's stored frame
+    beside the frame it computed: to name it while its frame file is served
+    (`_frame_content_version`), or in `publish_built_frame`'s comparison once the file aged
+    out. The read adds what it holds to the run's reservation before allocating it
+    (`render.stored_frame_read_bytes`): the canonical frame's object, then its rows. Every
+    byte goes back when the run ends."""
+    stores = Stores()
+    first = _run(stores, _PER_PERSON)
+    stored = first.evaluation.ref
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET frame_sha256 = NULL "
+            "WHERE subject_id = %s AND content_version = %s",
+            (stored.spec_id, stored.content_version),
+        )
+        if frame_file == "aged-out":
+            tx.execute(
+                "UPDATE datasets.artifact_location SET stored_at = %s",
+                ("2020-01-01T00:00:00+00:00",),
+            )
+    [canonical] = [
+        location
+        for location in stores.snapshot_reader.read_artifact_locations(
+            stored.spec_id, stored.content_version
+        )
+        if location.rendering == CANONICAL_FRAME_RENDERING
+    ]
+    ledger = build_ledger(DatasetsBuildSettings.from_env())
+    held_at: list[tuple[str, int]] = []
+    get, read = LiveArtifactStore.get, render.read_stored_frame
+
+    def watched_get(store: LiveArtifactStore, *, artifact_digest: str, tier: Tier) -> bytes:
+        if artifact_digest == canonical.artifact_digest:
+            held_at.append(("get", ledger.held_by_class()[CallerClass.outside]))
+        return get(store, artifact_digest=artifact_digest, tier=tier)
+
+    def watched_read(data: bytes, *, media_type: str, digest: str) -> object:
+        held_at.append(("decode", ledger.held_by_class()[CallerClass.outside]))
+        return read(data, media_type=media_type, digest=digest)
+
+    monkeypatch.setattr(LiveArtifactStore, "get", watched_get)
+    monkeypatch.setattr(render, "read_stored_frame", watched_read)
+    roots = source(stores)
+    prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
+
+    again = run_prepared(
+        prepared,
+        source=roots,
+        stores=dataclasses.replace(stores.analysis(), ledger=ledger),
+        permit=functools.partial(
+            bounded_materialise_slot, ledger, charge=Charge.flat, wait_seconds=0
+        ),
+    )
+
+    before_read = ledger.flat_charge + stored_frame_read_bytes(canonical, rows=None)
+    rows = first.evaluation.frame.num_rows
+    assert held_at == [
+        ("get", before_read),
+        ("decode", before_read + stored_frame_read_bytes(canonical, rows=rows)),
+    ]
+    assert not again.created
+    assert again.evaluation.ref == stored
+    assert sum(ledger.held_by_class().values()) == 0
 
 
 def test_a_run_whose_replayed_frame_file_aged_out_publishes_its_own_pair_and_takes_the_key(

@@ -634,7 +634,10 @@ def _serving_frame(
                 deps.snapshot_reader.read_artifact_locations(subject_id, serving.content_version)
             )
         )
-        frame = linked_stored_frame(links, artifact_store=deps.artifact_store, now=deps.now())
+        # The refill's own flat charge prices this read, the only frame it holds.
+        frame = linked_stored_frame(
+            links, artifact_store=deps.artifact_store, now=deps.now(), reserve=None
+        )
         if frame is not None:
             return frame, serving.mode
     return None
