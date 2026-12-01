@@ -1277,16 +1277,28 @@ def test_a_dead_prepares_unit_refuses_retryably_until_the_sweep_settles_it(
 
 def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.MonkeyPatch):
     """Waiters wake together, and each read after a wait queues for a permit in place of
-    refusing."""
+    refusing.
+
+    A waiter's first reads have not waited, so they shed at a full pool. The waiters' polls
+    sleep until `woken`, so no poll holds a permit while the next waiter arrives, and all seven
+    wake at once into a pool of two."""
     monkeypatch.setenv("DATASETS_READ_MAX_CONCURRENCY", "2")
     rig = _Rig("derived", monkeypatch)
     render = _HeldRender("derived", monkeypatch, results=[None])
     read_claim = LiveAllowanceLedger.read_claim
+    woken = threading.Event()
+    sleep = anyio.sleep
 
     def slow(ledger: LiveAllowanceLedger, key: str) -> Any:
         time.sleep(0.02)
         return read_claim(ledger, key)
 
+    async def held_sleep(delay: float) -> None:
+        while not woken.is_set():
+            await sleep(0.005)
+        await sleep(delay)
+
+    monkeypatch.setattr(exports_door, "asyncio", SimpleNamespace(sleep=held_sleep))
     with ThreadPoolExecutor(max_workers=8) as pool:
         leader = pool.submit(rig.prepare, "csv")
         assert render.entered.wait(10)
@@ -1296,9 +1308,10 @@ def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.Mo
             waiters.append(pool.submit(rig.prepare, "csv"))
             assert render.parked.wait(10)
         monkeypatch.setattr(LiveAllowanceLedger, "read_claim", slow)
-        time.sleep(0.3)
         render.release.set()
-        responses = [leader.result(), *(waiter.result() for waiter in waiters)]
+        responses = [leader.result()]
+        woken.set()
+        responses += [waiter.result() for waiter in waiters]
 
     assert [r.status_code for r in responses] == [200] * 8, [r.text for r in responses]
     assert render.calls == 1
