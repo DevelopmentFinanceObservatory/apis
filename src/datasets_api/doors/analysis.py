@@ -45,8 +45,10 @@ verification reads no stored answer and writes nothing: no frame, recipe, answer
 record or rendering, and it pins nothing. It admits the caller holding the `verify`
 grant (`datasets_api.principals`, `VERIFY_PRINCIPAL`) alone and refuses any other
 `verify_not_permitted` (403). It takes an analysis thread only while another stays free for
-runs and anchors, waiting for one as a run waits, and reserves the flat charge as the outside
-class (`ledger.CallerClass.outside`) without waiting, else refuses retryable
+runs and anchors, waiting for one as a run waits, and reserves as the outside class
+(`ledger.CallerClass.outside`) without waiting the flat charge and the charge of each root it
+renders in memory (`verification_charge`), refusing `over_ceiling` past the class's cap before
+any read, else refuses retryable
 `service_unavailable` (503), so verifications never hold the last analysis thread or the bytes
 Studio keeps, and never take bytes ahead of a caller waiting for them. They share no cap with
 background mints, which hold the background cap for a whole SDMX fetch. Settings that grant
@@ -151,7 +153,7 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal
@@ -168,6 +170,7 @@ from datasets_api.admission import (
 )
 from datasets_api.analysis import (
     STORED,
+    UNPRICED,
     AnalysisBounds,
     AnalysisPending,
     AnalysisRecipeInvalid,
@@ -189,11 +192,12 @@ from datasets_api.analysis import (
     RootSource,
     SeveralMembers,
     SpecRoot,
+    VerificationCharge,
+    answer_prepared,
     parsed_populations,
     prepare_analysis,
     resolve_roots,
     run_anchor,
-    run_prepared,
     stored_answer,
     stored_heads,
     verify_analysis,
@@ -216,7 +220,7 @@ from datasets_api.doors.derived import DerivedManifest, derived_manifest_model
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.headers import NO_STORE_HEADERS
-from datasets_api.ledger import CallerClass, Charge, admitting_as
+from datasets_api.ledger import CallerClass, Charge, admitting_as, caller_class
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
@@ -523,6 +527,7 @@ def analysis_stores(current: Deps) -> AnalysisStores:
         enrichment=current.enrichment,
         site=current.settings.site,
         now=current.now,
+        ledger=current.materialise_ledger,
     )
 
 
@@ -547,6 +552,25 @@ def analysis_permit(current: Deps, deps: DefinitionDeps) -> functools.partial[An
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     )
+
+
+def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationCharge:
+    """How a verification run by the caller in context reserves (`analysis.verify_analysis`):
+    from the flat charge a run reserves (`analysis_permit`), without waiting, within the cap of
+    the caller's class, a background caller held to the outside class's cap as
+    `current.located_frame_charge` holds it. A background caller whose ask passes its own cap
+    declines at the reservation (`admission.bounded_materialise_slot`)."""
+    ledger = current.materialise_ledger
+    if ledger is None:
+        return UNPRICED
+    caller = caller_class()
+    cap = ledger.cap(CallerClass.outside if caller is CallerClass.background else caller)
+    permit = analysis_permit(current, deps)
+
+    def reserve(ask: int) -> AbstractContextManager[object]:
+        return permit(charge=ask, wait_seconds=0)
+
+    return VerificationCharge(base=ledger.flat_charge, cap=cap, reserve=reserve)
 
 
 # The `Retry-After` of a request that joins a run already computing its key.
@@ -615,7 +639,7 @@ def _verify_job(
                 ),
                 stores=analysis_stores(current),
                 bounds=bounds,
-                permit=functools.partial(analysis_permit(current, deps), wait_seconds=0),
+                charge=verification_charge(current, deps),
                 trace_id=trace_id,
             )
     except MintBackpressure:
@@ -797,14 +821,14 @@ def _analysis_job(
             on_hit=renew_on_hit(current),
         )
         if answer is None:
-            answer = run_prepared(
+            answer = answer_prepared(
                 prepared,
                 source=source,
                 stores=stores,
                 bounds=analysis_bounds(current),
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
-            ).body()
+            )
     return _ready(answer, body=body, prepared=prepared, current=current)
 
 

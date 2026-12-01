@@ -77,7 +77,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TypeGuard, cast
@@ -115,7 +115,7 @@ from datasets_api.doors.snapshot import (
     read_snapshot_manifest,
     read_stored_version,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, caller_class
+from datasets_api.ledger import ByteLedger, CallerClass, caller_class, holding
 from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
@@ -1258,7 +1258,7 @@ class UnstoredRendering:
 class UnstoredPlan:
     """What `plan_unstored` decided from records: the options with a default enrichment
     resolved, the stored frame the render reads, the render plan, and the ledger bytes the
-    render reserves (`located_frame_charge`)."""
+    render holds (`located_frame_charge`), which the verification that makes it reserves."""
 
     options: MintOptions
     location: StoredArtifactLocation
@@ -1317,23 +1317,26 @@ def render_unstored(
     manifest: Manifest,
     deps: DefinitionDeps,
     coverage_snapshot: CoverageSnapshot,
-    reserved: bool = False,
 ) -> UnstoredRendering | None:
     """The rendering `options` names of the stored version `manifest`, rendered in memory from
     its servable stored frame as `_render_stored_rendering` renders it. It stores and records
     nothing: no artifact, link or derived version. Its reads move no object between tiers
-    (`ArtifactStore.get`). `reserved` says the caller holds the ledger reservation the
-    rendering's bytes are held under until it reads them, so the render takes none.
+    (`ArtifactStore.get`). The rendering's bytes outlive this call, so it takes no reservation
+    of its own: its caller holds the one they are priced under until it has read them
+    (`analysis.verify_analysis`), and with a ledger and no reservation held in context it
+    raises `RuntimeError` before it reads anything.
 
     Returns `None` when the version has no servable stored frame, the frame's bytes are gone or
     corrupt, the version's own frame does not serve the rendering, or a derived version's own
     frame renders another version (`_render_frame` falls back to the base frame then). It
-    refuses what its records decide (`plan_unstored`) before its reservation, and takes one
-    ledger reservation for the frame read and the render unless `reserved`.
+    refuses what its records decide (`plan_unstored`).
 
     Raises:
+        RuntimeError: `deps` has a ledger and the context holds no reservation of it.
         As `_render_stored_rendering`.
     """
+    if deps.materialise_ledger is not None and not holding():
+        raise RuntimeError("an in-memory rendering was asked outside a ledger reservation")
     planned = plan_unstored(
         subject_id=subject_id,
         content_version=content_version,
@@ -1343,12 +1346,7 @@ def render_unstored(
     )
     if planned is None:
         return None
-    options, location, plan, charge = (
-        planned.options,
-        planned.location,
-        planned.plan,
-        planned.charge,
-    )
+    options, location, plan = planned.options, planned.location, planned.plan
 
     def read() -> bytes | None:
         try:
@@ -1361,49 +1359,38 @@ def render_unstored(
     held = _HeldInMemory()
     # The render writes through `open_put` alone, which `_HeldInMemory` keeps in memory.
     memory = cast("ArtifactStore", held)
-    slot = (
-        nullcontext()
-        if reserved
-        else bounded_materialise_slot(
-            deps.materialise_ledger,
-            charge=charge,
-            wait_seconds=deps.settings.materialise_wait_seconds,
-            deadline=deps.deadline,
-        )
+    stored_frame = read_located_frame(location, read=read)
+    if stored_frame is None:
+        return None
+    rendered, _ = _rendered_from_frame(
+        subject_id=subject_id,
+        content_version=content_version,
+        options=options,
+        manifest=manifest,
+        deps=deps,
+        coverage_index=coverage_snapshot.index,
+        frame=stored_frame,
+        plan=plan,
+        artifact_store=memory,
+        recorded_cut=None,
     )
-    with slot:
-        stored_frame = read_located_frame(location, read=read)
-        if stored_frame is None:
-            return None
-        rendered, _ = _rendered_from_frame(
+    derived = rendered.derived
+    if derived is None:
+        frame = None
+    elif plan.frame_mode is not FrameMode.RAW:
+        return None
+    else:
+        record = render_and_store_canonical_frame(
+            frame_chunks=derived.frame_chunks(),
             subject_id=subject_id,
-            content_version=content_version,
-            options=options,
-            manifest=manifest,
-            deps=deps,
-            coverage_index=coverage_snapshot.index,
-            frame=stored_frame,
-            plan=plan,
+            content_version=derived.content_version,
             artifact_store=memory,
-            recorded_cut=None,
         )
-        derived = rendered.derived
-        if derived is None:
-            frame = None
-        elif plan.frame_mode is not FrameMode.RAW:
-            return None
-        else:
-            record = render_and_store_canonical_frame(
-                frame_chunks=derived.frame_chunks(),
-                subject_id=subject_id,
-                content_version=derived.content_version,
-                artifact_store=memory,
-            )
-            frame = UnstoredFile(
-                media_type=record.media_type,
-                digest=record.artifact_digest,
-                data=held.objects[record.artifact_digest],
-            )
+        frame = UnstoredFile(
+            media_type=record.media_type,
+            digest=record.artifact_digest,
+            data=held.objects[record.artifact_digest],
+        )
     return UnstoredRendering(
         content_version=content_version if derived is None else derived.content_version,
         artifact=rendered.artifact,

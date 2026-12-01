@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import gc
 import hashlib
 import io
 import json
+import weakref
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -18,7 +20,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from artifact_store import Tier
-from datasets_api import analysis, recipe_replay
+from datasets_api import analysis, ledger, recipe_replay
 from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisRequest,
@@ -33,7 +35,8 @@ from datasets_api.analysis import (
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.doors.publish import publish_built_frame, write_frame_recipe
-from datasets_api.maintenance import main, run_diff_recipes
+from datasets_api.ledger import Reservation
+from datasets_api.maintenance import main, run_diff_recipes, run_record_recipe_golden
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import Recipe
 from datasets_api.recipe_golden import CASE_FILE, cases
@@ -95,6 +98,7 @@ def _store_root(stores: Stores, spec_id: str, content_version: str, frame: Frame
         file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
+        reserve_stored_read=None,
     )
 
 
@@ -249,6 +253,68 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
     assert (line["outcome"], line["computed"]) == (outcome, None)
     assert line["detail"].startswith(f"analysis_{bound}: ")
     assert _counts(capsys)[outcome] == 1
+
+
+@pytest.mark.parametrize("command", ["diff-recipes", "record-recipe-golden"])
+def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_release(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
+) -> None:
+    """Each stored frame and root a replay or a recorded case reads is read under a ledger
+    reservation, and the frames read and the frame computed are unreachable when it is given
+    back."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _store_root(stores, POPULATION, POPULATION_V1, population_frame())
+    _analysed(stores, _PER_PERSON, _COMPARED)
+    alive: list[weakref.ref[object]] = []
+    held_at_read: list[bool] = []
+    alive_at_release: list[int] = []
+
+    def watched(read: Any) -> Any:
+        def reading(*args: Any, **kwargs: Any) -> Any:
+            held_at_read.append(ledger._held.get() is not None)
+            frame = read(*args, **kwargs)
+            if frame is not None:
+                alive.append(weakref.ref(frame))
+            return frame
+
+        return reading
+
+    class Tracked(analysis.Computed):
+        def __init__(self, **fields: Any) -> None:
+            super().__init__(**fields)
+            alive.append(weakref.ref(self))
+
+    release = Reservation.release
+
+    def recorded(reservation: Reservation) -> None:
+        gc.collect()
+        alive_at_release.append(sum(ref() is not None for ref in alive))
+        release(reservation)
+
+    for name in ("read", "stored_output"):
+        monkeypatch.setattr(StoredRootSource, name, watched(getattr(StoredRootSource, name)))
+    monkeypatch.setattr(analysis, "Computed", Tracked)
+    monkeypatch.setattr(Reservation, "release", recorded)
+
+    if command == "diff-recipes":
+        assert _diff(stores)[0] == 0
+    else:
+        run_record_recipe_golden(
+            store=stores.store,
+            artifact_store=stores.artifact_store,
+            out=tmp_path,
+            limit=10,
+            max_bytes=10_000_000,
+            origin="synthetic",
+            now=lambda: stores.now,
+        )
+        assert len(list(tmp_path.glob("*/case.json"))) == 2
+
+    assert alive
+    assert held_at_read
+    assert all(held_at_read), held_at_read
+    assert alive_at_release == [0, 0]
 
 
 def _objects(stores: Stores) -> dict[str, dict[str, bytes]]:
@@ -668,6 +734,7 @@ def _publish(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> Non
         file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
+        reserve_stored_read=None,
     )
 
 

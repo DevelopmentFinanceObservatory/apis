@@ -8,8 +8,22 @@ each key), following `json.decoder.JSONObject` and `JSONArray` step for step, so
 than `rows` is decoded whole, once the walk has found that it ends within what is left of
 `MEMBERS_MAX_CHARS` (`PublishMembersTooLong` past it), a top-level array's members and a
 top-level value that is no object included. `rows` is decoded one row at a time and handed on in slices of at
-most `ROW_SLICE_CHARS` characters of JSON text or `ROW_SLICE_ROWS` rows, whichever comes first.
-The row bound keeps a slice of short rows from holding more objects than a slice of long ones.
+most `ROW_SLICE_CHARS` characters of JSON text or `ROW_SLICE_ROWS` rows, whichever comes first,
+or of one row alone when it spans more: a slice is checked before a row that would carry it past
+`ROW_SLICE_CHARS` is decoded. The row bound keeps a slice of short rows from holding more objects
+than a slice of long ones. A slice's decoded rows hold at most `SLICE_DECODED_MAX_BYTES`, and the
+members other than rows at most `MEMBERS_DECODED_MAX_BYTES`, which together fit the 128 MiB base
+of `doors.publish.publish_charge`.
+
+Each row is bounded before it is decoded (`PublishRowTooLong` past its bound). A row shaped as
+`publish_models.PublishRow` allows, an object of at most `MAX_ROW_WIDTH` members whose values
+are scalars or objects of at most `MAX_UNIT_ENTRIES` members, nested at most two levels below
+the row and holding no array (`_ROW_SHAPE`), decodes when it spans at most `ROW_MAX_CHARS`
+characters, the widest row the schema admits. Its decode holds at most four bytes for each
+of its characters, a string's widest, beside at most 111 objects and 814 strings. Any other
+row, which the model refuses, decodes only when it ends within `OFF_SHAPE_ROW_MAX_CHARS`
+characters, so its decode holds at most 32 times that (2 MiB), and its slice is checked at once,
+so no slice holds two of them.
 
 Each slice is checked as `PublishFrameRequest` checks its rows: the raw-key bounds
 (`publish_models.check_row_keys`), each row against `publish_models.PublishRow` with its
@@ -68,16 +82,20 @@ from pydantic import AfterValidator, BeforeValidator, TypeAdapter, ValidationErr
 from pydantic_core import InitErrorDetails
 
 from datasets_api.publish_models import (
+    MAX_CELL_CHARS,
     MAX_RECIPE_BYTES,
+    MAX_ROW_WIDTH,
     MAX_ROWS,
+    MAX_UNIT_ENTRIES,
     PublishFrameRequest,
     PublishRow,
     check_row_keys,
     check_row_units,
 )
 
-ROW_SLICE_CHARS = 4 << 20
-"""The most characters of JSON text one slice of rows spans, the rows' separators included."""
+ROW_SLICE_CHARS = 1 << 20
+"""The most characters of JSON text one slice of two or more rows spans, the rows' separators
+included."""
 
 ROW_SLICE_ROWS = 8_192
 """The most rows one slice holds."""
@@ -94,9 +112,92 @@ content versions of up to 68. A member decodes to up to 32 times its text, as `[
 at most 34.5 MiB, within the 37.4 MiB that `doors.publish.publish_charge`'s 128 MiB base leaves
 above the largest measured publish overshoot of six times its body (90.6 MiB)."""
 
+MEMBERS_DECODED_MAX_BYTES = 32 * MEMBERS_MAX_CHARS
+"""The most bytes the members other than `rows` decode to, 32 bytes a character of
+`MEMBERS_MAX_CHARS`: 34.5 MiB."""
+
 # A JSON string, or a lone quote where a string does not close within the scanned span, or a
 # bracket: the tokens that decide where a container ends.
 _SPAN_TOKEN = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|["\[\]{}]', re.DOTALL)
+
+# Every number the scanner reads and more: the characters it reads one from.
+_NUMBER_SPAN = re.compile(r"-?[0-9]*+(?:\.[0-9]*+)?+(?:[eE][-+]?[0-9]*+)?+")
+
+_JSON_CHARS_PER_CHAR = 12
+"""The most characters of JSON text one character of a string takes: a character past the
+Basic Multilingual Plane escaped as a surrogate pair, `\\ud83d\\ude00`."""
+
+_STRING_MAX_CHARS = 2 + _JSON_CHARS_PER_CHAR * MAX_CELL_CHARS
+"""The widest string a row holds, 12,290 characters: `MAX_CELL_CHARS` characters, each escaped
+at its widest, and its quotes. It is a row's widest scalar too: Python writes no wider number,
+since an integer past 4,300 digits does not read and a float's shortest form is at most 24
+characters."""
+
+
+def _object_chars(members: int, value_chars: int) -> int:
+    """The widest object of `members` members, each a key at `_STRING_MAX_CHARS` and a value at
+    `value_chars`, with its colons, commas and braces."""
+    return 2 + members * (_STRING_MAX_CHARS + value_chars + 2)
+
+
+ROW_MAX_CHARS = _object_chars(
+    MAX_ROW_WIDTH,
+    _object_chars(2, _object_chars(MAX_UNIT_ENTRIES, _STRING_MAX_CHARS)),
+)
+"""The most characters of JSON text a row shaped as `PublishRow` allows decodes within,
+5,137,838: `MAX_ROW_WIDTH` (22) members, each as wide as the widest cell the schema admits, a
+composed unit of two sides, each a mapping of `MAX_UNIT_ENTRIES` (4) members, with every key and
+string at `_STRING_MAX_CHARS`. Every row the model accepts fits, whitespace between tokens
+aside, which compact JSON leaves out."""
+
+OFF_SHAPE_ROW_MAX_CHARS = 65_536
+"""The most characters of JSON text a row not shaped as `PublishRow` allows decodes within. The
+model refuses such a row, and decoding it gives the refusal the whole-body path gives."""
+
+_WS = r"[ \t\n\r]*+"
+_STRING = r'"[^"\\]*+(?:\\.[^"\\]*+)*+"'
+_SCALAR = (
+    r"(?>" + _STRING + r"|-?(?:0|[1-9][0-9]*+)(?:\.[0-9]++)?+(?:[eE][-+]?[0-9]++)?+"
+    r"|true|false|null|NaN|-?Infinity)"
+)
+
+
+def _object_pattern(value: str, most: int) -> str:
+    """An object of at most `most` members whose values match `value`, matched without
+    backtracking."""
+    member = _STRING + _WS + ":" + _WS + value + _WS
+    return r"\{" + _WS + "(?:" + member + "(?:," + _WS + member + "){0," + str(most - 1) + "}+)?+}"
+
+
+_UNIT_SIDE = _object_pattern(_SCALAR, MAX_UNIT_ENTRIES)
+_CELL_MAPPING = _object_pattern("(?>" + _SCALAR + "|" + _UNIT_SIDE + ")", MAX_UNIT_ENTRIES)
+_ROW_SHAPE = re.compile(_object_pattern("(?>" + _SCALAR + "|" + _CELL_MAPPING + ")", MAX_ROW_WIDTH))
+"""A row shaped as `PublishRow` allows (module docstring). It matches every row the model
+accepts, and a row it matches holds no array, at most 111 objects and at most 814 strings: 22
+members, each value a mapping of four members whose values are mappings of four."""
+
+SHAPED_ROW_BYTES = 1_024
+SHAPED_ROW_BYTES_PER_CHAR = 24
+"""A row `_ROW_SHAPE` matches decodes to at most `SHAPED_ROW_BYTES` and
+`SHAPED_ROW_BYTES_PER_CHAR` a character of its text, its separator included. Each object or
+string it decodes to takes at least two characters, and a member at least six. The widest
+measured were members of one-character strings past Latin-1, 20.5 bytes a character, which
+`tests/datasets_api/test_publish_body.py` pins with the other worst shapes."""
+
+SHAPED_ROW_OBJECT_BYTES = 128 * 1_024
+"""A row `_ROW_SHAPE` matches decodes to at most `SHAPED_ROW_OBJECT_BYTES` beside four bytes a
+character of its text, a string's widest: its 111 objects and the headers of its 814 strings,
+measured at 37,524 bytes at their widest."""
+
+SLICE_DECODED_MAX_BYTES = max(
+    ROW_SLICE_ROWS * SHAPED_ROW_BYTES
+    + SHAPED_ROW_BYTES_PER_CHAR * ROW_SLICE_CHARS
+    + 32 * OFF_SHAPE_ROW_MAX_CHARS,
+    SHAPED_ROW_OBJECT_BYTES + 4 * ROW_MAX_CHARS,
+)
+"""The most bytes one slice's decoded rows hold, 34 MiB: up to `ROW_SLICE_ROWS` rows spanning
+up to `ROW_SLICE_CHARS` characters and one row off the shape closing it, at 32 bytes a
+character, or one row alone, up to `ROW_MAX_CHARS` characters."""
 
 # The standard library's own scanner, string reader and whitespace rule, which `json.loads`
 # uses and the type stubs leave out, so they are read from the module and decoder by name.
@@ -130,6 +231,19 @@ class PublishMembersTooLong(Exception):
             f"the members other than rows span more than {MEMBERS_MAX_CHARS} characters"
         )
         self.chars = chars
+
+
+class PublishRowTooLong(Exception):
+    """Row `row` of the body spans more characters of JSON than it may decode within, `cap`:
+    `ROW_MAX_CHARS` for a row shaped as `PublishRow` allows, `OFF_SHAPE_ROW_MAX_CHARS` for any
+    other. `chars` is how many it spans, or `cap` + 1 when the bound was found before its end.
+    Found before any of the row is decoded. Holds no part of the body."""
+
+    def __init__(self, *, row: int, chars: int, cap: int) -> None:
+        super().__init__(f"row {row} spans more than {cap} characters")
+        self.row = row
+        self.chars = chars
+        self.cap = cap
 
 
 class PublishBodyUndecodable(Exception):
@@ -166,6 +280,8 @@ def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -
         json.JSONDecodeError: What `json.loads` raises for the text.
         PublishMembersTooLong: The members other than `rows` span more than
             `MEMBERS_MAX_CHARS` characters, found before the member that passes it is decoded.
+        PublishRowTooLong: A row passes its bound (module docstring), found before it is
+            decoded.
         PublishBodyUndecodable: Scanning the text raised another error, a `MemoryError` aside.
         RequestValidationError: The errors the route's body field gives for the body, located
             from a stand-in body that holds every member but `rows` and, under `rows`, the row
@@ -201,7 +317,7 @@ def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -
     role_keys = list(request.role_keys)
     if rows.count <= ceiling and rows.role_keys != role_keys:
         rows = _Rows(role_keys=role_keys, ceiling=ceiling, validated=True)
-        _walk_array(text, rows_start + 1, rows.take)
+        _walk_array(text, rows_start + 1, rows.take, value=rows.value)
         rows.end()
     del text
     frame, frame_error = rows.frame()
@@ -257,16 +373,14 @@ class _Members:
         self.left = MEMBERS_MAX_CHARS
 
     def value(self, text: str, at: int) -> tuple[object, int]:
-        """The value at `at` and where it ends, as `_value` reads it. A container or string is
-        decoded only once it ends within what is left, and every value's span is taken from
-        it.
+        """The value at `at` and where it ends, as `_value` reads it. A value is decoded only
+        once it ends within what is left, and every value's span is taken from it.
 
         Raises:
             PublishMembersTooLong: The value passes what is left.
         """
-        head = text[at : at + 1]
-        if head and head in '[{"':
-            _refuse_past_span(text, at, left=self.left)
+        if not _ends_within(text, at, left=self.left):
+            raise PublishMembersTooLong(MEMBERS_MAX_CHARS + 1)
         value, end = _value(text, at)
         self.left -= end - at
         if self.left < 0:
@@ -274,13 +388,17 @@ class _Members:
         return value, end
 
 
-def _refuse_past_span(text: str, at: int, *, left: int) -> None:
-    """Raise `PublishMembersTooLong` when the container or string starting at `at` does not
-    end within `left` characters, reading only its strings and brackets. A value the text ends
-    inside is left to the scanner, which refuses it as `json.loads` does. The scanner tracks
-    strings and brackets as this does, so it never reads a value past where this finds it
+def _ends_within(text: str, at: int, *, left: int) -> bool:
+    """Whether the value starting at `at` ends within `left` characters, reading only a
+    container's or string's strings and brackets, or a number's characters. A value the text
+    ends inside counts as ending, and is left to the scanner, which refuses it as `json.loads`
+    does. The scanner tracks strings and brackets as this does and reads a number from no more
+    characters than `_NUMBER_SPAN` takes, so it never reads a value past where this finds it
     ends."""
     stop = min(len(text), at + left)
+    if text[at : at + 1] not in ("[", "{", '"'):
+        number = _NUMBER_SPAN.match(text, at, min(len(text), at + left + 1))
+        return number is None or number.end() - at <= left
     depth = 0
     for match in _SPAN_TOKEN.finditer(text, at, stop):
         start = match.start()
@@ -288,13 +406,12 @@ def _refuse_past_span(text: str, at: int, *, left: int) -> None:
             if match.end() - start == 1:
                 break
             if depth == 0:
-                return
+                return True
             continue
         depth += 1 if text[start] in "[{" else -1
         if depth == 0:
-            return
-    if stop < len(text):
-        raise PublishMembersTooLong(MEMBERS_MAX_CHARS + 1)
+            return True
+    return stop == len(text)
 
 
 def _walk_object(
@@ -342,7 +459,7 @@ def _walk_object(
                 validated=False,
             )
             rows_start = end
-            end = _walk_array(text, end + 1, rows.take)
+            end = _walk_array(text, end + 1, rows.take, value=rows.value)
             rows.end()
             found[key] = []
         else:
@@ -427,6 +544,7 @@ class _Rows:
         self._validated = validated
         self._pending: list[object] = []
         self._pending_from: int | None = None
+        self._off_shape = False
         self._key_error: dict[str, Any] | None = None
         self._item_error: dict[str, Any] | None = None
         self._item_error_row: object = None
@@ -436,12 +554,46 @@ class _Rows:
         self._frame_error: FrameError | None = None
         self._duplicate: FrameError | None = None
 
-    def take(self, row: object, end: int) -> None:
-        """Add `row`, which ends at `end` in the text, and check the slice it fills."""
-        self._pending.append(row)
+    def value(self, text: str, at: int) -> tuple[object, int]:
+        """The row starting at `at` and where it ends, as `_value` reads it, once it is found
+        within its bound (module docstring): `ROW_MAX_CHARS` for a row `_ROW_SHAPE` matches,
+        `OFF_SHAPE_ROW_MAX_CHARS` for any other. A row it does not match is marked for `take`
+        to check at once.
+
+        Raises:
+            PublishRowTooLong: The row passes its bound.
+        """
+        row = self.count + len(self._pending)
+        shaped = _ROW_SHAPE.match(text, at)
+        if shaped is not None:
+            if shaped.end() - at > ROW_MAX_CHARS:
+                raise PublishRowTooLong(row=row, chars=shaped.end() - at, cap=ROW_MAX_CHARS)
+            if self._pending_from is not None and shaped.end() - self._pending_from > (
+                ROW_SLICE_CHARS
+            ):
+                self._slice()
+        else:
+            if not _ends_within(text, at, left=OFF_SHAPE_ROW_MAX_CHARS):
+                raise PublishRowTooLong(
+                    row=row, chars=OFF_SHAPE_ROW_MAX_CHARS + 1, cap=OFF_SHAPE_ROW_MAX_CHARS
+                )
+            self._off_shape = True
         if self._pending_from is None:
-            self._pending_from = end
-        if len(self._pending) >= ROW_SLICE_ROWS or end - self._pending_from >= ROW_SLICE_CHARS:
+            self._pending_from = at
+        return _value(text, at)
+
+    def take(self, row: object, end: int) -> None:
+        """Add `row`, which `value` read and which ends at `end` in the text, and check the
+        slice it fills. A slice holding a row `value` found off the row shape is checked at
+        once, so it holds no other such row."""
+        self._pending.append(row)
+        assert self._pending_from is not None, "`value` reads every row `take` adds"
+        if (
+            self._off_shape
+            or len(self._pending) >= ROW_SLICE_ROWS
+            or end - self._pending_from >= ROW_SLICE_CHARS
+        ):
+            self._off_shape = False
             self._slice()
 
     def end(self) -> None:
@@ -591,11 +743,19 @@ def _joined(tables: list[pa.Table], *, role_keys: list[str]) -> Frame:
 
 
 __all__ = [
+    "MEMBERS_DECODED_MAX_BYTES",
     "MEMBERS_MAX_CHARS",
+    "OFF_SHAPE_ROW_MAX_CHARS",
+    "ROW_MAX_CHARS",
     "ROW_SLICE_CHARS",
     "ROW_SLICE_ROWS",
+    "SHAPED_ROW_BYTES",
+    "SHAPED_ROW_BYTES_PER_CHAR",
+    "SHAPED_ROW_OBJECT_BYTES",
+    "SLICE_DECODED_MAX_BYTES",
     "DecodedPublish",
     "PublishBodyUndecodable",
     "PublishMembersTooLong",
+    "PublishRowTooLong",
     "decode_publish_body",
 ]

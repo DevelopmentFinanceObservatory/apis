@@ -23,7 +23,8 @@ from __future__ import annotations
 
 import io
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -85,16 +86,40 @@ def record_case(
     out: Path,
     origin: str,
     max_bytes: int = DEFAULT_MAX_BYTES,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> CaseOutcome:
     """Write the case of the stored recipe of `{spec_id, content_version}` under `out`, and
     return what it did (`CaseOutcome`). The roots are located (`analysis.locate_roots`) before
-    any is read, so roots past a bound are refused unread.
+    any is read, so roots past a bound are refused unread. The stored output and the roots are
+    read and written inside one `permit`, and live only in `_recorded`, so they are freed
+    before it is given back.
 
     Raises:
         FrameUnavailable: A root cannot be read.
         AnalysisTooLarge: `analysis_root_rows`, for roots past the root-row cap.
         OverCeilingError: `bytes`, for a root stored as a frame1 document past the decode bound.
     """
+    with permit():
+        return _recorded(
+            spec_id=spec_id,
+            content_version=content_version,
+            source=source,
+            out=out,
+            origin=origin,
+            max_bytes=max_bytes,
+        )
+
+
+def _recorded(
+    *,
+    spec_id: str,
+    content_version: str,
+    source: StoredRootSource,
+    out: Path,
+    origin: str,
+    max_bytes: int,
+) -> CaseOutcome:
+    """`record_case` under its caller's reservation."""
     recipe = source.recipe(spec_id=spec_id, content_version=content_version)
     output = source.stored_output(spec_id=spec_id, content_version=content_version)
     if recipe is None or output is None:

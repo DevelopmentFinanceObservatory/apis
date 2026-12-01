@@ -187,6 +187,7 @@ from datasets_api.render import (
     refuse_past_fold_ceiling,
     resolved_rendering_keys,
     servable_frame_location,
+    stored_render_charge,
 )
 from datasets_api.render_ahead import mark_recorded_read, mark_root_read, read_recently
 from datasets_api.root_options import BASE_OPTIONS, mint_options
@@ -791,8 +792,9 @@ class LiveRootSource:
     `versions`.
 
     `reserved` says the caller holds the ledger reservation every frame this source reads is
-    charged to (`analysis.verify_analysis`): an in-memory rendering (`current.render_unstored`)
-    and the read of a stored frame for its StatVars then take none of their own."""
+    charged to (`analysis.verify_analysis`): the read of a stored frame for its StatVars then
+    takes none of its own. An in-memory rendering (`current.render_unstored`) takes none in
+    any case, so a source that is not `reserved` refuses to make one."""
 
     def __init__(
         self,
@@ -1175,6 +1177,7 @@ class LiveRootSource:
                     # Only a verification bounds by the rows (`analysis._bounded`).
                     rows=stored.coverage.rows if self._render else self._fewest_rows(resolution),
                     options=resolution.options,
+                    charge=0 if self._render else self._most_render_charge(spec_id, stored),
                 )
             self._stat_vars[(spec_id, content_version)] = self._stored_stat_vars(
                 spec_id, content_version, stored.trace
@@ -1196,7 +1199,7 @@ class LiveRootSource:
             )
         if not self._render:
             if defer:
-                self._refuse_unstored(
+                charge = self._refuse_unstored(
                     spec_id, content_version, MintOptions.model_validate(resolution.options), stored
                 )
                 raise RenderNeeded(
@@ -1204,6 +1207,7 @@ class LiveRootSource:
                     content_version=content_version,
                     rows=stored.coverage.rows,
                     options=resolution.options,
+                    charge=charge,
                 )
             return self._in_memory(resolution)
         if resolution.render == "same_version":
@@ -1262,9 +1266,15 @@ class LiveRootSource:
         stored frame (`current.render_unstored`), storing nothing, for a verification. A fold
         refusing the implied sum is kept on the source, so the next pass reads it unsummed.
 
+        The source must be `reserved`: the rendering's bytes outlive `render_unstored`, so
+        they are priced by the verification's reservation, which its caller holds.
+
         Raises:
             RootExpired: The version's stored frame cannot make the rendering.
+            RuntimeError: The source is not `reserved`.
         """
+        if not self._reserved:
+            raise RuntimeError("a root source rendered in memory outside a verification")
         named, stored = resolution.named, resolution.stored
         spec_id, content_version = named.spec_id, named.content_version
         try:
@@ -1275,7 +1285,6 @@ class LiveRootSource:
                 manifest=stored,
                 deps=self._deps,
                 coverage_snapshot=self._deps.coverage.snapshot(),
-                reserved=self._reserved,
             )
         except RollupNotSummableError as refused:
             if not self._folds_implied(resolution):
@@ -1544,8 +1553,8 @@ class LiveRootSource:
         refuses on its recorded size (`_stat_vars_frame`), and a canonical frame of more rows
         than `groupby_fold_max_rows` refuses on its Parquet row count
         (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
-        frame is fetched and read inside a ledger reservation of the flat charge, the caller's
-        when `reserved` (`_distinct_stat_vars`), and a canonical frame is read for its
+        frame is fetched and read inside a ledger reservation, the caller's when `reserved`,
+        else one of the flat charge (`_distinct_stat_vars`), and a canonical frame is read for its
         `stat_var` column alone. The cells read are recorded on the version's records
         (`VersionLister.record_frame_stat_vars`), except by a verification (`render` false).
         A version with no servable stored frame, or whose file is gone, names every StatVar its
@@ -1618,13 +1627,35 @@ class LiveRootSource:
         self._versions[served.spec_id] = version
         return version
 
+    def _most_render_charge(self, spec_id: str, stored: Manifest) -> int:
+        """The most ledger bytes an in-memory rendering of the version `stored` can hold,
+        priced from records before its StatVars are read (`analysis.StatVarsNeeded`): a render
+        from its servable stored frame that folds the rows it records
+        (`render.stored_render_charge`), 0 when it has no servable stored frame.
+
+        Raises:
+            OverCeilingError: `bytes`, for a frame1 document past its decode bound.
+        """
+        location = self._stat_vars_frame(spec_id, stored.content_version)
+        if location is None:
+            return 0
+        settings = self._deps.settings
+        return stored_render_charge(
+            location,
+            rows=stored.coverage.rows,
+            folds=True,
+            fold_max_rows=settings.groupby_fold_max_rows,
+            flat_charge=settings.materialise_flat_charge_bytes,
+        )
+
     def _refuse_unstored(
         self, spec_id: str, content_version: str, options: MintOptions, stored: Manifest
-    ) -> None:
+    ) -> int:
         """Make the refusals the records decide for an in-memory rendering of `options` from
         the version `content_version`, whose manifest is `stored`, before it is deferred: the
-        render plan's and the decode bound (`current.plan_unstored`), and an expired stored
-        frame. The root-row bound is the caller's (`analysis._bounded`).
+        render plan's, the decode bound and a charge past the caller's class cap
+        (`current.plan_unstored`), and an expired stored frame, and return the ledger bytes the
+        rendering holds. The root-row bound is the caller's (`analysis._bounded`).
 
         Raises:
             RootExpired: The version's stored frame cannot make the rendering.
@@ -1643,6 +1674,7 @@ class LiveRootSource:
                 content_version=content_version,
                 reason="its stored frame has expired, so its rendering cannot be made",
             )
+        return planned.charge
 
     def _deferred(
         self,
