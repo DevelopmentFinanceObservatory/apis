@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import threading
 import zipfile
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -19,7 +20,7 @@ from artifact_store import ArtifactWriteError, LiveArtifactInventory, Tier
 from dataset_store.snapshot import WORKING_TIER_RETENTION, LiveSnapshotReader
 from datasets_api import current, serve
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.ledger import held_reservation
+from datasets_api.ledger import ByteLedger, CallerClass, Reservation, held_reservation
 from datasets_api.manifest_models import WarningModel
 from datasets_api.render import RENDITION_KEY
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
@@ -564,8 +565,10 @@ def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
     version_store, monkeypatch: pytest.MonkeyPatch
 ):
     """A concurrent first mint recorded the version before this call's write; the response
-    uses its stored record. The second render runs after the label read shrank the
-    reservation, beside it, holding the bytes the shrink gave back.
+    uses its stored record. Each render pass reads its citations on a reservation shrunk below
+    the build charge to the frame, its statistics file and the render's price, and renders
+    within it. The second pass, after the label read, opens no scope beside the reservation,
+    so it answers while another ask waits on the ledger.
     """
     stat_vars = ["dcid:RemintRace"]
     arcs = _arcs(stat_vars)
@@ -583,8 +586,49 @@ def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
         version_writer=writer,
     )
 
+    granted: list[int] = []
+    held_at_citations: list[tuple[int, int]] = []
     held_at_render: list[tuple[int, int]] = []
-    render_and_store = serve.render_and_store
+    reservation, bundle_citations, render_and_store = (
+        ByteLedger._reservation,
+        serve.bundle_citations,
+        serve.render_and_store,
+    )
+    stop = threading.Event()
+    queued: list[threading.Thread] = []
+
+    def granting(self: ByteLedger, waiter) -> Reservation:
+        held = reservation(self, waiter)
+        granted.append(held.ask)
+        return held
+
+    def queue_an_ask(ledger: ByteLedger) -> None:
+        """Queue an outside ask of the whole cap, which waits until the mint ends."""
+
+        def wait() -> None:
+            got = ledger.reserve(
+                ledger.cap(CallerClass.outside),
+                caller=CallerClass.outside,
+                timeout=None,
+                keep_waiting=lambda: not stop.is_set(),
+                poll_seconds=0.01,
+            )
+            if got is not None:
+                got.release()
+
+        thread = threading.Thread(target=wait)
+        thread.start()
+        queued.append(thread)
+        while not ledger.queued():
+            stop.wait(0.001)
+
+    def citing(*args, **kwargs):
+        held = held_reservation()
+        assert held is not None
+        held_at_citations.append((held.ask, held.beside_bytes))
+        if len(held_at_citations) == 2:
+            queue_an_ask(held.ledger)
+        return bundle_citations(*args, **kwargs)
 
     def rendering(**kwargs):
         held = held_reservation()
@@ -592,16 +636,26 @@ def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
         held_at_render.append((held.ask, held.beside_bytes))
         return render_and_store(**kwargs)
 
+    monkeypatch.setattr(ByteLedger, "_reservation", granting)
+    monkeypatch.setattr(serve, "bundle_citations", citing)
     monkeypatch.setattr(serve, "render_and_store", rendering)
 
-    lost = loser.post("/api/datasets", json=_bundled(stat_vars))
+    try:
+        lost = loser.post("/api/datasets", json=_bundled(stat_vars))
+    finally:
+        stop.set()
+        for thread in queued:
+            thread.join()
 
     assert lost.status_code == 200, lost.text
+    assert len(queued) == 1
     assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
-    (granted, none_beside), (kept, beside) = held_at_render
-    assert none_beside == 0
-    assert 0 < kept < granted
-    assert kept + beside == granted
+    # The mint's grant, then the queued ask's once the mint gave its bytes back.
+    build_charge = granted[0]
+    assert held_at_render == held_at_citations
+    (first, first_beside), (second, second_beside) = held_at_citations
+    assert first_beside == second_beside == 0
+    assert 0 < second <= first < build_charge
     assert lost.json()["content_version"] == won.json()["content_version"]
     assert [source["label"] for source in lost.json()["citation"]["sources"]] == [_FIRST_NAME]
     assert _stored_fields(lost.json()) == _stored_fields(won.json())

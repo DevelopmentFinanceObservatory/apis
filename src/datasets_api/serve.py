@@ -40,11 +40,15 @@ materialising and passes its `content_version`, or `None`, for compare-and-set, 
 `serve_definition` holds one ledger reservation of the build charge (`ServeDeps.materialise_ledger`,
 `pricing.build`) from before its first SDMX request to its last artifact write, since the
 frame stays alive through citation, canonical frame, statistics and rendering. The ledger bounds
-the bytes those frames hold at once, and so peak memory. Once every file is stored, the
-reservation shrinks to the frame and its statistics file before the description labels' graph
-read (`ledger.shrink_held`), and a rendering made again after a concurrent first mint recorded
-the version holds the bytes given back beside it (`ledger.Reservation.beside`), which answers
-retryable `MintBackpressure` when they are no longer free.
+the bytes those frames hold at once, and so peak memory. Before each graph read of the write
+half the reservation shrinks to the bytes that outlive it (`ledger.shrink_held`). Before the
+requested rendering's citation read it keeps the frame, its statistics file and the render's
+price from the frame's recorded rows (`_render_bytes`), and the render runs within them. Once
+every file is stored it keeps the frame and its statistics file before the description labels'
+read, with the render's price too when a rendering was requested, so a rendering made again
+after a concurrent first mint recorded the version runs within the bytes still held and never
+asks the ledger again. When the requested rendering raises, the reservation shrinks to the frame
+and its statistics file before the version is recorded.
 
 `ServeDeps.deadline` bounds every SDMX, graph and metadata read of a serve; a bundle whose
 metadata reads run out of time is linked as incomplete (`incomplete_artifact`). `ServeDeps.work_deadline` bounds a whole
@@ -58,6 +62,7 @@ import contextvars
 import logging
 import math
 import time
+import traceback
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
@@ -96,7 +101,7 @@ from datasets_api.adapter import (
     pinned_provenance_scope,
 )
 from datasets_api.admission import bounded_materialise_slot
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import DatasetsBuildSettings, stored_render_bytes
 from datasets_api.default_enrichment import resolve_enrichment
 from datasets_api.ledger import ByteLedger, shrink_held
 from datasets_api.manifest import (
@@ -1274,6 +1279,14 @@ def _write_definition_artifacts(
                 artifact_store=artifact_store,
             )
             if options is not None:
+                # The build's peak is freed, and the citation read waits on the graph, so the
+                # reservation keeps the frame, priced from its rows while the frame worker
+                # still passes over it, its statistics file and the render that follows.
+                shrink_held(
+                    _frame_read_bytes(prewrite)
+                    + len(result.series_statistics.data)
+                    + _render_bytes(prewrite, options=options, deps=deps)
+                )
                 rendered = _render_pass(
                     prewrite,
                     options=options,
@@ -1285,11 +1298,17 @@ def _write_definition_artifacts(
                         prewrite, options=options, deps=deps, persisted=prewrite.persisted
                     ),
                 )
-        except BaseException:
+        except BaseException as exc:
             frame_record = _failed_frame_result(
                 cast("Future[ArtifactRecord]", frame_future), prewrite
             )
             if statistics_artifact is not None and frame_record is not None:
+                # The finished frames on the traceback hold the failed render's locals until
+                # the exception is raised again. Clearing them frees those bytes and keeps the
+                # traceback's lines for the log, so the reservation shrinks to the bytes still
+                # live, the frame and its statistics file, before the label read.
+                traceback.clear_frames(exc.__traceback__)
+                shrink_held(frame_bytes.bytes + len(result.series_statistics.data))
                 try:
                     _check_work_deadline(deps, "recording the version")
                     describers = _describers(prewrite, deps=deps, rendered=None)
@@ -1321,8 +1340,13 @@ def _write_definition_artifacts(
     option_free = _option_free(statistics_artifact, frame_record)
     _check_work_deadline(deps, "recording the version")
     # Every file is stored, and the label read waits on the graph, so the reservation keeps
-    # only the frame and its statistics file, which outlive it.
-    given_back = shrink_held(frame_bytes.bytes + len(result.series_statistics.data))
+    # the frame and its statistics file, which outlive it, and the requested rendering's price,
+    # which a rendering made again after a lost write renders within.
+    shrink_held(
+        frame_bytes.bytes
+        + len(result.series_statistics.data)
+        + (0 if options is None else _render_bytes(prewrite, options=options, deps=deps))
+    )
     describers = _describers(prewrite, deps=deps, rendered=rendered)
     if rendered is None:
         with phase("record"):
@@ -1350,29 +1374,20 @@ def _write_definition_artifacts(
         )
     if not written.rendered:
         # A concurrent first mint recorded the version first. Render again from its record,
-        # its citations read on the shrunk reservation and the render beside it, holding the
-        # bytes the shrink gave back.
+        # its citations read and the render run within the frame, its statistics file and the
+        # render's price, which the reservation still holds.
         rebatch = InventoryBatch()
-        citations = _pass_citations(prewrite, options=options, deps=deps, persisted=written.state)
-        with (
-            bounded_materialise_slot(
-                deps.materialise_ledger,
-                charge=pricing.build(given_back),
-                wait_seconds=deps.settings.materialise_wait_seconds,
-                deadline=deps.deadline,
-            )
-            if given_back
-            else nullcontext()
-        ):
-            rendered = _render_pass(
-                prewrite,
-                options=options,
-                deps=deps,
-                artifact_store=deps.artifact_store.deferred(rebatch),
-                persisted=written.state,
-                statistics_artifact=statistics_artifact,
-                citations=citations,
-            )
+        rendered = _render_pass(
+            prewrite,
+            options=options,
+            deps=deps,
+            artifact_store=deps.artifact_store.deferred(rebatch),
+            persisted=written.state,
+            statistics_artifact=statistics_artifact,
+            citations=_pass_citations(
+                prewrite, options=options, deps=deps, persisted=written.state
+            ),
+        )
         _check_work_deadline(deps, "recording the rendering")
         with phase("record"):
             written = deps.version_writer.write_version(
@@ -1380,6 +1395,25 @@ def _write_definition_artifacts(
                 trace_id=trace_id,
             )
     return rendered.response(written, now=utc_now())
+
+
+def _frame_read_bytes(prewrite: DefinitionPrewrite) -> int:
+    """The bytes the frame of `prewrite` holds, priced from its recorded rows
+    (`OutputProfile.rows`) as a read of a stored canonical frame of that many rows is priced
+    (`pricing.stored_frame_read_bytes`), so the figure is known before any pass over the frame
+    ends."""
+    return stored_render_bytes(prewrite.result.output_profile.rows, folds=False, fold_max_rows=0)
+
+
+def _render_bytes(prewrite: DefinitionPrewrite, *, options: MintOptions, deps: ServeDeps) -> int:
+    """The bytes a render pass of `options` (`_render_pass`) holds beside the frame it renders,
+    priced from the frame's recorded rows as a render from a stored frame of that many rows is
+    priced (`pricing.render`): a groupby may fold up to `groupby_fold_max_rows` of them."""
+    return stored_render_bytes(
+        prewrite.result.output_profile.rows,
+        folds=options.groupby is not None,
+        fold_max_rows=deps.settings.groupby_fold_max_rows,
+    )
 
 
 def _option_free(
