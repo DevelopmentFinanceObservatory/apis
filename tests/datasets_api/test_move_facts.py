@@ -219,6 +219,7 @@ def _render(
     deadline: float | None = None,
     resolved_without_rows: tuple[str, ...] = (),
     sum_priced: bool = True,
+    groupby_fold_max_rows: int = 2_000_000,
 ) -> RenderedDefinition:
     rows = _rows(stat_vars) if rows is None else rows
     return render_and_store(
@@ -238,7 +239,7 @@ def _render(
             f"dcid:{stat_var}" for stat_var in (*stat_vars, *resolved_without_rows)
         ),
         pivot_max_output_cells=5_000_000,
-        groupby_fold_max_rows=2_000_000,
+        groupby_fold_max_rows=groupby_fold_max_rows,
         prepared_at=PREPARED_AT,
         site=SITE,
         partial_years=partial_years,
@@ -609,6 +610,18 @@ def test_a_file_whose_render_price_holds_no_summed_read_defers_its_facts(
             None,
         )
     ]
+
+
+def test_a_render_whose_summed_read_passes_the_fold_ceiling_defers_its_facts() -> None:
+    """A render priced for the summed read whose fold then passes the fold ceiling it runs
+    under states no facts and a deferred read, which the worker's refill reads under its own
+    larger ceiling, and no settled none."""
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+
+    past = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE, groupby_fold_max_rows=2)
+
+    assert past.artifact.move_facts is None
+    assert past.artifact.move_facts_deferred
 
 
 @pytest.mark.parametrize(
@@ -1455,6 +1468,40 @@ def test_a_read_finding_no_facts_replaces_stored_facts_only_under_a_new_index(
         if kept
         else _facts_envelope("sha256:aaa", stamp, stated=False)
     )
+
+
+def _link_envelope(store: FakeVersionRecordDatasetStore, move_facts: dict[str, object]) -> None:
+    """Link `sha256:aaa` storing `move_facts`."""
+    with store.transaction() as tx:
+        version_store._insert_artifact(
+            tx,
+            subject_id="spec_move_facts",
+            content_version="cv_aaaaaaaaaaaaaaaa",
+            artifact=ArtifactRecord(
+                artifact_digest="sha256:aaa",
+                rendering=dict(_FRAME),
+                media_type="application/vnd.apache.parquet",
+                move_facts=move_facts,
+            ),
+            now=datetime.now(UTC),
+        )
+
+
+def test_a_render_stating_no_facts_keeps_a_deferred_read_of_its_bytes() -> None:
+    """A link stores a deferred read of its bytes, which the worker's refill reads. A render
+    of the same bytes under the same index that states none keeps the deferral, so the refill
+    still runs; a render that reads the facts stores them."""
+    store = FakeVersionRecordDatasetStore()
+    deferred = manifest_models.deferred_move_facts(
+        artifact_digest="sha256:aaa", stamp="index+1", attempts=1, graph=True
+    )
+    _link_envelope(store, deferred)
+    _link(store, "sha256:aaa", "index+1", stated=False)
+    kept = _stored_facts(store)
+    _link(store, "sha256:aaa", "index+1")
+
+    assert kept == deferred
+    assert _stored_facts(store) == _facts_envelope("sha256:aaa", "index+1")
 
 
 def test_a_replacing_link_of_the_same_bytes_that_read_no_facts_keeps_the_stored_ones() -> None:

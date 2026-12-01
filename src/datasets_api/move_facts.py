@@ -552,7 +552,9 @@ class MoveFactsTap:
                     refusal=refused.precondition, stat_vars=len(self._stat_vars)
                 )
             except OverCeilingError:
-                return self._skipped()
+                # Past the fold ceiling the process runs under, which the worker's refill
+                # reads under its own larger one (`worker_groupby_fold_max_rows`).
+                return self._deferred()
             except TimeoutError:
                 # Past the facts' deadline during the fold (`FoldDeadlinePassed`).
                 return self._deferred()

@@ -465,22 +465,24 @@ def test_a_fold_of_2_000_000_rows_to_100_groups_is_admitted_where_one_a_row_refu
 
 
 @pytest.mark.parametrize(
-    ("cap_past_render", "facts_fold", "sums"),
+    ("rows", "cap_past_render", "facts_fold", "sums"),
     [
-        pytest.param(0, True, False, id="fold-past-the-cap-prices-the-render-alone"),
-        pytest.param(None, True, True, id="fold-within-the-cap-adds-it"),
-        pytest.param(None, False, False, id="no-summed-read-prices-the-render-alone"),
+        pytest.param(500, 0, True, False, id="fold-past-the-cap-prices-the-render-alone"),
+        pytest.param(500, None, True, True, id="fold-within-the-cap-adds-it"),
+        pytest.param(500, None, False, False, id="no-summed-read-prices-the-render-alone"),
+        pytest.param(601, None, True, False, id="rows-past-the-fold-ceiling-price-it-alone"),
     ],
 )
 def test_a_render_takes_its_facts_fold_only_where_the_sum_fits_its_class_cap(
-    cap_past_render: int | None, facts_fold: bool, sums: bool
+    rows: int, cap_past_render: int | None, facts_fold: bool, sums: bool
 ) -> None:
     """A render whose file's facts read its frame summed adds that read's fold, 600 bytes a
     folded row and 800 a group its records bound, where the sum fits its class's cap, and says
-    so (`RenderAsk.sums_facts`). Past the cap, or with no summed read, it is priced alone."""
+    so (`RenderAsk.sums_facts`). Past the cap, or with no summed read, it is priced alone, and
+    so is a frame of more rows than the fold ceiling, whose fold would refuse them."""
     location = _location(CANONICAL_FRAME_MEDIA_TYPE)
-    alone = pricing.render(location, rows=1_000, folds=False, fold_max_rows=600, ledger=None)
-    fold = 600 * ARROW_FOLD_BYTES_PER_ROW + 40 * ARROW_FOLD_BYTES_PER_GROUP
+    alone = pricing.render(location, rows=rows, folds=False, fold_max_rows=600, ledger=None)
+    fold = min(rows, 600) * ARROW_FOLD_BYTES_PER_ROW + 40 * ARROW_FOLD_BYTES_PER_GROUP
     # The outside cap: the render alone and `cap_past_render` bytes more, else room for both.
     room = alone.bytes + (fold if cap_past_render is None else cap_past_render)
     ledger = ByteLedger(
@@ -494,7 +496,7 @@ def test_a_render_takes_its_facts_fold_only_where_the_sum_fits_its_class_cap(
     with admitting_as(CallerClass.outside):
         ask = pricing.render_with_facts(
             location,
-            rows=1_000,
+            rows=rows,
             folds=False,
             fold_max_rows=600,
             ledger=ledger,
@@ -512,7 +514,7 @@ def test_a_background_render_whose_facts_fold_passes_its_own_cap_reserves_alone(
     is priced alone with the facts deferred, though the outside class's cap would hold both,
     so its reservation is granted: no render declines for its facts' fold."""
     location = _location(CANONICAL_FRAME_MEDIA_TYPE)
-    alone = pricing.render(location, rows=1_000, folds=False, fold_max_rows=600, ledger=None)
+    alone = pricing.render(location, rows=600, folds=False, fold_max_rows=600, ledger=None)
     fold = 600 * ARROW_FOLD_BYTES_PER_ROW + 40 * ARROW_FOLD_BYTES_PER_GROUP
     background = alone.bytes + fold - 1
     ledger = ByteLedger(
@@ -527,7 +529,7 @@ def test_a_background_render_whose_facts_fold_passes_its_own_cap_reserves_alone(
     with admitting_as(CallerClass.background):
         ask = pricing.render_with_facts(
             location,
-            rows=1_000,
+            rows=600,
             folds=False,
             fold_max_rows=600,
             ledger=ledger,

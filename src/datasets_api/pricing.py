@@ -281,10 +281,11 @@ def render_with_facts(
 ) -> RenderAsk:
     """A render's price (`render`) and, when `facts_fold` says its file's move facts read the
     frame summed, the fold of that read added (`facts_fold_bytes`, its groups bounded by
-    `facts_groups`). The fold is added only when the sum fits the cap of the caller's own class
-    (`own_class_cap`), the bytes its reservation may take, a background caller's own cap
-    included; otherwise the render is priced alone and `sums_facts` is false, so the file
-    defers its facts to the worker's refill. No render declines for its facts' fold. This is
+    `facts_groups`). The fold is added only when the frame's `rows` are within the fold ceiling
+    `fold_max_rows` and the sum fits the cap of the caller's own class (`own_class_cap`), the
+    bytes its reservation may take, a background caller's own cap included; otherwise the
+    render is priced alone and `sums_facts` is false, so the file defers its facts to the
+    worker's refill. No render declines for its facts' fold. This is
     the one place the decision is made.
 
     Raises:
@@ -293,7 +294,9 @@ def render_with_facts(
     price = render(
         location, rows=rows, folds=folds, fold_max_rows=fold_max_rows, ledger=ledger, groups=groups
     )
-    if not facts_fold:
+    if not facts_fold or rows > fold_max_rows:
+        # A fold of more rows than its ceiling refuses them (`render.refuse_past_fold_ceiling`),
+        # so the file defers its facts to the worker's refill, whose ceiling is larger.
         return RenderAsk(price=price, sums_facts=False)
     combined = price.bytes + facts_fold_bytes(
         rows, fold_max_rows=fold_max_rows, groups=facts_groups

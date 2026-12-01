@@ -247,16 +247,19 @@ def _keeps_stored_facts(
     """Whether a link keeps `stored`, its move facts, over `incoming`, which states no facts:
     a null read or a deferred one (`manifest_models.deferred_move_facts`). Only facts of the
     same bytes under the same stamp are kept: a read with facts over either, a null read over
-    a deferred one, and a deferred one that made as many refill attempts or more over a
-    deferred one, so a render that defers again restarts no count."""
+    a deferred one, a deferred one over a null read, so a render that states none never
+    erases a deferral the worker's refill reads, and a deferred one that made as many refill
+    attempts or more over a deferred one, so a render that defers again restarts no count."""
     stamp = cast("str | None", incoming.get("stamp"))
     if stored.get("artifact_digest") != artifact_digest or stored.get("stamp") != stamp:
         return False
     if move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
         return stored.get("facts") is not None or "deferred" in incoming
     held = move_facts_deferral(stored, artifact_digest=artifact_digest, stamp=stamp)
+    if held is None:
+        return False
     asked = move_facts_deferral(incoming, artifact_digest=artifact_digest, stamp=stamp)
-    return held is not None and asked is not None and _attempts(held) >= _attempts(asked)
+    return asked is None or _attempts(held) >= _attempts(asked)
 
 
 def _attempts(deferral: Mapping[str, object]) -> int:
@@ -308,8 +311,9 @@ def _insert_artifact(
     read with `LiveVersionRecordWriter.settle_move_facts` instead, only over the deferral it
     read (`operations.move_facts_refill`). A replacing link of the same digest
     that read no facts keeps the stored ones, so a read that failed erases none, and so does a
-    null or deferred read under the stored facts' stamp; a deferred read keeps a deferred one
-    that counts as many refill attempts or more (`_keeps_stored_facts`). A reader states
+    null or deferred read under the stored facts' stamp; a null read keeps a deferred one, and
+    a deferred read keeps a deferred one that counts as many refill attempts or more
+    (`_keeps_stored_facts`). A reader states
     stored facts only for the digest and stamp they name (`manifest_models.linked_move_facts`).
     """
     lock_version_links(tx, subject_id=subject_id, content_version=content_version)
