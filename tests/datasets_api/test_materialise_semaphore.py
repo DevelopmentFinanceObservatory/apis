@@ -1066,12 +1066,13 @@ def _logged_transport(log: _PermitLog, *, release: threading.Event | None = None
     return transport, entered
 
 
-def test_one_permit_is_held_from_the_first_sdmx_request_to_the_last_artifact_write(
+def test_a_mint_holds_one_permit_for_its_build_and_one_for_its_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A mint holds one materialise permit across its whole frame life: taken before its
-    first SDMX request and released only after its frame1, statistics and requested rendering
-    are written."""
+    """A mint holds one materialise permit across its build: taken before its first SDMX
+    request and released only after its canonical frame and statistics are written. Its
+    requested rendering renders from the stored frame under a permit of its own, taken after
+    the build's is released."""
     log = _PermitLog()
     _count_permits(monkeypatch, log)
     transport, _ = _logged_transport(log)
@@ -1084,12 +1085,13 @@ def test_one_permit_is_held_from_the_first_sdmx_request_to_the_last_artifact_wri
 
     assert resp.status_code == 200, resp.text
     kinds = log.kinds()
-    assert kinds.count("acquire") == 1
-    assert kinds.count("release") == 1
-    assert kinds.count("write") >= 3
-    last_write = len(kinds) - 1 - kinds[::-1].index("write")
+    assert kinds.count("acquire") == kinds.count("release") == 2
+    built = kinds.index("release")
+    rendering = kinds.index("acquire", built)
     assert kinds.index("acquire") < kinds.index("sdmx")
-    assert last_write < kinds.index("release")
+    assert kinds[:built].count("write") == 2
+    assert "sdmx" not in kinds[built:]
+    assert kinds[rendering:].count("write") == 1
     assert log.held_at("sdmx") == log.held_at("write") == {1}
 
 
@@ -1431,21 +1433,22 @@ def test_a_materialisation_frees_its_frame_before_its_permit_is_released(
 ) -> None:
     """A mint, and a definition posted to the options route of a deployment that never
     registered it, each materialise a frame under one permit. When the request gives the
-    permit back, nothing references the materialisation that holds the frame."""
+    permit back, nothing references the materialisation that holds the frame, nor when the mint
+    gives back the permit its rendering took after it."""
     with _client(materialise_builds=1, transport=_OverlapTrackingTransport()) as minting:
         minted = minting.post("/api/datasets", json=_scope(statvar=_REF_B))
         assert minted.status_code == 200, minted.text
     definition = minted.json()["definition"]
     permits = _ledger(1, _FrameTrackingLedger)
     monkeypatch.setattr(deps_module, "build_ledger", lambda _settings: permits)
-    real_prewrite = serve_module.prewrite_definition
+    real_materialise = serve_module.materialise_group
 
-    def watched_prewrite(**kwargs):
-        prewrite = real_prewrite(**kwargs)
-        permits.watch(prewrite.result)
-        return prewrite
+    def watched_materialise(*args, **kwargs):
+        result = real_materialise(*args, **kwargs)
+        permits.watch(result)
+        return result
 
-    monkeypatch.setattr(serve_module, "prewrite_definition", watched_prewrite)
+    monkeypatch.setattr(serve_module, "materialise_group", watched_materialise)
     with _client(materialise_builds=1, transport=_OverlapTrackingTransport()) as client:
         if route == "mint":
             resp = client.post("/api/datasets", json=_scope(statvar=_REF_B))
@@ -1456,4 +1459,4 @@ def test_a_materialisation_frees_its_frame_before_its_permit_is_released(
 
     assert resp.status_code == 200, resp.text
     assert len(permits.read) == 1
-    assert permits.freed_at_release == [True]
+    assert permits.freed_at_release == ([True, True] if route == "mint" else [True])

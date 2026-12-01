@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-import datasets_api.serve as serve_module
+import datasets_api.current as current_module
 from datasets_api.mint_models import GroupbyOptions, MintOptions, PivotOptions
 from datasets_api.query_options import encode_query_options
 from materialise.graph import Facet
@@ -133,7 +133,7 @@ def _descriptor(artifact_store: FakeArtifactStore, manifest: dict) -> dict:
 def test_reproducing_call_absent_when_definition_route_is_not_live(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setattr(serve_module, "DEFINITION_ROUTE_LIVE", False)
+    monkeypatch.setattr(current_module, "DEFINITION_ROUTE_LIVE", False)
     artifact_store = FakeArtifactStore()
     client = _client(artifact_store=artifact_store)
 

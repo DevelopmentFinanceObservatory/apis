@@ -17,7 +17,12 @@ long as its head checks, its graph reads, member resolution, the estimate and th
 decision take, beside the frames of the requests that hold bytes. It cannot start again on the
 served release, since its doors resolve members, read heads and capture the code index before
 they wait, and a restart would mix those with the new release's coverage. A retry binds the
-served release at entry.
+served release at entry. A mint holds bytes only while it builds (`serve.build_version`), so a
+swap can also run once its build has ended, while it describes and records the version and
+advances the head under the release it bound. That head states the release, code index and
+dependencies its build ran under, as a head written just before the swap does, and the head
+check judges both by their fingerprints. The rendering the mint then makes reserves again, and
+its slot refuses a replaced release.
 
 A background mint (`datasets_api.background_admission`) is the ledger's background class: it
 reserves only without waiting, within the background cap and while no ask is queued, and never
@@ -648,7 +653,7 @@ def sync_estimate(
 
     Group by component, dispatch key and window years, then use the same lanes and
     StatVar chunks as materialisation. A composite's components materialise apart
-    (`serve.prewrite_definition`), so each component's requests are priced as reads of their
+    (`serve.build_version`), so each component's requests are priced as reads of their
     own, under their own windows and lanes, and the estimate is their sum. Only members with
     a coverage row under their bound roles in any year (`CoverageIndex.variables_with_rows`)
     are chunked and counted toward the lanes, in dcid order, since materialisation fetches no

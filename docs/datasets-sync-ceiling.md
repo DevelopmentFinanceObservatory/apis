@@ -203,7 +203,7 @@ ended and was reclaimed can no longer write.
 
 After the claim the run binds one origin catalogue build and has a work deadline
 (`RUN_DEADLINE_SECONDS`) 1,500 seconds after `claimed_at`, which bounds its SDMX and member reads.
-The write half checks it before the version record and before each artifact render and upload, and
+The serve checks it before it stores the canonical frame and before the version record, and
 a run past it takes the transient path below, so no write starts after it. The lease outlasts the
 work deadline by 120 seconds for the writes already under way, and stays under the task's
 1,800-second dispatch deadline. Its materialisation takes one permit from the worker process's single-permit semaphore.

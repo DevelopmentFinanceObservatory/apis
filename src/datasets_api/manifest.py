@@ -42,7 +42,7 @@ import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
@@ -93,9 +93,10 @@ from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from dc_graph import GraphReadError
 from description.citation import citation_line, figures_processed
 from dfo_platform.roles import FlowFamily, axis_for_role, role_wording
-from materialise import MaterialisationRequest, MaterialisationResult
+from materialise import MaterialisationRequest
 from materialise.bundle import BUNDLE_CODE_CATALOGUE
 from materialise.cadence import cadence_label
+from materialise.codes import MaterialisationWarning
 from materialise.generation import bare_stat_var_ref
 from materialise.graph import GraphReader
 from materialise.held_back import HeldKind, Judgement, judge, last_year_before, source_of
@@ -118,7 +119,7 @@ from materialise.series_conversion import (
 )
 from materialise.statistics import SeriesFigures
 from materialise.trace import ManifestTrace
-from materialise.window import Coverage, RequestedWindow
+from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
 from origin_catalogue import Catalogue, CatalogueNotBound, current_catalogue
 from series_coverage.coverage_types import YearCount
 from series_coverage.index import CoverageIndex, Role
@@ -128,6 +129,64 @@ if TYPE_CHECKING:
     from datasets_api.render import DerivedVersion
 
 logger = logging.getLogger(__name__)
+
+
+class StatisticsFacts(Protocol):
+    """What a manifest reads of a version's series statistics: their count and the figures
+    folded from them, not the file's bytes (`materialise.statistics.SeriesStatisticsFile`)."""
+
+    @property
+    def series_count(self) -> int: ...
+
+    @property
+    def figures(self) -> SeriesFigures: ...
+
+
+class MintFacts(Protocol):
+    """What a manifest, a version record and a judged record read of a materialisation: the
+    members of `materialise.MaterialisationResult` other than its frame and its statistics
+    file's bytes. A `MaterialisationResult` is one, and so is `serve.BuiltVersion`, which a
+    mint holds once its frame is stored and freed."""
+
+    @property
+    def content_version(self) -> str: ...
+
+    @property
+    def frame_sha256(self) -> str: ...
+
+    @property
+    def trace(self) -> ManifestTrace: ...
+
+    @property
+    def coverage(self) -> Coverage: ...
+
+    @property
+    def warnings(self) -> tuple[MaterialisationWarning, ...]: ...
+
+    @property
+    def series_statistics(self) -> StatisticsFacts: ...
+
+    @property
+    def output_profile(self) -> OutputProfile: ...
+
+    @property
+    def series_conversions(self) -> Mapping[SeriesKey, SeriesConversion]: ...
+
+    @property
+    def default_scope(self) -> tuple[str, ...]: ...
+
+    @property
+    def latest_years(self) -> Mapping[str, LatestYear]: ...
+
+    @property
+    def read_series(self) -> Mapping[str, ReadSeries]: ...
+
+    @property
+    def year_totals(self) -> Mapping[tuple[str | None, str], YearTotals]: ...
+
+    @property
+    def held_runs(self) -> tuple[HeldRun, ...]: ...
+
 
 _PROCESSING_LEVEL_UNDECLARED_TITLE, _PROCESSING_LEVEL_UNDECLARED_DETAIL = BUNDLE_CODE_CATALOGUE[
     "processing_level_undeclared"
@@ -224,7 +283,7 @@ class JudgedIncompleteAfter:
     held_back: list[dict[str, object]] | None = None
 
 
-def incomplete_after(result: MaterialisationResult) -> JudgedIncompleteAfter | None:
+def incomplete_after(result: MintFacts) -> JudgedIncompleteAfter | None:
     """How complete the rows of the frame `result` holds are, judged per source against the
     origin catalogue bound to the mint, which joins the graph release the rows were read from
     (`IncompleteAfter`), with that catalogue's `built_at`. Every judgement is
@@ -465,7 +524,7 @@ _FULLEST_YEAR_SPAN = 10
 
 
 def held_back_coverage(
-    result: MaterialisationResult, *, requests: Sequence[MaterialisationRequest]
+    result: MintFacts, *, requests: Sequence[MaterialisationRequest]
 ) -> list[dict[str, object]]:
     """The `held_back` runs of the frame `result` holds (`manifest_models.HeldBack`): every run
     of partial and projected years the mint's read found its sources hold past their served
@@ -499,7 +558,7 @@ def held_back_coverage(
 
 
 def _stated_run(
-    result: MaterialisationResult,
+    result: MintFacts,
     *,
     run: HeldRun,
     served: bool,
@@ -537,7 +596,7 @@ def _window_holds(window: RequestedWindow, run: HeldRun) -> bool:
     )
 
 
-def _component_of(result: MaterialisationResult) -> dict[str, str]:
+def _component_of(result: MintFacts) -> dict[str, str]:
     """Each member variable of a composite's frame, bare, mapped to the provenance of the
     component serving it (`trace.components`). Empty for any other frame."""
     return {
@@ -549,7 +608,7 @@ def _component_of(result: MaterialisationResult) -> dict[str, str]:
 
 
 def _reported_share(
-    result: MaterialisationResult,
+    result: MintFacts,
     *,
     run: HeldRun,
     component_of: Mapping[str, str],
@@ -566,7 +625,7 @@ def _reported_share(
 
 
 def judged_record(
-    result: MaterialisationResult, *, requests: Sequence[MaterialisationRequest]
+    result: MintFacts, *, requests: Sequence[MaterialisationRequest]
 ) -> JudgedIncompleteAfter | None:
     """The judged record of the frame `result` holds: its `incomplete_after`
     (`incomplete_after`) with its `held_back` runs (`held_back_coverage`), judged under one
@@ -588,7 +647,7 @@ def _reconciled_runs(
     runs: Sequence[Mapping[str, object]],
     entries: Sequence[Mapping[str, object]],
     *,
-    result: MaterialisationResult,
+    result: MintFacts,
 ) -> list[dict[str, object]]:
     """`runs`, the frame's `held_back`, with every partial or projected entry of `entries`,
     its `incomplete_after`, inside a served run of the entry's kind and source. An entry
@@ -635,7 +694,7 @@ def _year_of(period: object) -> int | None:
 
 
 def year_coverage(
-    result: MaterialisationResult,
+    result: MintFacts,
     *,
     requests: Sequence[MaterialisationRequest],
     index: CoverageIndex | None,
@@ -669,7 +728,7 @@ def with_held_back(
 
 
 def year_members(
-    result: MaterialisationResult,
+    result: MintFacts,
     *,
     requests: Sequence[MaterialisationRequest],
     index: CoverageIndex | None,
@@ -1053,7 +1112,7 @@ def _code_index_stamp_entry(code_index: CodeIndex) -> dict[str, object]:
 def assemble_manifest(
     *,
     stored: StoredDefinition,
-    materialisation: MaterialisationResult,
+    materialisation: MintFacts,
     artifacts: Sequence[ArtifactEntryModel],
     provenance_refs: Sequence[str],
     source_citations: Mapping[str, SourceCitation],
@@ -1133,7 +1192,7 @@ def assemble_manifest(
 
 
 def manifest_output_options(
-    materialisation: MaterialisationResult,
+    materialisation: MintFacts,
     *,
     stored: StoredDefinition,
     capability_version: str,
@@ -1396,7 +1455,7 @@ def definition_version_record(
     *,
     manifest: Manifest,
     stored: StoredDefinition,
-    materialisation: MaterialisationResult,
+    materialisation: MintFacts,
     artifacts: Sequence[ArtifactEntryModel],
     record_only_artifacts: Sequence[ArtifactRecord] = (),
     base_content_version: str | None = None,

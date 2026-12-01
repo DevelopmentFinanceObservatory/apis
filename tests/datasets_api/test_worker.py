@@ -326,7 +326,14 @@ def test_a_run_past_its_work_deadline_releases_before_it_renders_or_uploads(
         "_resolve_spec_requests",
         lambda *, spec_id, deps: (SimpleNamespace(spec_id=spec_id, identity={}), []),
     )
-    monkeypatch.setattr(serve_module, "prewrite_definition", lambda **_: SimpleNamespace())
+    monkeypatch.setattr(
+        serve_module,
+        "_materialise_scoped",
+        lambda requests, **_: (
+            SimpleNamespace(output_profile_seconds=0.0, coverage=SimpleNamespace(rows=0)),
+            None,
+        ),
+    )
 
     with pytest.raises(OperationTransientFailure) as excinfo:
         run_operation(
@@ -883,7 +890,7 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
     head_store = _FencedHeadStore(operation_store)
     reclaimed_box: dict[str, Operation] = {}
 
-    def _write_then_lose_the_claim(*, prewrite, options, deps, trace_id):
+    def _write_then_lose_the_claim(described, *, deps, trace_id):
         now_box["t"] = now_box["t"] + timedelta(seconds=31)
         reclaimed = operation_store.claim(
             operation.id, submission_count=0, lease_seconds=1_500, final_delivery=False
@@ -897,20 +904,18 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
         "_resolve_spec_requests",
         lambda *, spec_id, deps: (SimpleNamespace(spec_id=spec_id, identity={}), []),
     )
-    monkeypatch.setattr(
-        serve_module,
-        "prewrite_definition",
-        lambda **_: SimpleNamespace(
-            result=SimpleNamespace(
-                content_version="cv_stub", trace=SimpleNamespace(family_statement=UNKNOWN_FAMILY)
-            )
-        ),
+    built = SimpleNamespace(
+        content_version="cv_stub", trace=SimpleNamespace(family_statement=UNKNOWN_FAMILY)
     )
-    monkeypatch.setattr(serve_module, "_write_definition_artifacts", _write_then_lose_the_claim)
+    monkeypatch.setattr(serve_module, "build_version", lambda **_: built)
+    monkeypatch.setattr(
+        serve_module, "describe_version", lambda built, **_: SimpleNamespace(built=built)
+    )
+    monkeypatch.setattr(serve_module, "_record_version", _write_then_lose_the_claim)
     monkeypatch.setattr(
         serve_module,
         "_materialisation_record",
-        lambda prewrite, **_: materialisation_record(
+        lambda described, **_: materialisation_record(
             subject_id=_SUBJECT_ID, content_version="cv_stub", trigger="worker"
         ),
     )
@@ -1190,6 +1195,8 @@ def test_a_worker_run_at_one_place_reads_the_breadth_a_sync_mint_reads():
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(worker_module, "_resolve_spec_requests", _resolve_served)
         mp.setattr(current_module, "serve_definition", _probing_serve_definition)
+        # The stub version is in no store, so its rendering answers as the stub manifest.
+        mp.setattr(current_module, "_minted_rendering", lambda _served, **_: _stub_manifest())
         # The stub manifest carries no trace to stamp or label.
         mp.setattr(current_module, "stamp_trace", lambda manifest, **_: manifest)
         mp.setattr(current_module, "_labelled", lambda manifest, **_: manifest)

@@ -17,6 +17,7 @@ from typing import cast
 import httpx
 import pytest
 
+from artifact_store import LiveArtifactInventory
 from code_index.shared import get_index
 from dataset_store import DatasetStore
 from dataset_store.snapshot import LiveSnapshotReader
@@ -35,7 +36,6 @@ from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
 from statvar_members import MemberEnumerator
 
-from ._artifact_doubles import FakeArtifactStore
 from ._graph_doubles import FakeMintGraphReader
 from ._version_record_store import (
     TEST_BASIS,
@@ -44,6 +44,7 @@ from ._version_record_store import (
 )
 from .conftest import FakeDatasetStore
 from .test_mint_statvar_set import _CSV_BODY, _FACET, _STAT_VAR, _STAT_VAR_REF, _coverage_service
+from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _SPEC_ID = "spec_materialisation_record"
 _REFRESH_DATE = "2026-10-07"
@@ -85,7 +86,10 @@ def _deps(version_store: FakeVersionRecordDatasetStore) -> DefinitionDeps:
         spec_reader=LiveSpecReader(store=store),
         graph=graph,
         sdmx=_sdmx(),
-        artifact_store=FakeArtifactStore(),
+        # A rebuild of a rendering call renders from the stored frame it recorded.
+        artifact_store=_InventoryRecordingArtifactStore(
+            inventory=LiveArtifactInventory(store=version_store)
+        ),
         materialiser_build="test-build",
         capability_version="dset_test",
         ceiling=1_000_000,

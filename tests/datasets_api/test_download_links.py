@@ -309,6 +309,8 @@ def test_a_link_past_working_retention_renews_the_aged_frame_re_renders_and_redi
     csv_bytes = artifact_store.fetch(csv["url"])
     # The lifecycle rule deleted the rendering's object.
     del artifact_store._objects[(csv["artifact_digest"], Tier.working.value)]
+    # The mint read its stored frame back to render the CSV.
+    artifact_store.gets.clear()
 
     resp = client.get(csv["url"], follow_redirects=False)
 
@@ -359,6 +361,8 @@ def test_a_link_past_working_retention_whose_object_is_present_renews_it_and_red
             if (a["rendering"] == {"statistics": "series"}) is (link == "statistics")
         ]
         digest, url = artifact["artifact_digest"], artifact["url"]
+    # The mint read its stored frame back to render the CSV.
+    artifact_store.gets.clear()
 
     resp = client.get(url, follow_redirects=False)
 

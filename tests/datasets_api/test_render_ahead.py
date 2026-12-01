@@ -270,9 +270,10 @@ def test_an_inline_rebuild_queues_one_render_ahead_that_the_worker_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A rebuild on a request thread stores the new head and queues its render ahead as one
-    operation, which renders nothing on that thread; the worker's run of it renders the root's
-    sum, so the root's next read renders nothing. Storing the same head again, while the
-    operation is queued or once it is done, queues nothing new."""
+    operation, which renders nothing on that thread beside the mint's own rendering; the
+    worker's run of it renders the root's sum, so the root's next read renders nothing.
+    Storing the same head again, while the operation is queued or once it is done, queues
+    nothing new."""
     stores: list[LiveOperationStore] = []
 
     def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
@@ -304,7 +305,8 @@ def test_an_inline_rebuild_queues_one_render_ahead_that_the_worker_runs(
     work.clear()
     read = _post(client, tree)
 
-    assert inline_renders == 0
+    # The mint's bare file, rendered from the frame it stored.
+    assert inline_renders == 1
     assert worker_renders == 1
     done = operations.get(operation_id)
     assert done is not None

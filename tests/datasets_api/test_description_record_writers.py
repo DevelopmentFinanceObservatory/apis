@@ -16,25 +16,23 @@ from __future__ import annotations
 import json
 import logging
 import time
-import weakref
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 
 import httpx
 import pytest
 
-from datasets_api import serve, version_descriptions
+from datasets_api import version_descriptions
 from datasets_api.description_record import publish_record
 from datasets_api.description_store import DESCRIPTION_RECORD_INVALID_MARKER
 from datasets_api.doors.publish import publish_charge
-from datasets_api.ledger import ByteLedger, held_reservation
+from datasets_api.ledger import Reservation, held_reservation
 from datasets_api.version_descriptions import MintDescriber, PublishDescriber
 from datasets_api.versions import DESCRIPTION_BUILD_FAILED_MARKER
 from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
 from description.facts import SCHEMA_VERSION, ComposedVariable
 from materialise import EnrichmentLookup
 
-from . import test_serve_groupby_collapse as family_fixture
 from ._description_doubles import (
     DENOMINATOR,
     FAMILY_AXIS,
@@ -154,37 +152,27 @@ def test_a_collapsed_head_writes_a_record_derived_from_its_base_versions_record(
     _assert_derived_from_raw(derived, raw)
 
 
-def _watch_label_reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
-    """For each description label read from here on, the bytes the reservation in context
-    holds and the bytes it was granted."""
-    granted: dict[int, int] = {}
-    reads: list[tuple[int, int]] = []
-    reservation = ByteLedger._reservation
+def _watch_label_reads(monkeypatch: pytest.MonkeyPatch) -> list[Reservation | None]:
+    """For each description label read from here on, the reservation the context holds."""
+    reads: list[Reservation | None] = []
     read_labels = version_descriptions.read_labels
 
-    def granting(self: ByteLedger, waiter):
-        held = reservation(self, waiter)
-        granted[id(held)] = held.ask
-        return held
-
     def reading(*args, **kwargs):
-        held = held_reservation()
-        assert held is not None
-        reads.append((held.ask, granted[id(held)]))
+        reads.append(held_reservation())
         return read_labels(*args, **kwargs)
 
-    monkeypatch.setattr(ByteLedger, "_reservation", granting)
     monkeypatch.setattr(version_descriptions, "read_labels", reading)
     return reads
 
 
 @pytest.mark.parametrize("served", ["mint", "head"])
-def test_a_collapse_label_read_holds_only_the_frames_that_outlive_it(
+def test_a_collapse_label_read_holds_no_reservation(
     monkeypatch: pytest.MonkeyPatch, served: str
 ) -> None:
     """A mint's and a head render's description label reads wait on the graph after every file
-    is stored, so each reservation shrinks first to the frames still live, below its grant,
-    and both records are stored with the labels read."""
+    is stored, so each runs once its reservation has ended, and both records are stored with
+    the labels read. A mint reads the raw version's labels, then the collapse's once the
+    rendering that collapses it has ended."""
     store = FakeVersionRecordDatasetStore()
     client = datasets_client(store, fixture="family")
     if served == "mint":
@@ -198,75 +186,9 @@ def test_a_collapse_label_read_holds_only_the_frames_that_outlive_it(
         manifest = response.json()
         assert manifest["trace"]["served_from"] == "head"
 
-    (read,) = reads
-    held, granted = read
-    assert 0 < held < granted
+    assert reads == ([None, None] if served == "mint" else [None])
     spec_id = manifest["definition"]["spec_id"]
     assert read_record(store, subject_id=spec_id, content_version=manifest["content_version"])
-
-
-class _RenderBytes:
-    """What a render holds, which a weak reference can watch being freed."""
-
-
-def test_a_failed_render_records_its_version_holding_only_the_frame_and_its_statistics(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """When the requested rendering raises, the version is recorded with its canonical frame and
-    statistics before the failure propagates. Its label read waits on the graph holding the
-    frame and its statistics file alone, and the bytes the failed render held, which its
-    frames on the traceback keep, are freed before it."""
-    store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store, fixture="family")
-    reads = _watch_label_reads(monkeypatch)
-    passes: list[serve._PassBytes] = []
-    statistics: list[int] = []
-    render_bytes: list[weakref.ref[_RenderBytes]] = []
-    render_bytes_live_at_read: list[bool] = []
-    store_statistics = serve.render_and_store_series_statistics
-    read_labels = version_descriptions.read_labels
-
-    class CountedPass(serve._PassBytes):
-        def __init__(self) -> None:
-            super().__init__()
-            passes.append(self)
-
-    def storing_statistics(*, data: bytes, **kwargs):
-        statistics.append(len(data))
-        return store_statistics(data=data, **kwargs)
-
-    def failing_render(**kwargs):
-        held = _RenderBytes()
-        render_bytes.append(weakref.ref(held))
-        raise RuntimeError("the render failed")
-
-    def reading(*args, **kwargs):
-        (held,) = render_bytes
-        render_bytes_live_at_read.append(held() is not None)
-        return read_labels(*args, **kwargs)
-
-    monkeypatch.setattr(serve, "_PassBytes", CountedPass)
-    monkeypatch.setattr(serve, "render_and_store_series_statistics", storing_statistics)
-    monkeypatch.setattr(serve, "render_and_store", failing_render)
-    monkeypatch.setattr(version_descriptions, "read_labels", reading)
-    spec_id, sidecar = family_fixture._spec_id_and_sidecar()
-
-    response = client.post(
-        "/api/datasets",
-        json={
-            "schema_version": 1,
-            "input": {"kind": "spec_id", "spec_id": spec_id, "definition": sidecar},
-            "options": dict(GROUPBY_OPTIONS),
-        },
-    )
-
-    assert response.status_code == 500, response.text
-    ((held, granted),) = reads
-    ((frame_pass,), (statistics_bytes,)) = passes, statistics
-    assert held == frame_pass.bytes + statistics_bytes < granted
-    assert render_bytes_live_at_read == [False]
-    (content_version,) = version_rows(store, spec_id)
-    assert read_record(store, subject_id=spec_id, content_version=content_version)
 
 
 def test_a_collapsed_head_whose_base_holds_no_record_is_logged_without_one(

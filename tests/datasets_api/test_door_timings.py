@@ -119,6 +119,7 @@ def test_mint_response_carries_server_timing_with_every_expected_phase():
         "materialise",
         "profile",
         "citation",
+        "snapshot_state",
         "render",
         "store_statistics",
         "store_rendering",
@@ -165,6 +166,7 @@ def test_definition_retrieval_response_carries_server_timing_and_no_cache():
         "materialise",
         "profile",
         "citation",
+        "snapshot_state",
         "render",
         "store_statistics",
         "store_rendering",
@@ -294,9 +296,8 @@ def test_spec_id_mint_server_timing_names_every_stage():
         "materialise",
         "profile",
         "citation",
-        "render",
+        "snapshot_state",
         "store_statistics",
-        "store_rendering",
         "store_frame",
         "render_ahead_queue",
         "record",
@@ -599,10 +600,10 @@ def test_mint_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(
     # graph double sends no HTTP request.
     assert re.search(r" sdmx_requests=[1-9]\d* ", message), message
     assert " graph_requests=0 " in message
-    # The ledger grant line: the kind and bytes of the price granted, bytes held by each
-    # class, the resident set at the grant and at the release, and the build's fetched and
-    # kept rows.
-    assert " ledger_kind=build " in message, message
+    # The ledger grant line: the kind and bytes of the price granted last, the render's from
+    # the stored frame after the build's, bytes held by each class, the resident set at the
+    # grant and at the release, and the build's fetched and kept rows.
+    assert " ledger_kind=render " in message, message
     for field in (
         "ledger_ask_bytes",
         "ledger_held_studio_bytes",

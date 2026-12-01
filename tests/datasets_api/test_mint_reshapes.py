@@ -1419,7 +1419,9 @@ def test_a_pivot_mint_over_the_cell_cap_refuses_from_the_stored_shape_without_re
 
     assert resp.status_code == 422, resp.text
     assert resp.json()["code"] == "pivot_over_cell_cap"
-    assert spy.calls == 1
+    # The mint renders as a head hit does, which refuses from the recorded pivot facts before
+    # it reads the stored frame (`current.plan_stored_render`), so the fold never runs.
+    assert spy.calls == 0
     assert spy.rows_read is False
 
 

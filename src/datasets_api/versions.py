@@ -255,8 +255,8 @@ class VersionDescriber(Protocol):
 # The facts a rendered artifact carries. An artifact links to a version only when the stored
 # record holds the same values, so every linked artifact dates and cites as its record.
 RENDERED_FACT_FIELDS = ("prepared_at", "citation")
-# The facts a collapsed version takes from its base record beyond those (`render._render_pass`,
-# `manifest.collapsed_head_manifest`). A collapse is written only when the stored base holds the
+# The facts a collapsed version takes from its base record beyond those
+# (`manifest.collapsed_head_manifest`). A collapse is written only when the stored base holds the
 # same values, so a collapsed version warns and traces as the base on record does.
 COLLAPSED_FACT_FIELDS = (*RENDERED_FACT_FIELDS, "warnings", "trace")
 

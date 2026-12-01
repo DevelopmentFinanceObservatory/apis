@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import itertools
 import json
-import threading
 import zipfile
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -18,9 +17,9 @@ import pytest
 
 from artifact_store import ArtifactWriteError, LiveArtifactInventory, Tier
 from dataset_store.snapshot import WORKING_TIER_RETENTION, LiveSnapshotReader
-from datasets_api import current, serve
+from datasets_api import admission, current, serve
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.ledger import ByteLedger, CallerClass, Reservation, held_reservation
+from datasets_api.ledger import ByteLedger, Reservation
 from datasets_api.manifest_models import WarningModel
 from datasets_api.render import RENDITION_KEY
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
@@ -535,10 +534,10 @@ def test_a_collapse_reminted_under_a_changed_catalogue_keeps_the_base_s_recorded
 class _RaceObservingWriter:
     """A `VersionRecordWriter` over `delegate` that keeps what each `write_version` stored.
 
-    Clients here write no head, so a call never reads the stored version before rendering; a
+    Clients here write no head, so a call never reads the stored version before it writes; a
     version a concurrent mint recorded first is found by the write transaction, which links
-    only the option-free artifacts (`rendered` false), and the call renders again from the
-    stored record.
+    the call's canonical frame and statistics to it, and the call renders the requested
+    rendering from the stored record, as a head hit does.
     """
 
     def __init__(self, delegate: LiveVersionRecordWriter) -> None:
@@ -557,26 +556,23 @@ class _RaceObservingWriter:
         return written
 
 
-# A write that found the winner's record, then the write of the render from it.
-_LOST_THEN_RENDERED = [False, True]
+# One version write, which found the winner's record.
+_FOUND_THE_WINNER = [False]
 
 
 def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
     version_store, monkeypatch: pytest.MonkeyPatch
 ):
-    """A concurrent first mint recorded the version before this call's write; the response
-    uses its stored record. Each render pass reads its citations on a reservation shrunk below
-    the build charge to the frame, its statistics file and the render's price, and renders
-    within it. The second pass, after the label read, opens no scope beside the reservation,
-    so it answers while another ask waits on the ledger.
-    """
+    """A concurrent first mint, which linked no bundle, recorded the version before this
+    call's write; the response uses its stored record, as a head hit of it would. The call asks
+    the ledger twice, for its build and then for the bundle's render from the stored frame, and
+    holds nothing beside either."""
     stat_vars = ["dcid:RemintRace"]
     arcs = _arcs(stat_vars)
     winner, artifact_store = _client(version_store=version_store, stat_vars=stat_vars, arcs=arcs)
-    won = winner.post("/api/datasets", json=_bundled(stat_vars))
+    won = winner.post("/api/datasets", json=_mint_body(statvars=stat_vars))
     assert won.status_code == 200, won.text
     arcs[_DATASET] = {"typeOf": ("Dataset",), "name": (_RENAMED,)}
-
     writer = _RaceObservingWriter(LiveVersionRecordWriter(store=version_store))
     loser, _ = _client(
         version_store=version_store,
@@ -585,80 +581,31 @@ def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
         artifact_store=artifact_store,
         version_writer=writer,
     )
+    granted: list[str | None] = []
+    beside: list[int] = []
+    label_grant, hold_beside = admission._label_grant, Reservation.beside
 
-    granted: list[int] = []
-    held_at_citations: list[tuple[int, int]] = []
-    held_at_render: list[tuple[int, int]] = []
-    reservation, bundle_citations, render_and_store = (
-        ByteLedger._reservation,
-        serve.bundle_citations,
-        serve.render_and_store,
-    )
-    stop = threading.Event()
-    queued: list[threading.Thread] = []
+    def granting(ledger: ByteLedger, reservation: Reservation) -> None:
+        granted.append(reservation.kind)
+        label_grant(ledger, reservation)
 
-    def granting(self: ByteLedger, waiter) -> Reservation:
-        held = reservation(self, waiter)
-        granted.append(held.ask)
-        return held
+    def holding_beside(self: Reservation, extra: int):
+        beside.append(extra)
+        return hold_beside(self, extra)
 
-    def queue_an_ask(ledger: ByteLedger) -> None:
-        """Queue an outside ask of the whole cap, which waits until the mint ends."""
+    monkeypatch.setattr(admission, "_label_grant", granting)
+    monkeypatch.setattr(Reservation, "beside", holding_beside)
 
-        def wait() -> None:
-            got = ledger.reserve(
-                ledger.cap(CallerClass.outside),
-                caller=CallerClass.outside,
-                timeout=None,
-                keep_waiting=lambda: not stop.is_set(),
-                poll_seconds=0.01,
-            )
-            if got is not None:
-                got.release()
-
-        thread = threading.Thread(target=wait)
-        thread.start()
-        queued.append(thread)
-        while not ledger.queued():
-            stop.wait(0.001)
-
-    def citing(*args, **kwargs):
-        held = held_reservation()
-        assert held is not None
-        held_at_citations.append((held.ask, held.beside_bytes))
-        if len(held_at_citations) == 2:
-            queue_an_ask(held.ledger)
-        return bundle_citations(*args, **kwargs)
-
-    def rendering(**kwargs):
-        held = held_reservation()
-        assert held is not None
-        held_at_render.append((held.ask, held.beside_bytes))
-        return render_and_store(**kwargs)
-
-    monkeypatch.setattr(ByteLedger, "_reservation", granting)
-    monkeypatch.setattr(serve, "bundle_citations", citing)
-    monkeypatch.setattr(serve, "render_and_store", rendering)
-
-    try:
-        lost = loser.post("/api/datasets", json=_bundled(stat_vars))
-    finally:
-        stop.set()
-        for thread in queued:
-            thread.join()
+    lost = loser.post("/api/datasets", json=_bundled(stat_vars))
 
     assert lost.status_code == 200, lost.text
-    assert len(queued) == 1
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
-    # The mint's grant, then the queued ask's once the mint gave its bytes back.
-    build_charge = granted[0]
-    assert held_at_render == held_at_citations
-    (first, first_beside), (second, second_beside) = held_at_citations
-    assert first_beside == second_beside == 0
-    assert 0 < second <= first < build_charge
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
+    assert granted == ["build", "render"]
+    assert beside == []
     assert lost.json()["content_version"] == won.json()["content_version"]
     assert [source["label"] for source in lost.json()["citation"]["sources"]] == [_FIRST_NAME]
     assert _stored_fields(lost.json()) == _stored_fields(won.json())
+    assert _stored_fields(lost.json()) == _stored_fields(_snapshot(loser, lost.json()))
 
 
 def test_an_options_read_whose_write_finds_the_version_on_record_serves_its_warnings(
@@ -718,7 +665,7 @@ def test_a_write_that_loses_a_concurrent_first_mint_returns_the_winner_s_bundle(
     lost = loser.post("/api/datasets", json=_bundled(stat_vars))
 
     assert lost.status_code == 200, lost.text
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
     assert lost.json()["prepared_at"] == won["prepared_at"] == _prepared(0)
     assert lost.json()["artifacts"][0]["artifact_digest"] == won["artifacts"][0]["artifact_digest"]
     assert _bundle_created(artifact_store, lost.json()) == _prepared(0)
@@ -763,7 +710,7 @@ def test_a_collapse_whose_base_a_concurrent_mint_wrote_first_takes_the_base_s_pr
         client(), spec_id=spec_id, sidecar=sidecar, options=groupby_options
     )
 
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
     assert collapsed["content_version"] != base["content_version"]
     assert base["prepared_at"] == _prepared(0)
     assert collapsed["prepared_at"] == _prepared(0)
@@ -822,7 +769,7 @@ def test_a_collapse_whose_base_a_concurrent_mint_wrote_first_takes_the_base_s_wa
         options={"bundle": True, "groupby": {"by": ["recipient"], "op": "sum"}},
     )
 
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
     (recorded,) = _snapshot(client(), base)["warnings"]
     assert recorded["message"].endswith("country/GRC.")
     for served in (collapsed, _snapshot(client(), collapsed)):
@@ -855,7 +802,7 @@ def test_a_bundle_minted_by_the_loser_of_a_first_mint_is_dated_as_the_winner_s_r
     lost = loser.post("/api/datasets", json=_bundled(stat_vars)).json()
     snapshot = _snapshot(loser, lost)
 
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
     assert lost["content_version"] == won["content_version"]
     assert won["prepared_at"] == lost["prepared_at"] == snapshot["prepared_at"] == _prepared(0)
     assert _bundle_created(artifact_store, lost) == _prepared(0)
@@ -881,7 +828,7 @@ def test_a_rendering_that_fails_after_the_record_leaves_the_version_with_its_sta
     def failing_render(**_kwargs):
         raise ArtifactWriteError(object_name="bundle", digest="sha256:bundle")
 
-    monkeypatch.setattr(serve, render_name, failing_render)
+    monkeypatch.setattr(current, render_name, failing_render)
 
     failed = client.post("/api/datasets", json=_bundled(stat_vars))
 
@@ -921,9 +868,7 @@ def _bundle_codes(artifact_store, manifest: dict) -> str:
         return zf.read("data/codes.csv").decode("utf-8")
 
 
-def test_a_remint_returns_the_linked_bundle_until_it_expires_then_its_own_render(
-    version_store, monkeypatch: pytest.MonkeyPatch
-):
+def test_a_remint_returns_the_linked_bundle_until_it_expires_then_its_own_render(version_store):
     """A recipient renamed in the graph changes a fresh render's codes table. A re-mint lists
     the bundle linked at first mint while its unpinned working copy is servable, and its own
     render once that copy has aged out."""
@@ -941,8 +886,8 @@ def test_a_remint_returns_the_linked_bundle_until_it_expires_then_its_own_render
     )
 
     linked = client.post("/api/datasets", json=_bundled(stat_vars)).json()
-    after_expiry = datetime.now(UTC) + timedelta(days=31)
-    monkeypatch.setattr(serve, "utc_now", lambda: after_expiry)
+    (first_bundle,) = _bundle_entries(first)
+    _age_working_copy(version_store, first_bundle["artifact_digest"])
     expired = client.post("/api/datasets", json=_bundled(stat_vars)).json()
 
     assert linked["content_version"] == expired["content_version"] == first["content_version"]

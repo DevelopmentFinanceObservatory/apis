@@ -17,9 +17,9 @@ claim as a `HeadFence` (`DefinitionDeps.head_fence`), checked under a lock on th
 the head's own transaction, so a run that lost the row to another attempt raises `HeadFenceLost`,
 leaves the head and the materialisation table unchanged, and ends as `OperationSuperseded`. The
 run's work deadline, which the worker route sets `RUN_DEADLINE_SECONDS` after the claim time,
-replaces `deps.deadline` and bounds the whole run: the write half of `serve_definition` checks it
-before the version record and before each artifact render and upload, and a run past it takes the
-transient path (`WorkDeadlinePassed`). The claim's lease, `LEASE_SECONDS`, outlasts the work
+replaces `deps.deadline` and bounds the whole run: `serve_definition` checks it before it stores
+the canonical frame and before the version record, and a run past it takes the transient path
+(`WorkDeadlinePassed`). The claim's lease, `LEASE_SECONDS`, outlasts the work
 deadline by the time the final writes need, and a head advance after the deadline and inside the
 lease is safe because the fence refuses it once another attempt claims the row. Deterministic
 failures are terminal. Transient failures release the row to `pending`, so the next delivery,
