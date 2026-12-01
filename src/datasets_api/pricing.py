@@ -28,7 +28,10 @@ Every holder keeps seven rules:
    once, when the render is priced. A render whose price with the fold would pass its caller's
    own class cap (`own_class_cap`), so that no render declines for the fold, or whose records bound no more than one StatVar, is priced alone, and its file
    defers the facts to the worker's refill, which reads them under a reservation of its own
-   (`facts_refill`, `operations.move_facts_refill`). No render waits for the fold's bytes.
+   (`facts_refill`, `operations.move_facts_refill`). A render priced with the fold waits
+   for the render's and the fold's bytes together, up to `DATASETS_MATERIALISE_WAIT_SECONDS`
+   (30 s by default) or the request deadline, and answers 503 when they do not free in time,
+   where the render priced alone might have been granted.
 3. Graph, client, record and lock waits sit between holders. A slot body returns a value that
    references no frame and holds nothing the records written from it do not hold. The code
    after the slot reads the graph and reads and writes records. A holder never grows: nothing

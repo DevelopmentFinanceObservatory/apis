@@ -206,6 +206,15 @@ CASES: tuple[VerdictCase, ...] = (
         "rendering_not_recorded",
         "left",
     ),
+    # A groupby the runner does not parse names no rendering it reads.
+    VerdictCase(
+        "groupby-unparsed",
+        lambda body: _version_1(_first_options(body, groupby={"axis": "x"})),
+        ("frozen", "root_not_read"),
+        "rendering_not_recorded",
+        "rendering_not_recorded",
+        "left",
+    ),
     VerdictCase(
         "csv-at-version-2",
         lambda body: _first_options(body, format="csv"),

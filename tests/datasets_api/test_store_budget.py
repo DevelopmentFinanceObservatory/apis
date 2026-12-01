@@ -53,6 +53,7 @@ from .test_pin_door import FakeArtifactReferenceWriter
 # advance, then the rendering made from the stored frame as a head hit makes it (the version
 # state, the version's links, the frame's location, the file's write and its link, and the links
 # read back) and the retention read.
+# The ledger's design adds the inventory and rendering steps: the build frees its bytes first.
 _MINT_TRANSACTIONS = 14
 _HEAD_HIT_TRANSACTIONS = 4
 # A first mint under a non-canonical posted id adds the served definition's registration and
