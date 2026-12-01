@@ -24,7 +24,10 @@ with its side. A paired member's periods the other side lacks are recorded as
 dropped from both sides. Each result row is one paired member and one period
 both sides hold.
 
-`on` naming a column a side lacks refuses (`PairedUnknownColumnError`).
+`on` naming a column a side lacks, or one that cannot be a role column of a frame,
+refuses before any work (`PairedUnknownColumnError`). The grammar reserves
+`reporting_organisation` and the other fixed columns
+(`dfo_frame_grammar.grammar.normalize_role_keys`), so `on` cannot pair by reporter.
 Three calls have no row to return and refuse: a side holding no row, or no
 paired member sharing a period (`ComparisonPeriodsDisjointError`); and no
 member pairing at all (`PairedNoKeyMatchedError`). A sum or difference that
@@ -39,7 +42,7 @@ from dataclasses import dataclass, field
 from typing import Literal, cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, FrameError
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -47,6 +50,7 @@ from dfo_frame_grammar.grammar import (
     VALUE_COLUMN,
     ComposedUnit,
     UnitCell,
+    normalize_role_keys,
 )
 
 from dfo_analysis_engine.engine.aggregate import (
@@ -58,13 +62,11 @@ from dfo_analysis_engine.engine.columnar import distinct, equal_rows, repeated
 from dfo_analysis_engine.engine.common import (
     Exclusions,
     FacetSelection,
-    UnknownEntityColumnError,
     agreed_facets,
     combine_exclusions,
     facet_columns,
     frame_keeping_role_types,
     record_exclusion,
-    validate_entity_columns,
 )
 from dfo_analysis_engine.engine.compare import (
     CompareNonFiniteResultError,
@@ -93,7 +95,8 @@ DATA_SIDE: Mapping[str, SliceSide] = {"compare": "right", "sum_of": "left"}
 
 
 class PairedUnknownColumnError(Exception):
-    """`on` names `columns` that `side`'s frame holds no member column for.
+    """`on` names `columns` that `side`'s frame holds no member column for: a
+    column it lacks, or one the grammar reserves (`_pairable_columns`).
     `available` is what a retry could name there."""
 
     def __init__(
@@ -328,6 +331,21 @@ def run_paired_sum_of(
     )
 
 
+def _pairable_columns(frame: Frame) -> tuple[str, ...]:
+    """The columns of `frame` that `on` may name: its role columns, each a column the grammar
+    lets a frame declare as a role (`normalize_role_keys`). The output keys its rows on the
+    data side's `on` columns, so a reserved column such as `reporting_organisation` cannot
+    pair, whether its cells are all named or partly null."""
+    pairable = []
+    for column in frame.columns:
+        try:
+            normalize_role_keys((column,))
+        except FrameError:
+            continue
+        pairable.append(column)
+    return tuple(pairable)
+
+
 def _run_paired(
     verb: PairedVerb,
     left_frame: Frame,
@@ -346,12 +364,9 @@ def _run_paired(
         (data_columns, other_columns) if data_side == "left" else (other_columns, data_columns)
     )
     for side, frame, by in (("left", left_frame, left_by), ("right", right_frame, right_by)):
-        try:
-            validate_entity_columns(frame, by)
-        except UnknownEntityColumnError as exc:
-            raise PairedUnknownColumnError(
-                side=side, columns=exc.columns, available=exc.available
-            ) from exc
+        available = _pairable_columns(frame)
+        if unknown := [column for column in by if column not in available]:
+            raise PairedUnknownColumnError(side=side, columns=unknown, available=available)
     left_slice, right_slice = slice_pair(
         left_frame,
         right_frame,

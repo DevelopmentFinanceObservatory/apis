@@ -67,6 +67,25 @@ def _wdi(*cells: tuple[str, str, float], unit: object = _USD) -> Frame:
     )
 
 
+def _iati(*cells: tuple[str, str | None, str, float]) -> Frame:
+    """Disbursements by recipient as IATI states them: `(destination, reporting organisation,
+    year, value)` cells, a `None` organisation where a row names none."""
+    return Frame.build(
+        role_keys=["destination"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount_FinancialFlow_Disbursement",
+                "destination": place,
+                "reporting_organisation": reporter,
+                "time_period": year,
+                "value": value,
+                "unit": _USD,
+            }
+            for place, reporter, year, value in cells
+        ],
+    )
+
+
 def _sum(data: Frame, other: Frame, on: dict[str, str] = _ON) -> PairedResult:
     return run_paired_sum_of(data, other, stat_var=_OWN_REF, on=on, left_entity={}, right_entity={})
 
@@ -297,6 +316,34 @@ _PER_HEAD = {"numerator": _USD, "denominator": {"stat_var": "dcid:Count_Person"}
             PairedUnknownColumnError,
             {"side": "right", "columns": ("recipient",)},
             id="on-names-a-column-data-lacks",
+        ),
+        # `reporting_organisation` sits outside the grain and is no role, so it cannot key the
+        # output, whether its cells are partly null or all named.
+        pytest.param(
+            _sum,
+            _iati(("country/KEN", "org/A", "2022", 1.0), ("country/NGA", None, "2022", 2.0)),
+            _iati(("country/KEN", "org/A", "2022", 3.0)),
+            {"reporting_organisation": "reporting_organisation"},
+            PairedUnknownColumnError,
+            {
+                "side": "left",
+                "columns": ("reporting_organisation",),
+                "available": ("destination",),
+            },
+            id="on-names-a-reporter-some-rows-lack",
+        ),
+        pytest.param(
+            _compare,
+            _iati(("country/KEN", "org/A", "2022", 1.0), ("country/NGA", "org/B", "2022", 2.0)),
+            _iati(("country/KEN", "org/A", "2022", 3.0), ("country/NGA", "org/B", "2022", 4.0)),
+            {"reporting_organisation": "reporting_organisation"},
+            PairedUnknownColumnError,
+            {
+                "side": "left",
+                "columns": ("reporting_organisation",),
+                "available": ("destination",),
+            },
+            id="on-names-a-reporter-every-row-names",
         ),
         pytest.param(
             _sum,
