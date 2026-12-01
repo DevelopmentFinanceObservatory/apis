@@ -790,6 +790,14 @@ def shared_move_facts(
     return stated[0]
 
 
+def shared_facts_links(artifacts: Iterable[ArtifactEntryModel]) -> tuple[str, ...]:
+    """The digests of the listed files whose links state move facts, the bare frame-layout
+    Parquet files, across which `Manifest.move_facts` is shared (`shared_move_facts`)."""
+    return tuple(
+        artifact.artifact_digest for artifact in artifacts if _states_move_facts(artifact.rendering)
+    )
+
+
 FILE_FACTS_CONTEXT = "file_move_facts"
 """The serialization context key under which each artifact entry states its own
 `move_facts` (`ArtifactEntryModel`). The snapshot door dumps with it set."""
@@ -1010,11 +1018,6 @@ ROOTS_READ = "roots_read"
 facts (`analysis.roots_read`), by which `VersionRecordWriter.store_derived_facts` keeps a record
 read from facts no older than the writing run's (`record_reads_cover`)."""
 
-ROOTS_HELD = "roots_held"
-"""The member of a derived frame's record a worker's reconcile writes, holding what its roots'
-links held before the run read them (`derived_facts_reconcile.roots_held`), by which a later
-reconcile finds the record behind when they moved."""
-
 
 def derived_frame_facts(
     stored: Mapping[str, object] | None,
@@ -1083,7 +1086,7 @@ def record_reads_cover(
         if not (
             isinstance(held_read, list)
             and isinstance(read, list)
-            and len(held_read) == len(read) == 3
+            and len(held_read) == len(read) == 4
             and held_read[:2] == read[:2]
             and isinstance(held_read[2], Mapping)
             and isinstance(read[2], Mapping)

@@ -68,7 +68,6 @@ from datasets_api.admission import (
     refuse_async_over_ceiling,
     sync_estimate,
 )
-from datasets_api.analysis import AnalysisPending, HeadsUnsettled
 from datasets_api.current import DefinitionDeps, serve_current, trace_confirmed_at
 from datasets_api.default_enrichment import resolve_enrichment
 from datasets_api.doors.definition import _resolve_spec_requests, classify_definition_exception
@@ -76,12 +75,13 @@ from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.snapshot import rendering_servable
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
-from datasets_api.operation_store import Operation, OperationStore
+from datasets_api.operation_store import Operation, OperationBacklogFull, OperationStore
 from datasets_api.operations.derived_facts_reconcile import (
     PAIR_MARKER,
     READERS_MARKER,
+    Held,
     PairOutcome,
-    RootsHeld,
+    ReadersOutcome,
     reconcile_pair,
     reconcile_readers,
     reconcile_target,
@@ -541,8 +541,10 @@ def _run_move_facts_refill(
     store the facts of the link it names, then complete the row naming the version that links
     it, with no family. A read deferred again hands the row back to Cloud Tasks
     (`_release_for_retry`), which delivers it after its backoff; on the last delivery the read
-    settles a stamped null and the row completes. A store failure or a full materialise slot
-    before the last delivery releases the row the same way; on the last delivery, and for any
+    settles a stamped null and the row completes. A store failure, a full materialise slot or
+    a full backlog, as when the reconcile of the version's readers finds no room
+    (`derived_facts_reconcile.queue_reconcile_readers`), before the last delivery releases the
+    row the same way; on the last delivery, and for any
     other failure, it fails the row retryable, which a later deferred render queues again. A
     worker serving another code index than the row's stamp names (`RefillOutcome.OTHER_INDEX`)
     fails it retryable too, leaving the link's deferred read in place: a completed row would
@@ -568,7 +570,10 @@ def _run_move_facts_refill(
             subject_id,
             exc_info=True,
         )
-        if isinstance(exc, (DatasetsStoreUnavailable, MintBackpressure)) and not is_final_attempt:
+        if (
+            isinstance(exc, (DatasetsStoreUnavailable, MintBackpressure, OperationBacklogFull))
+            and not is_final_attempt
+        ):
             _release_for_retry(operation, store=store, exc=exc)
         store.fail(
             operation.id,
@@ -613,29 +618,30 @@ def _run_derived_reconcile(
     """Run a derived facts reconcile (`operations.derived_facts_reconcile`): a root version's,
     which queues the reconcile of each derived frame read from it whose record is behind, or a
     pair's, which brings that record up to what its roots' links hold. It completes the row
-    naming the version, with no family, and then queues it again when the links it read have
-    moved since (`derived_facts_reconcile.requeue_if_moved`). Before the last delivery a
-    reservation the ledger declined, and a failure a later delivery may clear, hand the row
-    back to Cloud Tasks, which delivers it again after its backoff: a store failure, a root
-    still building (`AnalysisPending`), a head to settle (`HeadsUnsettled`) or a full ledger
-    (`MintBackpressure`). On the last delivery a decline completes the row, leaving the record
-    for the pair's next analysis request, and any failure fails it retryable, which a later
-    write to a root the pair read resets."""
+    naming the version, with no family, and then queues again what it found or wrote whose
+    reads fell behind since (`derived_facts_reconcile.requeue_if_moved`). Before the last
+    delivery any failure, a reservation the ledger declined, and a worker serving another
+    stamp than the row names, as during a deploy, hand the row back to Cloud Tasks, which
+    delivers it again after its backoff. On the last delivery a decline completes the row,
+    leaving the record for the pair's next analysis request, and a failure or another stamp
+    fails it retryable, which a later write to a root the pair read resets."""
     identity = operation.request_identity
     subject_id = request_identity_subject_id(identity)
     content_version = str(identity["content_version"])
-    held: RootsHeld | None
+    held: Held
     try:
         if marker == READERS_MARKER:
-            _, held = reconcile_readers(
+            readers, held = reconcile_readers(
                 spec_id=subject_id, content_version=content_version, stamp=stamp, deps=deps
             )
             declined = False
+            other_stamp = readers is ReadersOutcome.OTHER_STAMP
         else:
             outcome, held = reconcile_pair(
                 subject_id=subject_id, content_version=content_version, stamp=stamp, deps=deps
             )
             declined = outcome is PairOutcome.DECLINED
+            other_stamp = outcome is PairOutcome.OTHER_STAMP
         basis = family_basis(deps)
     except Exception as exc:
         logger.warning(
@@ -644,13 +650,22 @@ def _run_derived_reconcile(
             subject_id,
             exc_info=True,
         )
-        if (
-            isinstance(
-                exc, (DatasetsStoreUnavailable, AnalysisPending, HeadsUnsettled, MintBackpressure)
-            )
-            and not is_final_attempt
-        ):
+        if not is_final_attempt:
             _release_for_retry(operation, store=store, exc=exc)
+        store.fail(
+            operation.id,
+            attempt=operation.attempt_count,
+            refusal_code="internal_error",
+            retryable=True,
+        )
+        return
+    if other_stamp:
+        if not is_final_attempt:
+            _release_for_retry(
+                operation,
+                store=store,
+                exc=RuntimeError("the worker serves another derived stamp than the row names"),
+            )
         store.fail(
             operation.id,
             attempt=operation.attempt_count,
@@ -671,7 +686,7 @@ def _run_derived_reconcile(
         family=UNKNOWN_FAMILY,
         basis=basis,
     )
-    requeue_if_moved(deps, identity=identity, held=held)
+    requeue_if_moved(deps, held=held)
 
 
 def _run_render_ahead(

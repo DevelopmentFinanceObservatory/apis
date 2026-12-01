@@ -86,6 +86,7 @@ from datasets_api.exports import resolve_endpoint
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.operations.derived_facts_reconcile import queue_pair_if_reads_behind
 from datasets_api.operations.renewal import renew_on_hit
+from dfo_analysis_engine.frame_ref import FrameRef as DerivedRef
 from dfo_platform import ProblemSpec, refused
 from dfo_platform.codes import bound_registry_endpoint
 from dfo_platform.problem import log_problem
@@ -242,16 +243,21 @@ class DatasetsNewestFrames:
         answer = stored_answer(prepared, stores=stores, on_hit=renew_on_hit(current))
         if answer is not None:
             return answer
+        recorded: list[tuple[DerivedRef, list[list[object]]]] = []
         with self._running.claim(prepared.key):
-            return answer_prepared(
+            answer = answer_prepared(
                 prepared,
                 source=source,
                 stores=stores,
                 bounds=bounds,
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
-                recorded=lambda ref, reads: queue_pair_if_reads_behind(deps, ref=ref, reads=reads),
+                recorded=lambda ref, reads: recorded.append((ref, reads)),
             )
+        # Once the key is no longer held, as the analysis door does.
+        for ref, reads in recorded:
+            queue_pair_if_reads_behind(deps, ref=ref, reads=reads)
+        return answer
 
 
 class NewestNotReady(Exception):

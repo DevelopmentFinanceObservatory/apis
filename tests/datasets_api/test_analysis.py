@@ -651,7 +651,9 @@ class _NamedRootSource(FakeRootSource):
 
     def resolve(self, root, *, latest, trace_id, path_words=None):
         resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
-        artifact = SimpleNamespace(enrichment_stamp=_STAMP, move_facts=self.move_facts)
+        artifact = SimpleNamespace(
+            artifact_digest="sha256:root-file", enrichment_stamp=_STAMP, move_facts=self.move_facts
+        )
         named = analysis_roots._root(
             spec_id=resolved.dataset.spec_id,
             content_version=resolved.dataset.content_version,

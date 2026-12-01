@@ -249,6 +249,7 @@ from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.replay_verdict import Frozen, FrozenReason
 from datasets_api.timings import PhaseTimings, door_call, phase
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_platform import ProblemSpec
@@ -869,6 +870,7 @@ def _analysis_job(
         prepared = prepare_analysis(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
+    recorded: list[tuple[FrameRef, list[list[object]]]] = []
     with running.claim(prepared.key):
         answer = stored_answer(
             prepared,
@@ -884,8 +886,11 @@ def _analysis_job(
                 bounds=analysis_bounds(current),
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
-                recorded=lambda ref, reads: queue_pair_if_reads_behind(deps, ref=ref, reads=reads),
+                recorded=lambda ref, reads: recorded.append((ref, reads)),
             )
+    # Once the key is no longer held, so a request joining it waits for no link read.
+    for ref, reads in recorded:
+        queue_pair_if_reads_behind(deps, ref=ref, reads=reads)
     return _ready(answer, body=body, prepared=prepared, current=current)
 
 

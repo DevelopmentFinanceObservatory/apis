@@ -172,7 +172,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from types import MappingProxyType
-from typing import Annotated, Any, Literal, Protocol, Self
+from typing import Annotated, Any, Literal, Protocol, Self, cast
 
 import rfc8785
 from dfo_client_contract.analysis_summary import (
@@ -224,7 +224,14 @@ from datasets_api.doors.publish import (
     write_frame_recipe,
 )
 from datasets_api.ledger import ByteLedger
-from datasets_api.manifest_models import ROOTS_READ, RecordRead, derived_frame_facts
+from datasets_api.manifest_models import (
+    ROOTS_READ,
+    MoveFactsModel,
+    RecordRead,
+    derived_frame_facts,
+    linked_move_facts,
+    shared_move_facts,
+)
 from datasets_api.mint_models import (
     PARTY_TOTALS,
     GroupbyOptions,
@@ -985,7 +992,9 @@ class ResolvedRoot:
     a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
     `carried` is what the move facts of its rendering state about its measure and periods
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
-    as every fact unknown."""
+    as every fact unknown. `facts_links` are the digests of the links of its version whose
+    stored facts it carries, or would once they are read (`linked_carried`), empty where its
+    rendering states none."""
 
     frame: FrameRef
     dataset: FrameRef
@@ -1002,6 +1011,7 @@ class ResolvedRoot:
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
     carried: CarriedFacts | None = field(default=None, compare=False)
+    facts_links: tuple[str, ...] = field(default=(), compare=False)
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -3193,16 +3203,117 @@ def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] 
     }
 
 
+def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:
+    """What a root's move facts `facts` state about its measure and periods, `None` when it
+    has none."""
+    if facts is None:
+        return None
+    return CarriedFacts(
+        additive_across_entities=facts.additive_across_entities,
+        dimensionless=facts.dimensionless,
+        complete_through=facts.periods.complete_through,
+    )
+
+
 def roots_read(roots: Sequence[ResolvedRoot]) -> list[list[object]]:
     """What a run read of its roots' facts, in its roots' order: `[spec_id, content_version,
-    facts]` for each, `facts` the three a root carries (`ResolvedRoot.carried`), each null
-    where the root's read stated none. A derived frame's record holds it
+    facts, links]` for each, `facts` the three a root carries (`ResolvedRoot.carried`), each
+    null where the root's read stated none, and `links` the digests of the links they were
+    read from (`ResolvedRoot.facts_links`). A derived frame's record holds it
     (`manifest_models.ROOTS_READ`), and the record's facts are a function of it, so a record
     whose reads state every fact another's do states what a run of those reads computes."""
     return [
-        [root.dataset.spec_id, root.dataset.content_version, asdict(root.carried or CarriedFacts())]
+        [
+            root.dataset.spec_id,
+            root.dataset.content_version,
+            asdict(root.carried or CarriedFacts()),
+            list(root.facts_links),
+        ]
         for root in roots
     ]
+
+
+def linked_carried(
+    locations: Sequence[StoredArtifactLocation],
+    *,
+    subject_id: str,
+    links: Sequence[str],
+    stamp: str,
+) -> CarriedFacts | None:
+    """What a root whose facts are read from the files of `links`, digests among `locations`,
+    the links of one version of `subject_id`, carries under `stamp`, the serving index's facts
+    stamp: the facts the file's link stores (`manifest_models.linked_move_facts`), as the root's
+    artifact entry states them, or those every file of several states (`shared_move_facts`),
+    as its manifest does; `None` when a file is no longer linked or none states facts. Facts
+    are read from a file's bytes, so a file linked under several keys states those any of its
+    links stores."""
+    read: list[tuple[Mapping[str, object], MoveFactsModel | None]] = []
+    for digest in links:
+        linked = [location for location in locations if location.artifact_digest == digest]
+        if not linked:
+            return None
+        facts = (
+            linked_move_facts(
+                location.move_facts, subject_id=subject_id, artifact_digest=digest, stamp=stamp
+            )
+            for location in linked
+        )
+        read.append((linked[0].rendering, next((f for f in facts if f is not None), None)))
+    if not read:
+        return None
+    return carried_facts(read[0][1] if len(read) == 1 else shared_move_facts(read))
+
+
+def _parsed_reads(reads: object) -> list[tuple[str, str, Mapping[str, object], list[str]]] | None:
+    """`reads`, a record's `ROOTS_READ` (`roots_read`), `None` when it is not one this build
+    reads."""
+    if not isinstance(reads, list):
+        return None
+    parsed: list[tuple[str, str, Mapping[str, object], list[str]]] = []
+    for read in cast("list[object]", reads):
+        if not isinstance(read, list) or len(read) != 4:
+            return None
+        spec_id, content_version, facts, links = cast("list[object]", read)
+        if not (
+            isinstance(spec_id, str)
+            and isinstance(content_version, str)
+            and isinstance(facts, Mapping)
+            and isinstance(links, list)
+            and all(isinstance(link, str) for link in cast("list[object]", links))
+        ):
+            return None
+        parsed.append(
+            (
+                spec_id,
+                content_version,
+                cast("Mapping[str, object]", facts),
+                cast("list[str]", links),
+            )
+        )
+    return parsed
+
+
+def reads_behind(
+    reads: object,
+    *,
+    locations: Callable[[str, str], Sequence[StoredArtifactLocation]],
+    stamp: str,
+) -> bool:
+    """Whether `reads`, what a run read of its roots' facts (`roots_read`), differs from what a
+    run reading the same links carries now (`linked_carried`) under `stamp`, the serving index's
+    facts stamp, each version's links read through `locations`; true for `reads` this build
+    does not read. Under one stamp a link's facts move only from unknown to known, so a record
+    is behind at most three times for each root it read."""
+    parsed = _parsed_reads(reads)
+    if parsed is None:
+        return True
+    for spec_id, content_version, facts, links in parsed:
+        now = linked_carried(
+            locations(spec_id, content_version), subject_id=spec_id, links=links, stamp=stamp
+        )
+        if asdict(now or CarriedFacts()) != dict(facts):
+            return True
+    return False
 
 
 def derived_facts_stamp(index: CodeIndex) -> str:

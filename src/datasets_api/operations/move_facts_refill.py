@@ -67,7 +67,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -290,12 +290,21 @@ def queue_move_facts_refill(
         # The import is deferred: the reconcile queues its operations through this module.
         from datasets_api.operations.derived_facts_reconcile import queue_reconcile_readers
 
-        queue_reconcile_readers(
-            deps,
-            spec_id=subject_id,
-            content_version=content_version,
-            facts=stored.get("facts") if stored is not None else None,
-        )
+        try:
+            queue_reconcile_readers(
+                deps,
+                spec_id=subject_id,
+                content_version=content_version,
+                facts=stored.get("facts") if stored is not None else None,
+            )
+        except Exception:
+            # The next render or analysis read of the version queues it again.
+            logger.warning(
+                "Datasets derived facts reconcile of the readers of %s %s not queued",
+                subject_id,
+                content_version,
+                exc_info=True,
+            )
         return
     if move_facts_deferral(stored, artifact_digest=artifact.artifact_digest, stamp=stamp) is None:
         return
@@ -562,6 +571,36 @@ def _refill_link(
     )
 
 
+def _queue_readers_of_stored(
+    deps: DefinitionDeps,
+    subject_id: str,
+    content_version: str,
+    locations: Sequence[StoredArtifactLocation],
+    *,
+    target: RefillTarget,
+) -> None:
+    """Queue the reconcile of the version's readers when the link `target` names already
+    stores a read of its file under its stamp, as a delivery after one that stored the read but
+    failed to queue it finds (`derived_facts_reconcile.queue_reconcile_readers`)."""
+    location = next(
+        (link for link in locations if link.rendering_key == target.rendering_key), None
+    )
+    if location is None or not move_facts_read(
+        location.move_facts, artifact_digest=target.artifact_digest, stamp=target.stamp
+    ):
+        return
+    # The import is deferred: the reconcile queues its operations through this module.
+    from datasets_api.operations.derived_facts_reconcile import queue_reconcile_readers
+
+    stored = location.move_facts
+    queue_reconcile_readers(
+        deps,
+        spec_id=subject_id,
+        content_version=content_version,
+        facts=stored.get("facts") if stored is not None else None,
+    )
+
+
 def refill_move_facts(
     *,
     subject_id: str,
@@ -577,9 +616,14 @@ def refill_move_facts(
     index the worker serves, as during a deploy: only a worker of that index reads the facts
     the stamp names.
 
+    A read that states facts a root carries queues the reconcile of the version's readers, as
+    does a delivery finding the link already storing such a read, so a delivery after one
+    that failed to queue it queues it.
+
     Raises:
         DatasetsStoreUnavailable: A store read or write failed.
         MintBackpressure: No ledger reservation of the flat charge came free in time.
+        OperationBacklogFull: The reconcile of the version's readers found no room.
     """
     if target.stamp != facts_stamp(deps.code_index):
         return RefillOutcome.OTHER_INDEX
@@ -589,6 +633,7 @@ def refill_move_facts(
     link = _refill_link(deps, locations, target=target)
     stamp = target.stamp
     if link is None:
+        _queue_readers_of_stored(deps, subject_id, content_version, locations, target=target)
         return RefillOutcome.NOTHING
     location = link.location
     options = rendering_options(location.rendering, site=deps.settings.site)

@@ -5,16 +5,19 @@ deferred."""
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import dataclasses
 import json
 import logging
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 
 import datasets_api.analysis_roots as analysis_roots
+import datasets_api.doors.analysis as analysis_door
 import datasets_api.operations.derived_facts_reconcile as reconcile
 from datasets_api.analysis import (
     AnalysisPending,
@@ -23,10 +26,11 @@ from datasets_api.analysis import (
     derived_facts_stamp,
 )
 from datasets_api.current import DefinitionDeps
+from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.mint_errors import MintBackpressure
-from datasets_api.manifest_models import ROOTS_HELD, deferred_move_facts
+from datasets_api.manifest_models import deferred_move_facts
 from datasets_api.move_facts import facts_stamp
-from datasets_api.operation_store import Operation
+from datasets_api.operation_store import Operation, OperationBacklogFull
 from datasets_api.operations.move_facts_refill import (
     RefillOutcome,
     RefillTarget,
@@ -35,6 +39,8 @@ from datasets_api.operations.move_facts_refill import (
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.recipe_store import FROZEN_MARK, LiveRecipeStore
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 
 from .test_analysis_cut_sums import _code_index
 from .test_analysis_stored_roots import (
@@ -153,10 +159,37 @@ def _behind_pair(
 
 
 def _mark_behind(rig: _Rig, member: dict[str, Any]) -> None:
-    """Make the pair's record hold root links other than its roots hold, as one a reconcile
-    wrote before they moved."""
+    """Make the pair's record one written under another stamp, which this build does not
+    read, so it is behind."""
     link = _pair_link(rig, member)
-    _store_link(rig, link, {**link["move_facts"], ROOTS_HELD: []})
+    _store_link(rig, link, {**link["move_facts"], "stamp": "an-earlier-stamp"})
+
+
+def _link_another_rendering(rig: _Rig, link: dict[str, Any], move_facts: Any) -> None:
+    """Link the file of `link` under another rendering key of its version, storing
+    `move_facts`, as a render of another rendering of the same bytes does."""
+    row = {**link, "rendering_key": f"{link['rendering_key']}-another", "move_facts": move_facts}
+    columns = ", ".join(row)
+    with rig.store.transaction() as tx:
+        tx.execute(
+            f"INSERT INTO datasets.version_artifact ({columns}) "
+            f"VALUES ({', '.join(['%s'] * len(row))})",
+            tuple(row.values()),
+        )
+
+
+def _failing_queue(monkeypatch: pytest.MonkeyPatch, *, times: int) -> None:
+    """Make the next `times` operation queues of the reconcile find the backlog full."""
+    queue = reconcile.queue_operation
+    left = [times]
+
+    def full(*args: Any, **kwargs: Any) -> Any:
+        if left[0] > 0:
+            left[0] -= 1
+            raise OperationBacklogFull(in_flight=1, limit=1)
+        return queue(*args, **kwargs)
+
+    monkeypatch.setattr(reconcile, "queue_operation", full)
 
 
 def _outcomes(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -301,7 +334,7 @@ def test_a_write_landing_while_the_pair_computes_is_reconciled_by_its_final_chec
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The root gains its facts while the pair's reconcile computes from the deferred read.
-    The pass writes what it read, finds the roots' links moved since, and computes again, so
+    The pass writes what it read, finds those reads behind its root's link, and computes again, so
     the record ends stating the facts the root carries."""
     rig, deps, root, member = _deferred_pair(monkeypatch)
     _mark_behind(rig, member)
@@ -323,18 +356,43 @@ def test_a_write_landing_while_the_pair_computes_is_reconciled_by_its_final_chec
     assert _derived(rig, member).json()["move_facts"]["dimensionless"] is False
 
 
+@pytest.mark.parametrize("queue_fails", [False, True], ids=["queued", "queue-fails"])
 def test_a_write_landing_between_a_requests_read_and_its_record_is_reconciled(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, queue_fails: bool
 ) -> None:
     """The root gains its facts after a request's run read them deferred and before it writes
     its record, which is the first read of the root on record, so the refill finds no reader
-    to reconcile. The request reads its roots' links once its body is built, finds a fact its
-    run did not read, and queues the pair's reconcile, which leaves the record stating the
-    facts the root carries."""
+    to reconcile. The request checks its record's reads once its body is built, finds them
+    behind, and queues the pair's reconcile, which leaves the record stating the facts the root
+    carries. While no key is held: a request joining it waits for no link read. A queue that
+    fails is logged, and the request answers all the same."""
     caplog.set_level(logging.INFO, logger=_LOGGER)
     rig = _Rig(monkeypatch)
     seen = _captured(monkeypatch)
     root = _deferred_root(rig)
+    held_keys: set[str] = set()
+    claim = RunningAnalyses.claim
+
+    @contextlib.contextmanager
+    def tracked(self: RunningAnalyses, key: str) -> Iterator[None]:
+        with claim(self, key):
+            held_keys.add(key)
+            try:
+                yield
+            finally:
+                held_keys.discard(key)
+
+    check = reconcile.queue_pair_if_reads_behind
+    checked: list[set[str]] = []
+
+    def checking(*args: Any, **kwargs: Any) -> None:
+        checked.append(set(held_keys))
+        check(*args, **kwargs)
+
+    monkeypatch.setattr(RunningAnalyses, "claim", tracked)
+    monkeypatch.setattr(analysis_door, "queue_pair_if_reads_behind", checking)
+    if queue_fails:
+        _failing_queue(monkeypatch, times=1)
     write = LiveVersionRecordWriter.store_derived_facts
     # The refill runs in the test's context, outside the request's ledger reservation.
     outside = contextvars.copy_context()
@@ -350,8 +408,13 @@ def test_a_write_landing_between_a_requests_read_and_its_record_is_reconciled(
 
     response = _post(rig)
 
+    assert response.status_code == 200
+    assert checked == [set()]
     assert _states_one_record(rig, response)["dimensionless"] is None
     assert _readers(rig) == []
+    if queue_fails:
+        assert _operations(rig, reconcile.PAIR_MARKER) == []
+        return
     (pair,) = _operations(rig, reconcile.PAIR_MARKER)
     member = response.json()["ref"]["members"][0]
     deps = dataclasses.replace(seen[-1], recipe_reader=LiveRecipeStore(store=rig.store))
@@ -384,6 +447,105 @@ def test_a_root_that_needs_a_rendering_made_resolves_and_writes(
     assert _derived(rig, member).json()["move_facts"]["dimensionless"] is False
 
 
+def test_a_render_that_links_no_new_fact_queues_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A reconciled pair's record reads its root's facts from one file. A render that links the
+    root's bytes under another rendering, its facts deferred, states no fact the record lacks:
+    the reconcile of the root's readers finds the pair current, and what it found current
+    queues nothing once it completes."""
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+    rig, deps, root, member = _behind_pair(monkeypatch)
+    (readers,) = _readers(rig)
+    _run(rig, deps, readers)
+    (pair,) = _operations(rig, reconcile.PAIR_MARKER)
+    _run(rig, deps, pair)
+    assert _derived(rig, member).json()["move_facts"]["dimensionless"] is False
+    _link_another_rendering(
+        rig,
+        _root_link(rig),
+        deferred_move_facts(
+            artifact_digest=root["artifact_digest"],
+            stamp=facts_stamp(deps.code_index),
+            attempts=0,
+            graph=False,
+        ),
+    )
+    with rig.store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.operation", ())
+
+    outcome, held = reconcile.reconcile_readers(
+        spec_id=rig.spec_id,
+        content_version=rig.cut,
+        stamp=derived_facts_stamp(deps.code_index),
+        deps=deps,
+    )
+    reconcile.requeue_if_moved(deps, held=held)
+
+    assert outcome is reconcile.ReadersOutcome.READ
+    assert _outcomes(caplog)[-1] == "outcome=current"
+    assert _operations(rig, reconcile.PAIR_MARKER) == []
+
+
+def test_a_readers_reconcile_that_cannot_queue_a_pair_is_handed_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A full backlog while the reconcile of the root's readers queues a pair whose record is
+    behind hands the row back for another delivery, which queues it."""
+    rig, deps, _root, _member = _behind_pair(monkeypatch)
+    (readers,) = _readers(rig)
+    _failing_queue(monkeypatch, times=1)
+
+    with pytest.raises(OperationTransientFailure):
+        _run(rig, deps, readers)
+
+    (after,) = _readers(rig)
+    assert after.state == "pending"
+    assert _operations(rig, reconcile.PAIR_MARKER) == []
+    _run(rig, deps, after)
+    assert len(_operations(rig, reconcile.PAIR_MARKER)) == 1
+
+
+def test_a_refill_that_cannot_queue_the_readers_reconcile_queues_it_on_its_next_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refill that stores the root's facts and then finds the backlog full raises, so the
+    worker hands its row back. Its next delivery finds the facts stored and queues the
+    reconcile of the root's readers."""
+    rig, deps, root, _member = _deferred_pair(monkeypatch)
+    _failing_queue(monkeypatch, times=1)
+
+    with pytest.raises(OperationBacklogFull):
+        _refill(rig, deps, root)
+    assert _readers(rig) == []
+
+    assert _refill(rig, deps, root) is RefillOutcome.NOTHING
+    assert len(_readers(rig)) == 1
+
+
+@pytest.mark.parametrize(("final", "state"), [(False, "pending"), (True, "failed")])
+def test_a_reconcile_under_another_stamp_is_handed_back(
+    monkeypatch: pytest.MonkeyPatch, final: bool, state: str
+) -> None:
+    """A worker serving another derived stamp than the row names, as during a deploy, hands the
+    row back before its last delivery, so a worker of that stamp may run it, and fails it
+    retryable on that delivery."""
+    rig, deps, _root, member = _behind_pair(monkeypatch)
+    reconcile.queue_operation(
+        deps, identity=reconcile.pair_identity(**_pair(member), stamp="another-stamp")
+    )
+    (queued,) = _operations(rig, reconcile.PAIR_MARKER)
+
+    if final:
+        _run(rig, deps, queued, final=True)
+    else:
+        with pytest.raises(OperationTransientFailure):
+            _run(rig, deps, queued)
+
+    (after,) = _operations(rig, reconcile.PAIR_MARKER)
+    assert after.state == state
+
+
 @pytest.mark.parametrize(
     ("raised", "final", "state", "outcome"),
     [
@@ -394,11 +556,28 @@ def test_a_root_that_needs_a_rendering_made_resolves_and_writes(
         (
             RootExpired(spec_id="spec_x", content_version="cv_x", reason="it aged out"),
             False,
+            "pending",
+            "transient",
+        ),
+        (RuntimeError("a fault"), False, "pending", "transient"),
+        (RuntimeError("a fault"), True, "failed", "transient"),
+        (
+            AnalysisRefused(EngineRefusal.op_spec_invalid(detail="a predicate must be an object")),
+            False,
             "done",
             "unreadable",
         ),
     ],
-    ids=["pending", "backpressure", "heads", "pending-final", "expired"],
+    ids=[
+        "pending",
+        "backpressure",
+        "heads",
+        "pending-final",
+        "expired",
+        "fault",
+        "fault-final",
+        "refused",
+    ],
 )
 def test_a_reconcile_hands_back_a_failure_a_later_delivery_may_clear(
     monkeypatch: pytest.MonkeyPatch,
@@ -408,9 +587,10 @@ def test_a_reconcile_hands_back_a_failure_a_later_delivery_may_clear(
     state: str,
     outcome: str,
 ) -> None:
-    """A root still building, a head to settle or a full ledger hands the row back before its
-    last delivery and fails it retryable on that delivery; a root whose stored frame aged out
-    completes it, since no delivery stores the frame again."""
+    """Any failure, such as a root still building, a head to settle, a full ledger, a root
+    whose stored frame aged out or a fault, hands the row back before its last delivery and
+    fails it retryable on that delivery. Only a refusal of the recipe, which no delivery
+    clears, completes it at once."""
     caplog.set_level(logging.INFO, logger=_LOGGER)
     rig, deps, _root, _member = _behind_pair(monkeypatch)
     (readers,) = _readers(rig)

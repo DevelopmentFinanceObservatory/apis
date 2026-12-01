@@ -1108,7 +1108,7 @@ def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_sto
 
     known = {"additive_across_entities": True, "dimensionless": None, "complete_through": None}
     unknown = dict.fromkeys(known)
-    newer = {**record, "roots_read": [[*root, known]]}
+    newer = {**record, "roots_read": [[*root, known, [digest]]]}
     subject_id, content_version = pairs[0]
     stored = writer.store_derived_facts(
         subject_id=subject_id,
@@ -1122,7 +1122,7 @@ def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_sto
         subject_id=subject_id,
         content_version=content_version,
         artifact_digest=digest,
-        move_facts={**record, "roots_read": [[*root, unknown]]},
+        move_facts={**record, "roots_read": [[*root, unknown, [digest]]]},
         roots=[root],
     )
     assert kept == newer
