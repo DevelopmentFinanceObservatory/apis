@@ -474,3 +474,37 @@ def test_a_cluster_answer_states_its_own_currency_s_years_for_a_window_outside_t
     fact = result.window_gap_fact
     assert fact is not None, result
     assert (fact.code, fact.data_years) == ("year_unavailable", (2017, 2019)), fact
+
+
+def test_a_cluster_hold_reads_its_probe_within_the_request_deadline():
+    """The facet read that decides a twin cluster's hold (`_cluster_hold`) runs within the
+    part's deadline, as every other read of the part does, and holds IMF GDP at Kenya to US
+    dollars."""
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from search.engine.region.phase_place_materialise import _cluster_hold
+    from search.engine.region.place_context import PlaceContext
+    from tests.engine._builders import subject_place_roles
+
+    deadlines: list[float | None] = []
+
+    class _Recording(FakeGraph):
+        def observation_facets_batch(self, stat_vars, entities, needs_dates=False, **kwargs):
+            deadlines.append(kwargs.get("deadline"))
+            return super().observation_facets_batch(stat_vars, entities, needs_dates, **kwargs)
+
+    graph = _Recording(obs={f"{_IMF_GDP_SV}|{_KEN}": _imf(_KEN, usd=True)})
+    state = SimpleNamespace(
+        unit_request=None, unit_facet_filter=None, code_unit=None, graph=graph, deadline=123.0
+    )
+    shape = SimpleNamespace(declared_roles=None, sv_arc_facts={_IMF_GDP_SV: {}})
+    target = PlaceContext(
+        roles=subject_place_roles(_KEN), probe_dcids=None, mode="bound", scope_warning=None
+    )
+
+    hold = _cluster_hold(cast(Any, state), cast(Any, shape), target)
+
+    assert hold is not None
+    assert hold.currency == "USD"
+    assert deadlines == [123.0]

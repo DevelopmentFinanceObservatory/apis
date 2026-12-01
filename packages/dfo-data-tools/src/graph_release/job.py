@@ -123,6 +123,7 @@ from graph_release.platform import PlatformRefusal, build_platform_parts, stage_
 from graph_release.publish import PublishStatus, prune_releases, publish_release
 from graph_release.reads import Snapshot, read_ingested_imports, read_inputs, snapshot_at
 from graph_release.serving_revision import CloudRunAdmin, ServingRevision, ServingRevisionError
+from materialise.errors import UpstreamResponseError
 
 logger = logging.getLogger(__name__)
 
@@ -198,8 +199,15 @@ _BUCKET_ERRORS: Final = (
     StateConflict,
 )
 """What a read or write under the release root raises when it fails."""
-_MIXER_ERRORS: Final = (GraphReadError, GraphCapExceededError, MissingBaseParties)
-"""What reading the base parties raises when the mixer cannot answer them."""
+_MIXER_ERRORS: Final = (
+    GraphReadError,
+    GraphCapExceededError,
+    MissingBaseParties,
+    UpstreamResponseError,
+)
+"""What reading the base parties (`read_base_parties`) or each place's national currency
+(`read_national_currency_blob`) raises when the mixer cannot answer them, a truncated listing
+of currency units among them."""
 
 
 @cache

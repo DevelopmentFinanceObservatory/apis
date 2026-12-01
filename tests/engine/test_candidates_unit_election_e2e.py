@@ -911,7 +911,9 @@ def test_a_rate_table_that_fails_to_load_leaves_a_carve_out_answer_as_it_was(mon
 def _pin_national_currency(monkeypatch, currency: str) -> None:
     """Hold every read of the part to Kenya's national currency `currency`, as a series code
     pinning each place's own currency does (`pipeline._unit_hold`)."""
-    hold = NationalCurrencyHold(codes={_KEN: frozenset({currency})})
+    hold = NationalCurrencyHold(
+        codes={_KEN: frozenset({currency})}, stat_vars=frozenset({_SV_A, _SV_B})
+    )
     monkeypatch.setattr(pipeline_module, "_unit_hold", lambda _source_code: hold)
 
 

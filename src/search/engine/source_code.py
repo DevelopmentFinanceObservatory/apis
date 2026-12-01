@@ -199,10 +199,10 @@ def stands_alone(
     index: CodeIndex,
 ) -> bool:
     """Whether an answer whose identity binds its unit as `unit_binding` is the series
-    `provenance` files under `code` and no other (`CodeIndex.code_stands_alone`): always for
-    a code no other code of its source shares a StatVar with, and for a code sharing one only
-    when the binding serves the code's own pin, unconverted, and every sibling code pins
-    another unit."""
+    `provenance` files under `code` and no other (`CodeIndex.code_stands_alone`): for a code
+    pinning a unit, only when the binding serves that pin, unconverted, and every sibling
+    code pins another unit; for an unpinned code, only when no other code of its source
+    shares a StatVar with it."""
     return index.code_stands_alone(provenance, code, bound_pin(unit_binding))
 
 

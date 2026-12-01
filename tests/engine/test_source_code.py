@@ -2665,6 +2665,75 @@ def test_a_code_pin_answers_unit_text_whose_currency_the_deployment_default_fill
     assert answer.spec.resolved.facets["unit"].ref == "CurrencyUSD"
 
 
+def test_a_national_currency_pin_on_another_role_binds_no_hold():
+    """A national-currency pin naming a role other than the subject's binds no hold, and so
+    reads no conversion catalogue, of which none is loaded here: the shape phase refuses it
+    (`pipeline._phase_unit_hold_shape`)."""
+    code = SeriesCodeMembers(
+        code="NGDP",
+        provenance=_WEO,
+        dcids=(_WEO_GDP,),
+        unit=NationalCurrency(role="destination"),
+    )
+
+    assert pipeline._unit_hold(code) is None
+
+
+@pytest.mark.parametrize(
+    ("members", "scope", "roles", "failed"),
+    [
+        (("A", "B"), False, None, ["reads 2 variables"]),
+        (("A",), True, None, ["reads over a default place scope"]),
+        (("A",), False, SimpleNamespace(), ["binds roles beyond observationAbout"]),
+        (("A",), False, None, []),
+    ],
+    ids=["several-variables", "default-scope", "roles", "served"],
+)
+def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
+    members, scope, roles, failed
+):
+    """`facets.national_currency_unservable` names each condition the plan fails and no
+    other, so a scope-defaulted read of one variable never reads "reads 1 variables". The
+    detail is the one place the conditions are stated."""
+    from search.engine.region.facets import national_currency_unservable
+    from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
+    from search.engine.retrieval.read_plan import PairPlan, PlanSeries
+
+    plan = PairPlan(
+        members=members,
+        years=None,
+        series=tuple(
+            PlanSeries(
+                stat_var=member,
+                role_tuple=(("observationAbout", "country/KEN"),),
+                candidates=(
+                    Facet(
+                        obs_count=1,
+                        earliest_date="2020",
+                        latest_date="2020",
+                        facet_id=f"f-{member}",
+                        unit="CurrencyKES",
+                    ),
+                ),
+            )
+            for member in members
+        ),
+        scope=scope,
+        roles=cast(Any, roles),
+        declared=NO_DECLARED_POLICIES,
+    )
+
+    refusal = national_currency_unservable(plan)
+
+    if not failed:
+        assert refusal is None
+        return
+    assert refusal is not None
+    assert refusal.code == "facet_binding_unsupported"
+    stated = (refusal.detail or str(refusal)).split("; this answer ", 1)[1]
+    assert stated == " and ".join(failed)
+
+
 @pytest.mark.parametrize(
     ("unit", "declared_roles", "refused"),
     [
@@ -2740,7 +2809,12 @@ def test_a_unit_pin_judges_emptied_places_by_the_candidate_it_answers_for(
     candidate = (
         None if candidate_places is None else SimpleNamespace(place=_place(candidate_places))
     )
-    with bound_catalogue(FakeCatalogue()), unit_held_reads(UnitRefHold("CurrencyUSD")):
+    with (
+        bound_catalogue(FakeCatalogue()),
+        unit_held_reads(
+            UnitRefHold(units=frozenset({"CurrencyUSD"}), stat_vars=frozenset({_WEO_GDP}))
+        ),
+    ):
         note_unit_emptied(_WEO_GDP, "country/GHA")
         judged = ResolveState.emptied_by_unit_pin(cast(ResolveState, state), cast(Any, candidate))
 

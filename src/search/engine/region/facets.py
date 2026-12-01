@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal, Protocol, assert_never, get_args
+from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_args
 
 from code_index.composites import provenance_account
 from code_index.labels import PRICE_BASIS_AXIS, PricesKind
@@ -62,6 +62,9 @@ if TYPE_CHECKING:
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.unit.refs import UnitPrices
     from series_coverage.index import CoverageIndex
+
+
+_SUBJECT_ROLE: Final = "observationAbout"
 
 
 def _facet_source_dcid(facet: Facet) -> str | None:
@@ -479,9 +482,9 @@ def in_currency(facet: _AxisFacetCandidate, currency: str) -> bool:
 @dataclass(frozen=True, slots=True)
 class CurrencyHold:
     """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping the facets of `stat_vars`
-    that report `currency` (`in_currency`), and every facet of any other StatVar: a twin
-    cluster's currency (`cluster_currency`) over the cluster's members, held while the
-    part's answer is read (`phase_place_materialise._cluster_hold`)."""
+    that report `currency` (`in_currency`): a twin cluster's currency (`cluster_currency`)
+    over the cluster's members, held while the part's answer is read
+    (`phase_place_materialise._cluster_hold`)."""
 
     currency: str
     stat_vars: frozenset[str]
@@ -491,8 +494,6 @@ class CurrencyHold:
         return f"currency:{self.currency}:{','.join(sorted(self.stat_vars))}"
 
     def admit(self, stat_var: str, entity: str, facets: Sequence[Facet]) -> list[Facet]:
-        if stat_var not in self.stat_vars:
-            return list(facets)
         return [facet for facet in facets if in_currency(facet, self.currency)]
 
 
@@ -535,26 +536,57 @@ def cluster_currency_binding(facets: Sequence[Facet]) -> IdentityFacetBinding:
     return IdentityBindingValue(ref=refs[0]) if len(refs) == 1 else IdentityBindingSet(refs=refs)
 
 
-def identity_unit_hold(binding: IdentityFacetBinding | None) -> UnitHold | None:
-    """The unit hold every read of an answer whose identity binds `binding` as its unit admits
-    facets under (`origin_catalogue.unit_held_reads`): a literal unit ref keeps that unit
-    (`UnitRefHold`), and the national-currency form keeps each place's facets in the one
-    currency the loaded conversion catalogue names for it (`NationalCurrencyHold`,
-    `ConversionCatalogue.national_currencies`), as a Datasets mint of the binding keeps them.
-    None for any other binding (a set, a null ref, a conversion request) or none. Raises a
-    retryable `EngineInfraError` for the national-currency form with no conversion
-    catalogue loaded."""
+def identity_unit_hold(
+    binding: IdentityFacetBinding | None, *, stat_vars: Iterable[str]
+) -> UnitHold | None:
+    """The unit hold every read of an answer over `stat_vars` whose identity binds `binding`
+    as its unit admits their facets under (`origin_catalogue.unit_held_reads`): a literal
+    unit ref, or a set of them, keeps those units (`UnitRefHold`), and the national-currency
+    form keeps each place's facets in the one currency the loaded conversion catalogue
+    names for it (`NationalCurrencyHold`, `ConversionCatalogue.national_currencies`), as a
+    Datasets mint of the binding keeps them. Any other StatVar read under the hold keeps
+    every facet. None for any other binding (a null ref, a conversion request) or none.
+
+    Raises `FacetBindingUnsupportedError` for the national-currency form on a role other
+    than `observationAbout` (`unit_binding_unheld`), and a retryable `EngineInfraError` for
+    it with no conversion catalogue loaded."""
+    held = frozenset(stat_vars)
     if isinstance(binding, IdentityBindingValue):
-        return UnitRefHold(binding.ref)
+        return UnitRefHold(units=frozenset({binding.ref}), stat_vars=held)
+    if isinstance(binding, IdentityBindingSet):
+        return UnitRefHold(units=frozenset(binding.refs), stat_vars=held)
     if not isinstance(binding, IdentityFacetValueNationalCurrency):
         return None
+    if (refusal := unit_binding_unheld(binding)) is not None:
+        raise refusal
     catalogue = current_conversion_catalogue()
     if catalogue is None or catalogue.national_currencies is None:
         raise EngineInfraError(
             "no conversion catalogue is loaded, so each place's national currency is unread"
         )
     return NationalCurrencyHold(
-        codes={place: frozenset({code}) for place, code in catalogue.national_currencies.items()}
+        codes={place: frozenset({code}) for place, code in catalogue.national_currencies.items()},
+        stat_vars=held,
+    )
+
+
+def unit_binding_unheld(
+    binding: IdentityFacetBinding | None,
+) -> FacetBindingUnsupportedError | None:
+    """The refusal of a national-currency unit binding on a role other than
+    `observationAbout`: a hold keeps each place's facets in that place's currency, and a
+    Datasets mint serves the binding at its subject places alone
+    (`materialise.national_currency.narrow_to_currencies`). None for any other binding."""
+    if (
+        not isinstance(binding, IdentityFacetValueNationalCurrency)
+        or binding.national_currency.role == _SUBJECT_ROLE
+    ):
+        return None
+    return FacetBindingUnsupportedError(
+        "a national-currency unit binding serves a subject-only variable at its "
+        f"{_SUBJECT_ROLE} places; this identity binds role "
+        f"{binding.national_currency.role!r}",
+        facet_pointer="/facets/unit",
     )
 
 
@@ -566,15 +598,31 @@ def national_currency_unservable(plan: ReadPlan | None) -> FacetBindingUnsupport
     if plan is None:
         return None
     populated = populated_members(plan)
-    if isinstance(plan, PairPlan) and plan.roles is None and not plan.scope and len(populated) <= 1:
+    failed = [
+        *([f"reads {len(populated)} variables"] if len(populated) > 1 else []),
+        *(
+            ["reads over a default place scope"]
+            if isinstance(plan, PairPlan) and plan.scope
+            else []
+        ),
+        *(
+            ["binds roles beyond observationAbout"]
+            if not isinstance(plan, PairPlan) or plan.roles is not None
+            else []
+        ),
+    ]
+    if not failed:
         return None
     return FacetBindingUnsupportedError(
         "a national-currency unit binding serves one subject-only variable at the places a "
-        f"request names; this answer reads {len(populated)} variables"
-        + (" over a default place scope" if isinstance(plan, PairPlan) and plan.scope else "")
-        + (" with roles" if not isinstance(plan, PairPlan) or plan.roles is not None else ""),
+        f"request names; this answer {_conjoined(failed)}",
         facet_pointer="/facets/unit",
     )
+
+
+def _conjoined(clauses: Sequence[str]) -> str:
+    """`clauses` joined by commas and a final "and"."""
+    return clauses[0] if len(clauses) == 1 else f"{', '.join(clauses[:-1])} and {clauses[-1]}"
 
 
 @dataclass(frozen=True)

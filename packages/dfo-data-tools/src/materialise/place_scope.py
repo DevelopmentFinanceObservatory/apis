@@ -104,7 +104,7 @@ from dfo_platform.request_deadline import detached_context
 from graph_generation import GenerationStamp
 from graph_generation.stamp import ttu_from_stamp_key
 from materialise.errors import MaterialisationUsageError
-from origin_catalogue.context import current_source_scope, current_unit_hold_key
+from origin_catalogue.context import current_source_scope, unit_lifted_reads
 from origin_catalogue.graph import is_un_dcid
 
 logger = logging.getLogger(__name__)
@@ -385,16 +385,15 @@ class _MemoKey(NamedTuple):
     """A memo and flight key. `stamp` leads, as `ttu_from_stamp_key` reads it first.
     `availability` is the `source_key` of the StatVar's availability reader and `graph` the
     graph client's, so readers of different backends never share an entry. `scope` is the
-    digest of the bound catalogue's source scope (`Catalogue.scope`, `_scope_digest`), and
-    `unit_hold` the key of its unit hold (`context.current_unit_hold_key`), since the
-    countries fallback counts only the facets it admits."""
+    digest of the bound catalogue's source scope (`Catalogue.scope`, `_scope_digest`), since
+    the countries fallback counts only the facets it admits. A scope reads with no unit hold
+    (`read_default_presence`), so a hold keys no entry."""
 
     stamp: str
     availability: str
     graph: str
     stat_var: str
     scope: str | None
-    unit_hold: str | None
 
 
 def _scope_digest(scope: frozenset[str] | None) -> str | None:
@@ -491,7 +490,31 @@ def read_default_presence(
     `PlaceScopeDeadlineError`. A failed availability read the countries fallback does not cover
     raises `PlaceScopeReadError`. Any other error propagates. With `settle`, it waits for every
     StatVar's read to end, past `EVERY_PLACE_SECONDS`, a busy pool and the per-request cap.
+    Every read lifts the bound catalogue's unit hold (`origin_catalogue.unit_lifted_reads`),
+    so the countries fallback counts every unit, as a Datasets mint's scope does, and a
+    Search answer held to a unit covers the places its mint covers.
     """
+    with unit_lifted_reads():
+        return _read_default_presence(
+            graph=graph,
+            availability=availability,
+            stat_vars=stat_vars,
+            known=known,
+            deadline=deadline,
+            settle=settle,
+        )
+
+
+def _read_default_presence(
+    *,
+    graph: PresenceReader,
+    availability: AvailabilityReader,
+    stat_vars: Iterable[str],
+    known: DefaultPresence | None,
+    deadline: float | None,
+    settle: bool,
+) -> DefaultPresence:
+    """`read_default_presence`'s read, under the catalogue it binds."""
     missing = [sv for sv in dict.fromkeys(stat_vars) if known is None or sv not in known.scopes]
     if not missing:
         return known if known is not None else DefaultPresence(countries=(), scopes={})
@@ -501,9 +524,8 @@ def read_default_presence(
     stamp_key = graph.generation_stamp().key
     graph_source = graph.source_key()
     source_scope = _scope_digest(current_source_scope())
-    unit_hold = current_unit_hold_key()
     keys = {
-        sv: _MemoKey(stamp_key, reader.source_key(), graph_source, sv, source_scope, unit_hold)
+        sv: _MemoKey(stamp_key, reader.source_key(), graph_source, sv, source_scope)
         for sv, reader in readers.items()
     }
     cold_read = set(known.cold_read) if known is not None else set()

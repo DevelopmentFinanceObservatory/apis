@@ -173,18 +173,22 @@ def national_currency_facets(
 
 @dataclass(frozen=True)
 class NationalCurrencyHold:
-    """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping, at each place, its facets
-    in its one national currency (`national_currency_facets`). `codes` is the ISO codes of
-    the currencies whose `nationalCurrencyOf` names each place. The hold's key carries a
-    digest of `codes`, so a memo keyed on it never serves a read made under another map, as
-    after a conversion catalogue reload."""
+    """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping, at each place, the facets
+    of `stat_vars` in its one national currency (`national_currency_facets`). `codes` is the
+    ISO codes of the currencies whose `nationalCurrencyOf` names each place. The hold's key
+    carries a digest of `codes` and `stat_vars`, so a memo keyed on it never serves a read
+    made under another map, as after a conversion catalogue reload."""
 
     codes: Mapping[str, frozenset[str]] = field(compare=False)
+    stat_vars: frozenset[str]
 
     @cached_property
     def key(self) -> str:
         listed = json.dumps(
-            sorted((place, sorted(held)) for place, held in self.codes.items()),
+            [
+                sorted((place, sorted(held)) for place, held in self.codes.items()),
+                sorted(self.stat_vars),
+            ],
             separators=(",", ":"),
         )
         return f"national_currency:{hashlib.sha256(listed.encode()).hexdigest()[:16]}"

@@ -793,6 +793,16 @@ def _unreadable_bucket(error: Exception):
         pytest.param(
             lambda b, m: b.mixer.missing.add(UNHELD_PARTY), "mixer", 1, id="mixer_without_a_party"
         ),
+        pytest.param(
+            lambda b, m: m.setattr(
+                b.mixer,
+                "node_subjects",
+                lambda *_args, **_kwargs: SubjectPage(dcids=(), truncated=True),
+            ),
+            "mixer",
+            1,
+            id="mixer_truncating_the_currency_units",
+        ),
         pytest.param(lambda b, m: setattr(b.admin, "status", 503), "admin_api", 1, id="admin_api"),
         pytest.param(
             lambda b, m: setattr(b.database, "error", ServiceUnavailable("spanner down")),

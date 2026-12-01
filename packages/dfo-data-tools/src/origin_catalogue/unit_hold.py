@@ -1,11 +1,14 @@
-"""A series code's unit pin, held at facet admission.
+"""A unit binding, held at facet admission.
 
-A catalogue holding a unit (`Catalogue.unit_hold`) admits, at each (StatVar, entity) pair,
-only the facets the hold keeps of those its provenance admission keeps
-(`origin_catalogue.graph.admit_facets`). Every read that decides availability, window gaps,
-year spans, coverage and the election then sees only facets in the pinned unit. A hold
-either keeps one unit dcid (`UnitRefHold`) or each place's national currency
-(`materialise.national_currency.NationalCurrencyHold`).
+A catalogue holding a unit (`Catalogue.unit_hold`) admits, at each (StatVar, entity) pair of
+a StatVar the hold scopes (`UnitHold.stat_vars`), only the facets the hold keeps of those
+its provenance admission keeps (`origin_catalogue.graph.admit_facets`). Every read that
+decides availability, window gaps, year spans, coverage and the election of those StatVars
+then sees only facets in the bound unit, and every other StatVar read under the hold, a
+related measure's among them, sees all of its facets. A hold keeps a set of unit dcids
+(`UnitRefHold`), each place's national currency
+(`materialise.national_currency.NationalCurrencyHold`), or one currency whatever its ref
+(`search.engine.region.facets.CurrencyHold`).
 """
 
 from __future__ import annotations
@@ -18,7 +21,12 @@ from dc_graph import Facet
 
 
 class UnitHold(Protocol):
-    """The facets of one StatVar at one place that a unit pin keeps."""
+    """The facets of one StatVar at one place that a unit binding keeps."""
+
+    @property
+    def stat_vars(self) -> frozenset[str]:
+        """The StatVars the hold narrows. Every other StatVar keeps all of its facets."""
+        ...
 
     @property
     def key(self) -> str:
@@ -27,23 +35,25 @@ class UnitHold(Protocol):
         ...
 
     def admit(self, stat_var: str, entity: str, facets: Sequence[Facet]) -> list[Facet]:
-        """The facets of `facets`, read for `stat_var` at `entity`, the pin keeps, in input
-        order."""
+        """The facets of `facets`, read for `stat_var` (one of `stat_vars`) at `entity`, the
+        binding keeps, in input order."""
         ...
 
 
 @dataclass(frozen=True, slots=True)
 class UnitRefHold:
-    """A pin to one unit dcid (`unit`): a facet whose unit is `unit` is kept."""
+    """A binding to a set of unit dcids (`units`) over `stat_vars`: a facet whose unit is
+    one of `units` is kept."""
 
-    unit: str
+    units: frozenset[str]
+    stat_vars: frozenset[str]
 
     @property
     def key(self) -> str:
-        return f"unit:{self.unit}"
+        return f"unit:{','.join(sorted(self.units))}:{','.join(sorted(self.stat_vars))}"
 
     def admit(self, stat_var: str, entity: str, facets: Sequence[Facet]) -> list[Facet]:
-        return [facet for facet in facets if facet.unit == self.unit]
+        return [facet for facet in facets if facet.unit in self.units]
 
 
 __all__ = ["UnitHold", "UnitRefHold"]

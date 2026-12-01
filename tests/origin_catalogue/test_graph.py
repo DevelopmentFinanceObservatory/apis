@@ -1219,32 +1219,52 @@ def test_base_presence_answers_scan_places_from_the_table_and_reads_the_rest(
     assert payload["filter"] == {"domains": ["data-explorer.oecd.org", "datatopics.worldbank.org"]}
 
 
+def _usd_hold(*stat_vars: str) -> UnitRefHold:
+    return UnitRefHold(units=frozenset({"CurrencyUSD"}), stat_vars=frozenset(stat_vars))
+
+
 @pytest.mark.parametrize(
-    "narrow",
+    ("narrow", "present", "read"),
     [
-        lambda catalogue: catalogue.scoped(frozenset({_CRS})),
-        lambda catalogue: catalogue.holding_unit(UnitRefHold("CurrencyUSD")),
+        (
+            lambda catalogue: catalogue.scoped(frozenset({_CRS})),
+            [],
+            ["country/KEN", "geoId/06"],
+        ),
+        (
+            lambda catalogue: catalogue.holding_unit(_usd_hold(_GDP)),
+            [],
+            ["country/KEN", "geoId/06"],
+        ),
+        (
+            lambda catalogue: catalogue.holding_unit(_usd_hold(_POPULATION)),
+            ["country/KEN", "geoId/06"],
+            ["geoId/06"],
+        ),
     ],
-    ids=["scope", "unit-hold"],
+    ids=["scope", "unit-hold", "unit-hold-on-another-variable"],
 )
 def test_presence_under_a_scope_or_unit_hold_reads_scan_places_live(
     graph: _Graph,
     client: OriginGraphClient,
     bind_catalogue,
     narrow: Callable[[CatalogueSnapshot], Catalogue],
+    present: list[str],
+    read: list[str],
 ) -> None:
     """The table places `_GDP` at Kenya under WDI, which knows no unit. A scope holding only
-    CRS leaves that row out, as a hold to US dollars does for WDI's facet in shillings, so
-    Kenya is read live, where `_GDP` holds no facet either admits."""
+    CRS leaves that row out, as a hold of `_GDP` to US dollars does for WDI's facet in
+    shillings, so Kenya is read live, where `_GDP` holds no facet either admits. A hold of
+    another variable leaves `_GDP`'s presence to the table at Kenya."""
     graph.units = {_WDI: "CurrencyKES"}
     bind_catalogue(narrow(_catalogue()))
     places = ["country/KEN", "geoId/06"]
 
-    assert client.entities_with_data([_GDP], places) == []
-    assert client.entities_with_data_by_variable([_GDP], places) == {_GDP: []}
+    assert client.entities_with_data([_GDP], places) == present
+    assert client.entities_with_data_by_variable([_GDP], places) == {_GDP: present}
     assert [
         json.loads(r.content)["entity"]["dcids"] for r in graph.observation_requests(_OURS_HOST)
-    ] == [places, places]
+    ] == [read, read]
 
 
 def test_a_unit_hold_narrows_admission_and_leaves_unheld_reads_and_the_cache_whole(
@@ -1261,7 +1281,7 @@ def test_a_unit_hold_narrows_admission_and_leaves_unheld_reads_and_the_cache_who
     places = ["country/KEN", "country/USA", "geoId/06"]
     whole = {"country/KEN": [_CRS, _WDI], "country/USA": [_WDI], "geoId/06": []}
 
-    with unit_held_reads(UnitRefHold("CurrencyUSD")) as emptied:
+    with unit_held_reads(_usd_hold(_POPULATION, _GDP)) as emptied:
         held = client.observation_facets_batch([_POPULATION], places)
         with pinned_reads(None):
             pinned = client.observation_facets_batch([_POPULATION], places)

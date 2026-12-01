@@ -122,10 +122,19 @@ _HALF_PINNED_ROWS = [
 ]
 
 
+# NGDPD pinned to US dollars with no sibling code sharing its StatVar.
+_LONE_PINNED_ROWS = [
+    {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
+]
+
+
 @pytest.mark.parametrize(
     ("rows", "code", "unit", "stands"),
     [
         (_UNIT_ROWS, "NGDPD", "CurrencyUSD", True),
+        (_LONE_PINNED_ROWS, "NGDPD", "CurrencyUSD", True),
+        (_LONE_PINNED_ROWS, "NGDPD", "CurrencyEUR", False),
+        (_LONE_PINNED_ROWS, "NGDPD", None, False),
         (_UNIT_ROWS, "NGDP", _NATIONAL, True),
         (_UNIT_ROWS, "NGDP", "CurrencyUSD", False),
         (_UNIT_ROWS, "NGDPD", None, False),
@@ -134,6 +143,9 @@ _HALF_PINNED_ROWS = [
     ],
     ids=[
         "pin-in-its-unit",
+        "lone-pin-in-its-unit",
+        "lone-pin-in-another-unit",
+        "lone-pin-in-no-unit",
         "national-pin",
         "pin-in-another-unit",
         "pin-in-no-unit",
@@ -141,9 +153,7 @@ _HALF_PINNED_ROWS = [
         "pin-beside-an-unpinned-sibling",
     ],
 )
-def test_a_code_sharing_its_statvar_stands_alone_only_in_its_own_distinct_pin(
-    rows, code, unit, stands
-):
+def test_a_pinned_code_stands_alone_only_in_its_own_distinct_pin(rows, code, unit, stands):
     index = parse_index(_document(rows))
 
     assert index.code_stands_alone(_WEO, code, unit) is stands

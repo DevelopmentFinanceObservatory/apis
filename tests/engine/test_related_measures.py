@@ -359,6 +359,55 @@ def test_a_group_with_no_other_member_kept_states_none():
     assert _read(graph, stat_var=_SV, arcs=nodes[_SV]["arcs"], places=(_KEN,)) == NO_RELATED
 
 
+@pytest.mark.parametrize("pin", ["CurrencyUSD", "national_currency"], ids=["ngdpd", "ngdp"])
+def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
+    """A part naming WEO's GDP code (NGDPD, in US dollars, or NGDP, in each place's own
+    currency) reads under the code's unit hold (`pipeline._unit_hold`), and its related
+    measures under the same hold. The hold narrows the code's StatVar alone, so a member
+    reporting growth in percent keeps its facet at Kenya and is offered."""
+    from types import MappingProxyType
+
+    from code_index.types import NationalCurrency
+    from origin_catalogue import bound_catalogue, unit_held_reads
+    from search.engine.region import pipeline
+    from search.engine.source_code import SeriesCodeMembers
+    from search.engine.unit.conversion_catalogue import (
+        ConversionCatalogue,
+        bound_conversion_catalogue,
+    )
+    from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+
+    nodes = {_SV: _var("g/a"), "g/a": _group("g/a"), "Growth": _var("g/a", measured="growth")}
+    obs = {
+        f"{_SV}|{_KEN}": [
+            {**_facet("2010", "2020"), "unit": "CurrencyUSD"},
+            {**_facet("2010", "2020"), "unit": "CurrencyKES"},
+        ],
+        f"Growth|{_KEN}": [{**_facet("2010", "2020"), "unit": "Percent"}],
+    }
+    graph = FakeGraph(nodes=nodes, obs=obs, detect={}, resolve={})
+    code = SeriesCodeMembers(
+        code="NGDPD" if pin == "CurrencyUSD" else "NGDP",
+        provenance="dc/base/IMF_WorldEconomicOutlook",
+        dcids=(_SV,),
+        unit=pin if pin == "CurrencyUSD" else NationalCurrency(role="observationAbout"),
+    )
+    conversion = ConversionCatalogue(
+        recipes=MappingProxyType({}),
+        tables=MappingProxyType({}),
+        national_currencies=MappingProxyType({_KEN: "KES"}),
+        default_base_year=2024,
+    )
+    with (
+        bound_catalogue(FakeCatalogue()),
+        bound_conversion_catalogue(conversion),
+        unit_held_reads(pipeline._unit_hold(code)),
+    ):
+        found = _read(graph, stat_var=_SV, arcs=nodes[_SV]["arcs"], places=(_KEN,))
+
+    assert [m.dcids for m in found.members] == [("Growth",)]
+
+
 # ---------------------------------------------------------------------------
 # Each member's identity.
 # ---------------------------------------------------------------------------

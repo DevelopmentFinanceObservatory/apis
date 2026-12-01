@@ -1138,7 +1138,9 @@ class OriginGraphClient:
         data. Both live reads select admitted facets, so a place whose only
         data a non-admitted provenance holds does not count. Under a source
         scope (`Catalogue.scope`) every place is read live, since the variable
-        table does not say which provenance holds a variable where. A UN
+        table does not say which provenance holds a variable where, and so is
+        every place of a variable whose unit the catalogue holds
+        (`UnitHold.stat_vars`), since it does not say in which unit. A UN
         variable reads from the UN. Reads run cheapest first and stop once
         every entity has data. `max_bytes` caps each read.
         """
@@ -1146,8 +1148,9 @@ class OriginGraphClient:
         if not variable_dcids or not entity_dcids:
             return []
         dfo, base, un = self._by_origin(catalogue, variable_dcids)
+        live_base, table_base = _split_live(catalogue, base)
         wanted = list(dict.fromkeys(entity_dcids))
-        live = [entity for entity in wanted if not _reads_scan_tables(catalogue, entity)]
+        off_scan = [entity for entity in wanted if not catalogue.is_scan_place(entity)]
         present = set(wanted).intersection(
             place for variable in (*base, *dfo) for place in _scan_places(catalogue, variable)
         )
@@ -1163,8 +1166,10 @@ class OriginGraphClient:
 
         if dfo and (rest := missing(wanted)):
             admitted(dfo, rest)
-        if base and (rest := missing(live)):
-            admitted(base, rest)
+        if live_base and (rest := missing(wanted)):
+            admitted(live_base, rest)
+        if table_base and (rest := missing(off_scan)):
+            admitted(table_base, rest)
         if un and (rest := missing(wanted)):
             by_variable = self._read_un_observations(
                 catalogue,
@@ -1185,11 +1190,12 @@ class OriginGraphClient:
         if not variable_dcids or not entity_dcids:
             return {}
         dfo, base, un = self._by_origin(catalogue, variable_dcids)
+        live_base, table_base = _split_live(catalogue, base)
         present: dict[str, set[str]] = {variable: set() for variable in variable_dcids}
         for variable in (*base, *dfo):
             present[variable].update(_scan_places(catalogue, variable))
         wanted = list(dict.fromkeys(entity_dcids))
-        live = [entity for entity in wanted if not _reads_scan_tables(catalogue, entity)]
+        off_scan = [entity for entity in wanted if not catalogue.is_scan_place(entity)]
         reads: list[Mapping[str, Sequence[str]]] = []
         if dfo:
             reads.append(
@@ -1197,12 +1203,19 @@ class OriginGraphClient:
                     catalogue, self._ours, dfo, wanted, catalogue.mixer_domains, None, deadline
                 )
             )
-        if base and live:
-            reads.append(
-                self._facet_presence(
-                    catalogue, self._ours, base, live, catalogue.mixer_domains, None, deadline
+        for variables, entities in ((live_base, wanted), (table_base, off_scan)):
+            if variables and entities:
+                reads.append(
+                    self._facet_presence(
+                        catalogue,
+                        self._ours,
+                        variables,
+                        entities,
+                        catalogue.mixer_domains,
+                        None,
+                        deadline,
+                    )
                 )
-            )
         if un:
             reads.append(
                 self._read_un_observations(
@@ -1502,22 +1515,25 @@ class OriginGraphClient:
         return dfo, base, un
 
 
-def _reads_live(catalogue: Catalogue) -> bool:
-    """Whether every place is read live: the variable table knows no provenance and no unit,
-    so a catalogue under a source scope or a unit hold cannot read presence from it."""
-    return catalogue.scope is not None or catalogue.unit_hold is not None
+def _reads_live(catalogue: Catalogue, variable: str) -> bool:
+    """Whether `variable` is read live at every place: the variable table knows no
+    provenance and no unit, so a catalogue under a source scope, or holding `variable`'s unit
+    (`UnitHold.stat_vars`), cannot read its presence from it."""
+    hold = catalogue.unit_hold
+    return catalogue.scope is not None or (hold is not None and variable in hold.stat_vars)
 
 
-def _reads_scan_tables(catalogue: Catalogue, place: str) -> bool:
-    """Whether presence at `place` comes from the variable table, never under a source scope
-    or a unit hold (`_reads_live`)."""
-    return not _reads_live(catalogue) and catalogue.is_scan_place(place)
+def _split_live(catalogue: Catalogue, variables: Sequence[str]) -> tuple[list[str], list[str]]:
+    """`variables` split into those read live at every place (`_reads_live`) and those whose
+    presence at a scan place the variable table answers, in input order."""
+    live = [variable for variable in variables if _reads_live(catalogue, variable)]
+    return live, [variable for variable in variables if variable not in live]
 
 
 def _scan_places(catalogue: Catalogue, variable: str) -> tuple[str, ...]:
-    """The scan places the variable table holds `variable` at, none under a source scope or
-    a unit hold (`_reads_live`)."""
-    return () if _reads_live(catalogue) else (catalogue.base_places(variable) or ())
+    """The scan places the variable table holds `variable` at, none for a variable read live
+    (`_reads_live`)."""
+    return () if _reads_live(catalogue, variable) else (catalogue.base_places(variable) or ())
 
 
 def admit_facets(
@@ -1540,9 +1556,9 @@ def held_facets(
     hold: UnitHold | None, facets: Sequence[Facet], *, stat_var: str, entity: str
 ) -> list[Facet]:
     """The facets of `stat_var` at `entity` that `hold` keeps, in input order, all of them
-    with no hold. A pair holding facets of which the hold keeps none is recorded
-    (`context.note_unit_emptied`)."""
-    if hold is None or not facets:
+    with no hold or for a StatVar the hold does not scope (`UnitHold.stat_vars`). A pair
+    holding facets of which the hold keeps none is recorded (`context.note_unit_emptied`)."""
+    if hold is None or not facets or stat_var not in hold.stat_vars:
         return list(facets)
     held = hold.admit(stat_var, entity, facets)
     if not held:

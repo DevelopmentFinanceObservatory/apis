@@ -1795,7 +1795,9 @@ def _cluster_hold(
     cluster = clusters.pop() if len(clusters) == 1 else None
     if cluster is None or cluster.currency is None:
         return None
-    probe = state.graph.observation_facets_batch(stat_vars, list(target.roles.where_dcids))
+    probe = state.graph.observation_facets_batch(
+        stat_vars, list(target.roles.where_dcids), deadline=state.deadline
+    )
     facets_by_sv = {
         sv: [facet for facets in by_place.values() for facet in facets]
         for sv, by_place in probe.items()

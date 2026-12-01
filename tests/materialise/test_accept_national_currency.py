@@ -246,13 +246,20 @@ def test_each_series_names_its_unit_and_no_total_is_offered_across_them():
 def test_a_national_currency_hold_keys_on_its_currency_map():
     """A memo keyed on a national-currency hold (`facet_profile.ProfileKey.unit_hold`,
     `place_scope._MemoKey`) never serves a read made under another map of each place's
-    currency, as after a conversion catalogue reload: holds over the same map share a key,
-    and a map naming another currency for a place gives another."""
+    currency, as after a conversion catalogue reload, or over other StatVars: holds over the
+    same map and StatVars share a key, and a map naming another currency for a place, or
+    another StatVar, gives another."""
     from materialise.national_currency import NationalCurrencyHold
 
     kenya = {"country/KEN": frozenset({"KES"}), "country/USA": frozenset({"USD"})}
-    same = NationalCurrencyHold(codes=dict(reversed(kenya.items())))
-    redenominated = NationalCurrencyHold(codes={**kenya, "country/KEN": frozenset({"USD"})})
+    gdp = frozenset({"GDP"})
+    held = NationalCurrencyHold(codes=kenya, stat_vars=gdp)
+    same = NationalCurrencyHold(codes=dict(reversed(kenya.items())), stat_vars=gdp)
+    redenominated = NationalCurrencyHold(
+        codes={**kenya, "country/KEN": frozenset({"USD"})}, stat_vars=gdp
+    )
+    other_stat_vars = NationalCurrencyHold(codes=kenya, stat_vars=frozenset({"GNI"}))
 
-    assert NationalCurrencyHold(codes=kenya).key == same.key
-    assert NationalCurrencyHold(codes=kenya).key != redenominated.key
+    assert held.key == same.key
+    assert held.key != redenominated.key
+    assert held.key != other_stat_vars.key

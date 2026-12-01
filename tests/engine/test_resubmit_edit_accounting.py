@@ -12,6 +12,7 @@ from search.engine.spec_id import build_spec_identity
 from search.models import (
     BaseIdentity,
     IdentityBindingExact,
+    IdentityBindingSet,
     IdentityBindingUnbound,
     IdentityBindingValue,
     IdentityCurrencyRole,
@@ -493,3 +494,142 @@ def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_sour
     assert {f.provenance_id for s in plan.served for f in s.group} == {
         row["provenance"] for row in rows(minted)
     }
+
+
+def _resubmit_unit(binding, places: list[str], *, obs: dict | None = None, graph=None):
+    """A resubmit of WEO GDP at `places` binding `binding` as its unit."""
+    entities = [subject_entity(place) for place in places]
+    inp = ResubmitIdentityPayload(
+        identity=_edited_identity(
+            GDP_SHAPE,
+            [
+                _unbound_slot("how", "activitySource", "activity source"),
+                *where_slots_for(entities),
+            ],
+            entities=entities,
+            facets={"unit": binding},
+        ),
+    )
+    graph = graph if graph is not None else FakeGraph(obs=_WEO_GDP_OBS if obs is None else obs)
+    return resolve_spec_resubmit(
+        inp=inp,
+        graph=graph,
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+        coverage=empty_coverage_snapshot(),
+        options=walk_options(graph, EngineOptions(include_observations=True)),
+    )
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        IdentityBindingValue(ref="CurrencyUSD"),
+        IdentityBindingSet(refs=["CurrencyKES", "CurrencyUSD"]),
+    ],
+    ids=["unit", "set-of-units"],
+)
+def test_a_literal_unit_resubmit_reads_its_members_held_to_the_bound_units(monkeypatch, binding):
+    """A resubmit binding a unit ref, or a set of them, reads its elected members held to
+    those units (`resubmit_request.identity_unit_held_reads`), as a Datasets mint serves
+    them: Ghana holds GDP in cedis alone, so the hold empties it and the answer serves Kenya
+    alone, in a bound unit, departing Ghana."""
+    from contextlib import contextmanager
+
+    from search.engine.region import resubmit_promote
+
+    held = resubmit_promote.identity_unit_held_reads
+    records = []
+
+    @contextmanager
+    def _recording(facets, *, members):
+        with held(facets, members=members) as emptied:
+            records.append(emptied)
+            yield emptied
+
+    monkeypatch.setattr(resubmit_promote, "identity_unit_held_reads", _recording)
+    obs = {
+        **_WEO_GDP_OBS,
+        f"{_GDP_SV_DCID}|country/GHA": [_weo_facet("CurrencyGHS", facet_id="weo-ghs")],
+    }
+
+    region = _resubmit_unit(binding, ["country/KEN", "country/GHA"], obs=obs)
+
+    assert region.status == "definite"
+    served = _served_units(region)
+    assert set(served) == {"country/KEN"}
+    assert served["country/KEN"] <= {"CurrencyKES", "CurrencyUSD"}
+    (record,) = records
+    assert record is not None
+    assert record.pairs() == ((_GDP_SV_DCID, "country/GHA"),)
+
+
+@pytest.mark.parametrize(
+    "places", [["country/KEN"], ["country/KEN", "country/FRA"]], ids=["held", "beside-no-data"]
+)
+def test_a_literal_unit_no_place_holds_refuses_naming_the_units_held(places):
+    """A resubmit binding euros for WEO GDP at Kenya, which holds shillings and US dollars,
+    refuses `facet_not_available` naming those units as alternatives, judged before place
+    availability with the hold lifted (`promote_ground._raise_facet_refusal`), as a first
+    answer reads them. France holds no GDP at all, which leaves the refusal standing."""
+    with pytest.raises(EngineInputError) as exc_info:
+        _resubmit_unit(IdentityBindingValue(ref="CurrencyEUR"), places)
+
+    refusal = exc_info.value
+    assert (refusal.code, refusal.status, refusal.pointer) == (
+        "facet_not_available",
+        422,
+        "/input/identity/facets/unit",
+    )
+    assert {alternative.ref for alternative in refusal.alternatives or ()} == {
+        "CurrencyKES",
+        "CurrencyUSD",
+    }
+
+
+def test_a_national_currency_on_another_role_refuses_before_any_read():
+    """A national-currency unit bound to a role other than the subject's refuses
+    `facet_binding_unsupported` before any graph read, as a Datasets mint refuses it, with no
+    conversion catalogue loaded (`facets.unit_binding_unheld`)."""
+    other_role = IdentityFacetValueNationalCurrency(
+        national_currency=IdentityCurrencyRole(role="destination")
+    )
+
+    with pytest.raises(EngineInputError) as exc_info:
+        _resubmit_unit(other_role, ["country/KEN"], graph=FakeGraph(raise_on_call=True))
+
+    assert (exc_info.value.code, exc_info.value.status, exc_info.value.pointer) == (
+        "facet_binding_unsupported",
+        422,
+        "/input/identity/facets/unit",
+    )
+
+
+@pytest.mark.parametrize(
+    ("pairs", "places", "refused"),
+    [
+        ([("GDP", "country/KEN"), ("GDP", "country/USA")], ["country/KEN", "country/USA"], True),
+        ([("GDP", "country/KEN")], ["country/KEN", "country/USA"], False),
+        ([("Growth", "country/KEN")], ["country/KEN"], False),
+        ([("GDP", "country/KEN")], [], False),
+    ],
+    ids=["every-read-place", "one-place-kept", "another-variable", "no-place"],
+)
+def test_an_emptied_unit_refuses_only_when_it_emptied_every_place_read_for_a_member(
+    pairs, places, refused
+):
+    """`resubmit_request.emptied_unit_refusal` refuses when the hold emptied every place the
+    read resolved for the elected members (here `GDP`), and never for a pair of another
+    StatVar."""
+    from origin_catalogue import UnitEmptied
+    from search.engine.region.resubmit_request import emptied_unit_refusal
+
+    emptied = UnitEmptied()
+    for stat_var, place in pairs:
+        emptied.add(stat_var, place)
+
+    refusal = emptied_unit_refusal(places, ["GDP"], emptied)
+
+    assert (refusal is not None) == refused
+    if refused:
+        assert refusal is not None
+        assert (refusal.code, refusal.pointer) == ("facet_not_available", "/input/facets/unit")

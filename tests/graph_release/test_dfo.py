@@ -351,10 +351,18 @@ def test_variable_facets_group_each_variable_s_facet_units_by_provenance() -> No
         "A": {"d/X": frozenset({"CurrencyUSD", None})},
         "B": {"d/Y": frozenset({"Percent"})},
     }
+    # Places are grouped for a variable only once it is asked for, as a national-currency
+    # pin asks for its code's StatVars alone.
+    assert place_units.grouped == frozenset()
+    assert place_units["A"] == {
+        "d/X": frozenset({("country/KEN", "CurrencyUSD"), ("country/KEN", None)})
+    }
+    assert place_units.grouped == {"A"}
     assert place_units == {
         "A": {"d/X": frozenset({("country/KEN", "CurrencyUSD"), ("country/KEN", None)})},
         "B": {"d/Y": frozenset({("country/FRA", "Percent")})},
     }
+    assert place_units.get("C") is None
 
 
 def test_variable_facets_read_series_chunks_with_their_own_dictionaries() -> None:
@@ -374,11 +382,15 @@ def test_variable_facets_read_series_chunks_with_their_own_dictionaries() -> Non
     facets = pa.table(
         {"facet_id": ["f1", "f2"], "provenance": ["d/X", "d/Y"], "unit": [None, None]}
     )
-    provenances, _units, _places = _variable_facets(series, facets, {"f1": "d/X", "f2": "d/Y"})
+    provenances, _units, places = _variable_facets(series, facets, {"f1": "d/X", "f2": "d/Y"})
     assert provenances == {
         "A": ("d/X",),
         "B": ("d/X", "d/Y"),
         "C": ("d/Y",),
+    }
+    assert places["B"] == {
+        "d/X": frozenset({("country/KEN", None)}),
+        "d/Y": frozenset({("country/KEN", None)}),
     }
 
 

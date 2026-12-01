@@ -54,7 +54,7 @@ from search.engine.region.candidate_admission import alternates_unevaluated_warn
 from search.engine.region.codes import ALTERNATES_UNEVALUATED, UN_SYSTEM_UNAVAILABLE
 from search.engine.region.composite_answer import CompositeRelaunch, settled_composite
 from search.engine.region.decisions import PartyReadingWithdrawn
-from search.engine.region.facets import identity_unit_hold
+from search.engine.region.facets import identity_unit_hold, unit_binding_unheld
 from search.engine.region.phase_answer import _phase_outcome
 from search.engine.region.phase_election import _phase_settle, judge_coverage, log_would_refuse
 from search.engine.region.phase_intake import (
@@ -558,13 +558,19 @@ def _read_scope(
 
 def _unit_hold(source_code: SeriesCodeMembers | None) -> UnitHold | None:
     """The hold every read of a part admits facets under from its start (`unit_held_reads`):
-    the unit its series code pins (`SeriesCodeMembers.unit`), held as the identity binding
-    it mints holds it (`facets.identity_unit_hold`, `source_code.pin_binding`); none for a
-    part naming no pinning code. Raises a retryable `EngineInfraError` for a
+    the unit its series code pins (`SeriesCodeMembers.unit`) over the code's StatVars
+    (`SeriesCodeMembers.dcids`), held as the identity binding it mints holds it
+    (`facets.identity_unit_hold`, `source_code.pin_binding`), so a related measure read
+    under it keeps every unit. None for a part naming no pinning code, and for a
+    national-currency pin on a role other than `observationAbout`, which the shape phase
+    refuses (`_phase_unit_hold_shape`). Raises a retryable `EngineInfraError` for a
     national-currency pin with no conversion catalogue loaded."""
     if source_code is None or source_code.unit is None:
         return None
-    return identity_unit_hold(pin_binding(source_code.unit))
+    binding = pin_binding(source_code.unit)
+    if unit_binding_unheld(binding) is not None:
+        return None
+    return identity_unit_hold(binding, stat_vars=source_code.dcids)
 
 
 _SUBJECT_ROLE: Final = "observationAbout"

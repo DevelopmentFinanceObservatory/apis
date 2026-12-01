@@ -30,7 +30,7 @@ bytes with no mixer call.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast
@@ -123,14 +123,15 @@ class DfoParts:
 class DfoInputs:
     """What the DFO layer reads of one release: `declarations`, the coverage view `coverage`
     (`coverage_rows` over `series`), each facet's provenance, each variable's sorted
-    provenances from every series of it, and a `ReleaseGraphReader` over `edges` and `nodes`."""
+    provenances and facet units from every series of it, the places of its series
+    (`PlaceUnits`), and a `ReleaseGraphReader` over `edges` and `nodes`."""
 
     declarations: Declarations
     coverage: pa.Table
     facet_provenances: Mapping[str, str]
     provenances: Mapping[str, tuple[str, ...]]
     units: Mapping[str, Mapping[str, frozenset[str | None]]]
-    place_units: Mapping[str, Mapping[str, frozenset[tuple[str, str | None]]]]
+    place_units: PlaceUnits
     reader: ReleaseGraphReader
 
 
@@ -319,13 +320,13 @@ def _variable_facets(
 ) -> tuple[
     dict[str, tuple[str, ...]],
     dict[str, dict[str, frozenset[str | None]]],
-    dict[str, dict[str, frozenset[tuple[str, str | None]]]],
+    PlaceUnits,
 ]:
     """Each variable of `series` with its sorted provenances, with the units of its facets
-    under each provenance (a facet with no unit gives `None`), and with the `(place, unit)`
-    pair of each series (`entity1` and its facet's unit) under each provenance, from its
-    series' facets
-    (`facets`, whose provenances `facet_provenances` holds by facet), grouping `series` once.
+    under each provenance (a facet with no unit gives `None`), from its series' facets
+    (`facets`, whose provenances `facet_provenances` holds by facet), grouping `series` once,
+    and the `(place, unit)` pairs of each variable's series (`PlaceUnits`), grouped for a
+    variable when it is first asked for.
 
     Every series counts, whatever roles its variable declares. A variable whose
     `observationProperties` name no donor or recipient (one observed `observationAbout` a
@@ -334,14 +335,13 @@ def _variable_facets(
     `facet_provenances` lacks.
     """
     pairs = (
-        series.select(["variable_measured", "entity1", "facet_id"])
+        series.select(["variable_measured", "facet_id"])
         .unify_dictionaries()
-        .group_by(["variable_measured", "entity1", "facet_id"], use_threads=False)
+        .group_by(["variable_measured", "facet_id"], use_threads=False)
         .aggregate([])
     )
     variables = cast("list[str]", _strings(pairs["variable_measured"]).to_pylist())
     facet_ids = cast("list[str]", _strings(pairs["facet_id"]).to_pylist())
-    places = cast("list[str]", _strings(pairs["entity1"]).to_pylist())
     if unknown := sorted(set(facet_ids) - facet_provenances.keys()):
         raise PlatformRefusal(
             "unknown_facet", f"series name facets the facet read lacks: {unknown[:5]}"
@@ -354,22 +354,74 @@ def _variable_facets(
         )
     )
     found: dict[str, dict[str, set[str | None]]] = {}
-    at_places: dict[str, dict[str, set[tuple[str, str | None]]]] = {}
-    for variable, place, facet_id in zip(variables, places, facet_ids, strict=True):
-        provenance = facet_provenances[facet_id]
-        unit = unit_of.get(facet_id)
-        found.setdefault(variable, {}).setdefault(provenance, set()).add(unit)
-        at_places.setdefault(variable, {}).setdefault(provenance, set()).add((place, unit))
+    for variable, facet_id in zip(variables, facet_ids, strict=True):
+        found.setdefault(variable, {}).setdefault(facet_provenances[facet_id], set()).add(
+            unit_of.get(facet_id)
+        )
     provenances = {variable: tuple(sorted(units)) for variable, units in found.items()}
     units = {
         variable: {provenance: frozenset(held) for provenance, held in by_provenance.items()}
         for variable, by_provenance in found.items()
     }
-    place_units = {
-        variable: {provenance: frozenset(held) for provenance, held in by_provenance.items()}
-        for variable, by_provenance in at_places.items()
-    }
-    return provenances, units, place_units
+    return provenances, units, PlaceUnits(series, unit_of, facet_provenances, variables=found)
+
+
+class PlaceUnits(Mapping[str, Mapping[str, frozenset[tuple[str, str | None]]]]):
+    """The `(place, unit)` pair of each series of a variable (`entity1` and its facet's unit)
+    under each provenance, by variable. Only a national-currency series-code pin reads it
+    (`code_index.export._check_national_currency_pins`), for its code's few StatVars, so a
+    variable's series are grouped by place when it is first asked for (`grouped`), and the
+    release's millions of series are never grouped by place whole."""
+
+    def __init__(
+        self,
+        series: pa.Table,
+        unit_of: Mapping[str, str | None],
+        facet_provenances: Mapping[str, str],
+        *,
+        variables: Collection[str],
+    ) -> None:
+        self._series = series
+        self._unit_of = unit_of
+        self._facet_provenances = facet_provenances
+        self._variables = tuple(variables)
+        self._grouped: dict[str, dict[str, frozenset[tuple[str, str | None]]]] = {}
+
+    @property
+    def grouped(self) -> frozenset[str]:
+        """The variables whose series have been grouped by place so far."""
+        return frozenset(self._grouped)
+
+    def __getitem__(self, variable: str) -> Mapping[str, frozenset[tuple[str, str | None]]]:
+        if variable not in self._variables:
+            raise KeyError(variable)
+        if (held := self._grouped.get(variable)) is not None:
+            return held
+        rows = (
+            self._series.select(["entity1", "facet_id"])
+            .filter(pc.equal(_strings(self._series["variable_measured"]), pa.scalar(variable)))
+            .unify_dictionaries()
+        )
+        pairs = rows.group_by(["entity1", "facet_id"], use_threads=False).aggregate([])
+        at_places: dict[str, set[tuple[str, str | None]]] = {}
+        for place, facet_id in zip(
+            cast("list[str]", _strings(pairs["entity1"]).to_pylist()),
+            cast("list[str]", _strings(pairs["facet_id"]).to_pylist()),
+            strict=True,
+        ):
+            at_places.setdefault(self._facet_provenances[facet_id], set()).add(
+                (place, self._unit_of.get(facet_id))
+            )
+        held = self._grouped[variable] = {
+            provenance: frozenset(pairs) for provenance, pairs in at_places.items()
+        }
+        return held
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._variables)
+
+    def __len__(self) -> int:
+        return len(self._variables)
 
 
 def _parties(inputs: DfoInputs, datasets: set[str]) -> dict[str, PartyPublication]:
@@ -611,6 +663,7 @@ __all__ = [
     "DfoInputs",
     "DfoParts",
     "MissingBaseParties",
+    "PlaceUnits",
     "ReleaseGraphReader",
     "base_party_ids",
     "build_dfo_parts",
