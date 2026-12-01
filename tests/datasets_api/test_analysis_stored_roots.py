@@ -27,6 +27,7 @@ import datasets_api.analysis as analysis
 import datasets_api.analysis_roots as analysis_roots
 import datasets_api.current as current
 import datasets_api.doors.analysis as analysis_door
+import datasets_api.manifest_models as manifest_models
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
@@ -932,16 +933,19 @@ def _post(rig: _Rig, step: dict[str, Any] = _UNSUMMED, **members: Any) -> httpx.
 
 def _states_one_record(rig: _Rig, response: httpx.Response) -> dict[str, Any] | None:
     """Assert that `response`, an analysis answer, its embedded manifest and the derived GET of
-    its pair state one set of facts, and return them. A minimal envelope states none in the
-    summary."""
+    its pair state one set of facts, and return them. A summary cut to its minimal envelope
+    states none, and so does the manifest embedded beside it."""
     assert response.status_code == 200, response.text
     body = response.json()
     stated = _derived(rig, body["ref"]["members"][0])
     assert stated.status_code == 200, stated.text
     facts = stated.json()["move_facts"]
-    assert body["manifest"]["move_facts"] == facts
-    if envelope_kind(body["summary"]) != "minimal":
+    if envelope_kind(body["summary"]) == "minimal":
+        assert "move_facts" not in body["summary"]
+        assert body["manifest"]["move_facts"] is None
+    else:
         assert body["summary"].get("move_facts") == facts
+        assert body["manifest"]["move_facts"] == facts
     return facts
 
 
@@ -1210,6 +1214,106 @@ def test_a_write_between_a_hits_keying_and_its_manifest_read_does_not_split_its_
     assert _derived(rig, member).json()["move_facts"] == written
 
 
+def _unreadable_derived_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every derived frame's record unreadable to this build, as one whose facts the
+    engine writes in a shape the build's models do not read."""
+    read = manifest_models.stored_move_facts
+
+    def unreadable(stored: object, *, row: str, **kwargs: Any) -> Any:
+        if "subject_id=ops_" in row and isinstance(stored, dict):
+            stored = {key: value for key, value in stored.items() if key != "sum_all"}
+        return read(stored, row=row, **kwargs)
+
+    monkeypatch.setattr(manifest_models, "stored_move_facts", unreadable)
+
+
+def test_a_record_the_run_read_back_unreadable_stands_while_its_roots_do(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A run whose own record reads back unreadable, as when the engine writes facts this
+    build's models do not read, logs it once as a warning and stores the answer marked so. A
+    repeat over the same roots computes nothing, its reads logging at debug only. Once a root
+    gains facts under the same stamp, the repeat computes again."""
+    _unreadable_derived_records(monkeypatch)
+    rig = _Rig(monkeypatch)
+    root = _deferred_root_link(rig)
+    caplog.set_level(logging.DEBUG, logger="datasets_api.manifest_models")
+
+    first = _post(rig)
+    assert first.status_code == 200, first.text
+    evaluations = _evaluations(monkeypatch)
+    again = _post(rig)
+
+    assert evaluations == []
+    assert "move_facts" not in again.json()["summary"]
+    assert again.json()["manifest"]["move_facts"] is None
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "subject_id=ops_" in record.getMessage()
+    ]
+    assert len(warnings) == 1
+    _store_link(rig, root, root["move_facts"])
+    _post(rig)
+    assert len(evaluations) == 1
+
+
+def test_a_record_damaged_after_its_run_is_recomputed_once_and_then_stands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A record that turns unreadable after the run that wrote it read it back, as one
+    truncated since, is a miss: the next request computes once and writes the record again,
+    and the request after it computes nothing."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    facts = _states_one_record(rig, first)
+    assert facts is not None
+    link = _pair_link(rig, first.json()["ref"]["members"][0])
+    record = link["move_facts"]
+    truncated = {k: v for k, v in record["facts"].items() if k != "sum_all"}
+    _store_link(rig, link, {**record, "facts": truncated})
+    evaluations = _evaluations(monkeypatch)
+
+    again = _post(rig)
+    assert len(evaluations) == 1
+    assert _states_one_record(rig, again) == facts
+    _post(rig)
+    assert len(evaluations) == 1
+
+
+def test_a_frame_file_linked_under_two_keys_has_the_record_on_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A derived frame's file linked under a second rendering key gets the record a run writes
+    on both links, and the run answers stating it."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    facts = _states_one_record(rig, first)
+    member = first.json()["ref"]["members"][0]
+    link = _pair_link(rig, member)
+    sibling = {**link, "rendering_key": f"{link['rendering_key']}-sibling", "move_facts": None}
+    with rig.store.transaction() as tx:
+        tx.execute(
+            f"INSERT INTO datasets.version_artifact ({', '.join(sibling)}) "
+            f"VALUES ({', '.join(['%s'] * len(sibling))})",
+            tuple(sibling.values()),
+        )
+        tx.execute("DELETE FROM datasets.analysis_answer", ())
+
+    again = _post(rig)
+
+    assert again.status_code == 200, again.text
+    assert again.json()["summary"]["move_facts"] == facts
+    with rig.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT move_facts FROM datasets.version_artifact WHERE artifact_digest = %s",
+            (link["artifact_digest"],),
+        )
+    assert len(rows) == 2
+    assert rows[0]["move_facts"] == rows[1]["move_facts"]
+    assert rows[0]["move_facts"]["facts"] == facts
+
+
 def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1237,6 +1341,23 @@ def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_i
     stated = _states_one_record(rig, again)
     assert stated is not None
     assert _pair_link(rig, first.json()["ref"]["members"][0])["move_facts"]["facts"] == stated
+
+
+def _deferred_root_link(rig: _Rig) -> dict[str, Any]:
+    """Store a deferred read of the cut file's facts on its link, and return the link as it
+    was."""
+    root = _root_link(rig)
+    _store_link(
+        rig,
+        root,
+        deferred_move_facts(
+            artifact_digest=root["artifact_digest"],
+            stamp=facts_stamp(_code_index()),
+            attempts=0,
+            graph=False,
+        ),
+    )
+    return root
 
 
 def _null_beside_a_sibling(rig: _Rig) -> None:

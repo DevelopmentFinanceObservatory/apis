@@ -827,33 +827,28 @@ class LiveVersionRecordWriter:
         artifact_digest: str,
         move_facts: Mapping[str, object],
     ) -> DerivedRecordWrite:
-        """See `VersionRecordWriter.store_derived_facts`. The link is written and read back
-        under `lock_version_links`, which every link write takes (`_insert_artifact`), so the
-        record read back is the one the link stores after this write, or after a concurrent
-        run's that took the lock later. A render's null read keeps stored facts
-        (`_insert_artifact`); this write replaces them, since a recompute that states none
-        states the frame's facts under its stamp."""
+        """See `VersionRecordWriter.store_derived_facts`. The links are written under
+        `lock_version_links`, which every link write takes (`_insert_artifact`), and read back
+        from the rows the update returns, so the record returned is the one the links store
+        after this write. A file linked under several rendering keys has the record written on
+        each, so whichever link a reader lists states it; links that disagree after the write
+        fail it. A render's null read keeps stored facts (`_insert_artifact`); this write
+        replaces them, since a recompute that states none states the frame's facts under its
+        stamp."""
         failure: str | None = None
         sqlstate: str | None = None
-        stored: object = None
-        updated = 0
+        rows: list[Mapping[str, object]] = []
         try:
             with self._store.transaction() as tx:
                 lock_version_links(tx, subject_id=subject_id, content_version=content_version)
-                updated = len(
-                    tx.fetch_all(
-                        "UPDATE datasets.version_artifact SET move_facts = %s "
-                        "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
-                        "RETURNING rendering_key",
-                        (dict(move_facts), subject_id, content_version, artifact_digest),
-                    )
+                rows = tx.fetch_all(
+                    "UPDATE datasets.version_artifact SET move_facts = %s "
+                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
+                    "RETURNING move_facts",
+                    (dict(move_facts), subject_id, content_version, artifact_digest),
                 )
-                row = tx.fetch_one(
-                    "SELECT move_facts FROM datasets.version_artifact "
-                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
-                    (subject_id, content_version, artifact_digest),
-                )
-                stored = None if row is None else row["move_facts"]
+                if len({json.dumps(row["move_facts"], sort_keys=True) for row in rows}) > 1:
+                    raise ValueError("the links of one file store different records")
         except Exception as exc:
             failure = (
                 f"storing derived move facts subject_id {subject_id!r} content_version "
@@ -862,8 +857,9 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        stored = rows[0]["move_facts"] if rows else None
         return DerivedRecordWrite(
-            updated=updated,
+            updated=len(rows),
             stored=cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None,
         )
 

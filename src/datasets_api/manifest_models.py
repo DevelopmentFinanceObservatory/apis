@@ -958,13 +958,15 @@ def _missing_members(model: type[BaseModel], value: object, *, at: str = "") -> 
     return missing
 
 
-def stored_move_facts(stored: object, *, row: str) -> MoveFactsModel | None:
+def stored_move_facts(
+    stored: object, *, row: str, level: int = logging.WARNING
+) -> MoveFactsModel | None:
     """`stored`, move facts read from a store's JSON, as `MoveFactsModel`, `None` when it is
     null or unreadable. Unreadable is a shape this build does not read, or a dict lacking any
     member the models declare: the models default a nullable member to None, and a null
     `sum_all`, `sum_over` or call `code` says the call passes, so a truncated row must not
-    read as one. An unreadable row logs one warning naming `row`. Every read of stored facts
-    takes this helper (`linked_move_facts`, `derived_frame_facts`)."""
+    read as one. An unreadable row logs one line naming `row`, at `level`. Every read of stored
+    facts takes this helper (`linked_move_facts`, `derived_frame_facts`)."""
     if stored is None:
         return None
     missing = _missing_members(MoveFactsModel, stored)
@@ -973,7 +975,7 @@ def stored_move_facts(stored: object, *, row: str) -> MoveFactsModel | None:
             raise ValueError(f"missing members {', '.join(missing)}")
         return MoveFactsModel.model_validate(stored)
     except (ValueError, ValidationError) as unread:
-        logger.warning("stored move facts unreadable %s: %s", row, unread)
+        logger.log(level, "stored move facts unreadable %s: %s", row, unread)
         return None
 
 
@@ -1012,21 +1014,25 @@ def derived_frame_facts(
     subject_id: str,
     artifact_digest: str,
     stamp: str,
+    written: bool = False,
 ) -> RecordRead | None:
     """The record a derived frame's file link stores (`datasets.version_artifact.move_facts`),
     which the run that computed the frame wrote (`analysis.derived_facts_stamp`), read under
     `stamp`, the serving one: a read of the facts, a read of none, or `None` for unread, a link
     storing no record or one of another digest or stamp. A record under `stamp` whose facts
-    this build cannot read (`stored_move_facts`, which logs it) reads as one of none, marked
-    unreadable: it states no facts, and a stored answer over it stands
-    (`analysis._record_stands`). Every door stating a derived frame's facts reads them here."""
+    this build cannot read (`stored_move_facts`) reads as one of none, marked unreadable: it
+    states no facts. An unreadable record is logged as a warning when `written`, the read back
+    of the run that wrote it (`analysis._recorded_facts`), and at debug on every other read.
+    Every door stating a derived frame's facts reads them here."""
     if stored is None or not move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
         return None
     facts = stored.get("facts")
     if facts is None:
         return RecordRead(facts=None)
     read = stored_move_facts(
-        facts, row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
+        facts,
+        row=f"subject_id={subject_id} artifact_digest={artifact_digest}",
+        level=logging.WARNING if written else logging.DEBUG,
     )
     if read is None:
         return RecordRead(facts=None, readable=False)

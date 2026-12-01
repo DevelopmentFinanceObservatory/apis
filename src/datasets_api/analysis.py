@@ -3201,23 +3201,43 @@ def _record_stands(
     `resolved`, the request's roots: a record of none stands where the answer's basis says its
     summary stated none, and facts stand where they state what the roots' facts give through
     the steps `basis` keeps (`dfo_analysis_engine.calls.facts_stand`), every fact unknown for a
-    root that states none. A record this build cannot read stands, stating none, so a repeat
-    over it computes nothing rather than computing again on every request."""
+    root that states none. A record this build cannot read stands, stating none, only where
+    the basis says the run that stored the answer read its own record back unreadable
+    (`UNREADABLE_RECORD`, as when the engine writes facts this build's models do not read)
+    and the roots still carry what that run's roots carried through the steps, so a repeat
+    over it computes nothing; any other unreadable record, as one damaged since, is a miss
+    that computes once and writes the record again."""
     if not record.readable:
-        return True
+        if basis is None or UNREADABLE_RECORD not in basis:
+            return False
+        carried = _carried_result(basis, resolved)
+        return carried is not None and asdict(carried) == basis[UNREADABLE_RECORD]
     if record.facts is None or basis is None:
         return record.facts is None and basis is None
+    carried = _carried_result(basis, resolved)
+    return carried is not None and facts_stand(
+        record.facts, carried=carried, periods=basis["periods"]
+    )
+
+
+UNREADABLE_RECORD = "unreadable_record"
+"""The member of an answer's facts basis a run sets when the record it wrote read back as one
+this build cannot read, holding the facts its result carried from its roots
+(`calls.CarriedFacts`), which `_record_stands` checks a later request's roots against."""
+
+
+def _carried_result(
+    basis: Mapping[str, Any], resolved: Sequence[ResolvedRoot]
+) -> CarriedFacts | None:
+    """The facts a result carries from `resolved`, roots in the order `basis["roots"]` places
+    them, through the steps `basis` keeps; `None` when a position falls past `resolved`."""
     if any(position >= len(resolved) for position in basis["roots"]):
-        return False
+        return None
     roots = {
         index: resolved[position].carried or CarriedFacts()
         for index, position in enumerate(basis["roots"])
     }
-    return facts_stand(
-        record.facts,
-        carried=carried_through(basis["carry"], roots),
-        periods=basis["periods"],
-    )
+    return carried_through(basis["carry"], roots)
 
 
 def _with_record(summary: Mapping[str, Any], record: RecordRead | None) -> dict[str, Any]:
@@ -3498,7 +3518,7 @@ def stored_answered(
             logger.info(
                 "datasets_analysis_facts_miss reason=%s request_key=%s spec_id=%s "
                 "content_version=%s",
-                "unread" if record is None else "moved",
+                "unread" if record is None else "unreadable" if not record.readable else "moved",
                 prepared.key,
                 stored.spec_id,
                 stored.content_version,
@@ -3683,9 +3703,22 @@ def _stored_run[T](
         spec_id=evaluation.ref.spec_id,
         content_version=evaluation.ref.content_version,
         body=body,
-        facts_basis=computed.facts_basis,
+        facts_basis=_stored_basis(computed, record),
     )
     return answer, then(result, body)
+
+
+def _stored_basis(computed: Computed, record: RecordRead | None) -> Mapping[str, Any] | None:
+    """`computed`'s facts basis, marked `UNREADABLE_RECORD` with what its result carried from
+    its roots when `record`, its own record read back, is one this build cannot read."""
+    basis = computed.facts_basis
+    if basis is None or record is None or record.readable:
+        return basis
+    carried = carried_through(
+        basis["carry"],
+        {index: root.carried or CarriedFacts() for index, root in enumerate(computed.roots)},
+    )
+    return {**basis, UNREADABLE_RECORD: asdict(carried)}
 
 
 def _recorded_facts(
@@ -3750,6 +3783,7 @@ def _recorded_facts(
         subject_id=ref.spec_id,
         artifact_digest=stored.artifact_digest,
         stamp=stores.facts_stamp,
+        written=True,
     )
 
 
