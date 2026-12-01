@@ -44,9 +44,9 @@ record or rendering, and it pins nothing. It admits the caller holding the `veri
 grant (`datasets_api.principals`, `VERIFY_PRINCIPAL`) alone and refuses any other
 `verify_not_permitted` (403). It takes an analysis thread only while another stays free for
 runs and anchors, waiting for one as a run waits, and reserves as the outside class
-(`ledger.CallerClass.outside`) without waiting the flat charge and the charge of each root it
-renders in memory (`verification_charge`), refusing `over_ceiling` past the class's cap before
-any read, else refuses retryable
+(`ledger.CallerClass.outside`) without waiting the price a run of its tree would take, each
+root it renders in memory at its own charge (`verification_charge`), refusing `over_ceiling`
+past the class's cap before any read, else refuses retryable
 `service_unavailable` (503), so verifications never hold the last analysis thread or the bytes
 Studio keeps, and never take bytes ahead of a caller waiting for them. They share no cap with
 background mints, which hold the background cap for a whole SDMX fetch. Settings that grant
@@ -118,7 +118,9 @@ with `Retry-After` 5 and no operations, so a retry after a timeout joins the one
 finds its answer stored. A run that holds its key reads the stored answer again before it
 computes, so an answer another request stored after this one keyed answers as stored. The key is
 released when the run ends, whether it succeeds or fails. The run holds one ledger reservation
-of the flat charge for its frames. The request answers timeout (504) after
+for its frames, priced from its roots' records and its verbs before it reads any
+(`pricing.analysis`): a price past the cap of the caller's class refuses `over_ceiling`
+(`bytes`) before any wait. The request answers timeout (504) after
 `DATASETS_ANALYSIS_TIMEOUT_SECONDS`, counted from admission over keying and computing together. A timeout while the run computes
 leaves its thread running on to store the frame and answer. A timeout while it keys stores
 nothing, since the run never reaches an analysis thread, and a retry keys it again.
@@ -179,6 +181,7 @@ from datasets_api.analysis import (
     FrameUnavailable,
     HeadFrameUnreadable,
     HeadsUnsettled,
+    Permit,
     PlannedRoot,
     PreparedAnalysis,
     RenderNeeded,
@@ -217,9 +220,10 @@ from datasets_api.doors.derived import DerivedManifest, derived_manifest_model
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.headers import NO_STORE_HEADERS
-from datasets_api.ledger import CallerClass, Charge, admitting_as, caller_class
+from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
+from datasets_api.pricing import Price, class_cap
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.timings import PhaseTimings, door_call, phase
@@ -540,34 +544,33 @@ def analysis_bounds(current: Deps) -> AnalysisBounds:
     )
 
 
-def analysis_permit(current: Deps, deps: DefinitionDeps) -> functools.partial[Any]:
-    """The ledger reservation of the flat charge a run holds while it reads its root frames."""
-    return functools.partial(
-        bounded_materialise_slot,
-        current.materialise_ledger,
-        charge=Charge.flat,
-        wait_seconds=current.settings.materialise_wait_seconds,
-        deadline=deps.deadline,
-    )
+def analysis_permit(current: Deps, deps: DefinitionDeps) -> Permit:
+    """The ledger reservation a run holds while it reads its root frames, computes and
+    stores: the price it is given (`analysis.run_price`), which refuses past the caller's
+    class cap before it gets here."""
+
+    def permit(price: Price) -> AbstractContextManager[object]:
+        return bounded_materialise_slot(
+            current.materialise_ledger,
+            charge=price,
+            wait_seconds=current.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        )
+
+    return permit
 
 
 def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationCharge:
     """How a verification run by the caller in context reserves (`analysis.verify_analysis`):
-    from the flat charge a run reserves (`analysis_permit`), without waiting, within the cap of
-    the caller's class, a background caller held to the outside class's cap as
-    `current.located_frame_charge` holds it. A background caller whose ask passes its own cap
-    declines at the reservation (`admission.bounded_materialise_slot`)."""
+    its price, through a run's permit (`analysis_permit`), within the cap of the caller's
+    class, a background caller held to the outside class's cap (`pricing.class_cap`). The
+    verification job reserves inside `admission.refusing_materialise_waits`, so it never
+    waits. A background caller whose price passes its own cap declines at the reservation
+    (`admission.bounded_materialise_slot`)."""
     ledger = current.materialise_ledger
     if ledger is None:
         return UNPRICED
-    caller = caller_class()
-    cap = ledger.cap(CallerClass.outside if caller is CallerClass.background else caller)
-    permit = analysis_permit(current, deps)
-
-    def reserve(ask: int) -> AbstractContextManager[object]:
-        return permit(charge=ask, wait_seconds=0)
-
-    return VerificationCharge(base=ledger.flat_charge, cap=cap, reserve=reserve)
+    return VerificationCharge(cap=class_cap(ledger), reserve=analysis_permit(current, deps))
 
 
 # The `Retry-After` of a request that joins a run already computing its key.
@@ -889,6 +892,7 @@ def _anchor_job(
         source=LiveRootSource(deps=deps, recipes=current.recipe_store, settled=versions),
         bounds=analysis_bounds(current),
         permit=analysis_permit(current, deps),
+        ledger=current.materialise_ledger,
         trace_id=trace_id,
     )
     return AnchorAnswer(

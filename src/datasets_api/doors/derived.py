@@ -68,7 +68,10 @@ from dataset_store.snapshot import (
 )
 
 # Register the route converter before building routes.
-from datasets_api import routing  # noqa: F401
+from datasets_api import (
+    pricing,
+    routing,  # noqa: F401
+)
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
@@ -98,8 +101,9 @@ from datasets_api.doors.files import (
     signed_download_url,
 )
 from datasets_api.doors.mint_errors import MintBackpressure
+from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
-from datasets_api.ledger import Charge, hand_over_held
+from datasets_api.ledger import hand_over_held
 from datasets_api.manifest_models import CitationModel, PartyTotalsLeftOutModel, RetentionModel
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
@@ -238,8 +242,8 @@ def derived_file[T](
     then: Callable[[DerivedFile], T],
 ) -> T:
     """What `then` makes of the derived frame's file in `options` (`derived.render_derived_file`),
-    rendered and handed over under one ledger reservation of the flat charge, whose wait
-    `deadline` bounds. The frame is located first (`derived.locate_derived_frame`), so the
+    rendered and handed over under one ledger reservation priced by its format at the most rows
+    a derived frame holds (`pricing.derived_render`), whose wait `deadline` bounds. The frame is located first (`derived.locate_derived_frame`), so the
     refusals its record decides come before the reservation. Nothing here binds the file, so the
     reservation is given back with its bytes freed once `then` keeps none. A `then` that keeps
     the file hands the reservation over with it (`ledger.hand_over_held`)."""
@@ -247,7 +251,12 @@ def derived_file[T](
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
     with bounded_materialise_slot(
         current.materialise_ledger,
-        charge=Charge.flat,
+        charge=pricing.derived_render(
+            format=options.format,
+            bundle=options.bundle,
+            max_rows=PUBLISH_MAX_ROWS,
+            ledger=current.materialise_ledger,
+        ),
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deadline,
     ):
@@ -396,7 +405,12 @@ def renew_derived_link(
             source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
             with bounded_materialise_slot(
                 deps.materialise_ledger,
-                charge=Charge.flat,
+                charge=pricing.derived_render(
+                    format="parquet",
+                    bundle=False,
+                    max_rows=PUBLISH_MAX_ROWS,
+                    ledger=deps.materialise_ledger,
+                ),
                 wait_seconds=deps.settings.materialise_wait_seconds,
                 deadline=deps.deadline,
             ):

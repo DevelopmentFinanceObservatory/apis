@@ -31,7 +31,7 @@ from dfo_frame_grammar.grammar import UnitRequest
 
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import SnapshotRevoked
-from datasets_api import analysis, analysis_roots, current, ledger
+from datasets_api import analysis, analysis_roots, current, ledger, pricing
 from datasets_api.analysis import (
     AnalysisPending,
     DatasetRoot,
@@ -519,7 +519,7 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
         analysis_roots,
         "load_stored",
         lambda **_: SimpleNamespace(
-            content_version=_CV, coverage=_coverage("recipient"), artifacts=[]
+            content_version=_CV, coverage=_coverage("recipient"), artifacts=[], trace={}
         ),
     )
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
@@ -1667,7 +1667,7 @@ def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
     monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: object())
     monkeypatch.setattr(analysis_roots, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
 
-    assert source._stored_stat_vars(_SPEC, _CV, {}) == ["A", "B"]
+    assert source._stored_stat_vars(_SPEC, _CV, {}, rows=2) == ["A", "B"]
 
 
 def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_repeat(
@@ -1738,12 +1738,13 @@ def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
 
     with pytest.raises(AssertionError, match=_CV):
         analysis._located_again(
+            {},
             [(PlannedRoot(root=root, path_words=None), needed)],
             source=Rendering(),  # ty: ignore[invalid-argument-type]
             unavailable=analysis._Unavailable(),
-            cap=10,
+            bounds=analysis.AnalysisBounds(max_root_rows=10),
             charge=analysis.UNPRICED,
-            reserved=0,
+            reserved=pricing.analysis(roots=[], steps=[], max_join_rows=0, cap=None),
         )
 
 

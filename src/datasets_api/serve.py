@@ -38,7 +38,7 @@ materialising and passes its `content_version`, or `None`, for compare-and-set, 
 `serve_definition` returns the head it wrote (`ServedDefinition`).
 
 `serve_definition` holds one ledger reservation of the build charge (`ServeDeps.materialise_ledger`,
-`ledger.Charge.build`) from before its first SDMX request to its last artifact write, since the
+`pricing.build`) from before its first SDMX request to its last artifact write, since the
 frame stays alive through citation, canonical frame, statistics and rendering. The ledger bounds
 the bytes those frames hold at once, and so peak memory.
 
@@ -82,6 +82,7 @@ from dataset_store.snapshot import (
     VersionState,
     select_servable_locations,
 )
+from datasets_api import pricing
 from datasets_api.adapter import (
     composite_components,
     family_basis,
@@ -91,7 +92,7 @@ from datasets_api.adapter import (
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.default_enrichment import resolve_enrichment
-from datasets_api.ledger import ByteLedger, Charge
+from datasets_api.ledger import ByteLedger
 from datasets_api.manifest import (
     JudgedIncompleteAfter,
     assemble_manifest,
@@ -1086,7 +1087,7 @@ def serve_definition(
 
     with bounded_materialise_slot(
         deps.materialise_ledger,
-        charge=Charge.build,
+        charge=pricing.build(deps.settings.materialise_build_charge_bytes),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):

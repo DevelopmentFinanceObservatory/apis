@@ -23,7 +23,7 @@ from assembler.ports import FrameRef
 from code_index import CodeIndex, CodeRow
 from dataset_store import snapshot
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api import analysis, analysis_roots, current, ledger, store_errors
+from datasets_api import analysis, analysis_roots, current, ledger, pricing, store_errors
 from datasets_api import render as render_module
 from datasets_api import version_store as version_store_module
 from datasets_api import versions as versions_module
@@ -43,8 +43,10 @@ from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.operations.task_client import FakeTaskClient
+from datasets_api.pricing import Price, PriceKind
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
+from dfo_analysis_engine.op_spec import Verb
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise import method_status
 from materialise.trace import ResolvedStatVar
@@ -2061,9 +2063,9 @@ def _verifying(monkeypatch: pytest.MonkeyPatch, **rig: Any) -> tuple[Any, Any, d
     def counted(current: Any, deps: Any) -> Callable[..., Any]:
         inner = permit(current, deps)
 
-        def taking(**kwargs: Any) -> Any:
+        def taking(price: Price) -> Any:
             taken.append(1)
-            return inner(**kwargs)
+            return inner(price)
 
         return taking
 
@@ -2371,9 +2373,9 @@ def test_a_root_revoked_between_staging_and_its_read_is_named_unavailable(
     def revoking(current: Any, deps: Any) -> Callable[..., Any]:
         inner = permit(current, deps)
 
-        def taking(**kwargs: Any) -> Any:
+        def taking(price: Price) -> Any:
             _revoke(store, root["spec_id"], root["content_version"])
-            return inner(**kwargs)
+            return inner(price)
 
         return taking
 
@@ -2391,6 +2393,12 @@ def test_a_root_revoked_between_staging_and_its_read_is_named_unavailable(
     ] == [(root["content_version"], "snapshot_revoked")]
 
 
+def _two_renderings_root(tree: dict) -> dict:
+    """The version root `_two_renderings`' tree reads twice."""
+    root = tree["inputs"]["other"]["inputs"]["data"]
+    return {"spec_id": root["spec_id"], "content_version": root["content_version"]}
+
+
 def _two_renderings(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict, list[tuple[int, int]]]:
     """A verifying client, a tree over two roots each rendered in memory from one stored frame
     (a rendering naming a column, and an implied sum no record names), and the ledger's flat
@@ -2403,10 +2411,9 @@ def _two_renderings(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict, list[tu
         inner = permit(current, deps)
         held = current.materialise_ledger
 
-        def taking(**kwargs: Any) -> Any:
-            charge = kwargs.get("charge", ledger.Charge.flat)
-            asked.append((held.flat_charge, held.bytes_for(charge)))
-            return inner(**kwargs)
+        def taking(price: Price) -> Any:
+            asked.append((held.flat_charge, price.bytes))
+            return inner(price)
 
         return taking
 
@@ -2423,7 +2430,8 @@ def _two_renderings(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict, list[tu
 
 
 def _priced(monkeypatch: pytest.MonkeyPatch, price: Callable[[Any, Any], int]) -> dict[str, int]:
-    """Each in-memory rendering's plan priced by `price(deps, planned)`, keyed by its options."""
+    """Each in-memory rendering's plan priced at `price(deps, planned)` bytes, keyed by its
+    options."""
     charges: dict[str, int] = {}
     plan = analysis_roots.plan_unstored
 
@@ -2431,8 +2439,8 @@ def _priced(monkeypatch: pytest.MonkeyPatch, price: Callable[[Any, Any], int]) -
         planned = plan(**kwargs)
         if planned is None:
             return None
-        planned = replace(planned, charge=price(kwargs["deps"], planned))
-        charges[planned.options.model_dump_json()] = planned.charge
+        planned = replace(planned, charge=Price(price(kwargs["deps"], planned), PriceKind.render))
+        charges[planned.options.model_dump_json()] = planned.charge.bytes
         return planned
 
     monkeypatch.setattr(analysis_roots, "plan_unstored", priced)
@@ -2442,11 +2450,11 @@ def _priced(monkeypatch: pytest.MonkeyPatch, price: Callable[[Any, Any], int]) -
 def test_a_verification_over_two_unstored_roots_reserves_their_summed_charge(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A verification whose roots render in memory reserves the flat charge for its output and
-    each rendering's own charge (`current.plan_unstored`), since every root is alive while the
-    tree computes."""
+    """A verification whose roots render in memory reserves a run's price over them
+    (`pricing.analysis`): its base, each rendering's own charge (`current.plan_unstored`),
+    since every root is alive while the tree computes, and the engine's share of their rows."""
     client, tree, asked = _two_renderings(monkeypatch)
-    charges = _priced(monkeypatch, lambda deps, planned: planned.charge)
+    charges = _priced(monkeypatch, lambda deps, planned: planned.charge.bytes)
 
     verified = client.post(
         "/api/datasets/analysis", json={"tree": tree, "verify": True}, headers=_PROBE
@@ -2456,14 +2464,20 @@ def test_a_verification_over_two_unstored_roots_reserves_their_summed_charge(
     assert verified.json()["refusal_code"] is None, verified.json()
     assert len(charges) == 2, charges
     assert all(charge > 0 for charge in charges.values()), charges
-    ((flat, ask),) = asked
-    assert ask == flat + sum(charges.values())
+    ((_flat, ask),) = asked
+    rows = _rows(client, _two_renderings_root(tree))
+    steps = [pricing.Step(Verb.SHARE_OF), pricing.Step(Verb.FILTER), pricing.Step(Verb.AGGREGATE)]
+    assert ask == pricing.analysis_bytes(
+        roots=[pricing.RootRead(rows=rows, held=charge) for charge in charges.values()],
+        steps=steps,
+        max_join_rows=DatasetsBuildSettings.from_env().analysis_max_join_rows,
+    )
 
 
 def test_a_verification_whose_renderings_pass_the_cap_refuses_before_any_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two renderings each within the outside cap, whose charges with the flat charge pass it,
+    """Two renderings each within the outside cap, whose charges with the run's base pass it,
     refuse the verification `over_ceiling` (`bytes`) from records: no reservation is taken and
     no frame is read."""
     client, tree, asked = _two_renderings(monkeypatch)

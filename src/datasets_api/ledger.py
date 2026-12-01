@@ -19,16 +19,15 @@ in its place while its `lift` answers true, and back once it answers false
 back. An outside waiter that cannot have its bytes blocks only the
 outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since
 any later grant would take from the bytes it waits on. An ask above its class's cap raises
-`AskAboveCap`: no holder may hold more than its class may, so a caller prices its work within the
-cap or refuses it before it asks. A holder holds the bytes live now. It adds bytes only inside
+`AskAboveCap`: no holder may hold more than its class may, so a caller prices its work
+(`pricing`) and refuses it past the cap before it asks. A holder holds the bytes live now. It adds bytes only inside
 a scope that gives them back when it ends and never waits for them (`Reservation.beside`), as a
 publish does for a stored frame it reads beside its own (`doors.publish.publish_built_frame`),
 and it hands back bytes it no longer keeps (`Reservation.shrink_to`). The settings keep every configured charge within each
 class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
 (`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame within the
 outside class's cap (`config.fold_rows_fitting`), and a frame1 document's decode within the flat
-charge (`config.frame1_decode_fitting`), and a render from a stored frame whose charge passes
-its caller's class cap refuses before it asks (`current.located_frame_charge`). A release swap is the one exclusive hold
+charge (`config.frame1_decode_fitting`). A release swap is the one exclusive hold
 (`ByteLedger.exclusive`): it is charged to Studio, waits for an empty ledger, holds all of it, and
 blocks every ask behind it.
 
@@ -85,15 +84,6 @@ class CallerClass(StrEnum):
     studio = "studio"
     outside = "outside"
     background = "background"
-
-
-class Charge(StrEnum):
-    """What a frame holder reserves, before a measured estimator gives its bytes:
-    `ByteLedger.build_charge` for an inline build, rebuild or refresh, which the row ceiling
-    bounds, and `ByteLedger.flat_charge` for every other holder."""
-
-    build = "build"
-    flat = "flat"
 
 
 _bound_class: ContextVar[CallerClass | None] = ContextVar("datasets_caller_class", default=None)
@@ -158,8 +148,8 @@ class Reservation:
 
     `ask` is the bytes it holds outside any scope: what it was granted, less what it shrank by
     (`shrink_to`). The scopes open beside it (`beside`) hold `beside_bytes` more. `kind` names
-    the charge it was taken for (`Charge`, or `bytes` for a priced count), as the slot that
-    took it records it (`admission.bounded_materialise_slot`), for the log."""
+    the holder it was priced for (`pricing.PriceKind`), as the slot that took it records it
+    (`admission.bounded_materialise_slot`), for the log."""
 
     ledger: ByteLedger
     ask: int
@@ -276,8 +266,9 @@ def holding() -> bool:
 class ByteLedger:
     """The process's budget of resident bytes for frame holders (see the module docstring).
 
-    `build_charge` is what an inline build, rebuild or refresh reserves, and `flat_charge` what
-    any other frame holder reserves until a measured estimator replaces it.
+    `build_charge` is what an inline build, rebuild or refresh reserves (`pricing.build`), and
+    `flat_charge` the bytes the frame1 decode bound fits (`config.frame1_decode_fitting`). The
+    smaller of the two sizes the holder count (`most_holders`).
     """
 
     def __init__(
@@ -327,14 +318,6 @@ class ByteLedger:
         smaller configured charge, as many as could hold a charge each, which bounds callers
         other than Studio, and one more kept for Studio when the ledger has a Studio reserve."""
         return self._non_studio_holder_cap + self._studio_holders
-
-    def bytes_for(self, charge: Charge | int) -> int:
-        """The bytes `charge` reserves: a `Charge`'s configured bytes, or a count of bytes."""
-        if charge is Charge.build:
-            return self.build_charge
-        if charge is Charge.flat:
-            return self.flat_charge
-        return charge
 
     def cap(self, caller: CallerClass) -> int:
         """The bytes `caller`'s class may hold. An ask above it raises `AskAboveCap`."""
@@ -637,7 +620,6 @@ __all__ = [
     "AskAboveCap",
     "ByteLedger",
     "CallerClass",
-    "Charge",
     "Reservation",
     "admitting_as",
     "caller_class",

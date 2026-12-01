@@ -170,6 +170,7 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     read_servable_version,
 )
+from datasets_api import pricing
 from datasets_api.admission import StoredReads, stored_read_reserver, stored_read_scope
 from datasets_api.description_record import MAX_SUMMED_NAMED
 from datasets_api.doors.publish import (
@@ -187,6 +188,7 @@ from datasets_api.mint_models import (
     without_party_totals_field,
 )
 from datasets_api.output_digest import minted_variable_names, output_digest, stat_vars
+from datasets_api.pricing import Price
 from datasets_api.publish_models import (
     MAX_RECIPE_BYTES,
     MAX_RECIPE_LEFT_OUT_SERIES,
@@ -745,7 +747,9 @@ class RenderNeeded(Exception):
     `{spec_id, content_version}`, so two roots needing one rendering are known to read one
     frame. `charge` is, from a verification's source, the ledger bytes the rendering holds when
     made in memory (`current.plan_unstored`), which the verification reserves
-    (`_verification_ask`), and 0 from any other source. A door keys such a request on its
+    (`_verification_ask`), and 0 from any other source. `priced_rows` are the rows the
+    verification prices the engine over the root by, the most the root can be read with:
+    `rows` unless the source names more (`StatVarsNeeded`). A door keys such a request on its
     analysis thread."""
 
     def __init__(
@@ -757,6 +761,7 @@ class RenderNeeded(Exception):
         options: Mapping[str, Any],
         read: Callable[[], ResolvedRoot] | None = None,
         charge: int = 0,
+        priced_rows: int | None = None,
     ) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
@@ -764,6 +769,7 @@ class RenderNeeded(Exception):
         self.options = dict(options)
         self.read = read
         self.charge = charge
+        self.priced_rows = rows if priced_rows is None else priced_rows
         super().__init__(
             f"the rendering of {spec_id} {content_version} the root reads is not recorded"
         )
@@ -781,8 +787,9 @@ class StatVarsNeeded(RenderNeeded):
     the `RenderNeeded` that renders it (`_located_again`). Which rendering it needs, if any, is
     known only then, so a verification's source sets `charge` to the most any rendering of its
     version holds: a render that folds the rows the version records
-    (`render.stored_render_charge`). `_located_again` checks the exact charges against the
-    reservation once the column is read, before anything renders."""
+    (`pricing.stored_render_charge`), and `priced_rows` to those rows. `_located_again` checks
+    the exact price against the reservation once the column is read, before anything
+    renders."""
 
 
 ROOT_UNAVAILABLE = (FrameUnavailable, SnapshotRevoked)
@@ -833,6 +840,10 @@ class ResolvedRoot:
     # The stored head the root resolved to under `latest: "stored"`, else `None`. Not part of
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
+    # The most groups the root's version records: its roles' member counts multiplied, times
+    # the StatVars its trace resolved (`recorded_groups`), `None` where it records none. A
+    # run's price reads it (`pricing.engine_bytes_per_row`).
+    groups: int | None = field(default=None, compare=False)
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -850,12 +861,19 @@ class ResolvedRoot:
 @dataclass(frozen=True, kw_only=True)
 class LocatedRoot(ResolvedRoot):
     """A root `RootSource.locate` returned, the only root `RootSource.read` takes, so a read
-    that skips `locate_roots` fails the type check."""
+    that skips `locate_roots` fails the type check. `read_bytes` is what its read holds, priced
+    from the location the source found (`pricing.root_read_bytes`), `None` where the source
+    located no stored frame and the root is priced by its rows."""
+
+    read_bytes: int | None = field(default=None, compare=False)
 
     @classmethod
-    def of(cls, root: ResolvedRoot) -> LocatedRoot:
-        """`root` as located."""
-        return cls(**{held.name: getattr(root, held.name) for held in fields(ResolvedRoot)})
+    def of(cls, root: ResolvedRoot, *, read_bytes: int | None = None) -> LocatedRoot:
+        """`root` as located, its read holding `read_bytes`."""
+        return cls(
+            **{held.name: getattr(root, held.name) for held in fields(ResolvedRoot)},
+            read_bytes=read_bytes,
+        )
 
 
 class RootSource(Protocol):
@@ -2615,6 +2633,67 @@ def locate_roots(
     return [source.locate(root) for root in resolved]
 
 
+def tree_steps(node: Any) -> list[pricing.Step]:
+    """The verb of each step of the working tree `node`, as pricing reads it: a request's step
+    (`StepNode`) or a stored op-spec, with whether it keeps periods apart (`per_period`)."""
+    if not isinstance(node, Mapping) or "root" in node:
+        return []
+    steps: list[pricing.Step] = []
+    if "step" in node:
+        step: StepNode = node["step"]
+        steps.append(pricing.Step(step.verb, per_period=step.arguments.get("per_period") is True))
+    elif "op_spec" in node:
+        op_spec = node["op_spec"]
+        parameters = op_spec.get("parameters") or {}
+        steps.append(
+            pricing.Step(Verb(op_spec["verb"]), per_period=parameters.get("per_period") is True)
+        )
+    for child in node.get("inputs", {}).values():
+        steps.extend(tree_steps(child))
+    for anchor in node.get(_ANCHOR_ROOTS, ()):
+        steps.extend(tree_steps(anchor))
+    return steps
+
+
+def root_reads(located: Sequence[LocatedRoot]) -> list[pricing.RootRead]:
+    """What each of `located` holds once read, as a run's price reads it: its recorded rows,
+    its read (`LocatedRoot.read_bytes`, else priced by its rows) and its recorded groups."""
+    reads = []
+    for root in located:
+        rows = root.rows or 0
+        held = (
+            pricing.root_read_bytes(None, rows=rows) if root.read_bytes is None else root.read_bytes
+        )
+        reads.append(pricing.RootRead(rows=rows, held=held, groups=root.groups))
+    return reads
+
+
+def run_price(
+    working: Mapping[str, Any],
+    located: Sequence[LocatedRoot],
+    *,
+    bounds: AnalysisBounds,
+    ledger: ByteLedger | None,
+) -> Price:
+    """The price of a run of the working tree `working` over `located` (`pricing.analysis`),
+    computed from records before any root is read.
+
+    Raises:
+        OverCeilingError: `bytes`, past the cap of the caller's class (`pricing.class_cap`).
+    """
+    return pricing.analysis(
+        roots=root_reads(located),
+        steps=tree_steps(working),
+        max_join_rows=bounds.max_join_rows,
+        cap=pricing.class_cap(ledger),
+    )
+
+
+type Permit = Callable[[Price], AbstractContextManager[object]]
+"""What holds a run's ledger reservation of the price it is given while it reads, computes
+and stores (`doors.analysis.analysis_permit`); `nullcontext` where no ledger bounds it."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class Computed:
     """A tree computed and not stored: the engine's evaluation, the roots it read in the
@@ -2838,11 +2917,12 @@ def compute_analysis(
     *,
     source: RootSource,
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
-    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+    permit: Permit = nullcontext,
     trace_id: str | None = None,
 ) -> Computed:
-    """Compute `request`'s tree as `run_analysis` does, storing nothing. `maintenance
-    diff-recipes` compares what this computes with a stored frame.
+    """Compute `request`'s tree as `run_analysis` does, storing nothing, under `permit` of its
+    price, which no class cap bounds (`run_price`). `maintenance diff-recipes` compares what
+    this computes with a stored frame.
 
     Raises:
         As `run_analysis`.
@@ -2851,7 +2931,7 @@ def compute_analysis(
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
     working, resolved = merged_roots(working, resolved, roots)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
-    with permit():
+    with permit(run_price(working, located, bounds=bounds, ledger=None)):
         return _evaluated(
             working, located, source=source, bounds=bounds, latest=request.latest is True
         )
@@ -2985,7 +3065,7 @@ def run_prepared(
     source: RootSource,
     stores: AnalysisStores,
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
-    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+    permit: Permit = nullcontext,
     trace_id: str | None = None,
 ) -> AnalysisResult:
     """Compute and store `prepared`'s tree, then store its body under its request key. The
@@ -3014,7 +3094,7 @@ def answer_prepared(
     source: RootSource,
     stores: AnalysisStores,
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
-    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+    permit: Permit = nullcontext,
     trace_id: str | None = None,
 ) -> dict[str, Any]:
     """The body `run_prepared`'s result answers (`AnalysisResult.body`), made under `permit`,
@@ -3040,17 +3120,18 @@ def _run_prepared[T](
     source: RootSource,
     stores: AnalysisStores,
     bounds: AnalysisBounds,
-    permit: Callable[[], AbstractContextManager[object]],
+    permit: Permit,
     trace_id: str | None,
     then: Callable[[AnalysisResult, dict[str, Any]], T],
 ) -> T:
     """`run_prepared`, answering what `then` makes of its result and answer body under
-    `permit`. Nothing here
-    binds a frame, so the frames `_stored_run` holds are freed before `permit` is given back,
-    unless `then` keeps them."""
+    `permit` of the run's price (`run_price`), which refuses past the caller's class cap
+    before it reserves. Nothing here binds a frame, so the frames `_stored_run` holds are
+    freed before `permit` is given back, unless `then` keeps them."""
     with phase("locate_roots"):
         located = locate_roots(prepared.resolved, source=source, cap=bounds.max_root_rows)
-    with permit():
+    price = run_price(prepared.working, located, bounds=bounds, ledger=stores.ledger)
+    with permit(price):
         ref, body, answer = _stored_run(
             prepared,
             located,
@@ -3126,7 +3207,7 @@ def run_analysis(
     source: RootSource,
     stores: AnalysisStores,
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
-    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+    permit: Permit = nullcontext,
     trace_id: str | None = None,
 ) -> AnalysisResult:
     """Prepare, compute and store `request`'s tree. See the module docstring.
@@ -3301,47 +3382,52 @@ def _bounded(staged: Sequence[_Staged], *, cap: int) -> None:
 
 @dataclass(frozen=True, kw_only=True)
 class VerificationCharge:
-    """How a verification prices its one reservation (`verify_analysis`). `base` is the bytes
-    its computed output and every root read from a file hold, priced as a run's are
-    (`doors.analysis.analysis_permit`), and it also prices a stored frame read with no
-    computed frame held. A stored frame read beside the computed frame runs in a scope of its
-    own beside the reservation (`admission.stored_read_reserver`). `cap` is the most its caller's class
-    may hold, `None` where no ledger bounds it. `reserve` takes a reservation of the bytes it
-    is given."""
+    """How a verification prices its one reservation (`verify_analysis`). `cap` is the most its
+    caller's class may hold (`pricing.class_cap`), `None` where no ledger bounds it. `reserve`
+    takes a reservation of the price it is given."""
 
-    base: int
     cap: int | None
-    reserve: Callable[[int], AbstractContextManager[object]]
+    reserve: Callable[[Price], AbstractContextManager[object]]
 
 
-UNPRICED = VerificationCharge(base=0, cap=None, reserve=lambda _ask: nullcontext())
+UNPRICED = VerificationCharge(cap=None, reserve=lambda _price: nullcontext())
 """A verification charge for a caller with no ledger: it reserves nothing."""
 
 
-def _verification_ask(staged: Sequence[_Staged], *, charge: VerificationCharge) -> int:
-    """The bytes a verification over `staged` reserves: `charge.base`, and each in-memory
-    rendering's charge (`RenderNeeded.charge`) once per rendering (`_priced_key`), the most
-    when two roots share one, since every root is alive while the tree computes.
+def _verification_ask(
+    working: Mapping[str, Any],
+    staged: Sequence[_Staged],
+    *,
+    bounds: AnalysisBounds,
+    charge: VerificationCharge,
+) -> Price:
+    """The price of a verification of `working` over `staged`, priced as a run's
+    (`pricing.analysis`): each located root's read, once per root the run reads
+    (`_merge_key`), and each in-memory rendering at its own charge (`RenderNeeded.charge`)
+    once per rendering (`_priced_key`), the most when two roots share one, since every root
+    is alive while the tree computes, with the engine term over their rows
+    (`RenderNeeded.priced_rows`).
 
     Raises:
-        OverCeilingError: `bytes`, when the bytes pass `charge.cap`.
+        OverCeilingError: `bytes`, when the price passes `charge.cap`.
     """
-    renders: dict[tuple[object, ...], int] = {}
+    reads: dict[tuple[object, ...], pricing.RootRead] = {}
     for planned, held in staged:
         if isinstance(held, RenderNeeded):
             key = _priced_key(held, planned)
-            renders[key] = max(renders.get(key, 0), held.charge)
-    ask = charge.base + sum(renders.values())
-    if charge.cap is not None and ask > charge.cap:
-        raise OverCeilingError(
-            f"the roots this verification renders in memory, with its output, hold {ask} "
-            f"bytes, more than the {charge.cap} it may hold on this instance. Verify a tree "
-            "over fewer or smaller roots.",
-            ceiling_kind="bytes",
-            count=ask,
-            cap=charge.cap,
-        )
-    return ask
+            read = pricing.RootRead(rows=held.priced_rows, held=held.charge)
+            known = reads.get(key)
+            if known is None or (known.held, known.rows) < (read.held, read.rows):
+                reads[key] = read
+        else:
+            reads.setdefault(_merge_key(held, planned), *root_reads([held]))
+    return pricing.analysis(
+        roots=list(reads.values()),
+        steps=tree_steps(working),
+        max_join_rows=bounds.max_join_rows,
+        cap=charge.cap,
+        kind=pricing.PriceKind.verification,
+    )
 
 
 def _staged_roots(
@@ -3381,13 +3467,14 @@ def _staged_roots(
 
 
 def _located_again(
+    working: Mapping[str, Any],
     staged: Sequence[_Staged],
     *,
     source: RootSource,
     unavailable: _Unavailable,
-    cap: int,
+    bounds: AnalysisBounds,
     charge: VerificationCharge,
-    reserved: int,
+    reserved: Price,
 ) -> list[tuple[PlannedRoot, LocatedRoot]]:
     """`staged` with each root a column read or render resolves resolved now and located,
     under the verification's reservation, each beside the root it was planned as, in two
@@ -3395,13 +3482,13 @@ def _located_again(
     (`StatVarsNeeded.read`), which resolves the root or names the render it needs, and the
     roots are bounded again with exact keys (`_bounded`) and priced again with the exact
     charge of each rendering (`_verification_ask`) before the second pass renders any.
-    `reserved` is the bytes the caller reserved, with each root waiting on its StatVars priced
+    `reserved` is the price the caller reserved, with each root waiting on its StatVars priced
     at the most a rendering of its version holds. A root that cannot be read is added to
     `unavailable`.
 
     Raises:
-        AnalysisTooLarge: The roots will hold more than `cap` rows once their StatVars are
-            read.
+        AnalysisTooLarge: The roots will hold more than `bounds.max_root_rows` rows once their
+            StatVars are read.
         OverCeilingError: `bytes`, when the renderings the StatVars name hold more than
             `reserved`, as one made from another version than the root's (`_cut_base`) can.
         AssertionError: A root the second pass rendered still needs a render, which a source
@@ -3415,15 +3502,15 @@ def _located_again(
                 counted.append((planned, again))
         else:
             counted.append((planned, held))
-    _bounded(counted, cap=cap)
-    exact = _verification_ask(counted, charge=charge)
-    if exact > reserved:
+    _bounded(counted, cap=bounds.max_root_rows)
+    exact = _verification_ask(working, counted, bounds=bounds, charge=charge)
+    if exact.bytes > reserved.bytes:
         raise OverCeilingError(
-            f"the renderings the roots' StatVars name hold {exact} bytes with the output, more "
-            f"than the {reserved} this verification reserved from records.",
+            f"the renderings the roots' StatVars name hold {exact.bytes} bytes with the output, "
+            f"more than the {reserved.bytes} this verification reserved from records.",
             ceiling_kind="bytes",
-            count=exact,
-            cap=reserved,
+            count=exact.bytes,
+            cap=reserved.bytes,
         )
     located: list[tuple[PlannedRoot, LocatedRoot]] = []
     for planned, held in counted:
@@ -3603,17 +3690,21 @@ def _stored_frame(
 ) -> tuple[str | None, str | None]:
     """The `cv_` of the frame whose file the pair `ref` serves, and the execution identity its
     recipe records, each `None` when it has none, for a caller holding no computed frame. Reads
-    only, a frame read to name it inside `permit` (`_frame_content_version`).
+    only, a frame read to name it inside `permit` and in a scope of its own beside the
+    reservation held then (`_frame_content_version`, `admission.stored_read_reserver`).
 
     Raises:
         SnapshotRevoked: The pair is taken down.
         OverCeilingError: `bytes`, as `_frame_content_version`.
+        MintBackpressure: As `_frame_content_version`.
     """
     held = _held_file(stores, ref)
     frame_content_version = (
         None
         if held is None
-        else _frame_content_version(stores, ref, held, reads=None, permit=permit)
+        else _frame_content_version(
+            stores, ref, held, reads=stored_read_reserver(stores.ledger), permit=permit
+        )
     )
     return frame_content_version, _recorded_execution_identity(stores, ref)
 
@@ -3657,11 +3748,11 @@ def verify_analysis(
     roots record past `bounds.max_root_rows`, a root whose options wait on its version's
     StatVars counted once per request root and version. Then one reservation is taken if any
     root will be read (`charge.reserve`), and held to the end. It reserves what the frames
-    alive together hold, priced from records before any frame is read (`_verification_ask`):
-    `charge.base` for the output and the roots read from files, and each rendering made in
+    alive together hold, priced as a run's from records before any frame is read
+    (`_verification_ask`): the base, each root read from a file, each rendering made in
     memory at its own charge (`current.plan_unstored`), a root waiting on its StatVars at the
-    most a rendering of its version holds. Bytes past `charge.cap` refuse `over_ceiling`
-    (`bytes`) before any read. Inside it the `stat_var` column of each such version is read
+    most a rendering of its version holds, and the engine and join terms over their rows. A
+    price past `charge.cap` refuses `over_ceiling` (`bytes`) before any read. Inside it the `stat_var` column of each such version is read
     and the roots bounded again with exact keys, then each rendering is made in memory
     (`_located_again`), the roots are read, the tree is computed and the stored frame it is
     compared with is read. The roots are dropped before the stored frame is read, so the
@@ -3669,10 +3760,11 @@ def verify_analysis(
     frame is dropped before the reservation is given back. Each stored frame read beside the
     computed frame runs in a scope of its own beside the reservation, which never waits and
     ends once that read's frame is freed (`admission.stored_read_reserver`), so sequential
-    reads hold one read's bytes at a time, and one read with no computed frame held is priced by
-    `charge.base`. A verification that reads no root takes a reservation only to read a stored
-    frame recording no hash, of `charge.base`. A reservation that cannot be taken raises as it
-    does, so a verification answers no outcome without the reservation its reads need.
+    reads hold one read's bytes at a time. A verification that reads no root takes a
+    reservation of the base (`pricing.ANALYSIS_BASE_BYTES`) only to read a stored frame
+    recording no hash, which reads in a scope beside it. A reservation that cannot be taken
+    raises as it does, so a verification answers no outcome without the reservation its reads
+    need.
 
     The outcome is:
 
@@ -3708,7 +3800,6 @@ def verify_analysis(
     staged: list[_Staged] = []
     working: dict[str, Any] = {}
     roots: list[PlannedRoot] = []
-    ask = charge.base
     try:
         # Planning resolves filter values, so a label naming several codes refuses here
         # (`breakdown_label_ambiguous`).
@@ -3724,15 +3815,16 @@ def verify_analysis(
                 unavailable=unavailable,
                 cap=bounds.max_root_rows,
             )
-            ask = _verification_ask(staged, charge=charge)
+            ask = _verification_ask(working, staged, bounds=bounds, charge=charge)
         except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
             refusal = _refusal_of(refused)
             staged = []
     if not staged:
+        base = _verification_ask({}, [], bounds=bounds, charge=charge)
         stored_cv, stored_identity = (
             (None, None)
             if named is None
-            else _stored_frame(stores, named, permit=lambda: charge.reserve(charge.base))
+            else _stored_frame(stores, named, permit=lambda: charge.reserve(base))
         )
     else:
         with charge.reserve(ask):
@@ -3786,7 +3878,7 @@ def _computed_again(
     bounds: AnalysisBounds,
     unavailable: _Unavailable,
     charge: VerificationCharge,
-    reserved: int,
+    reserved: Price,
 ) -> Computed | None:
     """The tree `working` computed again over its roots, staged from records
     (`_staged_roots`), or `None` when a root cannot be read. The caller holds the
@@ -3799,10 +3891,11 @@ def _computed_again(
         As `_located_again`, `_read_every_root` and `_evaluated_frames`.
     """
     located = _located_again(
+        working,
         staged,
         source=source,
         unavailable=unavailable,
-        cap=bounds.max_root_rows,
+        bounds=bounds,
         charge=charge,
         reserved=reserved,
     )
@@ -3935,11 +4028,14 @@ def run_anchor(
     *,
     source: RootSource,
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
-    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+    permit: Permit = nullcontext,
+    ledger: ByteLedger | None = None,
     trace_id: str | None = None,
 ) -> tuple[ResolvedPeriods, list[ResolvedRoot]]:
     """The latest period of `request`'s roots over its populations, storing nothing. The roots
-    are read under the root-row bound a run reads its roots under (`bounds.max_root_rows`).
+    are read under the root-row bound a run reads its roots under (`bounds.max_root_rows`),
+    and under `permit` of what their reads hold (`run_price` of a tree of no verb), refused
+    past the cap of the caller's class on `ledger`.
 
     Raises:
         AnalysisRefused: `rolling_anchor_unresolved`, `rolling_grain_unsupported`, or
@@ -3955,7 +4051,7 @@ def run_anchor(
         trace_id=trace_id,
     )
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
-    with permit():
+    with permit(run_price({}, located, bounds=bounds, ledger=ledger)):
         anchor = _anchor_over(parsed, resolved, located, source=source, cap=bounds.max_root_rows)
     return anchor, resolved
 

@@ -1,0 +1,488 @@
+"""Every ledger ask comes from `datasets_api.pricing`: each price computed from its constants,
+each verb classed, each refusal past a cap, and an AST check that no reservation in the
+service takes an ask from anywhere else."""
+
+from __future__ import annotations
+
+import ast
+import math
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from dataset_store.snapshot import StoredArtifactLocation
+from datasets_api import exports, pricing
+from datasets_api.config import (
+    ARROW_FOLD_BYTES_PER_ROW,
+    FRAME1_DECODE_BYTES_PER_BYTE,
+    STORED_RENDER_BASE_BYTES,
+    STORED_RENDER_BYTES_PER_ROW,
+    DatasetsBuildSettings,
+)
+from datasets_api.deps import build_ledger
+from datasets_api.doors import files as files_door
+from datasets_api.ledger import ByteLedger, CallerClass, admitting_as
+from datasets_api.pricing import OperatorClass, PriceKind, RootRead, Step
+from dfo_analysis_engine.op_spec import Verb
+from materialise.errors import OverCeilingError
+from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
+
+_MIB = 2**20
+# The package that holds the ledger and every caller of it.
+_SRC = Path(__file__).resolve().parents[2] / "src" / "datasets_api"
+
+
+def _location(media_type: str, size_bytes: int = 1_000) -> StoredArtifactLocation:
+    return StoredArtifactLocation(
+        artifact_digest="sha256:" + "0" * 64,
+        rendering_key="frame",
+        rendering={"format": "frame"},
+        media_type=media_type,
+        size_bytes=size_bytes,
+        created_at=datetime(2026, 12, 1, tzinfo=UTC),
+        stored_at=datetime(2026, 12, 1, tzinfo=UTC),
+        tier="working",
+        bucket="bucket",
+        object_name="object",
+    )
+
+
+def _ledger() -> ByteLedger:
+    return build_ledger(DatasetsBuildSettings.from_env())
+
+
+# --- Prices from their constants -----------------------------------------------------------------
+
+
+def test_a_render_is_priced_by_its_rows_and_a_frame1_document_at_least_by_its_decode() -> None:
+    canonical = pricing.render(
+        _location(CANONICAL_FRAME_MEDIA_TYPE),
+        rows=1_000,
+        folds=True,
+        fold_max_rows=600,
+        ledger=None,
+    )
+    frame1 = pricing.render(
+        _location(FRAME1_MEDIA_TYPE, size_bytes=4_000_000),
+        rows=1_000,
+        folds=False,
+        fold_max_rows=0,
+        ledger=None,
+    )
+
+    assert canonical == pricing.Price(
+        STORED_RENDER_BASE_BYTES
+        + 1_000 * STORED_RENDER_BYTES_PER_ROW
+        + 600 * ARROW_FOLD_BYTES_PER_ROW,
+        PriceKind.render,
+    )
+    assert frame1.bytes == STORED_RENDER_BASE_BYTES + FRAME1_DECODE_BYTES_PER_BYTE * 4_000_000
+
+
+@pytest.mark.parametrize(
+    ("steps", "groups", "per_row"),
+    [
+        pytest.param([Step(Verb.SHARE_OF)], None, 2_130, id="row-growing"),
+        pytest.param([Step(Verb.RANK, per_period=True)], None, 2_130, id="per-period-rank"),
+        pytest.param([Step(Verb.FILTER), Step(Verb.COMPARE)], None, 2_130, id="mixed"),
+        pytest.param([Step(Verb.AGGREGATE)], None, 825, id="reducer-unknown-groups"),
+        pytest.param([Step(Verb.RANK)], 80_001, 825, id="reducer-many-groups"),
+        pytest.param([Step(Verb.GROWTH)], 80_000, 504, id="reducer-few-groups"),
+        pytest.param([], None, 0, id="no-verb"),
+    ],
+)
+def test_an_analysis_run_is_priced_by_its_roots_and_its_verbs_class(
+    steps: list[Step], groups: int | None, per_row: int
+) -> None:
+    """Base, each root's read, the root rows times the class's bytes a row: 2,130 for a tree
+    with any row-growing verb, 825 for reducers, 504 for reducers over few groups."""
+    roots = [
+        RootRead(rows=100_000, held=7, groups=groups),
+        RootRead(rows=50_000, held=11, groups=groups),
+    ]
+
+    price = pricing.analysis(roots=roots, steps=steps, max_join_rows=250_000, cap=None)
+
+    assert price == pricing.Price(
+        STORED_RENDER_BASE_BYTES + 7 + 11 + 150_000 * per_row, PriceKind.analysis
+    )
+
+
+def test_each_join_adds_its_output_at_the_join_row_bound() -> None:
+    roots = [RootRead(rows=10, held=0)]
+    one = pricing.analysis_bytes(roots=roots, steps=[Step(Verb.JOIN)], max_join_rows=250_000)
+    two = pricing.analysis_bytes(
+        roots=roots, steps=[Step(Verb.JOIN), Step(Verb.JOIN)], max_join_rows=250_000
+    )
+
+    assert two - one == 1_750 * 250_000
+
+
+def test_a_root_read_is_its_stored_render_or_a_frame1_decode() -> None:
+    assert pricing.root_read_bytes(None, rows=1_000) == STORED_RENDER_BASE_BYTES + 160_000
+    frame1 = _location(FRAME1_MEDIA_TYPE, size_bytes=10 * _MIB)
+    assert pricing.root_read_bytes(frame1, rows=1_000) == STORED_RENDER_BASE_BYTES + 100 * _MIB
+
+
+def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() -> None:
+    dimensions = [("donor", 30), ("recipient", 150), ("years", 40)]
+
+    assert pricing.recorded_groups(dimensions, stat_vars=3) == 30 * 150 * 3
+    assert pricing.recorded_groups(dimensions, stat_vars=None) is None
+
+
+@pytest.mark.parametrize(
+    ("price", "expected"),
+    [
+        pytest.param(lambda: pricing.build(480 * _MIB), (480 * _MIB, PriceKind.build), id="build"),
+        pytest.param(
+            lambda: pricing.renewal(10 * _MIB, ledger=None),
+            (16 * _MIB + 20 * _MIB, PriceKind.renewal),
+            id="renewal",
+        ),
+        pytest.param(
+            lambda: pricing.export_shape(100 * _MIB, format="xlsx", bundle=True, ledger=None),
+            (16 * _MIB + math.ceil(2.47 * 100 * _MIB), PriceKind.export_shape),
+            id="export-shape",
+        ),
+        pytest.param(
+            lambda: pricing.derived_render(
+                format="csv", bundle=True, max_rows=250_000, ledger=None
+            ),
+            (1_283 * 250_000, PriceKind.derived_render),
+            id="derived-render",
+        ),
+        pytest.param(
+            lambda: pricing.observations(
+                _location(CANONICAL_FRAME_MEDIA_TYPE), rows=1_000_000, series=40_000, ledger=None
+            ),
+            (128 * _MIB + 315 * 1_000_000 + 1_305 * 40_000, PriceKind.observations),
+            id="observations",
+        ),
+        pytest.param(
+            lambda: pricing.observations(
+                _location(CANONICAL_FRAME_MEDIA_TYPE), rows=1_000, series=None, ledger=None
+            ),
+            (128 * _MIB + (315 + 1_305) * 1_000, PriceKind.observations),
+            id="observations-of-unrecorded-series",
+        ),
+        pytest.param(
+            lambda: pricing.publish(1_000_000, text_bytes_per_byte=2),
+            (128 * _MIB + 7 * 1_000_000, PriceKind.publish),
+            id="publish",
+        ),
+        pytest.param(
+            lambda: pricing.stat_var_read(_location(CANONICAL_FRAME_MEDIA_TYPE), rows=1_000),
+            (STORED_RENDER_BASE_BYTES + 160_000, PriceKind.stat_var_read),
+            id="stat-var-read",
+        ),
+        pytest.param(
+            lambda: pricing.stored_read(
+                _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=5_000), rows=None, undecoded=3
+            ),
+            (5_003, PriceKind.stored_read),
+            id="stored-read-before-its-footer",
+        ),
+        pytest.param(
+            lambda: pricing.serial(ByteLedger.single(300 * _MIB)),
+            (300 * _MIB, PriceKind.serial),
+            id="serial",
+        ),
+    ],
+)
+def test_each_price_is_its_formula_over_its_constants(price, expected) -> None:
+    got = price()
+
+    assert (got.bytes, got.kind) == expected
+
+
+def test_observations_retain_their_points_and_series() -> None:
+    assert pricing.observations_retained_bytes(points=1_000, series=10) == 112_000 + 8_820
+
+
+# --- Verb classes --------------------------------------------------------------------------------
+
+
+def test_every_engine_verb_is_classed() -> None:
+    """A verb added to the engine fails here until `pricing.VERB_CLASSES` classes it."""
+    assert set(pricing.VERB_CLASSES) == set(Verb)
+    assert {verb for verb, cls in pricing.VERB_CLASSES.items() if cls is OperatorClass.reducer} == {
+        Verb.AGGREGATE,
+        Verb.GROWTH,
+        Verb.RANK,
+        Verb.FILTER,
+    }
+
+
+# --- Bounds and refusals -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("caller", "operator", "roots", "joins", "rows"),
+    [
+        (CallerClass.outside, OperatorClass.reducer, 1, 0, 817_569),
+        (CallerClass.outside, OperatorClass.row_growing, 1, 0, 351_662),
+        (CallerClass.outside, OperatorClass.row_growing, 2, 1, 116_656),
+        (CallerClass.studio, OperatorClass.reducer, 1, 0, 1_328_551),
+        (CallerClass.studio, OperatorClass.row_growing, 2, 0, 527_493),
+    ],
+)
+def test_the_root_rows_a_class_fits(
+    caller: CallerClass, operator: OperatorClass, roots: int, joins: int, rows: int
+) -> None:
+    """The most root rows a tree fits at the default caps, from the constants alone."""
+    cap = _ledger().cap(caller)
+
+    fitting = pricing.analysis_rows_fitting(
+        cap, operator=operator, roots=roots, joins=joins, max_join_rows=250_000
+    )
+
+    assert fitting == rows
+    per_row = 160 + (2_130 if operator is OperatorClass.row_growing else 825)
+    fixed = STORED_RENDER_BASE_BYTES * (1 + roots) + joins * 1_750 * 250_000
+    assert fixed + rows * per_row <= cap < fixed + (rows + 1) * per_row
+
+
+@pytest.mark.parametrize(
+    "priced",
+    [
+        pytest.param(
+            lambda ledger: pricing.analysis(
+                roots=[RootRead(rows=1_000_000, held=0)],
+                steps=[Step(Verb.SHARE_OF)],
+                max_join_rows=0,
+                cap=pricing.class_cap(ledger),
+            ),
+            id="analysis",
+        ),
+        pytest.param(lambda ledger: pricing.renewal(2**30, ledger=ledger), id="renewal"),
+        pytest.param(
+            lambda ledger: pricing.export_shape(
+                2**30, format="parquet", bundle=False, ledger=ledger
+            ),
+            id="export-shape",
+        ),
+        pytest.param(
+            lambda ledger: pricing.derived_render(
+                format="csv", bundle=False, max_rows=10_000_000, ledger=ledger
+            ),
+            id="derived-render",
+        ),
+        pytest.param(
+            lambda ledger: pricing.observations(
+                _location(CANONICAL_FRAME_MEDIA_TYPE), rows=10_000_000, series=1, ledger=ledger
+            ),
+            id="observations",
+        ),
+        pytest.param(
+            lambda ledger: pricing.render(
+                _location(CANONICAL_FRAME_MEDIA_TYPE),
+                rows=10_000_000,
+                folds=False,
+                fold_max_rows=0,
+                ledger=ledger,
+            ),
+            id="render",
+        ),
+    ],
+)
+@pytest.mark.parametrize("caller", [CallerClass.outside, CallerClass.background])
+def test_a_price_past_its_class_cap_refuses_before_any_reservation(priced, caller) -> None:
+    """Past the outside cap, which a background caller is held to as well, every price refuses
+    `over_ceiling` and the ledger holds nothing."""
+    ledger = _ledger()
+
+    with admitting_as(caller), pytest.raises(OverCeilingError):
+        priced(ledger)
+
+    assert sum(ledger.held_by_class().values()) == 0
+
+
+class _Unread:
+    """An artifact store that fails any read."""
+
+    def get(self, **_: object) -> bytes:
+        pytest.fail("a refused read reached the artifact store")
+
+
+@pytest.mark.parametrize("path", ["export-shape", "renewal"])
+def test_a_read_past_its_class_cap_refuses_before_the_store_is_read(path: str) -> None:
+    """An export's shape read and a file renewal of a 1 GiB object price it past the outside
+    cap and refuse `over_ceiling` (`bytes`) with the store unread and nothing held."""
+    ledger = _ledger()
+    location = _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=2**30)
+    settings = SimpleNamespace(materialise_wait_seconds=0)
+    deps = SimpleNamespace(
+        materialise_ledger=ledger, artifact_store=_Unread(), settings=settings, deadline=None
+    )
+
+    with pytest.raises(OverCeilingError) as refused:
+        if path == "export-shape":
+            request = SimpleNamespace(format="parquet", bundle=False)
+            exports._stored_file_shape(location, request=request, current=deps, deps=deps)  # ty: ignore[invalid-argument-type]
+        else:
+            files_door._renew(location, deps=deps)  # ty: ignore[invalid-argument-type]
+
+    assert refused.value.ceiling_kind == "bytes"
+    assert sum(ledger.held_by_class().values()) == 0
+
+
+# --- Every ask from pricing ----------------------------------------------------------------------
+
+# The calls that ask the ledger for bytes, and where their ask sits: a keyword, or the first
+# positional argument.
+_ASKS = {"bounded_materialise_slot": "charge", "reserve": 0, "try_reserve": 0, "beside": 0}
+
+
+def _modules() -> list[tuple[Path, ast.Module]]:
+    return [
+        (path, ast.parse(path.read_text(), filename=str(path)))
+        for path in sorted(_SRC.rglob("*.py"))
+    ]
+
+
+def _name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def _price_returning(modules: list[tuple[Path, ast.Module]]) -> set[str]:
+    """The functions in the service annotated to return a `Price`."""
+    return {
+        node.name
+        for _path, module in modules
+        for node in ast.walk(module)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.returns is not None
+        and ast.unparse(node.returns).split(".")[-1] == "Price"
+    }
+
+
+class _Asks(ast.NodeVisitor):
+    """Every ask in a module whose expression does not come from a price."""
+
+    def __init__(self, path: Path, pricing_names: set[str], returning: set[str]) -> None:
+        self.path = path
+        self.pricing_names = pricing_names
+        self.returning = returning
+        self.scopes: list[ast.AST] = []
+        self.unpriced: list[str] = []
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self.scopes.append(node)
+        self.generic_visit(node)
+        self.scopes.pop()
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        self.scopes.append(node)
+        self.generic_visit(node)
+        self.scopes.pop()
+
+    def visit_Call(self, node: ast.Call) -> None:
+        where = _ASKS.get(_name(node.func) or "")
+        ask: ast.expr | None = None
+        if isinstance(where, str):
+            ask = next((kw.value for kw in node.keywords if kw.arg == where), None)
+        elif isinstance(where, int) and node.args:
+            ask = node.args[where]
+        if where is not None and ask is not None and not self._priced(ask):
+            self.unpriced.append(f"{self.path.name}:{node.lineno}: {ast.unparse(node)}")
+        self.generic_visit(node)
+
+    def _priced(self, node: ast.expr) -> bool:
+        if isinstance(node, ast.Call):
+            func = node.func
+            if (
+                isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "pricing"
+            ):
+                return True
+            return _name(func) in self.pricing_names | self.returning
+        if isinstance(node, ast.Attribute) and node.attr == "bytes":
+            return self._priced(node.value)
+        if isinstance(node, ast.BinOp):
+            return self._priced(node.left)
+        if isinstance(node, ast.Name):
+            return any(self._bound_to_price(scope, node.id) for scope in self.scopes)
+        return False
+
+    def _bound_to_price(self, scope: ast.AST, name: str) -> bool:
+        """Whether `name` in `scope` is a parameter annotated `Price` or is assigned a price."""
+        arguments = getattr(scope, "args", None)
+        if isinstance(arguments, ast.arguments) and any(
+            argument.arg == name
+            and argument.annotation is not None
+            and "Price" in ast.unparse(argument.annotation)
+            for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
+        ):
+            return True
+        for node in ast.walk(scope):
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                targets, value = [node.target], node.value
+            else:
+                continue
+            named = any(isinstance(target, ast.Name) and target.id == name for target in targets)
+            if named and self._priced(value):
+                return True
+        return False
+
+
+def test_every_ledger_ask_takes_its_bytes_from_a_price() -> None:
+    """Every `bounded_materialise_slot`, `reserve`, `try_reserve` and `beside` call in the
+    service asks bytes that come from a `pricing` call: a call into `pricing`, a function that
+    returns a `Price`, a parameter annotated `Price`, or a name bound to one of those, or their
+    `.bytes`. `ledger.py`, which defines the calls, is the plumbing that holds what it is
+    given."""
+    modules = _modules()
+    returning = _price_returning(modules)
+    unpriced: list[str] = []
+    for path, module in modules:
+        if path == _SRC / "ledger.py":
+            continue
+        pricing_names = {
+            alias.asname or alias.name
+            for node in ast.walk(module)
+            if isinstance(node, ast.ImportFrom) and node.module == "datasets_api.pricing"
+            for alias in node.names
+        }
+        visitor = _Asks(path, pricing_names, returning)
+        visitor.visit(module)
+        unpriced.extend(visitor.unpriced)
+
+    assert unpriced == []
+
+
+def test_only_pricing_builds_a_price() -> None:
+    built = [
+        f"{path.relative_to(_SRC)}:{node.lineno}"
+        for path, module in _modules()
+        if path.name != "pricing.py"
+        for node in ast.walk(module)
+        if isinstance(node, ast.Call) and _name(node.func) == "Price"
+    ]
+
+    assert built == []
+
+
+def test_the_ask_check_catches_an_unpriced_ask(tmp_path: Path) -> None:
+    """The check above fails on a slot whose ask is a bare count."""
+    module = ast.parse(
+        "def f(ledger, n: int):\n"
+        "    with bounded_materialise_slot(ledger, charge=n, wait_seconds=0):\n"
+        "        pass\n"
+        "    held.beside(4)\n"
+    )
+    visitor = _Asks(tmp_path / "probe.py", set(), set())
+    visitor.visit(module)
+
+    assert len(visitor.unpriced) == 2

@@ -40,6 +40,7 @@ from artifact_store.errors import ArtifactInventoryError, ArtifactWriteError
 from code_index import CodeIndex, IndexStamp
 from code_index.types import PartyRow, StatVarRow
 from dataset_store.snapshot import LiveSnapshotReader
+from datasets_api import pricing
 from datasets_api.allowance import (
     BUDGET_KEY,
     SWEEP_INTERVAL_SECONDS,
@@ -60,6 +61,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import StoredTraceMissingResolvedStatVars
 from datasets_api.doors.definition import SpecNotFound
 from datasets_api.doors.mint_errors import MintBackpressure
+from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.doors.recipe import RecipeNotFound
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.export_store import LiveExportStore
@@ -1475,9 +1477,11 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
 
     assert response.status_code == 200, response.text
     assert at_send
-    flat = ledgers[0].flat_charge
-    assert at_send[:-1] == [(True, flat)] * (len(at_send) - 1)
-    assert at_send[-1] in {(True, flat), (False, 0)}
+    priced = pricing.derived_render(
+        format="csv", bundle=False, max_rows=PUBLISH_MAX_ROWS, ledger=None
+    ).bytes
+    assert at_send[:-1] == [(True, priced)] * (len(at_send) - 1)
+    assert at_send[-1] in {(True, priced), (False, 0)}
     (file,) = files
     assert response.content == file
     assert response.headers["vary"] == "Accept-Encoding"

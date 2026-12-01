@@ -101,7 +101,13 @@ import rfc8785
 from pydantic import BaseModel, ConfigDict, Field
 
 from artifact_store import ArtifactNotFoundError, StoredArtifact, Tier
-from dataset_store.snapshot import ServableVersion, SnapshotRevoked, read_servable_version
+from dataset_store.snapshot import (
+    ServableVersion,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    read_servable_version,
+)
+from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.allowance import AllowanceExhausted
 from datasets_api.analysis import AnalysisPending
@@ -131,7 +137,6 @@ from datasets_api.doors.files import (
 from datasets_api.doors.pin import record_pin_reference
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.export_store import ExportRecord
-from datasets_api.ledger import Charge
 from datasets_api.manifest import stored_manifest_facts
 from datasets_api.manifest_models import CitationModel, CoverageModel
 from datasets_api.mint_models import MintOptions
@@ -427,14 +432,25 @@ def _linked_complete(stored: ServableVersion, digest: str) -> bool:
 
 
 def _stored_file_shape(
-    digest: str, *, request: ExportRequest, current: Deps, deps: DefinitionDeps
+    location: StoredArtifactLocation, *, request: ExportRequest, current: Deps, deps: DefinitionDeps
 ) -> tuple[int, int]:
-    """`file_shape` of the pinned file `digest`, whose bytes stay inside one ledger
-    reservation. Only the file states its table's shape, and the artifact store reads a whole
-    object, so the whole file is read."""
+    """`file_shape` of the pinned copy of the file at `location`, whose bytes stay inside one
+    ledger reservation priced from its recorded size and format (`pricing.export_shape`). Only
+    the file states its table's shape, and the artifact store reads a whole object, so the
+    whole file is read.
+
+    Raises:
+        OverCeilingError: `bytes`, when the read passes the caller's class cap.
+    """
+    digest = location.artifact_digest
     with bounded_materialise_slot(
         current.materialise_ledger,
-        charge=Charge.flat,
+        charge=pricing.export_shape(
+            location.size_bytes,
+            format=request.format,
+            bundle=request.bundle,
+            ledger=current.materialise_ledger,
+        ),
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
@@ -523,9 +539,7 @@ def _dataset_record(
         copy=copy,
         current=current,
     )
-    rows, columns = _stored_file_shape(
-        location.artifact_digest, request=request, current=current, deps=deps
-    )
+    rows, columns = _stored_file_shape(location, request=request, current=current, deps=deps)
     return _record(
         request,
         export=export,

@@ -3,10 +3,8 @@
 `bounded_materialise_slot` reserves the bytes a whole frame holds on the process's
 `ledger.ByteLedger` before a mint, a rebuild, a head render, a file renewal, an observations read
 or an analysis run touches frame bytes, and caps waiting at both the configured wait and client
-deadline. A build reserves the ledger's `build_charge`, a render from a stored frame a charge
-priced from the frame's recorded rows (`render.stored_render_charge`), and every other
-holder its `flat_charge`. A publish reserves a base and a charge per decoded body byte at its
-door (`doors.publish.publish_charge`). A request reads the code index and coverage of the graph release it bound at
+deadline. Every ask is a `pricing.Price`, computed from records before the holder reads a frame
+byte. A request reads the code index and coverage of the graph release it bound at
 entry. `ByteLedger.exclusive` holds the whole ledger, and a release swap runs under it, so a
 swap never overlaps a frame holder. A slot entered while the context holds a reservation opens a
 scope of its price beside it (`ledger.Reservation.beside`), and a stored frame read beside a
@@ -73,7 +71,6 @@ from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpress
 from datasets_api.ledger import (
     ByteLedger,
     CallerClass,
-    Charge,
     Reservation,
     caller_class,
     held_reservation,
@@ -81,6 +78,7 @@ from datasets_api.ledger import (
 )
 from datasets_api.mint_models import MintOptions
 from datasets_api.output_options import movable_totals_roles
+from datasets_api.pricing import Price
 from datasets_api.timings import count, label, phase
 from dc_sdmx import Among, ContainedIn
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -157,20 +155,22 @@ def refusing_materialise_waits() -> Iterator[None]:
 def bounded_materialise_slot(
     ledger: ByteLedger | None,
     *,
-    charge: Charge | int,
+    charge: Price,
     wait_seconds: float,
     deadline: float | None = None,
-) -> Iterator[None]:
-    """Reserve `charge` on `ledger` for the request's caller class (`ledger.caller_class`),
-    waiting up to the smaller of `wait_seconds` and the remaining deadline. `Charge.build` is for
-    an inline build, rebuild or refresh, `Charge.flat` for any other frame holder, and a count of
-    bytes for a holder whose peak an estimator measured (`ByteLedger.bytes_for`).
+) -> Iterator[Reservation | None]:
+    """Reserve `charge`, a holder's price (`pricing`), on `ledger` for the request's caller
+    class (`ledger.caller_class`), waiting up to the smaller of `wait_seconds` and the
+    remaining deadline, and yield the reservation, so a holder that frees bytes before its work
+    ends can shrink it (`ledger.Reservation.shrink_to`). It yields `None` with no ledger and
+    for a scope beside a held reservation.
 
     `deadline` is an absolute monotonic timestamp. A past deadline makes one zero-wait attempt.
     Inside `refusing_materialise_waits` the wait is zero. A missing ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
     (503). The wait records as the `materialise_wait` phase and adds its whole milliseconds to the
-    `permit_wait_ms` count. The grant labels the request's `datasets.timings` line with the bytes
-    each class holds after it (`ledger_held_studio_bytes`, `ledger_held_outside_bytes`,
+    `permit_wait_ms` count. The grant labels the request's `datasets.timings` line with the
+    price's kind (`ledger_kind`) and bytes (`ledger_ask_bytes`), the bytes each class holds after
+    it (`ledger_held_studio_bytes`, `ledger_held_outside_bytes`,
     `ledger_held_background_bytes`) and the resident bytes then (`rss_bytes`), and the release
     labels the resident bytes when the work ends (`rss_release_bytes`). A resident read that
     fails leaves its label out and fails nothing.
@@ -210,19 +210,19 @@ def bounded_materialise_slot(
     door has answered the error, after the bytes are given back.
     """
     if ledger is None:
-        yield
+        yield None
         return
-    kind = charge.value if isinstance(charge, Charge) else "bytes"
+    kind = charge.kind.value
     held = held_reservation()
     if held is not None and held.ledger is ledger:
-        with _beside_held(held, ask=ledger.bytes_for(charge), kind=kind):
-            yield
+        with _beside_held(held, charge=charge):
+            yield None
         return
     served = bound_release_served()
     caller = caller_class()
     flight = _leading.get()
     lift = flight.is_lifted if flight is not None and caller is CallerClass.outside else None
-    ask = ledger.bytes_for(charge)
+    ask = charge.bytes
     background = caller is CallerClass.background
     _wait_seconds = 0.0 if _no_wait.get() else float(wait_seconds)
     if deadline is not None:
@@ -251,17 +251,17 @@ def bounded_materialise_slot(
             still_served = served()
         if not still_served:
             raise refusal()
-        _label_grant(ledger)
+        _label_grant(ledger, reservation)
         try:
-            yield
+            yield reservation
         finally:
             _label_rss("rss_release_bytes")
 
 
 @contextmanager
-def _beside_held(held: Reservation, *, ask: int, kind: str) -> Iterator[None]:
-    """Hold `ask` bytes of a slot of `kind` beside `held` for the block
-    (`bounded_materialise_slot`), logging the nested scope.
+def _beside_held(held: Reservation, *, charge: Price) -> Iterator[None]:
+    """Hold a slot's `charge` beside `held` for the block (`bounded_materialise_slot`), logging
+    the nested scope.
 
     Raises:
         MintBackpressure: As `ledger.Reservation.beside`.
@@ -271,21 +271,21 @@ def _beside_held(held: Reservation, *, ask: int, kind: str) -> Iterator[None]:
     logger.info(
         "ledger nested scope outer_kind=%s inner_kind=%s",
         held.kind,
-        kind,
+        charge.kind.value,
         extra={
             JSON_FIELDS_ATTR: {
                 "event": LEDGER_NESTED_SCOPE,
                 "outer_kind": held.kind,
                 "outer_bytes": held.ask + held.beside_bytes,
-                "inner_kind": kind,
-                "inner_bytes": ask,
+                "inner_kind": charge.kind.value,
+                "inner_bytes": charge.bytes,
                 "caller_class": held.caller.value,
             }
         },
     )
     with ExitStack() as scope:
         try:
-            scope.enter_context(held.beside(ask))
+            scope.enter_context(held.beside(charge.bytes))
         except (MintBackpressure, OverCeilingError):
             if held.caller is CallerClass.background:
                 raise MintBackgroundDeclined() from None
@@ -293,9 +293,9 @@ def _beside_held(held: Reservation, *, ask: int, kind: str) -> Iterator[None]:
         yield
 
 
-type StoredReadPrice = Callable[[int], None]
-"""What `render.linked_stored_frame`'s `reserve` takes: the bytes one stored frame read holds
-in all so far, before they are allocated."""
+type StoredReadPrice = Callable[[Price], None]
+"""What `render.linked_stored_frame`'s `reserve` takes: the price of one stored frame read in
+all so far (`pricing.stored_read`), before its bytes are allocated."""
 
 type StoredReads = Callable[[], AbstractContextManager[StoredReadPrice]]
 """What opens one stored frame read's scope beside a held frame (`stored_read_reserver`)."""
@@ -322,11 +322,11 @@ def stored_read_beside(ledger: ByteLedger) -> Iterator[StoredReadPrice]:
     priced = 0
     with ExitStack() as scopes:
 
-        def price(total: int) -> None:
+        def price(read: Price) -> None:
             nonlocal priced
-            if total > priced:
-                scopes.enter_context(reservation.beside(total - priced))
-                priced = total
+            if read.bytes > priced:
+                scopes.enter_context(reservation.beside(read.bytes - priced))
+                priced = read.bytes
 
         yield price
 
@@ -351,8 +351,11 @@ def stored_read_scope(
     return nullcontext() if reads is None else reads()
 
 
-def _label_grant(ledger: ByteLedger) -> None:
-    """Label the request's timings line with what each class holds and the resident bytes."""
+def _label_grant(ledger: ByteLedger, reservation: Reservation) -> None:
+    """Label the request's timings line with the kind and bytes of `reservation`, what each
+    class holds and the resident bytes."""
+    label("ledger_kind", reservation.kind)
+    label("ledger_ask_bytes", str(reservation.ask))
     for caller, held in ledger.held_by_class().items():
         label(f"ledger_held_{caller.value}_bytes", str(held))
     _label_rss("rss_bytes")

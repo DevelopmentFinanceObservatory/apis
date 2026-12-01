@@ -37,7 +37,7 @@ version encoded either Parquet file, and the comparison reads no stored object.
 A pair recorded without the hash is compared by the hash of its stored frame, read while the
 published frame is held, or else by the digest of its frame1 document, the same hash. A pair
 holding neither refuses as a different frame. Through the door the read runs in a scope beside
-the publish's reservation, priced before it allocates (`render.stored_frame_read_bytes`): a
+the publish's reservation, priced before it allocates (`pricing.stored_read`): a
 frame1 document's decode before its object is requested, and a canonical frame's object, then
 its render once its Parquet footer gives its rows, the object included. The scope gives the
 bytes back once the frame is hashed and freed (`admission.stored_read_reserver`). It never
@@ -204,6 +204,7 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     StoredVersion,
 )
+from datasets_api import pricing
 from datasets_api.admission import (
     StoredReadPrice,
     StoredReads,
@@ -219,6 +220,12 @@ from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.ledger import ByteLedger, CallerClass, caller_class
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.lineage_incomplete import derived_incomplete_after
+from datasets_api.pricing import (
+    PUBLISH_BASE_BYTES,
+    PUBLISH_BYTES_PER_BODY_BYTE,
+    Price,
+    publish_charge,
+)
 from datasets_api.principals import Grant, Principal, Principals, PublishNotPermitted
 from datasets_api.publish_body import (
     MEMBERS_MAX_CHARS,
@@ -316,23 +323,6 @@ _INFLATE_STEP_BYTES = 1 << 20
 # Most compressed bytes the decompressor is handed at once, so the unread tail it copies between
 # steps is at most this long.
 _INFLATE_FEED_BYTES = 1 << 16
-
-# What a publish reserves on the byte ledger: `_PUBLISH_BASE_BYTES` and
-# `_PUBLISH_BYTES_PER_BODY_BYTE` times its decoded body (`publish_charge`). Measured through this
-# door in a fresh process on Linux with the image's allocator settings, the larger of a publish
-# whose rows each start a series and one of the same bytes in series of 50 periods peaked above
-# the idle process at 26.9 MiB at 10,000 rows of 70 bytes, 88.0 MiB at 100,000 rows of 72 bytes,
-# 194.9 MiB at 250,000 rows of 73 bytes, 184.7 MiB at 250,000 rows of 132 bytes, and 721.5 MiB
-# at 240,000 rows of 532 bytes (121.8 MiB). Bodies past 30 MiB peak at 5.5 to 6.0 times their
-# size, and smaller ones at up to 90.6 MiB beyond six times it. The base covers both. At the
-# defaults `MAX_PUBLISH_BODY_BYTES` is charged 866.5 MiB, within the 960 MiB outside cap.
-# Those bodies were ASCII. The decoded text takes one, two or four bytes a character, as its
-# widest character needs (`_TextBytes`), and the decode of a 31,777,976-byte body peaked on macOS
-# at 5.86 times its size as ASCII, 6.83 times with one euro sign and 8.65 times with one
-# character past the Basic Multilingual Plane, so each byte the text takes past one a character
-# is charged again (`publish_charge`'s `text_bytes_per_byte`).
-_PUBLISH_BASE_BYTES = 128 * 2**20
-_PUBLISH_BYTES_PER_BODY_BYTE = 6
 
 # Longest a publish body may take to arrive once the door holds a work seat for it, so a slow
 # sender holds a seat no longer than this.
@@ -919,15 +909,6 @@ def _admit_publish_content_encoding(request: Request) -> ProblemSpec | None:
     )
 
 
-def publish_charge(decoded_bytes: int, *, text_bytes_per_byte: int = 1) -> int:
-    """The bytes a publish of `decoded_bytes` decoded body bytes reserves on the byte ledger:
-    `_PUBLISH_BASE_BYTES` and `_PUBLISH_BYTES_PER_BODY_BYTE` times its size, and the bytes its
-    decoded text takes past one a body byte, when it takes `text_bytes_per_byte` a body byte
-    (`_TextBytes`)."""
-    per_byte = _PUBLISH_BYTES_PER_BODY_BYTE + text_bytes_per_byte - 1
-    return _PUBLISH_BASE_BYTES + per_byte * decoded_bytes
-
-
 # Lead bytes of UTF-8 characters past Latin-1 within the Basic Multilingual Plane (U+0100 to
 # U+FFFF), and of characters past it, with the bytes no UTF-8 holds.
 _UTF8_PAST_LATIN1 = re.compile(rb"[\xc4-\xef]")
@@ -976,7 +957,8 @@ def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
 
     Raises:
         OverCeilingError: `publish_body_decoded_bytes`, when `caller`'s cap is below the charge
-            of an empty body, `_PUBLISH_BASE_BYTES`, so no publish of its class can reserve.
+            of an empty body, `pricing.PUBLISH_BASE_BYTES`, so no publish of its class can
+            reserve.
     """
     cap = ledger.cap(caller)
     if publish_charge(0) > cap:
@@ -988,7 +970,7 @@ def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
         raise OverCeilingError(
             detail, detail=detail, ceiling_kind="publish_body_decoded_bytes", cap=0
         )
-    room = (cap - _PUBLISH_BASE_BYTES) // _PUBLISH_BYTES_PER_BODY_BYTE
+    room = (cap - PUBLISH_BASE_BYTES) // PUBLISH_BYTES_PER_BODY_BYTE
     return min(MAX_PUBLISH_BODY_BYTES, room)
 
 
@@ -1018,9 +1000,9 @@ def _publish_stored_read(ledger: ByteLedger) -> Iterator[StoredReadPrice]:
     """
     with stored_read_beside(ledger) as reserve:
 
-        def price(total: int) -> None:
+        def price(read: Price) -> None:
             try:
-                reserve(total)
+                reserve(read)
             except MintBackpressure:
                 raise PublishBackpressure() from None
 
@@ -1346,8 +1328,8 @@ def _publish_job(
         # refusal renders.
         _clear_frames(exc)
         raise
-    charge = publish_charge(measured, text_bytes_per_byte=text.per_byte)
-    if charge > ledger.cap(caller):
+    charge = pricing.publish(measured, text_bytes_per_byte=text.per_byte)
+    if charge.bytes > ledger.cap(caller):
         per_byte = publish_charge(1, text_bytes_per_byte=text.per_byte) - publish_charge(0)
         most = (ledger.cap(caller) - publish_charge(0)) // per_byte
         raise _publish_body_over_cap(count=measured, cap=most, measured=True)

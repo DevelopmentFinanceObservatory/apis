@@ -17,6 +17,7 @@ import time
 import httpx
 import pytest
 
+from datasets_api import pricing
 from datasets_api.admission import LEDGER_NESTED_SCOPE, RebuildFlights, bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell, build_ledger
@@ -27,7 +28,6 @@ from datasets_api.ledger import (
     AskAboveCap,
     ByteLedger,
     CallerClass,
-    Charge,
     Reservation,
     _Waiter,
     admitting_as,
@@ -35,6 +35,7 @@ from datasets_api.ledger import (
     hand_over_held,
 )
 from datasets_api.operation_store import NullOperationStore
+from datasets_api.pricing import Price, PriceKind
 from datasets_api.version_store import LiveHeadStore
 from dc_sdmx import SdmxClient
 from dfo_platform.caller import (
@@ -371,15 +372,21 @@ def test_a_slot_inside_a_held_reservation_holds_its_charge_beside_it_without_wai
     ledger = _small_ledger()
     with (
         caplog.at_level(logging.INFO, logger="datasets_api.admission"),
-        bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=10),
+        bounded_materialise_slot(
+            ledger, charge=pricing.build(ledger.build_charge), wait_seconds=10
+        ),
     ):
-        with bounded_materialise_slot(ledger, charge=2 * _UNIT, wait_seconds=10):
+        with bounded_materialise_slot(
+            ledger, charge=Price(2 * _UNIT, PriceKind.render), wait_seconds=10
+        ):
             assert ledger.held_by_class()[_OUTSIDE] == 3 * _UNIT
         assert ledger.held_by_class()[_OUTSIDE] == _UNIT
         started = time.monotonic()
         with (
             pytest.raises(OverCeilingError),
-            bounded_materialise_slot(ledger, charge=7 * _UNIT, wait_seconds=10),
+            bounded_materialise_slot(
+                ledger, charge=Price(7 * _UNIT, PriceKind.render), wait_seconds=10
+            ),
         ):
             pytest.fail("held past the outside cap")
         # Another holder, as one in a context of its own takes it.
@@ -387,7 +394,9 @@ def test_a_slot_inside_a_held_reservation_holds_its_charge_beside_it_without_wai
         assert other is not None
         with (
             pytest.raises(MintBackpressure),
-            bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=10),
+            bounded_materialise_slot(
+                ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=10
+            ),
         ):
             pytest.fail("held bytes another holder holds")
         other.release()
@@ -403,9 +412,9 @@ def test_a_slot_inside_a_held_reservation_holds_its_charge_beside_it_without_wai
         and fields.get("event") == LEDGER_NESTED_SCOPE
     ]
     assert [(line["outer_kind"], line["inner_kind"], line["inner_bytes"]) for line in lines] == [
-        ("build", "bytes", 2 * _UNIT),
-        ("build", "bytes", 7 * _UNIT),
-        ("build", "flat", _UNIT),
+        ("build", "render", 2 * _UNIT),
+        ("build", "render", 7 * _UNIT),
+        ("build", "render", _UNIT),
     ]
 
 
@@ -415,9 +424,11 @@ def test_a_background_slot_inside_a_held_background_reservation_declines() -> No
     ledger = _small_ledger()
     with (
         admitting_as(_BACKGROUND),
-        bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=0),
+        bounded_materialise_slot(
+            ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=0
+        ),
         pytest.raises(MintBackgroundDeclined),
-        bounded_materialise_slot(ledger, charge=2 * _UNIT, wait_seconds=0),
+        bounded_materialise_slot(ledger, charge=Price(2 * _UNIT, PriceKind.render), wait_seconds=0),
     ):
         pytest.fail("held past the background cap")
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
@@ -514,8 +525,8 @@ def test_no_door_asks_an_exclusive_hold_on_default_settings() -> None:
     cap of each class that asks them, so no door's ask raises `AskAboveCap`."""
     ledger = build_ledger(DatasetsBuildSettings.from_env())
     asks = {
-        (charge, caller): ledger.bytes_for(charge)
-        for charge in (Charge.build, Charge.flat)
+        (charge, caller): ask
+        for charge, ask in (("build", ledger.build_charge), ("flat", ledger.flat_charge))
         for caller in CallerClass
     }
     asks |= {
@@ -595,7 +606,7 @@ def test_a_studio_build_finds_a_holder_beside_small_publishes_on_default_setting
     assert all(reservation is not None for reservation in granted)
     assert refused is None
     assert ledger.budget - sum(ledger.held_by_class().values()) >= ledger.build_charge
-    studio = ledger.reserve(ledger.bytes_for(Charge.build), caller=_STUDIO, timeout=0)
+    studio = ledger.reserve(ledger.build_charge, caller=_STUDIO, timeout=0)
     assert studio is not None
     assert (ledger.most_holders, settings.store_pool_size) == (4, 10)
     studio.release()
@@ -999,14 +1010,18 @@ def test_a_studio_caller_past_its_deadline_lifts_no_outside_rebuild() -> None:
         contextvars.copy_context().run(_studio_joins, flights, deadline=time.monotonic() - 1)
         with (
             pytest.raises(MintBackpressure),
-            bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=0),
+            bounded_materialise_slot(
+                ledger, charge=pricing.build(ledger.build_charge), wait_seconds=0
+            ),
         ):
             pytest.fail("the leader built on the Studio reserve")
 
         def studio_build() -> dict[CallerClass, int]:
             with (
                 admitting_as(_STUDIO),
-                bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=0),
+                bounded_materialise_slot(
+                    ledger, charge=pricing.build(ledger.build_charge), wait_seconds=0
+                ),
             ):
                 return ledger.held_by_class()
 
@@ -1033,7 +1048,9 @@ def test_an_outside_rebuild_returns_to_its_class_when_its_studio_caller_leaves()
         try:
             with admitting_as(_OUTSIDE), flights.turn(_SUBJECT, deadline=None, wait_seconds=5):
                 entered.set()
-                with bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=5):
+                with bounded_materialise_slot(
+                    ledger, charge=pricing.build(ledger.build_charge), wait_seconds=5
+                ):
                     pass
         except BaseException as exc:
             leader_error.append(exc)
@@ -1058,7 +1075,9 @@ def test_an_outside_rebuild_returns_to_its_class_when_its_studio_caller_leaves()
         def studio_build() -> int:
             with (
                 admitting_as(_STUDIO),
-                bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=0),
+                bounded_materialise_slot(
+                    ledger, charge=pricing.build(ledger.build_charge), wait_seconds=0
+                ),
             ):
                 return ledger.held_by_class()[_STUDIO]
 

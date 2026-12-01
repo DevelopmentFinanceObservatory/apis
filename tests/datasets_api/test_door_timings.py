@@ -599,9 +599,12 @@ def test_mint_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(
     # graph double sends no HTTP request.
     assert re.search(r" sdmx_requests=[1-9]\d* ", message), message
     assert " graph_requests=0 " in message
-    # The ledger grant line: bytes held by each class, the resident set at the grant and at the
-    # release, and the build's fetched and kept rows.
+    # The ledger grant line: the kind and bytes of the price granted, bytes held by each
+    # class, the resident set at the grant and at the release, and the build's fetched and
+    # kept rows.
+    assert " ledger_kind=build " in message, message
     for field in (
+        "ledger_ask_bytes",
         "ledger_held_studio_bytes",
         "ledger_held_outside_bytes",
         "ledger_held_background_bytes",

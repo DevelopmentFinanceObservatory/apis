@@ -31,11 +31,14 @@ window the mint keeps each member's latest period, so a place short of it has no
 the read needs no short-of-latest guard.
 
 Reads run on the surface's read executor with `submit_with_context`, so the request's origin
-catalogue stays bound. The frame load and decode, and the assembly from the series decoded,
-hold a reservation of the surface's byte ledger, since the frame loads whole. A version recording more rows than
-`groupby_fold_max_rows`, and a frame1 document past `frame1_decode_max_bytes`, refuse `over_ceiling` before
-the reservation is taken. A canonical frame is read without its `status` column, which the preview
-never reads.
+catalogue stays bound. The frame load and decode hold a reservation of the surface's byte
+ledger priced from the version's recorded rows and series (`pricing.observations`), since the
+frame loads whole. Once the frame is decoded and freed the reservation shrinks to the series
+the preview keeps (`pricing.observations_retained_bytes`), which it holds through the graph
+reads for labels and the assembly. A version whose price passes the caller's class cap
+(`pricing.observations_rows_fitting`), and a frame1 document past `frame1_decode_max_bytes`,
+refuse `over_ceiling` before the reservation is taken. A canonical frame is read without its
+`status` column, which the preview never reads.
 """
 
 from __future__ import annotations
@@ -62,7 +65,10 @@ from dataset_store.snapshot import (
 )
 
 # Register the route converters before building routes.
-from datasets_api import routing  # noqa: F401
+from datasets_api import (
+    pricing,
+    routing,  # noqa: F401
+)
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_snapshot import (
@@ -79,7 +85,6 @@ from datasets_api.doors.snapshot import (
     servable_listable_locations,
 )
 from datasets_api.headers import no_store_headers
-from datasets_api.ledger import Charge
 from datasets_api.manifest import (
     stored_manifest,
     stored_manifest_facts,
@@ -307,24 +312,6 @@ def _series_reads(
     return reads
 
 
-def _refuse_past_row_bound(rows: int, *, cap: int) -> None:
-    """Raises `OverCeilingError` (`rows`) when the version records more than `cap` rows,
-    `groupby_fold_max_rows`. A preview decodes every row of the stored frame to Python objects,
-    250 to 370 bytes a row measured over canonical frames of 300,000 and 1,000,000 rows, so at
-    the default 700,000 rows it holds at most 247 MiB, within the flat charge it reserves. This
-    bounds a canonical frame's read as `refuse_frame1_past_decode_bound` bounds a frame1
-    document's."""
-    if rows > cap:
-        raise OverCeilingError(
-            f"the stored frame holds {rows} rows, past the ceiling of {cap} rows a preview "
-            "decodes. Narrow the identity (another slot binding, a shorter window) to bring the "
-            "frame under the ceiling.",
-            ceiling_kind="rows",
-            count=rows,
-            cap=cap,
-        )
-
-
 def _load_series_reads(
     frame: StoredArtifactLocation,
     *,
@@ -335,10 +322,11 @@ def _load_series_reads(
     content_version: str,
 ) -> dict[SeriesKey, SeriesRead]:
     """Read the stored frame at `frame`, decode it and group its rows (`_series_reads`). The
-    caller refused a frame1 document past the decode bound and a version past the row bound
-    (`_refuse_past_row_bound`) before it took the ledger reservation it holds, and binds neither
+    caller refused a frame1 document past the decode bound and a version past its price's cap
+    (`pricing.observations`) before it took the ledger reservation it holds, and binds neither
     the bytes nor the decoded rows, so both are freed when this returns. The series it returns
-    stay under the reservation until the preview is assembled (`read_snapshot_observations`)."""
+    stay under the reservation, shrunk to them, until the preview is assembled
+    (`read_snapshot_observations`)."""
     with phase("frame_load"):
         data = deps.artifact_store.get(artifact_digest=frame.artifact_digest, tier=Tier(frame.tier))
     with phase("frame_decode"):
@@ -394,8 +382,9 @@ def _member_constraints(
 
 def read_snapshot_observations(*, id: str, content_version: str, deps: Deps) -> SpecObservations:
     """The stored version's observation preview (see the module docstring). The ledger
-    reservation the frame's read takes is held until the preview is assembled, since the
-    series decoded from the frame live until then, and is given back once they are freed.
+    reservation the frame's read takes shrinks to the series decoded from the frame once the
+    frame is freed, is held until the preview is assembled, since the series live until then,
+    and is given back once they are freed.
 
     Raises the snapshot refusals, `ObservationsUnavailable`, `ObservationsBackpressure` when
     the byte ledger stays full, `ObservationsGraphUnavailable` for a failed graph
@@ -459,22 +448,27 @@ def _snapshot_observations(
                 id=id, content_version=content_version, reason="holds no servable stored frame"
             )
         conversions = stored_series_conversions(facts)
-        # The recorded size and rows decide these, so they refuse before the reservation, which a
-        # refusal bound to come would otherwise wait on.
+        # The recorded size, rows and series decide these, so they refuse before the
+        # reservation, which a refusal bound to come would otherwise wait on.
         refuse_frame1_past_decode_bound(frame, max_bytes=deps.settings.frame1_decode_max_bytes)
-        _refuse_past_row_bound(manifest.coverage.rows, cap=deps.settings.groupby_fold_max_rows)
+        price = pricing.observations(
+            frame,
+            rows=manifest.coverage.rows,
+            series=manifest.series_count,
+            ledger=deps.materialise_ledger,
+        )
         try:
-            reservation.enter_context(
+            held = reservation.enter_context(
                 bounded_materialise_slot(
                     deps.materialise_ledger,
-                    charge=Charge.flat,
+                    charge=price,
                     wait_seconds=deps.settings.materialise_wait_seconds,
                 )
             )
         except MintBackpressure:
             raise ObservationsBackpressure() from None
         try:
-            return _load_series_reads(
+            series = _load_series_reads(
                 frame,
                 deps=deps,
                 conversions=conversions,
@@ -486,6 +480,14 @@ def _snapshot_observations(
             raise ObservationsUnavailable(
                 id=id, content_version=content_version, reason="has lost its stored frame bytes"
             ) from None
+        if held is not None:
+            # The frame and its decoded rows are freed; the series are what the graph reads
+            # for labels and the assembly hold beside.
+            retained = pricing.observations_retained_bytes(
+                points=sum(len(read.points) for read in series.values()), series=len(series)
+            )
+            held.shrink_to(min(held.ask, retained))
+        return series
 
     def series_count() -> int:
         return stored.series_count if stored.series_count is not None else len(reads())

@@ -99,6 +99,7 @@ from code_index.query import CodeIndex
 from code_index.shared import get_measure_index
 from code_index.types import CompositeDeclaration, PartyRow, level_axes, summable_axes
 from dataset_store.snapshot import StoredArtifactLocation, select_servable_locations
+from datasets_api import pricing
 from datasets_api.adapter import pinned_member_ref, shape_measurement_qualifier
 from datasets_api.artifact_delivery import (
     FRAME_FILE_KIND,
@@ -109,11 +110,8 @@ from datasets_api.artifact_delivery import (
 from datasets_api.capabilities import ENABLED_ENRICHMENTS
 from datasets_api.codes_materialise import CapabilityUnavailable
 from datasets_api.config import (
-    FRAME1_DECODE_BYTES_PER_BYTE,
-    STORED_RENDER_BASE_BYTES,
     DatasetsBuildSettings,
     Frame1DecodeSettings,
-    stored_render_bytes,
 )
 from datasets_api.decode import build_decode_plan
 from datasets_api.default_enrichment import resolve_enrichment
@@ -626,45 +624,6 @@ def refuse_past_fold_ceiling(rows: int, *, cap: int) -> None:
             count=rows,
             cap=cap,
         )
-
-
-def stored_render_charge(
-    location: StoredArtifactLocation,
-    *,
-    rows: int,
-    folds: bool,
-    fold_max_rows: int,
-    flat_charge: int,
-) -> int:
-    """The ledger bytes a render from the stored frame at `location` reserves, priced from its
-    recorded `rows` before it is read (`config.stored_render_bytes`): the canonical render's
-    base and share per row, and a fold's share for at most `fold_max_rows` rows when the
-    render `folds` it. A frame1 document reserves at least `flat_charge`, which the settings
-    keep above the decode of the largest document a read decodes
-    (`config.DatasetsBuildSettings.frame1_decode_max_bytes`): its decode's transient objects
-    are freed before the render holds its rows, so the larger of the two is its peak. The
-    caller refuses a charge past its class's cap before it reserves
-    (`current.located_frame_charge`)."""
-    charge = stored_render_bytes(rows, folds=folds, fold_max_rows=fold_max_rows)
-    if location.media_type == FRAME1_MEDIA_TYPE:
-        return max(charge, flat_charge)
-    return charge
-
-
-def stored_frame_read_bytes(location: StoredArtifactLocation, *, rows: int | None) -> int:
-    """The bytes a read of the stored frame at `location` into a `Frame` holds, priced before
-    the part of it that `rows` leaves unknown is read. A frame1 document's decode, the document
-    included, is priced on its recorded size, as `config.frame1_decode_fitting` prices it: a
-    render's `STORED_RENDER_BASE_BYTES` and `FRAME1_DECODE_BYTES_PER_BYTE` a byte. A canonical
-    frame is priced in two steps: before its object is requested, with `rows` `None`, its
-    recorded size, then once its Parquet footer gives its `rows`, a render of that many
-    (`config.stored_render_bytes`), the object included, so the second price replaces the
-    first."""
-    if location.media_type == FRAME1_MEDIA_TYPE:
-        return STORED_RENDER_BASE_BYTES + FRAME1_DECODE_BYTES_PER_BYTE * location.size_bytes
-    if rows is None:
-        return location.size_bytes
-    return stored_render_bytes(rows, folds=False, fold_max_rows=0)
 
 
 class Frame1PastDecodeBound(OverCeilingError):
@@ -3919,7 +3878,7 @@ def linked_stored_frame(
     *,
     artifact_store: ArtifactStore,
     now: datetime,
-    reserve: Callable[[int], None] | None,
+    reserve: Callable[[pricing.Price], None] | None,
     frame1_max_bytes: int | None = None,
 ) -> Frame | None:
     """The version's stored frame read from `artifact_store` at the first of its links
@@ -3935,8 +3894,8 @@ def linked_stored_frame(
     object is requested, so a later canonical copy still reads. When no other copy reads, the
     read refuses.
 
-    `reserve` is handed the bytes the read holds in all, before they are allocated
-    (`stored_frame_read_bytes`): a copy's price on its recorded size before its object is
+    `reserve` is handed the price of what the read holds in all, before it is allocated
+    (`pricing.stored_read`): a copy's price on its recorded size before its object is
     requested, and for a canonical frame its render's once its Parquet footer gives its rows,
     before any cell is decoded, which includes the object, so the object is priced once. A
     copy that does not decode stays priced under the next, since the error kept for it can
@@ -3973,9 +3932,9 @@ def linked_stored_frame(
             except Frame1PastDecodeBound as exc:
                 past_cap = exc
                 continue
-            copy_bytes = stored_frame_read_bytes(link, rows=None)
+            copy_bytes = pricing.stored_frame_read_bytes(link, rows=None)
             if reserve is not None:
-                reserve(undecoded + copy_bytes)
+                reserve(pricing.stored_read(link, rows=None, undecoded=undecoded))
             try:
                 data = artifact_store.get(
                     artifact_digest=link.artifact_digest, tier=Tier(link.tier)
@@ -3990,8 +3949,8 @@ def linked_stored_frame(
                     rows = stored_frame_row_count(
                         data, media_type=link.media_type, digest=link.artifact_digest
                     )
-                    copy_bytes = max(copy_bytes, stored_frame_read_bytes(link, rows=rows))
-                    reserve(undecoded + copy_bytes)
+                    copy_bytes = max(copy_bytes, pricing.stored_frame_read_bytes(link, rows=rows))
+                    reserve(pricing.stored_read(link, rows=rows, undecoded=undecoded))
                 return read_stored_frame(
                     data, media_type=link.media_type, digest=link.artifact_digest
                 )

@@ -45,7 +45,7 @@ _MIB = 2**20
 _STUDIO_WORK_SEATS = 2
 _BACKGROUND_WORK_SEATS = 2
 # Resident bytes a render from a stored frame holds, measured on Linux with the image's
-# allocator settings (`render.stored_render_charge`): a base and a share per frame row. Head-hit
+# allocator settings (`pricing.stored_render_charge`): a base and a share per frame row. Head-hit
 # renders of 250,000, 750,000 and 1,000,000-row canonical frames to CSV, Excel and Parquet,
 # bundled or not, peaked at most at 100, 116 and 147 MiB above the idle process, against 134,
 # 210 and 249 MiB at this price.
@@ -102,7 +102,7 @@ def stored_render_rows_fitting(cap: int, *, folds: bool, fold_max_rows: int) -> 
 def fold_rows_fitting(outside_cap: int) -> int:
     """The most frame rows a render that folds them may hold within `outside_cap`, the bytes
     outside callers may hold: `STORED_RENDER_BASE_BYTES` and `STORED_RENDER_BYTES_PER_ROW` plus
-    `ARROW_FOLD_BYTES_PER_ROW` a row (`render.stored_render_charge`), at least 1."""
+    `ARROW_FOLD_BYTES_PER_ROW` a row (`pricing.stored_render_charge`), at least 1."""
     per_row = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
     return max(1, (outside_cap - STORED_RENDER_BASE_BYTES) // per_row)
 
@@ -112,7 +112,7 @@ def fold_rows_fitting(outside_cap: int) -> int:
 DEFAULT_FRAME1_DECODE_MAX_BYTES = frame1_decode_fitting(DEFAULT_FLAT_CHARGE_BYTES)
 # `DATASETS_GROUPBY_FOLD_MAX_ROWS` where the environment sets none and the ledger's outside cap
 # holds it. A render that folds a frame at this ceiling is charged 96 MiB and 1,243 bytes a row
-# (`render.stored_render_charge`), 925.8 MiB, within the 960 MiB outside callers may hold at the
+# (`pricing.stored_render_charge`), 925.8 MiB, within the 960 MiB outside callers may hold at the
 # default budget and Studio reserve, which hold up to 728,857 rows.
 DEFAULT_GROUPBY_FOLD_MAX_ROWS = 700_000
 # `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` where the environment sets none: the fold ceiling of
@@ -134,8 +134,9 @@ class Frame1DecodeSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="DATASETS_")
 
-    # What a frame holder other than a build or a render from a stored frame reserves on the
-    # byte ledger (`DatasetsBuildSettings.materialise_budget_bytes` describes the ledger).
+    # The bytes a frame1 decode at `frame1_decode_max_bytes` fits, and with the build charge
+    # the smaller charge the ledger's holder count is sized by (`ledger.ByteLedger`). No holder
+    # reserves it: each reserves its price (`datasets_api.pricing`).
     materialise_flat_charge_bytes: int = Field(default=DEFAULT_FLAT_CHARGE_BYTES, ge=1)
 
     # The largest frame1 document, by the size its location records, a serving read decodes.
@@ -165,8 +166,9 @@ class Frame1DecodeSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_frame1_decode_fits_flat_charge(self) -> Self:
-        """Require a frame1 decode at `frame1_decode_max_bytes` to fit the flat charge, so every
-        holder that reserves the flat charge covers the largest document it may decode."""
+        """Require a frame1 decode at `frame1_decode_max_bytes` to fit the flat charge, which
+        every class's cap holds (`DatasetsBuildSettings`), so the decode price of the largest
+        document a read may decode (`pricing.frame1_decode_bytes`) fits every class."""
         most = frame1_decode_fitting(self.materialise_flat_charge_bytes)
         if self.frame1_decode_max_bytes > most:
             raise ValueError(
@@ -258,11 +260,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
 
     # The byte ledger (`datasets_api.ledger.ByteLedger`): resident bytes above the idle process
     # that the frames alive at once across mints, rebuilds, head-hit renders, file renewals,
-    # observation reads, analysis runs and publishes may hold. A serve reserves the build charge
-    # from its first SDMX request to its last artifact write, a render from a stored frame a
-    # charge priced from the frame's recorded rows (`render.stored_render_charge`), a
-    # publish a base and a charge per decoded body byte (`doors.publish.publish_charge`), every
-    # other frame holder the flat charge, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
+    # observation reads, analysis runs and publishes may hold. Every holder reserves a price
+    # computed from records before it reads a frame byte (`datasets_api.pricing`): a serve the
+    # build charge from its first SDMX request to its last artifact write, a render from a
+    # stored frame a charge priced from the frame's recorded rows, an analysis run its roots'
+    # reads and an engine share per root row by its verbs, a publish a base and a charge per
+    # decoded body byte, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
     # process with the origin catalogue loaded holds about 1,600 MiB of it. An inline build at
     # the 250,000-row ceiling peaks at up to 430 MiB, and at about 460 MiB when it keeps 250,000
     # of 1,250,000 fetched rows (`tests/datasets_api/test_build_peak_rss.py`), so the build
@@ -279,7 +282,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # at 32 MiB for an HTTP/1 request, so six threads hold up to 192 MiB outside it. The 1,600
     # MiB idle, the 1,440 MiB budget and those 192 MiB come to 3,232 MiB, which leaves 864 MiB
     # for three builds that overshoot their charge, up to 288 MiB.
-    # The flat charge is `Frame1DecodeSettings.materialise_flat_charge_bytes`.
+    # The flat charge (`Frame1DecodeSettings.materialise_flat_charge_bytes`) is no holder's
+    # ask: it sizes the frame1 decode bound and, with the build charge, the holder count.
     materialise_budget_bytes: int = Field(default=DEFAULT_BUDGET_BYTES, ge=1)
     materialise_build_charge_bytes: int = Field(default=480 * _MIB, ge=1)
     materialise_studio_reserve_bytes: int = Field(default=DEFAULT_STUDIO_RESERVE_BYTES, ge=0)
@@ -300,7 +304,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
 
     # Analysis executor threads (`datasets_api.doors.analysis`): recipe trees the runner
     # computes. A same-sized semaphore refuses retryable 503 when full. A run reads its root
-    # frames, computes and stores under one ledger reservation of the flat charge. A
+    # frames, computes and stores under one ledger reservation priced from its roots' records
+    # and its verbs (`pricing.analysis`), refused past its caller's class cap. A
     # verification leaves one thread free and reserves as the outside class without waiting, so
     # settings that set `verify_principal` refuse to load with fewer than 2 threads.
     analysis_max_concurrency: int = Field(default=2, ge=1)

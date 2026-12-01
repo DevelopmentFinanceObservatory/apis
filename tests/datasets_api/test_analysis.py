@@ -5,9 +5,10 @@ the bounds."""
 from __future__ import annotations
 
 import dataclasses
-import functools
 import json
 import logging
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import timedelta
 from importlib.resources import files
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ from dfo_frame_grammar import Frame
 
 from artifact_store import LiveArtifactStore, Tier
 from dataset_store.snapshot import SnapshotRevoked
-from datasets_api import analysis, analysis_roots, publish_models, render
+from datasets_api import analysis, analysis_roots, pricing, publish_models, render
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import (
     AnalysisBounds,
@@ -43,11 +44,12 @@ from datasets_api.analysis import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import build_ledger
 from datasets_api.doors.analysis import classify_analysis_exception
-from datasets_api.ledger import ByteLedger, CallerClass, Charge
+from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.manifest_models import ArtifactEntryModel
 from datasets_api.output_digest import output_digest
+from datasets_api.pricing import Price, stored_frame_read_bytes
 from datasets_api.recipe_store import ReplayedFrame
-from datasets_api.render import CANONICAL_FRAME_RENDERING, stored_frame_read_bytes
+from datasets_api.render import CANONICAL_FRAME_RENDERING
 from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.evaluate import RootFrame, evaluate
@@ -84,6 +86,32 @@ from ._frame_doubles import (
 _REF_SCHEMA = json.loads(
     (files("dfo_client_contract") / "dataset-ref.schema.json").read_text(encoding="utf-8")
 )
+
+
+def _permit(
+    ledger: ByteLedger | None, taken: list[Price] | None = None
+) -> Callable[[Price], AbstractContextManager[object]]:
+    """A run's permit on `ledger`, reserving the price it is given with no wait and recording
+    it in `taken`."""
+
+    def permit(price: Price) -> AbstractContextManager[object]:
+        if taken is not None:
+            taken.append(price)
+        return bounded_materialise_slot(ledger, charge=price, wait_seconds=0)
+
+    return permit
+
+
+def _filling_permit(ledger: ByteLedger | None) -> Callable[[Price], AbstractContextManager[object]]:
+    """A run's permit that holds the whole of `ledger`, a one-holder ledger, whatever the run's
+    price, so the run's own reservation fills its class's cap."""
+
+    def permit(_price: Price) -> AbstractContextManager[object]:
+        if ledger is None:
+            return bounded_materialise_slot(None, charge=_price, wait_seconds=0)
+        return bounded_materialise_slot(ledger, charge=pricing.serial(ledger), wait_seconds=0)
+
+    return permit
 
 
 def _run(stores: Stores, tree: dict, *, latest: bool = False, **kwargs: object):
@@ -519,9 +547,7 @@ def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
             prepared,
             source=roots,
             stores=dataclasses.replace(stores.analysis(), ledger=ledger),
-            permit=functools.partial(
-                bounded_materialise_slot, ledger, charge=Charge.flat, wait_seconds=0
-            ),
+            permit=_filling_permit(ledger),
         )
 
     replays = stores.analysis().recipe_store
@@ -604,9 +630,7 @@ def test_a_replayed_pair_that_cannot_be_read_beside_the_run_keeps_its_replay_key
             prepared,
             source=roots,
             stores=dataclasses.replace(stores.analysis(), ledger=ledger),
-            permit=functools.partial(
-                bounded_materialise_slot, ledger, charge=Charge.flat, wait_seconds=0
-            ),
+            permit=_filling_permit(ledger),
         )
 
     if ledger is None:
@@ -628,7 +652,7 @@ def test_a_run_reserves_the_hashless_stored_frame_it_reads_beside_its_own(
     beside the frame it computed: to name it while its frame file is served
     (`_frame_content_version`), or in `publish_built_frame`'s comparison once the file aged
     out. The read runs in a scope beside the run's reservation, priced before it allocates
-    (`render.stored_frame_read_bytes`): the canonical frame's object, then its render once its
+    (`pricing.stored_frame_read_bytes`): the canonical frame's object, then its render once its
     rows are known, the object included and so priced once. Every byte goes back when the run
     ends."""
     stores = Stores()
@@ -670,22 +694,22 @@ def test_a_run_reserves_the_hashless_stored_frame_it_reads_beside_its_own(
     roots = source(stores)
     prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
 
+    taken: list[Price] = []
     again = run_prepared(
         prepared,
         source=roots,
         stores=dataclasses.replace(stores.analysis(), ledger=ledger),
-        permit=functools.partial(
-            bounded_materialise_slot, ledger, charge=Charge.flat, wait_seconds=0
-        ),
+        permit=_permit(ledger, taken),
     )
 
     object_bytes = stored_frame_read_bytes(canonical, rows=None)
     rows = first.evaluation.frame.num_rows
+    [run] = taken
     assert held_at == [
-        ("get", ledger.flat_charge + object_bytes),
+        ("get", run.bytes + object_bytes),
         (
             "decode",
-            ledger.flat_charge + max(object_bytes, stored_frame_read_bytes(canonical, rows=rows)),
+            run.bytes + max(object_bytes, stored_frame_read_bytes(canonical, rows=rows)),
         ),
     ]
     assert not again.created

@@ -13,7 +13,7 @@ or of one row alone when it spans more: a slice is checked before a row that wou
 `ROW_SLICE_CHARS` is decoded. The row bound keeps a slice of short rows from holding more objects
 than a slice of long ones. A slice's decoded rows hold at most `SLICE_DECODED_MAX_BYTES`, and the
 members other than rows at most `MEMBERS_DECODED_MAX_BYTES`, which together fit the 128 MiB base
-of `doors.publish.publish_charge`.
+of `pricing.publish_charge`.
 
 Each row is bounded before it is decoded (`PublishRowTooLong` past its bound). A row shaped as
 `publish_models.PublishRow` allows, an object of at most `MAX_ROW_WIDTH` members whose values
@@ -109,7 +109,7 @@ MEMBERS_MAX_CHARS = MAX_RECIPE_BYTES + MAX_STEPS_BYTES + 65_536
 schema bounds take under 36,000 characters: 16 role keys of 1,024 characters and 256 input
 content versions of up to 68. A member decodes to up to 32 times its text, as `[]`, `{}` and
 `{"":[]}` repeated do (21 to 31 times measured), so the members of a body at this bound hold
-at most 34.5 MiB, within the 37.4 MiB that `doors.publish.publish_charge`'s 128 MiB base leaves
+at most 34.5 MiB, within the 37.4 MiB that `pricing.publish_charge`'s 128 MiB base leaves
 above the largest measured publish overshoot of six times its body (90.6 MiB)."""
 
 MEMBERS_DECODED_MAX_BYTES = 32 * MEMBERS_MAX_CHARS

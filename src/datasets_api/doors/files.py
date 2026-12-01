@@ -76,7 +76,10 @@ from dataset_store.snapshot import (
 )
 
 # Register the route converter before building routes.
-from datasets_api import routing  # noqa: F401
+from datasets_api import (
+    pricing,
+    routing,  # noqa: F401
+)
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
@@ -99,7 +102,6 @@ from datasets_api.doors.mint_errors import MintBackpressure, classify_mint_excep
 from datasets_api.doors.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from datasets_api.doors.snapshot import read_under_served_id, servable_listable_locations
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
-from datasets_api.ledger import Charge
 from datasets_api.manifest import stored_manifest, stored_manifest_facts
 from datasets_api.manifest_models import CitationModel, Manifest
 from datasets_api.mint_models import MintOptions
@@ -312,11 +314,16 @@ def _reupload(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> byte
 
 
 def _renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
-    """Renew `location`'s object (`_reupload`) inside one ledger reservation and return whether
-    it renewed. The bytes stay inside the slot."""
+    """Renew `location`'s object (`_reupload`) inside one ledger reservation priced from its
+    recorded size (`pricing.renewal`), and return whether it renewed. The bytes stay inside the
+    slot.
+
+    Raises:
+        OverCeilingError: `bytes`, when the object's renewal passes the caller's class cap.
+    """
     with bounded_materialise_slot(
         deps.materialise_ledger,
-        charge=Charge.flat,
+        charge=pricing.renewal(location.size_bytes, ledger=deps.materialise_ledger),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):

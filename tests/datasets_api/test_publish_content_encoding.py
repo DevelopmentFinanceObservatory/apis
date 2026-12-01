@@ -49,9 +49,10 @@ from datasets_api.doors.publish import (
     publish_charge,
     publish_decoded_cap,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, Charge, Reservation
+from datasets_api.ledger import ByteLedger, CallerClass, Reservation
+from datasets_api.pricing import Price, PriceKind, stored_frame_read_bytes
 from datasets_api.publish_models import PublishFrameRequest, PublishFrameResponse
-from datasets_api.render import CANONICAL_FRAME_RENDERING, stored_frame_read_bytes
+from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
@@ -763,15 +764,15 @@ _LEDGER_400 = {
     [
         # Default settings: an outside build and a 10 MB publish hold 665 of the 960 MiB the
         # outside class may hold, so no build or flat charge fits beside them.
-        ({}, (Charge.build, publish_charge(10_000_000))),
+        ({}, ("build", publish_charge(10_000_000))),
         # Builds of 400 MiB: two hold 800 of the 950 MiB outside cap, and a third cannot fit.
-        (_LEDGER_400, (Charge.build, Charge.build)),
+        (_LEDGER_400, ("build", "build")),
     ],
     ids=["build-and-publish-on-defaults", "two-builds-fill-the-outside-cap"],
 )
 def test_a_small_publish_is_admitted_at_once_while_builds_hold_the_outside_cap(
     settings_update: dict[str, int],
-    held_asks: tuple[Charge | int, ...],
+    held_asks: tuple[str | int, ...],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A publish of about 20 KB asks its charge per decoded byte and no more, so it is granted
@@ -782,7 +783,10 @@ def test_a_small_publish_is_admitted_at_once_while_builds_hold_the_outside_cap(
     client, deps = _client_and_deps(materialise_wait_seconds=0.1, **settings_update)
     ledger = deps.materialise_ledger
     held = [
-        ledger.try_reserve(ledger.bytes_for(ask), caller=CallerClass.outside) for ask in held_asks
+        ledger.try_reserve(
+            ledger.build_charge if ask == "build" else ask, caller=CallerClass.outside
+        )
+        for ask in held_asks
     ]
     decoded = _rows_body(180)
     assert 15_000 < len(decoded) < 25_000
@@ -1011,7 +1015,7 @@ def test_a_hashless_republish_reserves_the_stored_frame_it_reads_beside_its_own(
 ) -> None:
     """A republish of a pair recording no frame hash reads the stored frame while its own frame
     is held, in a scope beside its reservation priced before the read allocates
-    (`render.stored_frame_read_bytes`): a frame1 document's decode before its object is
+    (`pricing.stored_frame_read_bytes`): a frame1 document's decode before its object is
     requested, a canonical frame's object, then its render once its footer gives its rows, the
     object included and so priced once. When the two pass the class's cap it refuses
     `over_ceiling` (`bytes`), and when the bytes are not free retryable `service_unavailable`,
@@ -1139,9 +1143,7 @@ def test_three_sparse_ceiling_publishes_and_a_studio_mint_fit_the_budget(
     try:
         admitted = sum(entered.acquire(timeout=60) for _ in posts)
         held = ledger.held_by_class()
-        studio = ledger.reserve(
-            ledger.bytes_for(Charge.build), caller=CallerClass.studio, timeout=0
-        )
+        studio = ledger.reserve(ledger.build_charge, caller=CallerClass.studio, timeout=0)
     finally:
         release.set()
         for thread in posts:
@@ -1703,7 +1705,9 @@ def test_a_publish_build_marks_its_reservation_held(monkeypatch: pytest.MonkeyPa
 
     def nested_publish(**kwargs):
         held = ledger.held_by_class()[CallerClass.outside]
-        with bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=0):
+        with bounded_materialise_slot(
+            ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=0
+        ):
             outcomes.append((held, ledger.held_by_class()[CallerClass.outside] - held))
         raise RuntimeError("stop after the nested slot")
 

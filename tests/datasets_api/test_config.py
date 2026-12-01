@@ -37,7 +37,7 @@ from datasets_api.ledger import ByteLedger, CallerClass, admitting_as
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
-from datasets_api.render import stored_render_charge
+from datasets_api.pricing import stored_render_charge
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_platform.config import env_validation_errors
 from graph_release.context import bound_release
@@ -393,11 +393,11 @@ def _render_outcomes(settings: DatasetsBuildSettings, ledger: ByteLedger) -> set
                 continue
             try:
                 with bounded_materialise_slot(ledger, charge=charge, wait_seconds=0):
-                    assert charge <= ledger.cap(caller), case
+                    assert charge.bytes <= ledger.cap(caller), case
                     outcomes.add("fits")
             except MintBackgroundDeclined:
                 assert caller is CallerClass.background, case
-                assert charge > ledger.cap(caller), case
+                assert charge.bytes > ledger.cap(caller), case
                 outcomes.add("declined")
     return outcomes
 
@@ -444,7 +444,6 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
         rows=settings.groupby_fold_max_rows,
         folds=True,
         fold_max_rows=settings.groupby_fold_max_rows,
-        flat_charge=settings.materialise_flat_charge_bytes,
     )
     for caller in (CallerClass.studio, CallerClass.outside):
         assert fold <= ledger.cap(caller), caller

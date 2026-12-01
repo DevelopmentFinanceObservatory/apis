@@ -31,16 +31,18 @@ import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
 from dataset_store.snapshot import SnapshotRevoked
+from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
-from datasets_api.ledger import CallerClass, Charge, Reservation
-from datasets_api.render import stored_frame_read_bytes
+from datasets_api.ledger import CallerClass, Reservation
+from datasets_api.pricing import Price, PriceKind, stored_frame_read_bytes
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
+from dfo_analysis_engine.op_spec import Verb
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_release_or_none
@@ -102,6 +104,54 @@ def _client(
         version_lister=LiveVersionLister(store=stores.store),
         now=lambda: stores.now,
     )
+
+
+class _RecordingRows(FakeRootSource):
+    """`FakeRootSource` whose roots record `rows` rows each, whatever their frames hold."""
+
+    def __init__(self, base: FakeRootSource, rows: int) -> None:
+        self.__dict__.update(base.__dict__)
+        self.recorded = rows
+
+    def locate(self, root: ResolvedRoot) -> LocatedRoot:
+        return LocatedRoot.of(replace(root, rows=self.recorded))
+
+
+@pytest.mark.parametrize(
+    ("rows", "status"),
+    [pytest.param(100_000, 200, id="within-the-cap"), pytest.param(300_000, 422, id="past-it")],
+)
+def test_a_run_past_its_class_cap_refuses_from_records_and_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch, rows: int, status: int
+) -> None:
+    """A run is priced from its roots' recorded rows and its verbs before it reads a root
+    (`pricing.analysis`): two roots of 100,000 rows under a `quotient_of`, a row-growing verb,
+    fit the outside cap and answer. Two of 300,000 hold 2,130 bytes a root row above their
+    reads, past the 960 MiB cap, so the run refuses `over_ceiling` (`bytes`) with no root read
+    and no ledger reservation taken."""
+    stores = Stores()
+    roots = _RecordingRows(source(stores), rows)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(stores, roots, monkeypatch, shared=shared) as client:
+        response = client.post(_PATH, json={"tree": _TREE})
+        ledger = shared[0].get().materialise_ledger
+
+    assert response.status_code == status, response.text
+    held = pricing.analysis_bytes(
+        roots=[pricing.RootRead(rows=rows, held=pricing.root_read_bytes(None, rows=rows))] * 2,
+        steps=[pricing.Step(Verb.QUOTIENT_OF)],
+        max_join_rows=DatasetsBuildSettings.from_env().analysis_max_join_rows,
+    )
+    cap = ledger.cap(CallerClass.outside)
+    if status == 200:
+        assert held <= cap
+        assert roots.reads == 2
+        return
+    body = response.json()
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert (body["count"], body["cap"]) == (held, cap)
+    assert roots.reads == 0
+    assert sum(ledger.held_by_class().values()) == 0
 
 
 def test_a_tree_answers_its_stored_frame_and_a_rerun_answers_the_same_reading_no_root(
@@ -395,7 +445,9 @@ def test_a_verification_never_waits_for_ledger_bytes_in_any_slot_it_reaches(
         ledger = shared[0].get().materialise_ledger
 
         def slot_like_an_unstored_render(*args: Any, **kwargs: Any) -> Any:
-            with bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=5.0):
+            with bounded_materialise_slot(
+                ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=5.0
+            ):
                 raise AssertionError("the outside cap is held")
 
         monkeypatch.setattr(analysis_door, "verify_analysis", slot_like_an_unstored_render)
@@ -1050,7 +1102,9 @@ class _ServeRenderSource(_RenamingSource):
     def read(self, root: LocatedRoot) -> Frame:
         if self.ledger is None:
             return super().read(root)
-        with bounded_materialise_slot(self.ledger, charge=Charge.flat, wait_seconds=5.0):
+        with bounded_materialise_slot(
+            self.ledger, charge=Price(self.ledger.flat_charge, PriceKind.render), wait_seconds=5.0
+        ):
             self.held_inside.append(self.ledger.held_by_class()[CallerClass.outside])
             return super().read(root)
 
@@ -1066,6 +1120,19 @@ def test_a_slot_a_verification_reaches_inside_its_reservation_answers_200_or_503
     stores = Stores()
     roots = _ServeRenderSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
+    priced: list[Price] = []
+    charge = analysis_door.verification_charge
+
+    def recorded(current: Any, deps: Any) -> Any:
+        inner = charge(current, deps)
+
+        def reserve(price: Price) -> Any:
+            priced.append(price)
+            return inner.reserve(price)
+
+        return dataclasses.replace(inner, reserve=reserve)
+
+    monkeypatch.setattr(analysis_door, "verification_charge", recorded)
     with _client(
         stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
     ) as client:
@@ -1092,7 +1159,11 @@ def test_a_slot_a_verification_reaches_inside_its_reservation_answers_200_or_503
     if room:
         assert response.status_code == 200, response.text
         assert response.json()["outcome"] == "same"
-        assert roots.held_inside and all(held == 2 * flat for held in roots.held_inside)
+        [verification] = priced
+        assert verification.kind is PriceKind.verification
+        assert roots.held_inside and all(
+            held == verification.bytes + flat for held in roots.held_inside
+        )
     else:
         assert response.status_code == 503, response.text
         assert response.json()["code"] == "service_unavailable"
@@ -1427,11 +1498,12 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
 ) -> None:
     """Every read of the stored frame a verification compares with is made while it holds a
     ledger reservation, and is priced: the read beside the computed frame runs in a scope of
-    its own priced before it allocates (`render.stored_frame_read_bytes`), its object and then
+    its own priced before it allocates (`pricing.stored_frame_read_bytes`), its object and then
     its render, the object included, and gives its bytes back when its frame is freed. A pair
     recording no frame hash is decoded once, its frame hash and its output digest taken from
     that one read. The frame hash of a pair recording none, read for a refused computation with
-    no computed frame held, is priced by the reservation's own charge and adds nothing."""
+    no computed frame held, is read in a scope of its own beside a reservation of the base, so
+    it is priced as the read beside a computed frame is."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
@@ -1488,13 +1560,9 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     for at_start, digest, rows, at_decode in reads:
         assert at_start > 0
         location = locations[digest]
-        priced = (
-            max(
-                stored_frame_read_bytes(location, rows=None),
-                stored_frame_read_bytes(location, rows=rows),
-            )
-            if computed
-            else 0
+        priced = max(
+            stored_frame_read_bytes(location, rows=None),
+            stored_frame_read_bytes(location, rows=rows),
         )
         assert at_decode - at_start == priced
 

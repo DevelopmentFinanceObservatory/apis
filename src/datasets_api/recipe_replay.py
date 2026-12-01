@@ -61,6 +61,7 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     select_servable_locations,
 )
+from datasets_api import pricing
 from datasets_api.analysis import (
     AnalysisRequest,
     AnalysisTooLarge,
@@ -215,9 +216,12 @@ class StoredRootSource:
         """
         located = root.source
         assert isinstance(located, _Located)
-        if not located.frame_layout:
-            refuse_frame1_past_decode_bound(located.location, max_bytes=self.frame1_max_bytes)
-        return LocatedRoot.of(root)
+        if located.frame_layout:
+            return LocatedRoot.of(root)
+        refuse_frame1_past_decode_bound(located.location, max_bytes=self.frame1_max_bytes)
+        return LocatedRoot.of(
+            root, read_bytes=pricing.root_read_bytes(located.location, rows=root.rows or 0)
+        )
 
     def read(self, root: LocatedRoot) -> Frame:
         located = root.source

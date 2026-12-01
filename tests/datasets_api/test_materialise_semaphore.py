@@ -27,6 +27,7 @@ import graph_release.service as release_service_module
 from artifact_store import StoredArtifact, Tier
 from code_index.shared import get_index, get_measure_index
 from datasets_api import deps as deps_module
+from datasets_api import pricing
 from datasets_api import serve as serve_module
 from datasets_api.admission import (
     STALE_CHECK_SECONDS,
@@ -36,7 +37,7 @@ from datasets_api.admission import (
 from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.mint_errors import MintBackpressure
-from datasets_api.ledger import ByteLedger, CallerClass, Charge, Reservation
+from datasets_api.ledger import ByteLedger, CallerClass, Reservation
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import NullTaskClient
 from datasets_api.versions import NullHeadWriter, SubjectHead
@@ -639,7 +640,10 @@ def test_bounded_materialise_slot_caps_the_wait_at_the_nearer_deadline() -> None
         with (
             pytest.raises(MintBackpressure),
             bounded_materialise_slot(
-                semaphore, charge=Charge.build, wait_seconds=10, deadline=deadline
+                semaphore,
+                charge=pricing.build(semaphore.build_charge),
+                wait_seconds=10,
+                deadline=deadline,
             ),
         ):
             pass
@@ -661,7 +665,10 @@ def test_bounded_materialise_slot_with_no_deadline_waits_the_full_setting() -> N
         with (
             pytest.raises(MintBackpressure),
             bounded_materialise_slot(
-                semaphore, charge=Charge.build, wait_seconds=0.1, deadline=None
+                semaphore,
+                charge=pricing.build(semaphore.build_charge),
+                wait_seconds=0.1,
+                deadline=None,
             ),
         ):
             pass
@@ -682,7 +689,9 @@ def test_a_release_swap_takes_the_whole_ledger_under_a_stream_of_arrivals() -> N
     def _arrive() -> None:
         while not stop.is_set():
             try:
-                with bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=0.5):
+                with bounded_materialise_slot(
+                    permits, charge=pricing.build(permits.build_charge), wait_seconds=0.5
+                ):
                     time.sleep(0.005)
             except MintBackpressure:
                 pass
@@ -755,7 +764,9 @@ def test_a_release_swap_drains_callers_already_past_the_gate() -> None:
 
     def _wait_past_the_gate() -> None:
         try:
-            with bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=1.0):
+            with bounded_materialise_slot(
+                permits, charge=pricing.build(permits.build_charge), wait_seconds=1.0
+            ):
                 time.sleep(0.02)
         except MintBackpressure:
             outcomes.append("gave_up")
@@ -1267,7 +1278,9 @@ def test_a_request_waiting_for_a_permit_refuses_within_a_wait_slice_of_a_swap() 
 
     def work() -> None:
         try:
-            with bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=10):
+            with bounded_materialise_slot(
+                permits, charge=pricing.build(permits.build_charge), wait_seconds=10
+            ):
                 outcomes.append("built")
         except MintBackpressure:
             outcomes.append("refused")
@@ -1333,7 +1346,9 @@ def test_a_swap_that_lands_as_a_request_takes_its_permit_gives_the_permit_back()
     with (
         bound_release(cast(Release, release)),
         pytest.raises(MintBackpressure),
-        bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=1),
+        bounded_materialise_slot(
+            permits, charge=pricing.build(permits.build_charge), wait_seconds=1
+        ),
     ):
         ran.append(True)
 
@@ -1358,7 +1373,9 @@ def test_a_request_at_the_gate_during_a_swap_refuses_without_taking_a_permit() -
 
     def work() -> None:
         try:
-            with bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=10):
+            with bounded_materialise_slot(
+                permits, charge=pricing.build(permits.build_charge), wait_seconds=10
+            ):
                 outcomes.append("built")
         except MintBackpressure:
             outcomes.append("refused")
@@ -1394,7 +1411,9 @@ def test_a_sliced_wait_ends_at_its_bound_and_looks_once_a_slice() -> None:
         with (
             bound_release(cast(Release, release)),
             pytest.raises(MintBackpressure),
-            bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=wait_seconds),
+            bounded_materialise_slot(
+                permits, charge=pricing.build(permits.build_charge), wait_seconds=wait_seconds
+            ),
         ):
             pass
         elapsed = time.monotonic() - started

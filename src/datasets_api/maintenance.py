@@ -442,6 +442,7 @@ from dataset_store.snapshot import (
 )
 from dataset_store.store import LiveDatasetStore
 from dataset_store.warning_formats import rewrite_old_formats
+from datasets_api import pricing
 from datasets_api.allowance import LiveAllowanceLedger
 from datasets_api.analysis import AnalysisTooLarge, FrameUnavailable
 from datasets_api.config import (
@@ -2584,15 +2585,17 @@ def _replay_source(
 
 def _frame_permit(settings: Frame1DecodeSettings) -> Callable[[], Reservation]:
     """The reservation a maintenance run holds while it reads and computes one recipe's
-    frames: the flat charge, on a ledger of the task's own that admits one holder. The task
-    replays one recipe at a time, so the reservation never waits and bounds no memory: the
-    task holds one recipe's frames at a time because it is serial."""
+    frames: the whole of a ledger of the task's own that admits one holder
+    (`pricing.serial`). The task replays one recipe at a time, so the reservation never waits
+    and bounds no memory: the task holds one recipe's frames at a time because it is serial."""
     ledger = ByteLedger.single(settings.materialise_flat_charge_bytes)
 
     def permit() -> Reservation:
-        reservation = ledger.reserve(ledger.flat_charge, caller=CallerClass.outside, timeout=None)
+        price = pricing.serial(ledger)
+        reservation = ledger.reserve(price.bytes, caller=CallerClass.outside, timeout=None)
         if reservation is None:
             raise RuntimeError("a wait with no timeout ended with no reservation")
+        reservation.kind = price.kind.value
         return reservation
 
     return permit

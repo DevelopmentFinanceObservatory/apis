@@ -18,12 +18,13 @@ import httpx
 import pytest
 
 import datasets_api.render as render_module
+from datasets_api import pricing
 from datasets_api.admission import RebuildFlights, bounded_materialise_slot
 from datasets_api.background_admission import BACKGROUND_HEADER, HeadroomSemaphore
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.door_executor import ClassSeats, build_door_executor
 from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
-from datasets_api.ledger import CallerClass, Charge, admitting_as
+from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore
@@ -131,12 +132,16 @@ def test_the_ledger_admits_a_background_mint_only_within_the_background_cap(
     started = time.monotonic()
     with admitting_as(caller):
         if outcome is None:
-            with bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=10):
+            with bounded_materialise_slot(
+                ledger, charge=pricing.build(ledger.build_charge), wait_seconds=10
+            ):
                 entered.append(True)
         else:
             with (
                 pytest.raises(outcome),
-                bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=10),
+                bounded_materialise_slot(
+                    ledger, charge=pricing.build(ledger.build_charge), wait_seconds=10
+                ),
             ):
                 entered.append(True)
     assert time.monotonic() - started < 1.0
@@ -218,7 +223,9 @@ def test_a_replaced_release_declines_a_background_mint(swapped_after, looks):
         bound_release(cast(Release, release)),
         admitting_as(CallerClass.background),
         pytest.raises(MintBackgroundDeclined),
-        bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=10),
+        bounded_materialise_slot(
+            ledger, charge=pricing.build(ledger.build_charge), wait_seconds=10
+        ),
     ):
         pytest.fail("entered under a replaced release")
     assert len(release.looks) == looks

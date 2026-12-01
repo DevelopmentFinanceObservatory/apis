@@ -137,6 +137,7 @@ from dataset_store.snapshot import (
     StoredVersion,
     read_servable_version,
 )
+from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import (
     STAT_VAR_PREFIX,
@@ -180,7 +181,6 @@ from datasets_api.doors.definition import JudgedHead, judge_head, served_spec, s
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.groupby import adds_stat_vars, selected_contributors
-from datasets_api.ledger import Charge
 from datasets_api.manifest_models import ArtifactEntryModel, CoverageModel, Manifest
 from datasets_api.mint_models import MintOptions
 from datasets_api.operations.renewal import renew_if_expiring
@@ -194,7 +194,6 @@ from datasets_api.render import (
     refuse_past_fold_ceiling,
     resolved_rendering_keys,
     servable_frame_location,
-    stored_render_charge,
 )
 from datasets_api.render_ahead import mark_recorded_read, mark_root_read, read_recently
 from datasets_api.store_errors import (
@@ -711,11 +710,12 @@ def _root(
     source: object,
     base_content_version: str | None = None,
     stamp: str | None = None,
+    groups: int | None = None,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
     (`LiveRootSource._deferred`), read through `source`, rendered from the dataset version
-    `base_content_version`."""
+    `base_content_version`, bounding `groups` groups (`_recorded_groups`)."""
     columns = tuple(options.get("columns") or ())
     if artifact is not None:
         stamp = artifact.enrichment_stamp
@@ -745,6 +745,17 @@ def _root(
         rows=rows,
         source=source,
         base_content_version=base_content_version,
+        groups=groups,
+    )
+
+
+def _recorded_groups(manifest: Manifest) -> int | None:
+    """The most groups `manifest`'s version records (`pricing.recorded_groups`): its coverage
+    dimensions and the StatVars its trace resolved."""
+    resolved = manifest.trace.get("resolved_stat_vars")
+    return pricing.recorded_groups(
+        ((dimension.label, dimension.count) for dimension in manifest.coverage.dimensions),
+        stat_vars=len(resolved) if isinstance(resolved, list) else None,
     )
 
 
@@ -1247,9 +1258,10 @@ class LiveRootSource:
                     rows=stored.coverage.rows if self._render else self._fewest_rows(resolution),
                     options=resolution.options,
                     charge=0 if self._render else self._most_render_charge(spec_id, stored),
+                    priced_rows=stored.coverage.rows,
                 )
             self._stat_vars[(spec_id, content_version)] = self._stored_stat_vars(
-                spec_id, content_version, stored.trace
+                spec_id, content_version, stored.trace, rows=stored.coverage.rows
             )
             return None
         if resolution.render == "none":
@@ -1617,7 +1629,7 @@ class LiveRootSource:
         return location
 
     def _stored_stat_vars(
-        self, spec_id: str, content_version: str, trace: Mapping[str, Any]
+        self, spec_id: str, content_version: str, trace: Mapping[str, Any], *, rows: int
     ) -> list[str]:
         """The distinct `stat_var` cells of the stored frame of `content_version`, under the
         bounds of the sum that reads the same frame: a frame1 document past its decode bound
@@ -1625,8 +1637,8 @@ class LiveRootSource:
         than `groupby_fold_max_rows` refuses on its Parquet row count
         (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
         frame is fetched and read inside a ledger reservation, the caller's when `reserved`,
-        else one of the flat charge (`_distinct_stat_vars`), and a canonical frame is read for its
-        `stat_var` column alone. The cells read are recorded on the version's records
+        else one priced from its `rows` recorded rows (`pricing.stat_var_read`), and a
+        canonical frame is read for its `stat_var` column alone (`_distinct_stat_vars`). The cells read are recorded on the version's records
         (`VersionLister.record_frame_stat_vars`), except by a verification (`render` false).
         A version with no servable stored frame, or whose file is gone, names every StatVar its
         trace resolved, recording nothing: the read that needs the frame then refuses as
@@ -1649,7 +1661,7 @@ class LiveRootSource:
             if self._reserved
             else bounded_materialise_slot(
                 deps.materialise_ledger,
-                charge=Charge.flat,
+                charge=pricing.stat_var_read(location, rows=rows),
                 wait_seconds=deps.settings.materialise_wait_seconds,
                 deadline=deps.deadline,
             )
@@ -1702,7 +1714,7 @@ class LiveRootSource:
         """The most ledger bytes an in-memory rendering of the version `stored` can hold,
         priced from records before its StatVars are read (`analysis.StatVarsNeeded`): a render
         from its servable stored frame that folds the rows it records
-        (`render.stored_render_charge`), 0 when it has no servable stored frame.
+        (`pricing.stored_render_charge`), 0 when it has no servable stored frame.
 
         Raises:
             OverCeilingError: `bytes`, for a frame1 document past its decode bound.
@@ -1710,13 +1722,11 @@ class LiveRootSource:
         location = self._stat_vars_frame(spec_id, stored.content_version)
         if location is None:
             return 0
-        settings = self._deps.settings
-        return stored_render_charge(
+        return pricing.stored_render_charge(
             location,
             rows=stored.coverage.rows,
             folds=True,
-            fold_max_rows=settings.groupby_fold_max_rows,
-            flat_charge=settings.materialise_flat_charge_bytes,
+            fold_max_rows=self._deps.settings.groupby_fold_max_rows,
         )
 
     def _refuse_unstored(
@@ -1745,7 +1755,7 @@ class LiveRootSource:
                 content_version=content_version,
                 reason="its stored frame has expired, so its rendering cannot be made",
             )
-        return planned.charge
+        return planned.charge.bytes
 
     def _deferred(
         self,
@@ -1995,6 +2005,7 @@ class LiveRootSource:
             rows=manifest.coverage.rows,
             source=None if artifact is None else _FrameLayoutFile(artifact),
             stamp=stamp,
+            groups=_recorded_groups(manifest),
         )
         if "groupby" not in options:
             return root
@@ -2085,6 +2096,7 @@ class LiveRootSource:
             rows=unstored.rows,
             source=source,
             base_content_version=_listed_base(options, content_version),
+            groups=_recorded_groups(stored),
         )
         if "groupby" not in options or unstored.content_version == content_version:
             return root
@@ -2184,7 +2196,10 @@ class LiveRootSource:
         refuse_frame1_past_decode_bound(
             location, max_bytes=self._deps.settings.frame1_decode_max_bytes
         )
-        return LocatedRoot.of(replace(root, source=_LocatedFrame(location)))
+        return LocatedRoot.of(
+            replace(root, source=_LocatedFrame(location)),
+            read_bytes=pricing.root_read_bytes(location, rows=root.rows or 0),
+        )
 
     def _settle_unreadable_head(
         self,

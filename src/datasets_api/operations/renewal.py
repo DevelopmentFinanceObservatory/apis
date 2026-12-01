@@ -51,9 +51,9 @@ from artifact_store import RenewingArtifactStore, Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dataset_store.clock import Clock
 from dataset_store.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
+from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.ledger import Charge
 from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
@@ -250,7 +250,7 @@ def renew_location(
     within = max(held_until - deps.now(), timedelta(0)) + _PAST_RETENTION
     with bounded_materialise_slot(
         deps.materialise_ledger,
-        charge=Charge.flat,
+        charge=pricing.renewal(location.size_bytes, ledger=deps.materialise_ledger),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
