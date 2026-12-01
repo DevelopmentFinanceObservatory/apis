@@ -63,8 +63,10 @@ request sent, hedge duplicates included. A read that hedges also counts `sdmx_he
 duplicates' share, and `sdmx_hedge_wins`, the duplicates whose 2xx CSV response won
 (`SdmxClient`). The reason is the fingerprint members that differed, joined by commas
 (`dependency_changes`), `schema` for a head with no readable fingerprint, `imported_data`
-for a head keyed on an import the bound release no longer carries, `max_age`, `no_head`, or
-`unservable` for a current head that cannot answer the call.
+for a head keyed on an import the bound release no longer carries, `max_age`, `no_head`,
+`labels_incomplete` for a head whose version's profile labels were not read, at most once per
+recheck window (`_labels_repair_due`), or `unservable` for a current head that cannot answer the
+call.
 
 A rebuild whose trigger is not `worker`, which ran on a request thread and won the head, queues
 the render ahead from the raw version it materialised for the worker once the head's transaction
@@ -126,6 +128,7 @@ from datasets_api.manifest import (
     collapsed_incomplete_after,
     provenance_refs_of,
     record_collapsed_head_version,
+    recorded_output_options,
     reshape_warning_models,
     source_refs_of,
     stored_manifest_facts,
@@ -592,8 +595,10 @@ def _record_head_hit_derived(
     (`_store_head_hit_derived`).
 
     Read its output profile's labels first (`serve.labelled_profile`), which decide the
-    response's output options. A read that fails records the profile without them and why, so
-    the call answers and a later write of the version replaces it
+    response's output options while the version is not on record. A version already on record
+    answers the options its stored profile offers (`recorded_output_options`). A read that
+    fails records the profile without them and why, so the call answers and a later write of
+    the version replaces it
     (`version_store._refresh_labelled_profile`). Link its artifact under its rendering, which is an incomplete
     one when its graph metadata
     reads failed (`incomplete_artifact`). Recording the same pair again is harmless. When the
@@ -682,11 +687,23 @@ def _record_head_hit_derived(
             now=deps.now(),
             enrichment_digest=deps.code_index.enrichment_digest,
         )
+    served = manifest.model_copy(
+        update={
+            "output_options": recorded_output_options(
+                state.version,
+                served=manifest.output_options,
+                capability_version=deps.capability_version,
+                materialiser_build=deps.materialiser_build,
+                code_index=deps.code_index,
+                settings=deps.settings,
+            )
+        }
+    )
     return persisted_response(
         subject_id=subject_id,
         persisted=state.version,
         locations=state.locations,
-        served=manifest,
+        served=served,
         reshape_warnings=pending.reshape_warnings,
         now=deps.now(),
         enrichment_digest=deps.code_index.enrichment_digest,
@@ -1810,6 +1827,24 @@ def _head_is_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) ->
     return now - head.confirmed_at < deps.head_recheck_interval and not _import_replaced(head)
 
 
+def _labels_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
+    """Whether `head` rebuilds to read its version's labels: its version's record holds a
+    profile whose labels were not read (`SubjectHead.labels_incomplete`) and the head was
+    materialised at least `head_recheck_interval` ago. Every rebuild moves `materialised_at`,
+    one that fails the read again included, so a version whose labels keep failing rebuilds at
+    most once per recheck window, and the rebuild that reads them clears the marker
+    (`version_store._refresh_labelled_profile`)."""
+    return bool(head.labels_incomplete) and now - head.materialised_at >= deps.head_recheck_interval
+
+
+def _head_serves_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
+    """Whether `head` serves by its recheck window alone (`_head_is_fresh`) with no label
+    repair due (`_labels_repair_due`)."""
+    return _head_is_fresh(head, now=now, deps=deps) and not _labels_repair_due(
+        head, now=now, deps=deps
+    )
+
+
 def stored_head_servable(
     head: SubjectHead | None,
     *,
@@ -1840,6 +1875,7 @@ _MAX_AGE = "max_age"
 _IMPORTED_DATA = "imported_data"
 _UNSERVABLE = "unservable"
 _YEAR_COVERAGE = "year_coverage"
+_LABELS_INCOMPLETE = "labels_incomplete"
 
 
 def _fingerprint_changes(
@@ -1906,16 +1942,20 @@ def _judge_head(
     or the head a concurrent update left. The confirmation writes the family the check resolved
     under the serving basis. The fingerprint read and its election from
     `coverage` run under the definition's pinned provenances
-    (`adapter.definition_read_scope`), as its materialisation does."""
+    (`adapter.definition_read_scope`), as its materialisation does. A head whose version's
+    labels were not read rebuilds once it has stood a recheck window (`_labels_repair_due`),
+    fresh or not, with no fingerprint read."""
     subject_id = stored.spec_id
     if head is None:
         return _Freshness(head=None, rebuild_reason=_NO_HEAD)
-    if _head_is_fresh(head, now=now, deps=deps):
+    if _head_serves_fresh(head, now=now, deps=deps):
         return _Freshness(head=head)
     if _import_replaced(head):
         return _Freshness(head=None, rebuild_reason=_IMPORTED_DATA)
     if now - head.materialised_at >= _max_age(head, deps=deps):
         return _Freshness(head=None, rebuild_reason=_MAX_AGE)
+    if _labels_repair_due(head, now=now, deps=deps):
+        return _Freshness(head=None, rebuild_reason=_LABELS_INCOMPLETE)
     with (
         definition_read_scope(stored.identity, code_index=deps.code_index),
         phase("fingerprint"),
@@ -2065,7 +2105,7 @@ def serve_fresh_head(
         coverage_snapshot = deps.coverage.snapshot()
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
-    if head is None or not _head_is_fresh(head, now=deps.now(), deps=deps):
+    if head is None or not _head_serves_fresh(head, now=deps.now(), deps=deps):
         return HeadRead(stored=stored, head=head)
     served = _serve_head(
         head,
@@ -2350,17 +2390,18 @@ def judge_settled_head(
 def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str | None:
     """The version the head of the served definition `stored` serves by its records alone,
     as `serve_current` serves a head inside its recheck window: a head confirmed inside
-    `head_recheck_interval` whose import the bound release still carries, whose version's
-    stored frame is servable now and whose year coverage is counted. `None` for any other
-    head, which only a settle can judge (`settled_version`), an aged-out frame included. It
-    reads no graph, no frame, renders nothing and waits on nothing.
+    `head_recheck_interval` whose import the bound release still carries, with no label repair
+    due (`_labels_repair_due`), whose version's stored frame is servable now and whose year
+    coverage is counted. `None` for any other head, which only a settle can judge
+    (`settled_version`), an aged-out frame included. It reads no graph, no frame, renders
+    nothing and waits on nothing.
 
     Raises:
         SnapshotRevoked: The head's version is taken down under the served id.
     """
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
-    if head is None or not _head_is_fresh(head, now=deps.now(), deps=deps):
+    if head is None or not _head_serves_fresh(head, now=deps.now(), deps=deps):
         return None
     manifest = load_stored(
         subject_id=stored.spec_id,

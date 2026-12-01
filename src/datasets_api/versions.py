@@ -599,6 +599,10 @@ class SubjectHead:
     the head without stating a family leaves it behind, and a moved basis resolves families
     afresh.
     `None` on a head no write has reached since the column was added.
+
+    `labels_incomplete` says whether the head's version record holds an output profile whose
+    labels were not read (`ManifestFacts.labels_incomplete`), as a head read states it. A head a
+    write returns reads no version record and states `None`.
     """
 
     subject_id: str
@@ -608,6 +612,7 @@ class SubjectHead:
     materialisation_id: int | None
     dependencies: Mapping[str, object] | None
     family: RecordedFamily | None = None
+    labels_incomplete: bool | None = None
 
 
 @dataclass(frozen=True)

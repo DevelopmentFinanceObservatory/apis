@@ -111,6 +111,7 @@ from datasets_api.manifest import (
     judged_record,
     persisted_manifest,
     provenance_refs_of,
+    recorded_output_options,
     source_refs_of,
     with_held_back,
     year_coverage,
@@ -159,7 +160,7 @@ from datasets_api.versions import (
     VersionWrite,
     link_digest,
 )
-from dc_graph import GraphDeadlineExceededError, GraphReadError
+from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
 from dc_sdmx import SdmxClient
 from materialise import (
     CollectionFacetProbe,
@@ -529,7 +530,8 @@ class LabelsIncomplete(StrEnum):
     deadline = "deadline"
     """The read ran past the call's deadline (`GraphDeadlineExceededError`)."""
     graph_error = "graph_error"
-    """The graph failed the read (`GraphReadError`)."""
+    """The graph failed the read (`GraphReadError`), or its response passed the client's byte
+    cap (`GraphCapExceededError`)."""
 
 
 def labelled_profile(
@@ -541,7 +543,8 @@ def labelled_profile(
     content_version: str,
 ) -> tuple[OutputProfile, LabelsIncomplete | None]:
     """`profile` with its graph fields read through `enrichment` within `deadline`
-    (`MeasuredProfile.labelled`), and `None`. A read that fails gives the profile with every
+    (`MeasuredProfile.labelled`), and `None`. A read the graph client fails, by
+    `GraphReadError` or `GraphCapExceededError`, gives the profile with every
     ref missing each graph field (`MeasuredProfile.unlabelled`) and why it failed, logged as
     `PROFILE_LABELS_INCOMPLETE_MARKER`, so a call whose frame and statistics are stored still
     records the version and answers. The version records the reason with the profile, and a
@@ -549,7 +552,7 @@ def labelled_profile(
     (`version_store._refresh_labelled_profile`)."""
     try:
         return profile.labelled(enrichment, deadline=deadline), None
-    except GraphReadError as exc:
+    except (GraphReadError, GraphCapExceededError) as exc:
         reason = (
             LabelsIncomplete.deadline
             if isinstance(exc, GraphDeadlineExceededError)
@@ -1286,24 +1289,22 @@ def _base_record(
 def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> ManifestFacts:
     """`stored` with what a build of the same frame reads again (`rebuilt`): the members its
     trace resolved (`resolved_stat_vars`) and the rows its coverage counts (`rows`), each where
-    `rebuilt` states it, and its output profile with whether its labels were read
-    (`labels_incomplete`). A rebuild exists to replace what the stored record cannot serve, such
-    as a trace written before traces carried the members, and the write stores the members and
-    rows on the version (`version_store._refresh_rebuilt_reads`), and the profile when the
-    stored one's labels were not read and this build's were
-    (`version_store._refresh_labelled_profile`)."""
+    `rebuilt` states it, and `rebuilt`'s output profile and marker (`labels_incomplete`) only
+    when the stored profile's labels were not read and `rebuilt`'s were. Every other pair keeps
+    the stored profile and marker, so a build whose own label read failed never puts its
+    profile over a stored one. A rebuild exists to replace what the stored record cannot serve,
+    such as a trace written before traces carried the members, and the write stores the members
+    and rows on the version (`version_store._refresh_rebuilt_reads`), and the profile it takes
+    here (`version_store._refresh_labelled_profile`)."""
     trace, coverage = dict(stored.trace), dict(stored.coverage)
     if "resolved_stat_vars" in rebuilt.trace:
         trace["resolved_stat_vars"] = rebuilt.trace["resolved_stat_vars"]
     if "rows" in rebuilt.coverage:
         coverage["rows"] = rebuilt.coverage["rows"]
-    return replace(
-        stored,
-        trace=trace,
-        coverage=coverage,
-        output_profile=rebuilt.output_profile,
-        labels_incomplete=rebuilt.labels_incomplete,
-    )
+    stored = replace(stored, trace=trace, coverage=coverage)
+    if stored.labels_incomplete is None or rebuilt.labels_incomplete is not None:
+        return stored
+    return replace(stored, output_profile=rebuilt.output_profile, labels_incomplete=None)
 
 
 def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) -> ManifestFacts:
@@ -1329,7 +1330,8 @@ def _record_version(
     one transaction (`VersionRecordWriter.write_version`), and return
     what the serve answers: the described manifest when this call inserted the version, else
     the stored body (`persisted_manifest`), whether the version was on record before the build
-    or a concurrent first mint recorded it since."""
+    or a concurrent first mint recorded it since, with the output options its stored profile
+    offers (`recorded_output_options`)."""
     built = described.built
     _check_work_deadline(deps, "recording the version")
     with phase("record"):
@@ -1346,7 +1348,20 @@ def _record_version(
         )
     if written.created:
         return described.manifest
-    return persisted_manifest(stored=written.state.version, served=described.manifest)
+    stored = written.state.version
+    served = described.manifest.model_copy(
+        update={
+            "output_options": recorded_output_options(
+                stored,
+                served=described.manifest.output_options,
+                capability_version=deps.capability_version,
+                materialiser_build=deps.materialiser_build,
+                code_index=deps.code_index,
+                settings=deps.settings,
+            )
+        }
+    )
+    return persisted_manifest(stored=stored, served=served)
 
 
 def _option_free(

@@ -1219,6 +1219,42 @@ def manifest_output_options(
     )
 
 
+def recorded_output_options(
+    stored: StoredVersion,
+    *,
+    served: OutputOptionsModel | None,
+    capability_version: str,
+    materialiser_build: str,
+    code_index: CodeIndex,
+    settings: DatasetsBuildSettings,
+) -> OutputOptionsModel | None:
+    """The output options a write that found `stored` on record answers: those its stored
+    profile offers (`stored_output_profile`, `derive_output_options`), as a snapshot read of it
+    derives them, or `served`, this call's, when the stored profile's labels were not read
+    (`ManifestFacts.labels_incomplete`) or the version stores no profile. A call whose own label
+    read failed then answers a labelled version's options as recorded."""
+    facts = stored.facts
+    if not isinstance(facts, ManifestFacts) or facts.labels_incomplete is not None:
+        return served
+    profile = stored_output_profile(facts)
+    if profile is None:
+        return served
+    capabilities = build_capabilities(
+        capability_version=capability_version,
+        build=materialiser_build,
+        code_index_stamp=code_index.stamp,
+        declarations=code_index.declarations,
+        settings=settings,
+    )
+    return derive_output_options(
+        profile,
+        identity=cast("Mapping[str, object]", facts.definition.get("identity", {})),
+        capabilities=capabilities,
+        parties=code_index.parties,
+        datasets=source_refs_of(facts.trace),
+    )
+
+
 def manifest_facts(
     manifest: Manifest,
     *,

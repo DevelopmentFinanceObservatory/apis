@@ -1443,14 +1443,18 @@ _HEAD_COLUMNS = (
     "content_version, confirmed_at, materialised_at, materialisation_id, dependencies, family"
 )
 
-# A head's columns with its fingerprint kept only while its run produced its version.
+# A head's columns with its fingerprint kept only while its run produced its version, and
+# whether its version's record holds a profile whose labels were not read.
 _JUDGED_HEADS = (
     "SELECT h.subject_id, h.content_version, h.confirmed_at, h.materialised_at, "
     "h.materialisation_id, "
     "CASE WHEN m.content_version = h.content_version THEN h.dependencies END AS dependencies, "
-    "h.family "
+    "h.family, "
+    "v.labels_incomplete IS NOT NULL AS labels_incomplete "
     "FROM datasets.subject_head h "
     "LEFT JOIN datasets.materialisation m ON m.id = h.materialisation_id "
+    "LEFT JOIN datasets.version_record v "
+    "ON v.subject_id = h.subject_id AND v.content_version = h.content_version "
 )
 _JUDGED_HEAD_SELECT = _JUDGED_HEADS + "WHERE h.subject_id = %s"
 
@@ -1498,7 +1502,9 @@ def _holds_fence(tx: Transaction, fence: HeadFence) -> bool:
 
 
 def _head(subject_id: str, row: Mapping[str, object]) -> SubjectHead:
-    """The head a `_HEAD_COLUMNS` row holds."""
+    """The head a `_HEAD_COLUMNS` row holds, or a `_JUDGED_HEADS` row, which also states
+    whether its version's labels were not read."""
+    labels_incomplete = row.get("labels_incomplete")
     return SubjectHead(
         subject_id=subject_id,
         content_version=cast(str, row["content_version"]),
@@ -1507,6 +1513,7 @@ def _head(subject_id: str, row: Mapping[str, object]) -> SubjectHead:
         materialisation_id=cast("int | None", row["materialisation_id"]),
         dependencies=cast("Mapping[str, object] | None", row["dependencies"]),
         family=parse_recorded_family(row["family"]),
+        labels_incomplete=None if labels_incomplete is None else bool(labels_incomplete),
     )
 
 

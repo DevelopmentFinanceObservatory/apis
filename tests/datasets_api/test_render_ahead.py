@@ -191,6 +191,26 @@ def test_a_render_ahead_renders_again_a_sum_whose_profile_labels_were_not_read(
     assert _ahead(deps, spec_id, head).rendered == 0
 
 
+def test_a_render_ahead_renders_one_link_of_a_version_whose_labels_were_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Of two sums linked under one version whose profile's labels were not read, a run renders
+    the latest read again and counts the other as recorded, whatever that render reads."""
+    _, _, spec_id, _, deps, store_new_head = _read_spec_root(two_axes=True)
+    head = store_new_head(monkeypatch)
+    assert _ahead(deps, spec_id, head).rendered == 2
+    assert deps.version_lister is not None
+    first, second = deps.version_lister.list_head_versions(spec_id, head_content_version=head)
+    marked = dataclasses.replace(first, links=(*first.links, *second.links), labels_incomplete=True)
+    monkeypatch.setattr(LiveVersionLister, "list_head_versions", lambda *_args, **_kwargs: [marked])
+
+    work = _count_work(monkeypatch)
+    again = _ahead(deps, spec_id, head)
+
+    assert (again.due, again.rendered, again.left) == (1, 1, 0)
+    assert work["_render_stored_rendering"] == 1
+
+
 @pytest.mark.parametrize("unread", ["never_read", "read_before_the_window"])
 def test_a_rendering_no_root_read_in_the_window_is_not_rendered_ahead(
     monkeypatch: pytest.MonkeyPatch, unread: str

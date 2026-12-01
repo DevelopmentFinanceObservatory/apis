@@ -3,16 +3,23 @@ records the version with a profile that says its labels are incomplete and why
 (`serve.labelled_profile`, `ManifestFacts.labels_incomplete`). A later write of the version
 whose read succeeds replaces the profile and clears the marker
 (`version_store._refresh_labelled_profile`), for a raw version and for a head-hit derived one
-(`current._record_head_hit_derived`)."""
+(`current._record_head_hit_derived`). A head whose version is marked rebuilds once per recheck
+window until a rebuild reads the labels (`current._labels_repair_due`). A write whose own read
+fails over a labelled record answers and keeps what the record holds
+(`manifest.recorded_output_options`, `serve._with_rebuilt_reads`)."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
+from dataset_store.snapshot import ManifestFacts
 from datasets_api.ledger import holding
-from dc_graph import GraphDeadlineExceededError, GraphReadError
+from datasets_api.serve import _with_rebuilt_reads
+from datasets_api.version_store import LiveHeadStore
+from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
 from materialise.profile import MeasuredProfile
 
 from . import test_serve_groupby_collapse as groupby_fixture
@@ -35,11 +42,12 @@ def _graph() -> FakeMintGraphReader:
     )
 
 
-def _client(version_store) -> Any:
+def _client(version_store, *, head_writer: Any = None) -> Any:
     return definition_door_client(
         graph=_graph(),
         sdmx_transport=groupby_fixture._sdmx_transport(),
         version_store=version_store,
+        head_writer=head_writer,
         code_index=groupby_fixture._code_index(),
         coverage=groupby_fixture._coverage_service(),
     )
@@ -92,6 +100,10 @@ def _label_option(manifest: dict[str, Any]) -> dict[str, Any]:
     [
         (GraphDeadlineExceededError("deadline passed"), "deadline"),
         (GraphReadError("graph unavailable", upstream_status=503), "graph_error"),
+        (
+            GraphCapExceededError("body too large", cap_kind="bytes", cap=1, observed=2),
+            "graph_error",
+        ),
     ],
 )
 def test_a_failed_label_read_records_the_version_marked_and_a_rebuild_clears_it(
@@ -177,10 +189,110 @@ def test_a_failed_label_read_leaves_a_read_profile_on_record(
 
     with monkeypatch.context() as failing:
         _fail_profile_label_reads(failing, GraphDeadlineExceededError("deadline passed"))
-        groupby_fixture._mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
-        groupby_fixture._mint(client, spec_id=spec_id, sidecar=sidecar, options=_GROUPBY)
+        answers = [
+            groupby_fixture._mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
+            for options in ({"bundle": False}, _GROUPBY)
+        ]
+        # With no head, `/options` rebuilds the raw version and answers the rebuild's write.
+        rebuilt = client.get(f"/api/datasets/{spec_id}/options")
+    assert rebuilt.status_code == 200, rebuilt.text
+    answers.append(rebuilt.json())
 
     for content_version, recorded in read.items():
         assert recorded["labels_incomplete"] is None
         assert _label_coverage(recorded["output_profile"]) == (1, 1)
         assert _recorded(version_store, spec_id, content_version) == recorded
+    # Each answer offers the options the record's profile offers, as a snapshot read does.
+    assert [_label_option(answer)["state"] for answer in answers] == ["available"] * 3
+
+
+_PAST_RECHECK = timedelta(minutes=20)
+"""Past the default 900-second recheck window, inside the maximum age."""
+
+
+def _materialised_ago(version_store, spec_id: str, age: timedelta) -> None:
+    """Date the head's materialisation `age` ago and confirm it now, so it stays fresh."""
+    now = datetime.now(UTC)
+    with version_store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.subject_head SET confirmed_at = %s, materialised_at = %s "
+            "WHERE subject_id = %s",
+            (now.isoformat(), (now - age).isoformat(), spec_id),
+        )
+
+
+def test_a_marked_head_rebuilds_once_per_recheck_window_until_its_labels_are_read(
+    version_store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fresh head whose version is marked serves until it has stood a recheck window, then
+    rebuilds. A rebuild whose read fails again moves the head's materialisation, so the next
+    call serves from the head. The rebuild that reads the labels clears the marker, and the
+    head serves from then on."""
+    spec_id, sidecar = groupby_fixture._spec_id_and_sidecar()
+    client = _client(version_store, head_writer=LiveHeadStore(store=version_store))
+
+    def mint() -> dict[str, Any]:
+        return groupby_fixture._mint(
+            client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False}
+        )
+
+    with monkeypatch.context() as failing:
+        _fail_profile_label_reads(failing, GraphReadError("graph unavailable", upstream_status=503))
+        first = mint()
+        inside_window = mint()
+        _materialised_ago(version_store, spec_id, _PAST_RECHECK)
+        failed_repair = mint()
+        after_failed_repair = mint()
+
+    assert [
+        answer["trace"]["served_from"]
+        for answer in (first, inside_window, failed_repair, after_failed_repair)
+    ] == ["materialise", "head", "materialise", "head"]
+    content_version = first["content_version"]
+    assert _recorded(version_store, spec_id, content_version)["labels_incomplete"] == "graph_error"
+
+    _materialised_ago(version_store, spec_id, _PAST_RECHECK)
+    repaired = mint()
+    settled = mint()
+
+    assert repaired["trace"]["served_from"] == "materialise"
+    assert repaired["content_version"] == content_version
+    assert _label_option(repaired)["state"] == "available"
+    assert _recorded(version_store, spec_id, content_version)["labels_incomplete"] is None
+    assert settled["trace"]["served_from"] == "head"
+
+
+_STORED_PROFILE = {"profile": "stored"}
+_REBUILT_PROFILE = {"profile": "rebuilt"}
+
+
+def _facts(profile: dict[str, str], labels_incomplete: str | None) -> ManifestFacts:
+    return ManifestFacts(
+        prepared_at=datetime(2026, 1, 1, tzinfo=UTC),
+        definition={},
+        coverage={},
+        citation={},
+        trace={},
+        warnings=[],
+        output_profile=profile,
+        labels_incomplete=labels_incomplete,
+    )
+
+
+@pytest.mark.parametrize(
+    ("stored", "rebuilt", "profile", "marker"),
+    [
+        (None, None, _STORED_PROFILE, None),
+        (None, "deadline", _STORED_PROFILE, None),
+        ("deadline", None, _REBUILT_PROFILE, None),
+        ("deadline", "graph_error", _STORED_PROFILE, "deadline"),
+    ],
+)
+def test_a_rebuild_takes_the_profile_only_over_a_marked_one_with_its_labels_read(
+    stored: str | None, rebuilt: str | None, profile: dict[str, str], marker: str | None
+) -> None:
+    """The record a write of a version on record carries keeps the stored profile and marker,
+    unless the stored profile is marked and the rebuilt one's labels were read."""
+    facts = _with_rebuilt_reads(_facts(_STORED_PROFILE, stored), _facts(_REBUILT_PROFILE, rebuilt))
+
+    assert (facts.output_profile, facts.labels_incomplete) == (profile, marker)
