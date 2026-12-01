@@ -127,12 +127,14 @@ MIXER_PARTIES: Final[Mapping[str, dict[str, tuple[str, ...]]]] = {
         "name": ("Kyrgyzstan",),
         "alternateName": (),
         "dacCode": (),
+        "parentEntity": (),
     },
     "country/TJK": {
         "typeOf": ("Country",),
         "name": ("Tajikistan",),
         "alternateName": (),
         "dacCode": (),
+        "parentEntity": (),
     },
     **{
         f"country/{iso3}": {
@@ -140,6 +142,7 @@ MIXER_PARTIES: Final[Mapping[str, dict[str, tuple[str, ...]]]] = {
             "name": (name,),
             "alternateName": (),
             "dacCode": (),
+            "parentEntity": (),
         }
         for iso3, name in (
             ("ARE", "United Arab Emirates"),

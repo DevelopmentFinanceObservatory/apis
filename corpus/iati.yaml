@@ -117,3 +117,31 @@
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2026, end: 2026}
       operations: []
+
+- id: iati-disbursements-uk-kenya-2024
+  query: IATI disbursements from the UK to Kenya in 2024
+  why: Naming IATI elects the IATI dataset; the UK stands for its agency FCDO, which IATI's publishers report under, and the closure from the country reaches it through parentEntity.
+  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
+      provenance: {bound: true}
+      entities: [{dcid: ForeignCommonwealthAndDevelopmentOffice, role: origin}, {dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2024, end: 2024}
+      operations: []
+
+- id: iati-disbursements-sweden-kenya-2023
+  query: IATI disbursements from Sweden to Kenya in 2023
+  why: Naming IATI elects the IATI dataset; Sweden stands for its agency Sida, which IATI's publishers report under, and the closure from the country reaches it through parentEntity.
+  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
+      provenance: {bound: true}
+      entities: [{dcid: SwedishInternationalDevelopmentCooperationAgency, role: origin}, {dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2023, end: 2023}
+      operations: []

@@ -340,8 +340,12 @@ def export_parties(
     `private_providers` row the graph contradicts (`_check_private_providers`) or whose party the
     types give a kind other than `party`, a `whole_totals` row the parties contradict
     (`_check_whole_population_totals`) or that marks a total in a table of a composite of
-    several tables (`check_composite_whole_totals`), and a party that takes no one kind under a
-    provenance whose rows can hold it (`_check_provenance_reads`).
+    several tables (`check_composite_whole_totals`), a party that takes no one kind under a
+    provenance whose rows can hold it (`_check_provenance_reads`), and a `parentEntity` chain
+    with a node of two parents or a cycle (`_party_parents`).
+
+    A row carries `parent` only for a party with a `parentEntity` ancestor among `parties`: the
+    nearest such ancestor (`_party_parents`).
     """
     published = frozenset(parties)
     unpublished = sorted(kind_overrides.keys() - published)
@@ -351,7 +355,10 @@ def export_parties(
         )
     _check_override_datasets(kind_overrides, parties)
     check_composite_whole_totals(whole_totals)
-    arcs = _fetch_arcs_many(reader, sorted(published), properties=("typeOf", "name", "dacCode"))
+    arcs = _fetch_arcs_many(
+        reader, sorted(published), properties=("typeOf", "name", "dacCode", _PARENT_ENTITY)
+    )
+    parents = _party_parents(reader, arcs, published)
     codes = {dcid: _dac_codes(arcs.get(dcid) or {}) for dcid in published}
     origins = [dcid for dcid in published if "origin" in parties[dcid].axes]
     _check_private_providers(codes, origins, private_providers, kind_overrides)
@@ -396,6 +403,8 @@ def export_parties(
                 {"dataset": dataset, "axis": axis} for dataset, axis in sorted(parties[dcid].pairs)
             ],
         }
+        if (parent := parents.get(dcid)) is not None:
+            row["parent"] = parent
         if dcid in dataset_kinds:
             row["dataset_kinds"] = [
                 {"dataset": dataset, "kind": dataset_kind}
@@ -444,6 +453,92 @@ def _capped(rows: Sequence[tuple[str, ...]], *, omitted: int = 0) -> str:
     shown = repr(list(rows[:_MESSAGE_ROWS]))
     left = max(len(rows) - _MESSAGE_ROWS, 0) + omitted
     return f"{shown} and {left} more" if left > 0 else shown
+
+
+_PARENT_ENTITY = "parentEntity"
+"""The property naming an entity's closest controlling country or organisation, at most one."""
+
+PARTY_PARENT_NOT_ONE = "party_parent_not_one"
+"""`ExportRefused.code` for a node on a party's `parentEntity` chain that carries more than one
+`parentEntity` arc. Its `rows` are each `(node, parent, parent, ...)`."""
+PARTY_PARENT_CYCLE = "party_parent_cycle"
+"""`ExportRefused.code` for a `parentEntity` chain that returns to a node it holds. Its `rows`
+are each cycle, as the nodes from the repeated node back to it."""
+
+
+def _party_parents(
+    reader: ExportReader,
+    arcs: Mapping[str, Mapping[str, tuple[str, ...]] | None],
+    published: frozenset[str],
+) -> dict[str, str]:
+    """The nearest `parentEntity` ancestor of each of the `published` parties that has one
+    among them. `arcs` holds each published party's `parentEntity` arcs; the walk reads the
+    arcs of every ancestor outside `published` from `reader`, so a chain through a node no
+    dataset publishes ("FCDO" to a ministry to `country/GBR`) still reaches the country, and
+    a chain ending outside `published` gives no parent.
+
+    Raises `ExportRefused` with code `PARTY_PARENT_NOT_ONE` where a node's parents lead a
+    published party to two nearest published ancestors, and `PARTY_PARENT_CYCLE` where a
+    chain returns to a node it holds through a published party, since
+    `CodeIndex.party_ancestors` walks one finite chain. Two parents, or a cycle, that change
+    no party's nearest published ancestor are left alone."""
+    parents_of: dict[str, tuple[str, ...]] = {}
+    read: set[str] = set()
+    frontier = sorted(published)
+    node_arcs = arcs
+    while frontier:
+        read.update(frontier)
+        for dcid in frontier:
+            parents_of[dcid] = tuple(sorted((node_arcs.get(dcid) or {}).get(_PARENT_ENTITY, ())))
+        frontier = sorted({p for d in frontier for p in parents_of[d]} - read)
+        if frontier:
+            node_arcs = _fetch_arcs_many(reader, frontier, properties=(_PARENT_ENTITY,))
+    several: dict[str, tuple[str, ...]] = {}
+    cycles: dict[frozenset[str], tuple[str, ...]] = {}
+
+    def above(path: list[str]) -> frozenset[str]:
+        """The nearest published ancestors the walk up from `path[-1]` reaches."""
+        node = path[-1]
+        found: set[str] = set()
+        for parent in parents_of.get(node, ()):
+            if parent in path:
+                cycle = (*path[path.index(parent) :], parent)
+                if published.intersection(cycle):
+                    cycles.setdefault(frozenset(cycle), cycle)
+            elif parent in published:
+                found.add(parent)
+            else:
+                found |= above([*path, parent])
+        if len(found) > 1 and len(parents_of.get(node, ())) > 1:
+            several.setdefault(node, (node, *parents_of[node]))
+        return frozenset(found)
+
+    nearest_of = {dcid: above([dcid]) for dcid in sorted(published)}
+    if several:
+        rows = sorted(several.values())
+        raise ExportRefused(
+            f"parentEntity gives these nodes more than one parent: {_capped(rows)} "
+            "(node, parents) -- an entity has one closest controlling parent",
+            code=PARTY_PARENT_NOT_ONE,
+            rows=rows,
+        )
+    nearest = {dcid: next(iter(found)) for dcid, found in nearest_of.items() if found}
+    for dcid in sorted(nearest):
+        chain = [dcid]
+        while (node := nearest.get(chain[-1])) is not None:
+            if node in chain:
+                cycle = (*chain[chain.index(node) :], node)
+                cycles.setdefault(frozenset(cycle), cycle)
+                break
+            chain.append(node)
+    if cycles:
+        rows = sorted(cycles.values())
+        raise ExportRefused(
+            f"parentEntity chains return to a node they hold: {_capped(rows)}",
+            code=PARTY_PARENT_CYCLE,
+            rows=rows,
+        )
+    return nearest
 
 
 PARTY_KIND_UNRESOLVED = "party_kind_unresolved"

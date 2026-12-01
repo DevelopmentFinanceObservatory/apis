@@ -118,6 +118,12 @@ class DepartureFact:
     - `included` (`group_read_as_members`): the labels of the residuals the role binds
       beside the members, where the part sums the group with them (`scope.region`), in the
       answer's entity order.
+    - `parties`, `sources` and `party_noun` (`group_read_as_members`): for a group read
+      through its `parentEntity` closure, a country a dataset publishes through its agencies
+      ("the UK" on IATI), the names of the parties the role binds in the answer's entity
+      order, the labels of the datasets that publish them on the role's axis, and the noun of
+      the role those datasets declare there ("agency"). `shown` then joins the parties' names.
+      Empty, and `None`, for a group read as its members.
     - `sum_differs` (`group_read_as_members`): a dataset the answer serves publishes, on the
       role's flow axis, its own figure for the group, which can differ from one built from its
       members (`PartyRow.sums_members` false).
@@ -198,6 +204,8 @@ class DepartureFact:
     excluded: tuple[str, ...] = ()
     included: tuple[str, ...] = ()
     sum_differs: bool = False
+    parties: tuple[str, ...] = ()
+    party_noun: str | None = None
     whole_of: tuple[PartyClass, ...] = ()
     side_classes: tuple[PartyClass, ...] = ()
     inferred: bool = False

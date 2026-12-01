@@ -30,7 +30,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from code_index.members import family_declares_roles
+from code_index.members import family_declares_roles, reports_overlapping_accounts
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import Token, tokenize, word_tokens
 from code_index.types import PartyRow, PartyWord
@@ -47,7 +47,7 @@ from search.engine.function_words import (
 from search.engine.interpret import PinnedResolved
 from search.engine.named_group import NamedGroup
 from search.engine.qualifier_match import CONNECTIVES, read_by_vocabulary
-from search.engine.region.coverage_series import holds_series
+from search.engine.region.coverage_series import holds_series, reporters_at
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.place_set import PlaceNode, PlaceReading, PlaceSet
 from search.engine.region.whole_totals import (
@@ -112,7 +112,8 @@ class PlaceAssignment:
     # (`PlaceSet.end`).
     sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]] = field(default_factory=dict)
     # The place keys of the sets whose members the request asks for: a set named for its
-    # members, and one a rank runs over (`_members_asked`).
+    # members, one a rank runs over (`_members_asked`), and a party closure two or more
+    # reporting organisations file (`_closures_reported_apart`).
     members_asked: frozenset[str] = frozenset()
     # The residual buckets each recipient set read as one sum binds beside its members,
     # by place key (`_with_region_residuals`). A set absent here binds its members alone.
@@ -202,10 +203,15 @@ class PlaceRoles:
     unnamed_wholes: frozenset[RoleAxis] = frozenset()
     # Each set the binding read otherwise than the request's own set, by place key: the
     # OECD's reading of a set read as the OECD's region (`PlaceSet.oecd`,
-    # `_with_region_residuals`), and the set of each end of a place read on each end alone
-    # (`PlaceSet.end`). The groups and refs the answer names read each set as the binding
-    # did (`request_named_groups`, `bound_entity_refs`).
+    # `_with_region_residuals`), the set of each end of a place read on each end alone
+    # (`PlaceSet.end`), and a party read with its descendants (`PlaceSet.party_closure`).
+    # The groups and refs the answer names read each set as the binding did
+    # (`request_named_groups`, `bound_entity_refs`).
     readings: Mapping[str, PlaceSet] = field(default_factory=dict)
+    # The place keys of the party closures two or more reporting organisations file
+    # (`_closures_reported_apart`). The answer names no group for them, so each party
+    # stands apart; a closure one organisation files is named as its party's group.
+    reported_apart: frozenset[str] = frozenset()
 
 
 def _required_role_axis(shape: ShapeDraft) -> RoleAxis | None:
@@ -741,11 +747,14 @@ def place_set_kinds(
     graph type the members share (`PlaceSet.member_type`, read as the resolver reads a
     node's types). A node has its own kind (`_node_kind`). A group that can settle whole at
     a node the roles admit has both kinds, since the Spec's read decides which it binds: the
-    EU's members are countries and its node an organisation. A set with no reading has no
-    kind."""
+    EU's members are countries and its node an organisation. A party closure
+    (`PlaceSet.party_closure`) has its node's kind, the party the request named. A set with no
+    reading has no kind."""
     members = entity_kind((place_set.member_type,)) if place_set.member_type else None
     if choice is None:
         return frozenset()
+    if place_set.party_closure:
+        return frozenset({_node_kind(state, place_set)})
     if choice == "members":
         return frozenset({members})
     if choice == "node":
@@ -1388,9 +1397,11 @@ def assign_named_places(
         }
         if any(axis not in declared for axis in sets):
             return "role_incompatible"
+        sets = _with_party_closures(shape, sets)
         return PlaceAssignment(
             sets=sets,
-            members_asked=_members_asked(state, sets, named),
+            members_asked=_members_asked(state, sets, named)
+            | _closures_reported_apart(state, shape, sets),
             open_axes=state.open_axes - frozenset(sets),
         )
 
@@ -1416,6 +1427,68 @@ def assign_named_places(
             for name, _axis, _key in discarded
             if (words := state.words_of(name)) != name
         },
+    )
+
+
+def _with_party_closures(
+    shape: ShapeDraft, sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]]
+) -> dict[EntityRoleKey, tuple[PlaceSet, ...]]:
+    """`sets` with each origin set that names one party read with its `parentEntity`
+    descendants the datasets `shape` answers from publish there
+    (`CodeIndex.party_closure`, `PlaceSet.party_closure`): "UK aid" on IATI binds the
+    Foreign, Commonwealth and Development Office's rows. A set whose closure is its node
+    alone, as every party's is on the CRS, which lists no agency, binds its node, and a set
+    that expands or fills the destination axis too takes no closure."""
+    origin = sets.get("origin", ())
+    if not origin:
+        return dict(sets)
+    index = get_index()
+    datasets = shape_part_datasets(shape, index)
+    elsewhere = {place_key(s) for key, placed in sets.items() if key != "origin" for s in placed}
+
+    def closed(place_set: PlaceSet) -> PlaceSet:
+        node = place_set.node
+        if node is None or place_set.expands or place_key(place_set) in elsewhere:
+            return place_set
+        parties = index.party_closure(node.dcid, axis="origin", datasets=datasets)
+        if parties == (node.dcid,):
+            return place_set
+        return dataclasses.replace(place_set, members=parties, party_closure=True)
+
+    return {**sets, "origin": tuple(closed(place_set) for place_set in origin)}
+
+
+def _closures_reported_apart(
+    state: ResolveState, shape: ShapeDraft, sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]]
+) -> frozenset[str]:
+    """The place keys of the party closures in `sets` (`PlaceSet.party_closure`) whose
+    parties two or more reporting organisations of one dataset `shape` answers from that
+    declares `members_report_overlapping_accounts` file at the part's places within its
+    requested window (`coverage_series.reporters_at`). Their accounts can count one flow twice,
+    so the answer names no group for them. Either way the answer reads one series per party;
+    one reporting organisation's parties carry their party's group (`EntityGroup`), so a
+    planner can sum them. An
+    aggregate the part states over the origin axis or the places sums them whatever files
+    them, and the sum states the reporting organisations it folds."""
+    closures = [s for placed in sets.values() for s in placed if s.party_closure]
+    if not closures or any(
+        operation.verb == "aggregate" and operation.over in ("origin", "place")
+        for operation in state.operations
+    ):
+        return frozenset()
+    index = get_index()
+    overlapping = [
+        index.provenances_of(dataset)
+        for dataset in shape_part_datasets(shape, index)
+        if reports_overlapping_accounts(index, dataset)
+    ]
+    return frozenset(
+        place_key(closure)
+        for closure in closures
+        if any(
+            len(reporters_at(state, shape, {**sets, "origin": (closure,)}, provenances=members)) > 1
+            for members in overlapping
+        )
     )
 
 
@@ -1506,13 +1579,19 @@ def set_choices(
     members, when admitted. Members that share no stated type are admitted on no role, as role
     admission judges them (`phase_intake._admission_types`). A node is read only on flow roles
     that take its kind (`_roles_take`), so a set with no member whose node no role takes has no
-    reading.
+    reading. A party closure (`PlaceSet.party_closure`) reads its parties, the node among them
+    where its datasets publish it, as one reading, since reading the node alone would drop its
+    descendants' rows.
     """
     choices: dict[str, SetChoice | None] = {}
     for place_set in assignment.distinct_sets:
         key = place_key(place_set)
         roles = assignment.roles_of(place_set)
         node = place_set.node
+        if place_set.party_closure:
+            # Every party of a closure is one its datasets publish on the role.
+            choices[key] = "members"
+            continue
         if not place_set.members:
             choices[key] = "node" if node is None or _roles_take(node, roles, index=index) else None
             continue
@@ -1657,7 +1736,9 @@ def settled_roles(shape: ShapeDraft, assignment: PlaceAssignment, places: PlaceL
         if place_set.node is not None and not place_set.expands
     )
     readings = {
-        place_key(s): s for s in assignment.distinct_sets if s.oecd_read or s.end is not None
+        place_key(s): s
+        for s in assignment.distinct_sets
+        if s.oecd_read or s.end is not None or s.party_closure
     }
     if is_role_bearing(shape):
         destination_dcids = list(places.get("destination", ()))
@@ -1677,6 +1758,11 @@ def settled_roles(shape: ShapeDraft, assignment: PlaceAssignment, places: PlaceL
             where_dcids=destination_dcids,
             obs_destination_dcid=destination_dcids[0] if destination_dcids else None,
             readings=readings,
+            reported_apart=frozenset(
+                key
+                for key, place_set in readings.items()
+                if place_set.party_closure and key in assignment.members_asked
+            ),
         )
     subject = list(places.get("observationAbout", ()))
     bound = set(subject)
@@ -1874,7 +1960,11 @@ def request_named_groups(state: ResolveState, roles: PlaceRoles) -> tuple[NamedG
     binding, puts each of those places on (`PlaceRoles.named_alone`). A place read on each
     end alone names the group of each end's reading once, so "aid from sub-Saharan African
     countries to sub-Saharan Africa" read as the OECD's region on the recipient end names
-    the graph region and the OECD's.
+    the graph region and the OECD's. A party read with its descendants
+    (`PlaceSet.party_closure`) is named as its party's group, with the party's node, when one
+    reporting organisation files its parties, so a planner can sum their series; where two or
+    more file them (`PlaceRoles.reported_apart`) it names none. Either way the role reads one
+    series per party.
     """
 
     def group(place_set: PlaceSet) -> NamedGroup:
@@ -1899,7 +1989,9 @@ def request_named_groups(state: ResolveState, roles: PlaceRoles) -> tuple[NamedG
         named
         for place_set in part_sets(state).values()
         for named in dict.fromkeys(
-            group(s) for s in _bound_readings(roles.readings, place_set) if s.members
+            group(s)
+            for s in _bound_readings(roles.readings, place_set)
+            if s.members and place_key(s) not in roles.reported_apart
         )
     ) + (() if roles.whole is None else (roles.whole.named_group(),))
 

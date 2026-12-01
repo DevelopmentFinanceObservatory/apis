@@ -77,6 +77,7 @@ from search.models import (
     Warning,
     role_ref,
 )
+from search.render.labels import join_labels
 from search.scope.edits import counted_bilateral_source
 from search.scope.region import is_residual
 from unit_words.currency_nouns import currency_noun
@@ -385,20 +386,61 @@ def spec_departure_facts(
         if group.total is not None:
             continue
         excluded, sum_differs = members_left_out(spec, role, group.ref)
+        closure = _party_closure(spec, role, group.ref)
         facts.append(
             DepartureFact(
                 code="group_read_as_members",
                 binding_ref=role_ref(role),
                 asked=words.get(group.label, group.label),
+                shown=join_labels(list(closure.parties)) if closure else None,
                 group=group.label,
                 group_size=len(_role_members(spec, role)),
                 group_dcid=group.ref,
                 excluded=excluded,
                 included=_residuals_bound(spec, role),
                 sum_differs=sum_differs,
+                parties=closure.parties if closure else (),
+                sources=closure.sources if closure else (),
+                party_noun=closure.noun if closure else None,
             )
         )
     return facts
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Closure:
+    """The parties a group read through its `parentEntity` closure binds
+    (`place_roles._with_party_closures`): their names in the answer's entity order, the
+    labels of the datasets that publish them on the role's axis, and the noun of the role
+    those datasets declare there (`dfo_platform.columns.role_noun`)."""
+
+    parties: tuple[str, ...]
+    sources: tuple[str, ...]
+    noun: str
+
+
+def _party_closure(spec: Spec, role: str, group: str | None) -> _Closure | None:
+    """The closure `spec` reads `group` through on `role` (`CodeIndex.reads_party_closure`):
+    on IATI "the UK" binds the Foreign, Commonwealth and Development Office. A party is named
+    by its code index label, else its graph name. `None` for a group read as its members."""
+    axis = role_key_axis(role)
+    index = get_index()
+    entities = [entity for entity in spec.resolved.entities if entity.role == role]
+    if axis is None or not index.reads_party_closure(group, [e.ref for e in entities]):
+        return None
+    publishing = [
+        dataset
+        for dataset in sorted(served_datasets(spec))
+        if dataset in index.datasets
+        and any(index.parties[entity.ref].publishes(axis, (dataset,)) for entity in entities)
+    ]
+    return _Closure(
+        parties=tuple(
+            index.parties[entity.ref].label or entity.label or entity.ref for entity in entities
+        ),
+        sources=tuple(index.datasets[dataset].label for dataset in publishing),
+        noun=index.declared_role_noun(publishing, axis),
+    )
 
 
 def _whole_total_fact(

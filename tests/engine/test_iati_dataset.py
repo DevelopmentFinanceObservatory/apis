@@ -36,6 +36,7 @@ from code_index.members import absent_member_reads_zero
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import PartyWord, summable_axes
+from dfo_platform.columns import plural_noun, role_noun
 from entity_resolution.shared import shared_membership_policy
 from graph_release.context import bound_release, current_release
 from materialise.reshape import (
@@ -60,7 +61,11 @@ from search.engine.clients.graph import DetectedSV, with_rival_families
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
 from search.engine.degraded_reads import note_degraded_read
-from search.engine.departures import dataset_defaulted, measure_not_applied
+from search.engine.departures import (
+    dataset_defaulted,
+    measure_not_applied,
+    spec_departure_facts,
+)
 from search.engine.enrichment import late_departures, part_sources
 from search.engine.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from search.engine.events import ObservationsEvent
@@ -157,12 +162,21 @@ _PROVIDER = RoleNames(donor="financingProvider", recipient="financingRecipient")
 _EXTENDER = RoleNames(donor="financingExtender", recipient="financingRecipient")
 
 
+# The `parentEntity` arcs of the agencies the dev graph places under their countries.
+_PARENTS = {_FCDO_PARTY: _GBR, _SIDA_PARTY: "country/SWE"}
+
+
 @functools.cache
-def _extender_index() -> CodeIndex:
+def _extender_index(parents: tuple[tuple[str, str], ...] = tuple(_PARENTS.items())) -> CodeIndex:
     """The fixture index with each IATI StatVar declaring `financingExtender` in place of
-    `financingProvider`, as the dev graph's IATI StatVars do, under its own content hash."""
+    `financingProvider`, as the dev graph's IATI StatVars do, and each agency under its
+    country (`parents`, by default `_PARENTS`), under its own content hash."""
+    parent_of = dict(parents)
     with gzip.open(_INDEX_FIXTURE) as handle:
         document = json.load(handle)
+    for party in document["parties"]:
+        if party["dcid"] in parent_of:
+            party["parent"] = parent_of[party["dcid"]]
     for row in document["statvars"]:
         if _IATI in row["datasets"]:
             row["observation_properties"] = [
@@ -306,6 +320,152 @@ def test_a_question_naming_iati_answers_from_the_dataset_across_its_publishers(
     assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENTS_ALL
     assert part.spec.resolved.measure_label == "disbursements"
     assert "slot_defaulted" not in {warning.code for warning in part.warnings}
+
+
+_FROM_THE_UK = ExtractedEntity(text="the UK", span="the UK", role="source", cue="from")
+
+
+def _origins(spec) -> set[str]:
+    return {entity.ref for entity in spec.resolved.entities if entity.role == "origin"}
+
+
+@pytest.mark.parametrize(
+    ("second_filer", "grouped"),
+    [
+        pytest.param(None, True, id="one-publisher"),
+        pytest.param(("sida", _IATI_YEARS), False, id="two-publishers"),
+        pytest.param(("sida", [2022]), True, id="a-second-publisher-outside-the-window"),
+        pytest.param(("dac2a", _IATI_YEARS), True, id="a-second-filer-outside-the-dataset"),
+    ],
+)
+def test_uk_aid_named_on_iati_answers_from_the_fcdos_rows(
+    monkeypatch: pytest.MonkeyPatch, second_filer: tuple[str, list[int]] | None, grouped: bool
+):
+    """IATI files the UK's aid under the FCDO, which the graph places under the UK, so "the
+    UK" on the extender reads the FCDO's rows and the answer binds the FCDO. Filed by one IATI
+    publisher in the asked year, the role is named as the UK's group; filed by two, whose
+    accounts can overlap, it names no group, so each party stands on its own row. A second
+    filer counts only in the asked years and only as a publisher of IATI."""
+    _name_dataset(monkeypatch, _IATI)
+    if second_filer is not None:
+        facet, years = second_filer
+        _patch_coverage(monkeypatch, iati=[(_IATI_DISBURSEMENTS, facet, _FCDO_PARTY, _KEN, years)])
+    llm = _DatedLLM(
+        "disbursements",
+        date=ExtractedDate(kind="point", start="2024"),
+        entities=(_FROM_THE_UK, _TO_KENYA),
+    )
+
+    response = _resolve(
+        "IATI disbursements from the UK to Kenya in 2024",
+        llm,
+        _graph("disbursements", _IATI_DISBURSEMENTS, _CRS_DISBURSEMENTS),
+    )
+
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    assert _sources(part.spec) == [_IATI]
+    assert _origins(part.spec) == {_FCDO_PARTY}
+    groups = part.spec.resolved.entity_groups or {}
+    assert {role: group.ref for role, group in groups.items()} == (
+        {"origin": _GBR} if grouped else {}
+    )
+    assert _closure_departures(part) == (
+        [("origin:", (_party_label(_FCDO_PARTY),), ("IATI",), "agency")] if grouped else []
+    )
+
+
+def _party_label(dcid: str) -> str:
+    return get_index().parties[dcid].label or dcid
+
+
+def _closure_departures(part: DefinitePart) -> list[tuple]:
+    """The `group_read_as_members` departures `part` carries, each with the closure facts
+    its Spec reads: the parties it names, the datasets recording them and the role noun.
+    The wire departure's `shown` joins the parties' names."""
+    facts = {
+        fact.binding_ref: fact
+        for fact in spec_departure_facts(part.spec, operations=())
+        if fact.code == "group_read_as_members"
+    }
+    closures = []
+    for departure in part.departures:
+        if departure.code != "group_read_as_members":
+            continue
+        fact = facts[departure.binding_ref]
+        assert departure.shown == fact.shown
+        closures.append((departure.binding_ref, fact.parties, fact.sources, fact.party_noun))
+    return closures
+
+
+# Parties IATI publishes on the origin axis, which `test_uk_aid_filed_under_several_agencies`
+# places under the UK beside the FCDO.
+_OTHER_AGENCIES = (
+    "GlobalAffairsCanada",
+    "BelgianDevelopmentCooperation",
+    "IrelandDepartmentOfForeignAffairs",
+)
+
+
+@pytest.mark.parametrize("others", [1, 3], ids=["two-agencies", "four-agencies"])
+def test_uk_aid_filed_under_several_agencies(monkeypatch: pytest.MonkeyPatch, others: int):
+    """With several agencies under the UK filed by one IATI publisher, "the UK" binds each,
+    and the heading and the role's departure name the agencies, or count them past three
+    under the role's noun, where a group of countries reads "the 2 ... members"."""
+    agencies = (_FCDO_PARTY, *_OTHER_AGENCIES[:others])
+    release = current_release()
+    index = _extender_index(tuple((agency, _GBR) for agency in agencies))
+    views = dataclasses.replace(release.views, code_index=index)
+    _name_dataset(monkeypatch, _IATI)
+    _patch_coverage(
+        monkeypatch,
+        iati=[(_IATI_DISBURSEMENTS, "fcdo", agency, _KEN, _IATI_YEARS) for agency in agencies[1:]],
+    )
+    llm = _DatedLLM(
+        "disbursements",
+        date=ExtractedDate(kind="point", start="2024"),
+        entities=(_FROM_THE_UK, _TO_KENYA),
+    )
+
+    with bound_release(dataclasses.replace(release, views=views)):
+        response = _resolve(
+            "IATI disbursements from the UK to Kenya in 2024",
+            llm,
+            _graph("disbursements", _IATI_DISBURSEMENTS, _CRS_DISBURSEMENTS),
+        )
+        (part,) = response.parts
+        assert isinstance(part, DefinitePart), part
+        assert _origins(part.spec) == set(agencies)
+        labels = tuple(
+            _party_label(entity.ref)
+            for entity in part.spec.resolved.entities
+            if entity.role == "origin"
+        )
+        assert _closure_departures(part) == [("origin:", labels, ("IATI",), "agency")]
+        (origin,) = (t for t in part.spec.resolved.sentence_plan or () if t.role == "origin")
+        assert sorted(origin.entity_refs) == sorted(agencies)
+        group = (part.spec.resolved.entity_groups or {})["origin"]
+        assert group.ref == _GBR
+        if len(agencies) > 3:
+            assert origin.text == f"{len(agencies)} {plural_noun(role_noun(_EXTENDER.donor))}"
+        else:
+            assert group.label not in origin.text
+
+
+def test_uk_aid_on_the_crs_binds_the_uk_alone():
+    """The CRS lists no agency, so "the UK" there reads the UK's own rows alone."""
+    llm = _ScriptedLLM("disbursements", entities=(_FROM_THE_UK, _TO_KENYA))
+
+    response = _resolve(
+        "disbursements from the UK to Kenya in 2024",
+        llm,
+        _graph("disbursements", _IATI_DISBURSEMENTS, _CRS_DISBURSEMENTS),
+    )
+
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    assert _sources(part.spec) == [_CRS]
+    assert _origins(part.spec) == {_GBR}
 
 
 def test_disbursements_bind_the_parent_over_the_binders_expenditure(

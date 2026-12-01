@@ -189,8 +189,10 @@ def test_a_party_the_datasets_give_different_kinds_states_no_facts():
         dataset_kinds=(("B", "total"),),
     )
 
-    assert party_facts(row, axis="origin", datasets=("A", "B")) == PartyFacts(None, None, None)
-    assert not is_multilateral(row, datasets=("A", "B"))
+    assert party_facts(row, axis="origin", parties={}, datasets=("A", "B")) == PartyFacts(
+        None, None, None
+    )
+    assert not is_multilateral(row, parties={}, datasets=("A", "B"))
 
 
 def test_a_kind_on_the_other_axis_leaves_the_donor_s_facts_alone():
@@ -204,8 +206,8 @@ def test_a_kind_on_the_other_axis_leaves_the_donor_s_facts_alone():
         dataset_kinds=(("B", "total"),),
     )
 
-    assert party_facts(row, axis="origin", datasets=("A", "B")).kind == "party"
-    assert party_facts(row, axis="destination", datasets=("A", "B")).kind == "total"
+    assert party_facts(row, axis="origin", parties={}, datasets=("A", "B")).kind == "party"
+    assert party_facts(row, axis="destination", parties={}, datasets=("A", "B")).kind == "total"
 
 
 def test_a_party_has_no_facts_where_no_read_dataset_publishes_it_on_the_axis():
@@ -220,8 +222,49 @@ def test_a_party_has_no_facts_where_no_read_dataset_publishes_it_on_the_axis():
         types=("Organization",),
     )
 
-    assert party_facts(row, axis="origin", datasets=("B",)) == PartyFacts(None, None, None)
-    assert party_facts(row, axis="origin", datasets=("A",)).multilateral is True
+    assert party_facts(row, axis="origin", parties={}, datasets=("B",)) == PartyFacts(
+        None, None, None
+    )
+    assert party_facts(row, axis="origin", parties={}, datasets=("A",)).multilateral is True
+
+
+def _organisation(dcid: str, *, parent: str | None = None) -> PartyRow:
+    return PartyRow(
+        dcid=dcid,
+        kind="party",
+        party_class="official",
+        published=(("A", "origin"),),
+        types=("Organization",),
+        parent=parent,
+    )
+
+
+@pytest.mark.parametrize(
+    ("chain", "multilateral"),
+    [
+        pytest.param(("Sida", "country/SWE"), False, id="agency-under-a-country"),
+        pytest.param(("Agency", "Ministry", "country/SWE"), False, id="agency-under-a-ministry"),
+        pytest.param(("IDA", "WorldBankGroup"), True, id="fund-under-an-organisation"),
+        pytest.param(("IDA",), True, id="no-parent"),
+    ],
+)
+def test_an_organisation_under_a_country_is_a_bilateral_agency(
+    chain: tuple[str, ...], multilateral: bool
+):
+    """An official organisation whose `parentEntity` chain reaches a country is that country's
+    bilateral agency, however many organisations stand between; one whose chain reaches no
+    country stays a multilateral."""
+    country = PartyRow(dcid="country/SWE", kind="party", party_class="official", types=("Country",))
+    rows = [
+        _organisation(dcid, parent=parent)
+        for dcid, parent in zip(chain, (*chain[1:], None), strict=True)
+    ]
+    parties = {row.dcid: row for row in rows if row.dcid != country.dcid} | {country.dcid: country}
+
+    facts = party_facts(parties[chain[0]], axis="origin", parties=parties, datasets=("A",))
+
+    assert facts.multilateral is multilateral
+    assert is_multilateral(parties[chain[0]], parties=parties, datasets=("A",)) is multilateral
 
 
 def test_a_field_ignoring_consumer_reads_the_entities_as_before():

@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from fractions import Fraction
@@ -43,9 +43,11 @@ from code_index.types import (
     StatVarRow,
     WholeTotalSet,
     declared_composite_reads,
+    party_ancestors,
     party_kind,
 )
-from dfo_platform.roles import RoleAxis
+from dfo_platform.columns import UNKNOWN_ROLE_NOUN, role_noun
+from dfo_platform.roles import RoleAxis, axis_for_role
 from statvar_members import FiveTuple
 
 _NO_IMPLIED: Mapping[str, str] = MappingProxyType({})
@@ -62,6 +64,12 @@ class CyclicParent(ValueError):
     `descendants`'s breadth-first walk and `value_ancestors` follow these
     relations, so a cycle here would otherwise grow their result without
     bound."""
+
+
+class UnknownPartyParent(ValueError):
+    """A party row's `parent` names no party row of the index. The export writes only a parent
+    the index holds (`PartyRow.parent`), so the chain `CodeIndex.party_ancestors` walks and the
+    types a reader checks on it stay inside `parties`."""
 
 
 class CrossSystemParent(ValueError):
@@ -265,7 +273,7 @@ def _dataset_pins(
     return pins
 
 
-PARTY_READING_VERSION = 2
+PARTY_READING_VERSION = 3
 """The version of the rules that read a party's cells from its row (`PartyRow.kinds_over`,
 `PartyRow.marker_over`, `PartyRow.publishes`), hashed into `CodeIndex.enrichment_digest`.
 Bump it when those rules change what a row reads, so every file holding party cells
@@ -276,7 +284,8 @@ def _enrichment_digest(parties: Iterable[PartyRow]) -> str:
     """The hex SHA-256 of `PARTY_READING_VERSION`, each declared composite's component tables
     and the table and bound destination total it reads markers through
     (`declared_composite_reads`), sorted by composite, and `parties`'
-    `(dcid, kind, party_class, whole markers, dataset kinds, published)` rows, sorted by dcid,
+    `(dcid, kind, party_class, whole markers, dataset kinds, published, parent)` rows, sorted by
+    dcid,
     each marker as `(dataset, covers, years)`, each dataset kind as `(dataset, kind)` and each
     publication as `(dataset, axis)`. Neither row order nor a label or group change moves it.
     The markers are in it, windows included, because a whole total's frame cell depends on the
@@ -284,7 +293,8 @@ def _enrichment_digest(parties: Iterable[PartyRow]) -> str:
     because a party's kind and class cells depend on the row's dataset. The publications are
     in it because they decide which kind or marker a reader takes and which roles can hold a
     total (`PartyRow.publishes`), and the composites' tables and bound totals because a
-    composite provenance reads its kinds and markers through them."""
+    composite provenance reads its kinds and markers through them. The parent is in it
+    because a bound party reads its descendants' rows (`CodeIndex.party_closure`)."""
     rows = sorted(
         (
             party.dcid,
@@ -293,6 +303,7 @@ def _enrichment_digest(parties: Iterable[PartyRow]) -> str:
             [(marker.dataset, sorted(marker.covers), marker.years) for marker in party.whole],
             *([list(party.dataset_kinds)] if party.dataset_kinds else []),
             list(party.published),
+            party.parent,
         )
         for party in parties
     )
@@ -438,6 +449,7 @@ class CodeIndex:
         "_implied_by_measure",
         "_members_by_source_code",
         "_partly_stated_by_five_tuple",
+        "_party_children",
         "_provenances_by_dataset",
         "_source_codes_by_dcid",
         "_statvars_by_dcid",
@@ -585,6 +597,21 @@ class CodeIndex:
                 if party.totals in self.totals_by_group:
                     raise DuplicateDcid(f"two totals hold the group {party.totals!r}")
                 self.totals_by_group[party.totals] = party
+        party_children: dict[str, list[str]] = defaultdict(list)
+        for party in self.parties.values():
+            if party.parent is None:
+                continue
+            if party.parent not in self.parties:
+                raise UnknownPartyParent(
+                    f"party {party.dcid!r} has parent {party.parent!r}, which no party row holds"
+                )
+            party_children[party.parent].append(party.dcid)
+        _check_acyclic_parents(
+            {dcid: party.parent for dcid, party in self.parties.items()}, relation="party parent"
+        )
+        self._party_children: dict[str, tuple[str, ...]] = {
+            parent: tuple(sorted(children)) for parent, children in party_children.items()
+        }
         side_classes: dict[tuple[RoleAxis, str], set[PartyClass]] = defaultdict(set)
         population_totals_by_axis: dict[RoleAxis, list[str]] = defaultdict(list)
         for party in self.parties.values():
@@ -881,6 +908,78 @@ class CodeIndex:
         if party is None:
             return party_kind(types, self.party_types)
         return party.kind_over(ANY_AXIS)
+
+    def party_ancestors(self, dcid: str) -> tuple[str, ...]:
+        """The parties above `dcid` through `PartyRow.parent`, nearest first
+        (`code_index.types.party_ancestors`). Empty for a party with no parent and for an
+        unknown dcid."""
+        return party_ancestors(dcid, parties=self.parties)
+
+    def party_descendants(self, dcid: str) -> tuple[str, ...]:
+        """`dcid` and the parties below it through `PartyRow.parent`, breadth-first and sorted
+        within each level: `country/GBR` and the Foreign, Commonwealth and Development Office.
+        `(dcid,)` for a party with no children and for an unknown dcid."""
+        result = [dcid]
+        frontier = [dcid]
+        while frontier:
+            frontier = [child for node in frontier for child in self._party_children.get(node, ())]
+            result.extend(frontier)
+        return tuple(result)
+
+    def party_closure(
+        self, dcid: str, *, axis: RoleAxis, datasets: Collection[str]
+    ) -> tuple[str, ...]:
+        """The parties a binding of `dcid` on `axis` reads where `datasets` answer: `dcid`
+        and its descendants (`party_descendants`) that one of `datasets` publishes on `axis`
+        as a `party` (`PartyRow.publishes`, `PartyRow.kind_over`), sorted. `dcid` is among
+        them only where `datasets` publish it there. On IATI, where the Foreign, Commonwealth
+        and Development Office files under `country/GBR`, the UK reads the office.
+
+        `(dcid,)` where `datasets` publish no such descendant there, as on the CRS, which
+        lists no agency, and where `dcid` is a total or a residual there: a total already
+        holds its members (the World Bank Group beside IDA in DAC2a), and a descendant total
+        or residual would count its own members again. Each party names one row, so the
+        closure's rows are disjoint. Search's place settling
+        (`place_roles.assign_named_places`) reads a bound party through it."""
+        row = self.parties.get(dcid)
+        if row is not None and row.kind_over(axis, datasets) in ("total", "residual"):
+            return (dcid,)
+        below = [
+            party
+            for party in self.party_descendants(dcid)[1:]
+            if self.parties[party].publishes(axis, datasets)
+            and self.parties[party].kind_over(axis, datasets) == "party"
+        ]
+        if not below:
+            return (dcid,)
+        own = (dcid,) if row is not None and row.publishes(axis, datasets) else ()
+        return tuple(sorted((*own, *below)))
+
+    def reads_party_closure(self, group: str | None, refs: Collection[str]) -> bool:
+        """Whether a role binding `refs` for `group` reads the group's party through its
+        closure (`party_closure`): every one of `refs` is `group` or a party below it
+        (`party_descendants`), and one is below it. On IATI "the UK" binds the Foreign,
+        Commonwealth and Development Office. A group of countries, whose members sit under no
+        party, reads no closure."""
+        if group is None or group not in self.parties:
+            return False
+        below = frozenset(self.party_descendants(group)[1:])
+        return any(ref in below for ref in refs) and all(
+            ref in below or ref == group for ref in refs
+        )
+
+    def declared_role_noun(self, datasets: Collection[str], axis: RoleAxis) -> str:
+        """The noun of the role the StatVars of `datasets` declare on `axis`
+        (`dfo_platform.columns.role_noun`): "agency" for IATI's `financingExtender`.
+        `UNKNOWN_ROLE_NOUN` where they declare no role there or more than one."""
+        roles = {
+            role
+            for row in self.statvars
+            if any(dataset in row.datasets for dataset in datasets)
+            for role in row.observation_properties
+            if axis_for_role(role) == axis
+        }
+        return role_noun(roles.pop()) if len(roles) == 1 else UNKNOWN_ROLE_NOUN
 
     def whole_set(self, phrase: str) -> WholeTotalSet | None:
         """The whole total set a `phrase` names, compared under `fold_text`, or `None`."""

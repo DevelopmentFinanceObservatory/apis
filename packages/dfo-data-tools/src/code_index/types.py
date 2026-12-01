@@ -743,6 +743,12 @@ class PartyRow:
     `types` holds the party's graph types (`typeOf`), sorted and each once, as the export read
     them. It is empty for a party whose `PARTY_KIND_OVERRIDES` row sets its kind everywhere and
     whose node carries no type.
+
+    `parent` is the party's nearest ancestor through the graph's `parentEntity` arcs (an
+    entity's closest controlling country or organisation) that the index also holds as a party,
+    `None` for a party with none: Global Affairs Canada's is `country/CAN`. The export skips an
+    ancestor no dataset publishes, so the chain through the index reaches every published
+    ancestor (`CodeIndex.party_ancestors`, `CodeIndex.party_descendants`).
     """
 
     dcid: str
@@ -756,6 +762,7 @@ class PartyRow:
     whole: tuple[WholeMarker, ...] = ()
     dataset_kinds: tuple[tuple[str, PartyKind], ...] = ()
     types: tuple[str, ...] = ()
+    parent: str | None = None
 
     def publishes(self, axis: RoleAxis, datasets: Collection[str] | AnyDataset) -> bool:
         """Whether one of `datasets` publishes the party on `axis`, or any dataset does for
@@ -845,6 +852,19 @@ class PartyRow:
         its own `kind`, and for another kind the class that kind gives a row with no whole
         marker (`KIND_CLASSES`)."""
         return self.party_class if kind == self.kind else KIND_CLASSES[kind]
+
+
+def party_ancestors(dcid: str, *, parties: Mapping[str, PartyRow]) -> tuple[str, ...]:
+    """The `parties` rows above `dcid` through `PartyRow.parent`, nearest first: `country/CAN`
+    for Global Affairs Canada. Empty for a party with no parent and for a dcid `parties` does
+    not hold. The index refuses a parent chain that cycles or leaves `parties`
+    (`code_index.query.CodeIndex`), so the walk ends."""
+    ancestors: list[str] = []
+    row = parties.get(dcid)
+    while row is not None and row.parent is not None:
+        ancestors.append(row.parent)
+        row = parties.get(row.parent)
+    return tuple(ancestors)
 
 
 def _component_datasets(datasets: Collection[str]) -> frozenset[str]:

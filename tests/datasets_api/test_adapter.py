@@ -4,9 +4,12 @@ The member-resolution cases cover pinned identities; described-arm enumeration h
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from dfo_spec_kit.identity import IdentityError, build_projection
 
+from code_index.loader import parse_index
 from code_index.shared import get_index
 from datasets_api.adapter import (
     build_identity_document,
@@ -24,9 +27,11 @@ from datasets_api.codes_materialise import (
 from datasets_api.mint_models import FacetRefBinding, Scope, WindowAll, WindowLatest, WindowRange
 from datasets_api.shape import StatVarShape, resolve_shape
 from datasets_api.surgery import apply_scope_surgery
+from materialise.facets import ElectedDataset
 from materialise.recipes import RoleAxisConflictError
 from spec_registry.identity import recompute_identity
 from statvar_members import MemberEnumerator
+from tests.code_index.conftest import FIXTURE_PATH
 
 from ._graph_doubles import FakeMintGraphReader
 from ._member_bounds import mint_bounds
@@ -778,3 +783,56 @@ def test_a_latest_or_every_year_window_include_reaches_the_request(window):
     }
     assert identity_requested_window(document).include == frozenset(window.include)
     assert identity_requested_window(document).kind == window.kind
+
+
+def _parented_index():
+    """The small code-index fixture with the FCDO under the UK, both donors in the CRS, and
+    Kenya a CRS recipient."""
+    crs = "provenance/OECDCreditorReportingSystem"
+    payload = json.loads(FIXTURE_PATH.read_text())
+    payload["parties"] = [
+        {
+            "dcid": dcid,
+            "kind": "party",
+            "party_class": "official",
+            "totals": None,
+            "types": [],
+            "published": [{"dataset": crs, "axis": axis}],
+            **({"parent": parent} if parent else {}),
+        }
+        for dcid, axis, parent in (
+            ("country/GBR", "origin", None),
+            ("ForeignCommonwealthAndDevelopmentOffice", "origin", "country/GBR"),
+            ("country/KEN", "destination", None),
+        )
+    ]
+    return parse_index(payload)
+
+
+def test_to_materialisation_request_reads_an_origin_party_exactly_as_the_identity_binds_it():
+    """The mint reads the parties an identity binds and no others: Search binds a country's
+    agencies itself (`CodeIndex.party_closure`), so a minted identity binding `country/GBR`
+    on a dataset that publishes the FCDO under it reads `country/GBR` alone."""
+    crs = "provenance/OECDCreditorReportingSystem"
+    shape = StatVarShape(
+        stat_var="dcid:MalariaGrantDisbursements",
+        declared_roles=("financingProvider", "financingRecipient"),
+        slots=(),
+        measured_property="amount",
+        population_type="DevelopmentFinance",
+        dataset=ElectedDataset(provenance=crs, provenances=(crs,), recorded_provenances=(crs,)),
+    )
+    identity = {
+        "identity_version": "spec1",
+        "shape": {"kind": "stat_var", "id": "MalariaGrantDisbursements"},
+        "slots": [],
+        "entities": {"origin": ["country/GBR"], "destination": ["country/KEN"]},
+        "requested_window": {"kind": "all"},
+    }
+
+    request = to_materialisation_request(identity, shape=shape, code_index=_parented_index())
+
+    assert request.role_bindings == {
+        "financingProvider": ["country/GBR"],
+        "financingRecipient": ["country/KEN"],
+    }

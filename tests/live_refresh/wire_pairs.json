@@ -1487,7 +1487,7 @@
         "body": {
           "schema_version": 1,
           "spec_id": "spec_176b1b132147fff98b37810b759f6f90",
-          "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34",
+          "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332",
           "versions": [
             {
               "content_version": "cv_00000000000000000000000000000003",
@@ -1499,28 +1499,28 @@
                 ],
                 "op": "sum"
               },
-              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
+              "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332"
             },
             {
               "content_version": "cv_00000000000000000000000000000004",
               "base_content_version": null,
               "rendering": "plain",
               "groupby": null,
-              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
+              "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332"
             },
             {
               "content_version": "cv_00000000000000000000000000000002",
               "base_content_version": null,
               "rendering": "plain",
               "groupby": null,
-              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
+              "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332"
             },
             {
               "content_version": "cv_00000000000000000000000000000001",
               "base_content_version": null,
               "rendering": "plain",
               "groupby": null,
-              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
+              "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332"
             }
           ],
           "next_cursor": null,

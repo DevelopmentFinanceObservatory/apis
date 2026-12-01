@@ -42,6 +42,8 @@ from code_index.declarations import (
 from code_index.export import (
     DECLARED_PARENT_IN_GRAPH,
     PARTY_KIND_UNRESOLVED,
+    PARTY_PARENT_CYCLE,
+    PARTY_PARENT_NOT_ONE,
     WHOLE_MARKER_IN_COMPOSITE,
     CoverageJoin,
     ExportRefused,
@@ -70,16 +72,19 @@ from code_index.export import (
     unkinded_reads,
 )
 from code_index.loader import IndexFormatError, parse_index, parse_measure_axes
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import (
     BroadReading,
     DatasetDeclaration,
     DeclaredDefault,
     ImpliedValue,
+    IndexStamp,
     MeasureAxis,
     MeasurePartitionLabel,
     PartlyStatedValue,
     PartyClass,
+    PartyKind,
     PartyRow,
     ShapeSlotDefault,
     WholeMarker,
@@ -3481,6 +3486,7 @@ def _export_parties(
     kind_overrides: dict[str, KindOverride] | None = None,
     names: dict[str, str] | None = None,
     dac_codes: dict[str, tuple[str, ...]] | None = None,
+    parents: dict[str, tuple[str, ...]] | None = None,
     private_providers: dict[int, str] | None = None,
     whole_totals: dict[str, WholePopulationTotal] | None = None,
     whole_total_sets: tuple[WholeTotalSet, ...] = (),
@@ -3490,18 +3496,20 @@ def _export_parties(
     published_years: tuple[int, int] = (1960, 2024),
 ) -> dict:
     """Export the two-system graph with `types_by_party` as graph nodes, named by `names` and
-    carrying the `dac_codes`, and `parties` (all of them by default) as the coverage build's
+    carrying the `dac_codes` and the `parentEntity` arcs `parents`, and `parties` (all of them by default) as the coverage build's
     parties, published on `axes` (just `axis` by default) by the datasets `published_in` in
     `published_years`."""
     graph = _two_system_graph()
     names = names or {}
     dac_codes = dac_codes or {}
+    parents = parents or {}
     graph.forward_arcs.update(
         {
             dcid: {
                 "typeOf": types,
                 "name": (names[dcid],) if dcid in names else (),
                 "dacCode": dac_codes.get(dcid, ()),
+                "parentEntity": parents.get(dcid, ()),
             }
             for dcid, types in types_by_party.items()
         }
@@ -3660,6 +3668,154 @@ def test_export_index_refuses_a_party_it_cannot_declare(
 ):
     with pytest.raises(ExportRefused, match=message):
         _export_parties(types_by_party, parties=parties, total_groups=total_groups)
+
+
+_AGENCY_TYPES = {
+    "country/GBR": ("Country",),
+    "country/SWE": ("Country",),
+    "ForeignCommonwealthAndDevelopmentOffice": ("Organization",),
+    "UKFundForAid": ("Organization",),
+    "UKMinistry": ("Organization",),
+    "Sida": ("Organization",),
+    "Orphan": ("Organization",),
+    "UnpublishedParent": ("Organization",),
+}
+
+
+def test_export_records_each_partys_nearest_published_parent_and_the_index_walks_it(
+    tmp_path: Path,
+):
+    """A party's `parent` is its nearest `parentEntity` ancestor some dataset publishes: the
+    chain through the unpublished UK ministry reaches `country/GBR`, and a chain ending at an
+    unpublished node gives none. The index walks the parents up and down."""
+    document = _export_parties(
+        _AGENCY_TYPES,
+        parties=frozenset(_AGENCY_TYPES) - {"UKMinistry", "UnpublishedParent"},
+        parents={
+            "ForeignCommonwealthAndDevelopmentOffice": ("UKMinistry",),
+            "UKMinistry": ("country/GBR",),
+            "UKFundForAid": ("ForeignCommonwealthAndDevelopmentOffice",),
+            "Sida": ("country/SWE",),
+            "Orphan": ("UnpublishedParent",),
+        },
+        axis="origin",
+    )
+    out = tmp_path / "index.json"
+    out.write_text(json.dumps(document))
+    index = load_index(out)
+
+    assert {dcid: row.parent for dcid, row in index.parties.items()} == {
+        "country/GBR": None,
+        "country/SWE": None,
+        "ForeignCommonwealthAndDevelopmentOffice": "country/GBR",
+        "UKFundForAid": "ForeignCommonwealthAndDevelopmentOffice",
+        "Sida": "country/SWE",
+        "Orphan": None,
+    }
+    assert "parent" not in next(row for row in document["parties"] if row["dcid"] == "Orphan")
+    assert index.party_descendants("country/GBR") == (
+        "country/GBR",
+        "ForeignCommonwealthAndDevelopmentOffice",
+        "UKFundForAid",
+    )
+    assert index.party_descendants("Sida") == ("Sida",)
+    assert index.party_descendants("Unknown") == ("Unknown",)
+    assert index.party_ancestors("UKFundForAid") == (
+        "ForeignCommonwealthAndDevelopmentOffice",
+        "country/GBR",
+    )
+    assert index.party_ancestors("country/GBR") == ()
+    assert index.party_ancestors("Unknown") == ()
+    published = (_TEST_PROVENANCE,)
+    assert index.party_closure("country/GBR", axis="origin", datasets=published) == (
+        "ForeignCommonwealthAndDevelopmentOffice",
+        "UKFundForAid",
+        "country/GBR",
+    )
+    assert index.party_closure("country/GBR", axis="origin", datasets=("Other",)) == (
+        "country/GBR",
+    )
+    assert index.party_closure("country/GBR", axis="destination", datasets=published) == (
+        "country/GBR",
+    )
+
+
+@pytest.mark.parametrize(
+    ("parents", "code", "rows"),
+    [
+        pytest.param(
+            {"Sida": ("country/SWE", "country/GBR")},
+            PARTY_PARENT_NOT_ONE,
+            (("Sida", "country/GBR", "country/SWE"),),
+            id="two-parents",
+        ),
+        pytest.param(
+            {
+                "ForeignCommonwealthAndDevelopmentOffice": ("UKMinistry",),
+                "UKMinistry": ("country/GBR", "country/SWE"),
+            },
+            PARTY_PARENT_NOT_ONE,
+            (("UKMinistry", "country/GBR", "country/SWE"),),
+            id="two-parents-above-the-parties",
+        ),
+        pytest.param(
+            {"Sida": ("Sida",)}, PARTY_PARENT_CYCLE, (("Sida", "Sida"),), id="self-parent"
+        ),
+        pytest.param(
+            {
+                "ForeignCommonwealthAndDevelopmentOffice": ("UKMinistry",),
+                "UKMinistry": ("ForeignCommonwealthAndDevelopmentOffice",),
+            },
+            PARTY_PARENT_CYCLE,
+            (
+                (
+                    "ForeignCommonwealthAndDevelopmentOffice",
+                    "UKMinistry",
+                    "ForeignCommonwealthAndDevelopmentOffice",
+                ),
+            ),
+            id="cycle-through-an-unpublished-node",
+        ),
+    ],
+)
+def test_export_refuses_a_parent_chain_with_two_parents_or_a_cycle(parents, code, rows):
+    with pytest.raises(ExportRefused) as refused:
+        _export_parties(
+            _AGENCY_TYPES,
+            parties=frozenset(_AGENCY_TYPES) - {"UKMinistry"},
+            parents=parents,
+            axis="origin",
+        )
+
+    assert refused.value.code == code
+    assert refused.value.rows == rows
+
+
+def test_export_leaves_two_parents_and_a_cycle_that_change_no_parent_alone():
+    """Two parents and a cycle above every published party give each party the parent it
+    has without them, none, so the export writes the parties and refuses nothing."""
+    types = {
+        "Sida": ("Organization",),
+        "Orphan": ("Organization",),
+        "Ministry": ("Organization",),
+        "Cabinet": ("Organization",),
+        "Treasury": ("Organization",),
+        "Crown": ("Organization",),
+    }
+    document = _export_parties(
+        types,
+        parties=frozenset({"Sida", "Orphan"}),
+        parents={
+            "Sida": ("Ministry",),
+            "Ministry": ("Cabinet", "Treasury"),
+            "Orphan": ("Crown",),
+            "Crown": ("Cabinet",),
+            "Cabinet": ("Crown",),
+        },
+        axis="origin",
+    )
+
+    assert [row.get("parent") for row in document["parties"]] == [None, None]
 
 
 def test_an_export_whose_total_counts_residuals_and_claims_no_sum_does_not_load():
@@ -4598,3 +4754,48 @@ def test_the_fixture_index_carries_each_reviewed_whole_total():
     assert {dcid for dcid, row in index.parties.items() if row.whole} == set(_REVIEWED_WHOLE_TOTALS)
     assert index.parties["DACAllRecipients"].marker(_DAC2B) is None
     assert tuple(index.whole_total_sets) == _REVIEWED_WHOLE_TOTAL_SETS
+
+
+def _closure_row(dcid: str, kind: PartyKind, parent: str | None = None) -> PartyRow:
+    return PartyRow(
+        dcid=dcid,
+        kind=kind,
+        party_class={"party": "official", "residual": "residual", "total": None}[kind],
+        published=((_TEST_PROVENANCE, "origin"),),
+        parent=parent,
+    )
+
+
+def test_a_party_closure_reads_no_total_and_no_total_or_residual_below_it():
+    """A total holds its members, so binding it reads it alone, and a total or residual
+    below a bound party would count members it already reads, so the closure leaves it out."""
+    index = CodeIndex(
+        stamp=IndexStamp(
+            graph_endpoint="https://fake.example",
+            exported_at="2026-09-15T00:00:00Z",
+            code_counts={},
+            statvar_shape_counts={},
+            content_hash="",
+        ),
+        declarations=(),
+        codes=(),
+        statvars=(),
+        parties=(
+            _closure_row("WorldBankGroup", "total"),
+            _closure_row("IDA", "party", parent="WorldBankGroup"),
+            _closure_row("IBRD", "party", parent="WorldBankGroup"),
+            _closure_row("country/GBR", "party"),
+            _closure_row("FCDO", "party", parent="country/GBR"),
+            _closure_row("UKAgenciesTotal", "total", parent="country/GBR"),
+            _closure_row("UKUnallocated", "residual", parent="country/GBR"),
+        ),
+    )
+    published = (_TEST_PROVENANCE,)
+
+    assert index.party_closure("WorldBankGroup", axis="origin", datasets=published) == (
+        "WorldBankGroup",
+    )
+    assert index.party_closure("country/GBR", axis="origin", datasets=published) == (
+        "FCDO",
+        "country/GBR",
+    )
