@@ -46,6 +46,7 @@ manifest this door answers (`derived_manifest_model`).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import logging
 import zlib
@@ -106,7 +107,7 @@ from datasets_api.doors.files import (
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
-from datasets_api.ledger import hand_over_held
+from datasets_api.ledger import HandedBytes, hand_over_held
 from datasets_api.manifest_models import CitationModel, PartyTotalsLeftOutModel, RetentionModel
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
@@ -549,9 +550,14 @@ SEND_STALLED = "datasets_derived_send_stalled"
 """The event of the line a derived file's send logs when it is cut off for want of a slice
 accepted in time (`_HeldFileResponse`)."""
 
+SEND_CUT_OFF = "datasets_derived_send_cut_off"
+"""The event of the line a derived file's send logs when a release swap cuts it off
+(`_HeldFileResponse`, `ledger.HandedBytes.on_cut_off`)."""
+
 
 class _SendStalled(Exception):
-    """The server accepted no message of a derived file's send within its stall deadline."""
+    """The server accepted no message of a derived file's send within its stall deadline, or a
+    release swap cut the send off."""
 
 
 # The most bytes a gzip-encoded send's chunks (`_chunks`) hold beside the file, measured with
@@ -583,9 +589,7 @@ def _send_bytes(file: DerivedFile, *, accept_encoding: str) -> int:
     return len(file.data) + _stream_bytes(gzip=gzip) + _SEND_CHUNK_BYTES
 
 
-def _handed_to_send(
-    file: DerivedFile, *, accept_encoding: str
-) -> tuple[DerivedFile, Callable[[], object]]:
+def _handed_to_send(file: DerivedFile, *, accept_encoding: str) -> tuple[DerivedFile, HandedBytes]:
     """`file` and what gives back the ledger reservation its render holds, handed over to the
     send (`ledger.hand_over_held`) once the render ends: it keeps the bytes the send holds
     (`_send_bytes`) and gives the rest back now, so a client that reads slowly holds what the
@@ -635,13 +639,15 @@ class _HeldFileResponse(StreamingResponse):
 
     Each message waits at most `stall_seconds` for the server to accept it. A send that waits
     longer is cut off: it logs one `SEND_STALLED` warning, stops without completing the
-    response, so the server closes the connection, and gives the bytes back."""
+    response, so the server closes the connection, and gives the bytes back. A release swap
+    cuts the send off at once the same way, whatever its client reads, logging `SEND_CUT_OFF`
+    (`ledger.ByteLedger.exclusive`), so the swap never waits on a client."""
 
     def __init__(
         self,
         file: DerivedFile,
         *,
-        release: Callable[[], object],
+        release: HandedBytes,
         headers: dict[str, str],
         accept_encoding: str,
         stall_seconds: float,
@@ -660,27 +666,56 @@ class _HeldFileResponse(StreamingResponse):
 
     async def stream_response(self, send: Send) -> None:
         sent = 0
+        loop = asyncio.get_running_loop()
+        cut = False
+        waiting: asyncio.Timeout | None = None
+
+        def cut_now() -> None:
+            nonlocal cut
+            cut = True
+            if waiting is not None:
+                waiting.reschedule(loop.time())
+
+        def cut_off() -> None:
+            # The swap's thread calls this; a loop that closed has ended the send already.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(cut_now)
 
         async def accepted(message: Message) -> None:
-            nonlocal sent
+            nonlocal sent, waiting
+            if cut:
+                raise _SendStalled()
             try:
                 async with asyncio.timeout(self._stall_seconds) as deadline:
+                    waiting = deadline
                     await send(message)
             except TimeoutError:
                 if deadline.expired():
                     raise _SendStalled() from None
                 raise
+            finally:
+                waiting = None
             sent += len(message.get("body", b""))
 
+        self._release.on_cut_off(cut_off)
         try:
             await super().stream_response(accepted)
         except _SendStalled:
+            event, what = (
+                (SEND_CUT_OFF, "cut off by a release swap")
+                if cut
+                else (
+                    SEND_STALLED,
+                    "stalled",
+                )
+            )
             logger.warning(
-                "derived file send stalled after %d bytes",
+                "derived file send %s after %d bytes",
+                what,
                 sent,
                 extra={
                     JSON_FIELDS_ATTR: {
-                        "event": SEND_STALLED,
+                        "event": event,
                         "sent_bytes": sent,
                         "file_bytes": self._file_bytes,
                         "stall_seconds": self._stall_seconds,

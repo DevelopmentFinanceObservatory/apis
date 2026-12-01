@@ -1670,6 +1670,76 @@ def test_a_derived_download_whose_client_reads_nothing_gives_its_bytes_back_at_t
     assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
+def test_a_release_swap_cuts_off_a_derived_download_whose_client_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """A release swap never waits on a client. A derived download whose client reads nothing
+    holds its file's bytes past its render, and a swap that queues cuts its send off at once,
+    long before its 30-second stall deadline: the send logs `datasets_derived_send_cut_off`,
+    ends short of the file and gives its bytes back, and the swap holds the ledger empty."""
+    monkeypatch.setenv("DATASETS_DERIVED_SEND_STALL_SECONDS", "30")
+    rig = _Rig("derived", monkeypatch)
+    ledgers = _watched_ledger(monkeypatch)
+    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    stalled = threading.Event()
+    cut_off = threading.Event()
+
+    class _CutOff(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            fields = getattr(record, JSON_FIELDS_ATTR, None) or {}
+            if fields.get("event") == derived_door.SEND_CUT_OFF:
+                cut_off.set()
+
+    def stalling(app: Any) -> Any:
+        async def reads_nothing(scope: Any, receive: Any, send: Any) -> None:
+            first = True
+
+            async def sending(message: Any) -> None:
+                nonlocal first
+                if first and message["type"] == "http.response.body" and message["body"]:
+                    first = False
+                    stalled.set()
+                    # The layers that re-emit the stream keep this wait going past the cut.
+                    await anyio.to_thread.run_sync(cut_off.wait, 60)
+                await send(message)
+
+            await app(scope, receive, sending)
+
+        return reads_nothing
+
+    client = TestClient(stalling(rig.client.app), raise_server_exceptions=False)
+    client.app_state.update(rig.client.app_state)
+    handler = _CutOff()
+    logging.getLogger(derived_door.__name__).addHandler(handler)
+    with (
+        caplog.at_level(logging.WARNING, logger=derived_door.__name__),
+        ThreadPoolExecutor(1) as pool,
+    ):
+        download = pool.submit(client.get, _derived_file_path(rig))
+        assert stalled.wait(10)
+        (ledger,) = set(ledgers)
+        assert ledger.held_by_class()[CallerClass.outside] > 0
+        started = time.monotonic()
+        with ledger.exclusive():
+            waited = time.monotonic() - started
+            in_swap = ledger.held_by_class()
+        response = download.result(10)
+    logging.getLogger(derived_door.__name__).removeHandler(handler)
+
+    cut = [
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, None))
+        and fields.get("event") == derived_door.SEND_CUT_OFF
+    ]
+    assert waited < 5
+    assert in_swap == {**dict.fromkeys(CallerClass, 0), CallerClass.studio: ledger.budget}
+    (line,) = cut
+    assert response.status_code == 200
+    assert len(response.content) < line["file_bytes"]
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+
+
 def test_both_doors_bound_the_derived_files_permit_wait_by_a_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ):

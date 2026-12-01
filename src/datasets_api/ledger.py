@@ -44,7 +44,12 @@ the block that reserved them, as a file sent after its render ends, hands the re
 the code that frees them (`Reservation.hand_over`), which gives the bytes back when it frees
 them. The hand-over shrinks the reservation to the bytes that code keeps and takes it out of
 the holders `most_holders` counts, since that code reads no store, so a client that reads
-slowly holds its bytes and no holder. An exclusive hold waits for those bytes too.
+slowly holds its bytes and no holder. A release swap waits on holders alone, never on a client:
+its exclusive ask cuts off at once every hand-over made before it queued
+(`HandedBytes.on_cut_off`), whose code stops and gives its bytes back, and a hand-over while it
+waits or holds refuses retryably (`MintBackpressure`). So the swap waits for the holders
+granted before it, each of which waits only on the store reads and writes it prices, and the
+asks queued behind it wait no longer than that and the swap.
 
 `caller_class` names the class of the request in context. Work that is admitted as a class of
 its own binds it (`admitting_as`). The work executor binds the class of each job it seats
@@ -61,6 +66,7 @@ under-weighs its holder.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -78,6 +84,8 @@ from typing import Self
 from datasets_api.doors.mint_errors import MintBackpressure
 from dfo_platform.caller import CONVERSATION_KEY_PREFIX, current_delivery_identity
 from materialise.errors import OverCeilingError
+
+logger = logging.getLogger(__name__)
 
 
 class CallerClass(StrEnum):
@@ -142,6 +150,46 @@ class _Waiter:
     lifted_from: CallerClass | None = None
 
 
+class HandedBytes:
+    """The bytes a reservation handed over to the code that frees them
+    (`Reservation.hand_over`). Calling it gives them back, once. A release swap cuts them off
+    (`ByteLedger.exclusive`): the code holding them registers what stops it
+    (`on_cut_off`), and that call gives the bytes back as it stops."""
+
+    def __init__(self, give_back: Callable[[], object] = lambda: None) -> None:
+        self._give_back = give_back
+        self._lock = threading.Lock()
+        self._cut = False
+        self._on_cut: Callable[[], object] | None = None
+
+    def __call__(self) -> None:
+        self._give_back()
+
+    @property
+    def cut(self) -> bool:
+        """Whether a release swap cut the bytes off."""
+        return self._cut
+
+    def on_cut_off(self, cut_off: Callable[[], object]) -> None:
+        """Call `cut_off` once a release swap cuts these bytes off, at once when one already
+        has, from the thread that cuts them off. It must not wait."""
+        with self._lock:
+            self._on_cut = cut_off
+            cut = self._cut
+        if cut:
+            cut_off()
+
+    def cut_off(self) -> None:
+        """Cut the bytes off: call what `on_cut_off` registered, once."""
+        with self._lock:
+            if self._cut:
+                return
+            self._cut = True
+            on_cut = self._on_cut
+        if on_cut is not None:
+            on_cut()
+
+
 @dataclass(eq=False)
 class Reservation:
     """Bytes the ledger granted one operation. Entering it marks the context as holding it, so
@@ -161,30 +209,37 @@ class Reservation:
     beside_bytes: int = field(default=0, init=False)
     _released: bool = field(default=False, init=False)
     _token: Token[Reservation | None] | None = field(default=None, init=False)
-    _handed: weakref.finalize | None = field(default=None, init=False)
-    # Whether the ledger counts this reservation among its holders (`ByteLedger.most_holders`),
-    # until it is handed over.
-    _holder: bool = field(default=True, init=False)
+    # Set once handed over, when the reservation leaves the holders `most_holders` counts.
+    _handed: HandedBytes | None = field(default=None, init=False)
 
-    def hand_over(self, owner: object, *, keep: int) -> Callable[[], object]:
+    def hand_over(self, owner: object, *, keep: int) -> HandedBytes:
         """Keep `keep` of the bytes held outside any scope past the block that entered the
         reservation, for bytes the block hands on, as a response body sent after the work ends,
         and give the rest back now (`shrink_to`, never growing). The reservation then leaves
         the holders the ledger counts (`ByteLedger.most_holders`): the code it hands to frees
         bytes and reads no store, so a client that reads slowly pins no holder. The bytes kept
         are given back once: by the returned call, by `owner`, the object that holds them,
-        being freed, or by the block ending on an error, whichever comes first. A second
-        hand-over returns the first one's call and changes nothing.
+        being freed, or by the block ending on an error, whichever comes first. A release swap
+        cuts them off (`HandedBytes.on_cut_off`). A second hand-over returns the first one's
+        bytes and changes nothing.
 
         Raises:
+            MintBackpressure: A release swap waits for the ledger or holds it, so the bytes
+                could not outlive the block without stalling it. Nothing changes.
             ValueError: As `shrink_to`, for a reservation that is exclusive or released, or a
                 negative `keep`.
         """
         if self._handed is None:
-            self.shrink_to(min(keep, self.ask))
-            self._handed = weakref.finalize(owner, self.release)
-            self._holder = False
-            self.ledger._leave_holders(self.caller)
+            if self.exclusive or self._released or keep < 0:
+                raise ValueError("a held, shared reservation shrinks to at most what it holds")
+            finalizer = weakref.finalize(owner, self.release)
+            handed = HandedBytes(finalizer)
+            try:
+                self.ledger._hand_over(handed, self, kept=min(keep, self.ask))
+            except BaseException:
+                finalizer.detach()
+                raise
+            self._handed = handed
         return self._handed
 
     @property
@@ -197,11 +252,11 @@ class Reservation:
         if self._released:
             raise ValueError("reservation released twice")
         self._released = True
-        if self._holder:
+        if self._handed is None:
             self.ledger._give(self.ask, caller=self.caller, exclusive=self.exclusive)
         else:
             # A handed-over reservation left the holders when it was handed over.
-            self.ledger._return(self.ask, caller=self.caller)
+            self.ledger._return(self.ask, caller=self.caller, handed=self._handed)
 
     @contextmanager
     def beside(self, extra: int) -> Iterator[None]:
@@ -269,12 +324,13 @@ class Reservation:
                 self._handed()
 
 
-def hand_over_held(owner: object, *, keep: int) -> Callable[[], object]:
+def hand_over_held(owner: object, *, keep: int) -> HandedBytes:
     """`Reservation.hand_over` of the reservation the context holds, keeping `keep` bytes, or
-    a call that gives back nothing where it holds none, as on a process with no ledger."""
+    bytes that give back nothing and are never cut off where it holds none, as on a process
+    with no ledger."""
     reservation = _held.get()
     if reservation is None:
-        return lambda: None
+        return HandedBytes()
     return reservation.hand_over(owner, keep=keep)
 
 
@@ -319,6 +375,10 @@ class ByteLedger:
         self._non_studio_holders = 0
         self._exclusive_held = False
         self._queue: deque[_Waiter] = deque()
+        # Bytes handed over and not given back (`Reservation.hand_over`), and the release
+        # swaps queued or holding the ledger (`exclusive`).
+        self._handing: set[HandedBytes] = set()
+        self._swaps = 0
 
     @classmethod
     def single(cls, charge: int) -> ByteLedger:
@@ -432,12 +492,19 @@ class ByteLedger:
         if caller is not CallerClass.studio:
             self._non_studio_holders -= 1
 
-    def _leave_holders(self, caller: CallerClass) -> None:
-        """Take a handed-over reservation of `caller`'s class off the holders, its bytes still
-        held (`Reservation.hand_over`), and grant the waiters that frees."""
+    def _hand_over(self, handed: HandedBytes, reservation: Reservation, *, kept: int) -> None:
+        """Shrink `reservation` to `kept` and take it off the holders, its kept bytes still
+        held until `handed` gives them back, and grant the waiters that frees
+        (`Reservation.hand_over`). While a release swap is queued or holds the ledger it
+        raises `MintBackpressure` and changes nothing."""
         with self._cond:
+            if self._swaps:
+                raise MintBackpressure()
             try:
-                self._drop_holder(caller)
+                self._held[reservation.caller] -= reservation.ask - kept
+                reservation.ask = kept
+                self._drop_holder(reservation.caller)
+                self._handing.add(handed)
             finally:
                 self._grant()
 
@@ -451,10 +518,12 @@ class ByteLedger:
             self._held[caller] += extra
             return True
 
-    def _return(self, returned: int, *, caller: CallerClass) -> None:
+    def _return(
+        self, returned: int, *, caller: CallerClass, handed: HandedBytes | None = None
+    ) -> None:
         """Take `returned` bytes off `caller`'s held bytes, leaving the holder count, and grant
         the waiters they free (`Reservation.beside`, `Reservation.shrink_to`, and the release of
-        a reservation handed over, which left the holders then). A return of more
+        a reservation handed over, `handed`, which left the holders then). A return of more
         than the class holds raises `ValueError` and changes nothing, and the waiters are
         granted on that path too."""
         with self._cond:
@@ -462,6 +531,8 @@ class ByteLedger:
                 if returned > self._held[caller]:
                     raise ValueError("the ledger was given back more than it granted")
                 self._held[caller] -= returned
+                if handed is not None:
+                    self._handing.discard(handed)
             finally:
                 self._grant()
 
@@ -599,26 +670,42 @@ class ByteLedger:
 
     @contextmanager
     def exclusive(self) -> Iterator[None]:
-        """Hold the whole ledger, waiting as long as the holders now take to finish and the
-        bytes handed over (`Reservation.hand_over`) take to be given back, so no frame holder
-        overlaps the block. A graph release swap runs under it, since the old and
-        new release's views are both resident while the new one loads. It is charged to Studio,
-        so it blocks every ask queued behind it."""
+        """Hold the whole ledger empty, so no frame holder and no byte handed over overlaps
+        the block. A graph release swap runs under it, since the old and new release's views
+        are both resident while the new one loads, and the budget is the room they load in.
+        It is charged to Studio, so it blocks every ask queued behind it.
+
+        It waits on holders alone, never on a client: when it queues it cuts off every
+        hand-over made before (`HandedBytes.cut_off`), whose code gives its bytes back as it
+        stops, and a hand-over while it waits or holds refuses (`Reservation.hand_over`). So
+        it waits as long as the holders granted before it take to finish, and the asks behind
+        it no longer than that and the block."""
         waiter = _Waiter(ask=self.budget, caller=CallerClass.studio, exclusive=True)
         with self._cond:
+            self._swaps += 1
             self._queue.append(waiter)
+            handed = list(self._handing)
             self._grant()
         try:
+            for bytes_ in handed:
+                try:
+                    bytes_.cut_off()
+                except Exception:
+                    logger.exception("ledger: cutting off handed-over bytes for a swap failed")
             with self._cond:
                 while not waiter.granted:
                     self._cond.wait()
         except BaseException:
-            self._withdraw(waiter)
+            with self._cond:
+                self._swaps -= 1
+                self._withdraw(waiter)
             raise
         try:
             yield
         finally:
-            self._give(waiter.ask, caller=waiter.caller, exclusive=True)
+            with self._cond:
+                self._swaps -= 1
+                self._give(waiter.ask, caller=waiter.caller, exclusive=True)
 
 
 def rss_bytes() -> int:
@@ -657,6 +744,7 @@ __all__ = [
     "AskAboveCap",
     "ByteLedger",
     "CallerClass",
+    "HandedBytes",
     "Reservation",
     "admitting_as",
     "caller_class",
