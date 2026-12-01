@@ -164,7 +164,7 @@ def _three_member_rig() -> tuple[Any, FakeVersionRecordDatasetStore, str, dict[s
         head_writer=_FakeHeadStore(),
         code_index=index,
         coverage=_coverage_service(stat_vars=(_MEMBER_A, _MEMBER_B, _MEMBER_C)),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
     )
     return client, store, spec_id, {"schema_version": 1, "spec_id": spec_id, "identity": identity}

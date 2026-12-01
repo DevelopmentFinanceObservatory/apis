@@ -86,7 +86,7 @@ class _Rig:
             artifact_store=self.artifact_store,
             version_writer=self.version_writer,
             version_lister=LiveVersionLister(store=self.store),
-            recipe_store=LiveRecipeStore(store=self.store, write_version=2),
+            recipe_store=LiveRecipeStore(store=self.store),
             description_store=LiveDescriptionStore(store=self.store),
         )
 

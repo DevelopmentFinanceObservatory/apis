@@ -131,7 +131,7 @@ class _Rig:
             code_index=_code_index(),
             coverage=_coverage_service(),
             head_writer=self.heads,
-            recipe_store=LiveRecipeStore(store=self.store, write_version=2),
+            recipe_store=LiveRecipeStore(store=self.store),
             version_lister=LiveVersionLister(store=self.store),
             operation_store=self.operations,
             task_client=self.tasks,

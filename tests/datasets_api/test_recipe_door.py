@@ -108,15 +108,10 @@ def _publish_body(**overrides: object) -> dict[str, object]:
 
 class _Deps:
     """Wires every store the publish and recipe doors use over one SQLite-backed store, `store`
-    when given, with the recipe write fence `write_fence` and the recipe write version
-    `write_version`, 2 unless a test names the version 1 writes a deployment starts on."""
+    when given, with the recipe write fence `write_fence`."""
 
     def __init__(
-        self,
-        *,
-        store: FakeVersionRecordDatasetStore | None = None,
-        write_fence: bool = False,
-        write_version: int = 2,
+        self, *, store: FakeVersionRecordDatasetStore | None = None, write_fence: bool = False
     ) -> None:
         self.store = store if store is not None else FakeVersionRecordDatasetStore()
         self.artifact_store = LiveArtifactStore(
@@ -127,9 +122,7 @@ class _Deps:
         self.snapshot_reader = LiveSnapshotReader(store=self.store)
         self.now = datetime(2026, 6, 1, tzinfo=UTC)
         self.version_writer = LiveVersionRecordWriter(store=self.store, now=lambda: self.now)
-        self.recipe_store = LiveRecipeStore(
-            store=self.store, write_fence=write_fence, write_version=write_version
-        )
+        self.recipe_store = LiveRecipeStore(store=self.store, write_fence=write_fence)
         self.version_lister = LiveVersionLister(store=self.store)
 
     def client(self, *, allowed_principals: frozenset[str] = frozenset({_PRINCIPAL})) -> TestClient:
@@ -1021,31 +1014,3 @@ def test_a_version_1_recipe_whose_root_version_holds_no_facts_is_stored_at_versi
         "datasets_recipe_stored_unnormalised",
         "root_unresolved",
     )
-
-
-@pytest.mark.parametrize("route", ["publish", "recipe"])
-@pytest.mark.parametrize(
-    ("body", "stored"),
-    [
-        pytest.param(_canonical(schema_version=2), _canonical(schema_version=1), id="canonical-2"),
-        pytest.param(_canonical(schema_version=1), _canonical(schema_version=1), id="canonical-1"),
-        pytest.param(_columns("b", "a"), _columns("b", "a"), id="rewritable-1"),
-    ],
-)
-def test_a_recipe_written_at_write_version_1_is_stored_at_version_1(
-    body: dict[str, object], stored: dict[str, object], route: str
-) -> None:
-    """At write version 1, the default a deployment starts on (`DATASETS_RECIPE_WRITE_VERSION`),
-    a recipe the store would keep at version 2 is stored at version 1 under the same hashes: a
-    canonical body states 1, and a version 1 body the rewrite would bring to 2 is stored as
-    sent. A consumer that reads version 1 alone reads every recipe the store writes."""
-    deps = _Deps(write_version=1)
-    client = deps.client()
-    if route == "recipe":
-        deps.publish(client)
-
-    response = _write(deps, client, route, body)
-
-    assert response.status_code == 200, response.text
-    assert deps.stored_recipe() == stored
-    assert client.get(_RECIPE_PATH, headers=_AUTH_HEADERS).json()["schema_version"] == 1

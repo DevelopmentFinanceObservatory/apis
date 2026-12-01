@@ -206,7 +206,7 @@ class _Rig:
             registry=LiveSpecRegistry(store=self.dataset_store),
             spec_reader=LiveSpecReader(store=self.dataset_store),
             snapshot_reader=LiveSnapshotReader(store=self.version_store),
-            recipe_store=LiveRecipeStore(store=self.version_store, write_version=2),
+            recipe_store=LiveRecipeStore(store=self.version_store),
             version_lister=LiveVersionLister(store=self.version_store),
             code_index=code_index,
             publish_allowed_principals=frozenset({_PUBLISHER}),
