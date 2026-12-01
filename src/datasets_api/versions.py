@@ -709,8 +709,8 @@ class SubjectHead:
     `None` on a head no write has reached since the column was added.
 
     `labels_incomplete` says whether the head's version record holds an output profile whose
-    labels were not read (`ManifestFacts.labels_incomplete`), as a head read states it. A head a
-    write returns reads no version record and states `None`.
+    labels were not read (`ManifestFacts.labels_incomplete`). A head a write returns is read
+    back in the write's transaction, so it states what a later head read states.
     """
 
     subject_id: str

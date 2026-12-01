@@ -1622,10 +1622,6 @@ def _stored_role_columns(rows: Sequence[Mapping[str, object]]) -> dict[str, Sequ
     }
 
 
-_HEAD_COLUMNS = (
-    "content_version, confirmed_at, materialised_at, materialisation_id, dependencies, family"
-)
-
 # A head's columns with its fingerprint kept only while its run produced its version, and
 # whether its version's record holds a profile whose labels were not read.
 _JUDGED_HEADS = (
@@ -1684,9 +1680,14 @@ def _holds_fence(tx: Transaction, fence: HeadFence) -> bool:
     return row is not None
 
 
+def _judged_head(tx: Transaction, subject_id: str) -> Mapping[str, object] | None:
+    """The subject's head as a head read states it (`_JUDGED_HEADS`), read in `tx` after the
+    write that moved it, so a head a write returns equals the one a later read returns."""
+    return tx.fetch_one(_JUDGED_HEAD_SELECT, (subject_id,))
+
+
 def _head(subject_id: str, row: Mapping[str, object]) -> SubjectHead:
-    """The head a `_HEAD_COLUMNS` row holds, or a `_JUDGED_HEADS` row, which also states
-    whether its version's labels were not read."""
+    """The head a `_JUDGED_HEADS` row holds."""
     labels_incomplete = row.get("labels_incomplete")
     return SubjectHead(
         subject_id=subject_id,
@@ -1742,7 +1743,7 @@ class LiveHeadStore:
                         "family = EXCLUDED.family "
                         "WHERE datasets.subject_head.materialisation_id "
                         "IS NOT DISTINCT FROM %s "
-                        f"RETURNING {_HEAD_COLUMNS}",
+                        "RETURNING subject_id",
                         (
                             subject_id,
                             content_version,
@@ -1756,6 +1757,8 @@ class LiveHeadStore:
                             expected_materialisation_id,
                         ),
                     )
+                    if row is not None:
+                        row = _judged_head(tx, subject_id)
         except Exception as exc:
             failure = (
                 f"advancing head subject_id {subject_id!r} content_version "
@@ -1783,7 +1786,7 @@ class LiveHeadStore:
                 row = tx.fetch_one(
                     "UPDATE datasets.subject_head SET confirmed_at = %s, family = %s "
                     "WHERE subject_id = %s AND content_version = %s "
-                    f"RETURNING {_HEAD_COLUMNS}",
+                    "RETURNING subject_id",
                     (
                         confirmed_at,
                         recorded_family_json(
@@ -1793,6 +1796,8 @@ class LiveHeadStore:
                         content_version,
                     ),
                 )
+                if row is not None:
+                    row = _judged_head(tx, subject_id)
         except Exception as exc:
             failure = (
                 f"confirming head subject_id {subject_id!r} content_version "
