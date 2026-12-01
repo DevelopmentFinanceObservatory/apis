@@ -1000,9 +1000,10 @@ def linked_move_facts(
 class RecordRead:
     """A derived frame's move facts record read under one stamp (`derived_frame_facts`):
     `facts`, the JSON of facts `MoveFactsModel` reads whole, `None` for a run whose result
-    stated none."""
+    stated none or a record this build cannot read, which `readable` false marks."""
 
     facts: Mapping[str, object] | None
+    readable: bool = True
 
 
 def derived_frame_facts(
@@ -1014,10 +1015,11 @@ def derived_frame_facts(
 ) -> RecordRead | None:
     """The record a derived frame's file link stores (`datasets.version_artifact.move_facts`),
     which the run that computed the frame wrote (`analysis.derived_facts_stamp`), read under
-    `stamp`, the serving one: a read of the facts, a read of none, or `None` for unread. Unread
-    is a link storing no record, one of another digest or stamp, or one whose facts this build
-    cannot read (`stored_move_facts`, which logs it). Every door stating a derived frame's facts
-    reads them here."""
+    `stamp`, the serving one: a read of the facts, a read of none, or `None` for unread, a link
+    storing no record or one of another digest or stamp. A record under `stamp` whose facts
+    this build cannot read (`stored_move_facts`, which logs it) reads as one of none, marked
+    unreadable: it states no facts, and a stored answer over it stands
+    (`analysis._record_stands`). Every door stating a derived frame's facts reads them here."""
     if stored is None or not move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
         return None
     facts = stored.get("facts")
@@ -1027,7 +1029,7 @@ def derived_frame_facts(
         facts, row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
     )
     if read is None:
-        return None
+        return RecordRead(facts=None, readable=False)
     return RecordRead(facts=cast("Mapping[str, object]", facts))
 
 

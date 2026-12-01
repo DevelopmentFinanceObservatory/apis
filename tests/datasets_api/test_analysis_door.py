@@ -693,13 +693,13 @@ def test_an_answer_stored_after_a_run_keyed_answers_without_computing(
         reads, versions = roots.reads, stores.version_count()
         looks: list[bool] = []
 
-        def first_look_misses(prepared: Any, **kwargs: Any) -> dict[str, Any] | None:
+        def first_look_misses(prepared: Any, **kwargs: Any) -> analysis.Answered | None:
             looks.append(True)
             if len(looks) == 1:
                 return None
-            return analysis.stored_answer(prepared, **kwargs)
+            return analysis.stored_answered(prepared, **kwargs)
 
-        monkeypatch.setattr(analysis_door, "stored_answer", first_look_misses)
+        monkeypatch.setattr(analysis_door, "stored_answered", first_look_misses)
         again = client.post(_PATH, json={"tree": _TREE})
 
     assert again.status_code == 200, again.text
@@ -1719,39 +1719,42 @@ def _frame_link(stores: Stores) -> dict[str, Any]:
     return dict(row)
 
 
-@pytest.mark.parametrize("include", [[], ["summary"]], ids=["lean", "summary"])
-def test_a_stored_answer_whose_record_lacks_a_member_is_a_miss(
+@pytest.mark.parametrize(
+    "include", [[], ["summary"], ["summary", "manifest"]], ids=["lean", "summary", "manifest"]
+)
+def test_a_stored_answer_whose_record_lacks_a_member_stands_stating_none(
     monkeypatch: pytest.MonkeyPatch, include: list[str]
 ) -> None:
-    """A record on the frame file's link whose facts lack `sum_all`, which a default would read
-    as a passing check, is unread, so the run computes the answer again, rewrites the record and
-    states whole facts."""
+    """A record on the frame file's link under the serving stamp whose facts lack `sum_all`,
+    which a default would read as a passing check, is one this build cannot read. The stored
+    answer stands over it, reading no root, so a repeat does not compute again on every
+    request, and the response states no move facts."""
     stores = Stores()
     roots = _carrying(stores)
     with _client(stores, roots, monkeypatch) as client:
         assert client.post(_PATH, json={"tree": _SUMMED}).status_code == 200
         row = _frame_link(stores)
         record = cast("dict[str, Any]", row["move_facts"])
-        facts = {k: v for k, v in record["facts"].items() if k != "sum_all"}
+        unreadable = {
+            **record,
+            "facts": {k: v for k, v in record["facts"].items() if k != "sum_all"},
+        }
         with stores.store.transaction() as tx:
             tx.execute(
                 "UPDATE datasets.version_artifact SET move_facts = %s "
                 "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-                (
-                    {**record, "facts": facts},
-                    row["subject_id"],
-                    row["content_version"],
-                    row["rendering_key"],
-                ),
+                (unreadable, row["subject_id"], row["content_version"], row["rendering_key"]),
             )
         reads = roots.reads
         again = client.post(_PATH, json={"tree": _SUMMED, "include": include})
 
     assert again.status_code == 200, again.text
-    assert roots.reads > reads
-    assert _frame_link(stores)["move_facts"] == record
-    if include:
-        assert "sum_all" in again.json()["summary"]["move_facts"]
+    assert roots.reads == reads
+    assert _frame_link(stores)["move_facts"] == unreadable
+    if "summary" in include:
+        assert "move_facts" not in again.json()["summary"]
+    if "manifest" in include:
+        assert again.json()["manifest"]["move_facts"] is None
 
 
 @pytest.mark.parametrize(

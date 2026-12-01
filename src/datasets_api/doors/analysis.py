@@ -195,6 +195,7 @@ from datasets_api.analysis import (
     AnalysisStores,
     AnalysisTooLarge,
     AnchorRequest,
+    Answered,
     FrameUnavailable,
     HeadFrameUnreadable,
     HeadsUnsettled,
@@ -211,14 +212,13 @@ from datasets_api.analysis import (
     SeveralMembers,
     SpecRoot,
     VerificationCharge,
-    answer_prepared,
+    answered_prepared,
     derived_facts_stamp,
     parsed_populations,
     prepare_analysis,
     resolve_roots,
     run_anchor,
-    settings_bounds,
-    stored_answer,
+    stored_answered,
     stored_heads,
     verify_analysis,
 )
@@ -230,6 +230,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import DefinitionDeps
 from datasets_api.delivery import record_analysis
 from datasets_api.deps import Deps, DepsCell
+from datasets_api.derived import record_facts
 from datasets_api.doors.definition import (
     SERVING_EXCEPTION_EXEMPLARS,
     SERVING_EXCEPTION_TYPES,
@@ -595,7 +596,14 @@ def analysis_bounds(current: Deps) -> AnalysisBounds:
     """The tree-size, root-row and join-row bounds the settings give a run, whether its
     inferred sums read the codes their filters keep, and whether it refuses a derived root on a
     recipe not yet at the canonical form."""
-    return settings_bounds(current.settings)
+    settings = current.settings
+    return AnalysisBounds(
+        max_nodes=settings.analysis_max_nodes,
+        max_root_rows=settings.analysis_max_root_rows,
+        max_join_rows=settings.analysis_max_join_rows,
+        sum_selected_codes=settings.analysis_sum_selected_codes,
+        refuse_unmigrated_recipes=settings.analysis_refuse_unmigrated_recipes,
+    )
 
 
 def analysis_permit(current: Deps, deps: DefinitionDeps) -> functools.partial[Any]:
@@ -735,17 +743,19 @@ def _wants_summary(body: AnalysisRequest) -> bool:
 
 
 def _ready(
-    answer: dict[str, Any], *, body: AnalysisRequest, prepared: PreparedAnalysis, current: Deps
+    answer: Answered, *, body: AnalysisRequest, prepared: PreparedAnalysis, current: Deps
 ) -> dict[str, Any]:
     """The 200 of `body` from the stored or computed `answer`: `summary` only when the request
     asks for it, `resolved_roots` for a `latest: "stored"` request, composed from the heads its
     roots resolved to, and the derived manifest of the answer's pair read now when `include`
-    names it. A request naming neither member gets `answer` as stored.
+    names it, stating the record of move facts the summary states (`Answered.record`), so one
+    response states one record whatever a concurrent run wrote since it was read. A request
+    naming neither member gets `answer` as stored.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As the derived manifest route.
     """
-    ready = dict(answer)
+    ready = dict(answer.body)
     if not _wants_summary(body):
         ready.pop("summary", None)
     if body.latest == STORED:
@@ -765,7 +775,7 @@ def _ready(
                 id=member["spec"]["spec_id"],
                 content_version=member["content_version"],
                 current=current,
-            )
+            ).model_copy(update={"move_facts": record_facts(answer.record)})
     with phase("body"):
         return AnalysisReady.model_validate(ready).model_dump(mode="json")
 
@@ -833,7 +843,7 @@ def _keyed(
         )
     except RenderNeeded:
         return _Keyed(body=body, source=None, prepared=None, answer=None, versions=source.versions)
-    answer = stored_answer(
+    answer = stored_answered(
         prepared,
         stores=analysis_stores(current),
         summary=_wants_summary(body),
@@ -869,14 +879,14 @@ def _analysis_job(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
     with running.claim(prepared.key):
-        answer = stored_answer(
+        answer = stored_answered(
             prepared,
             stores=stores,
             summary=_wants_summary(body),
             on_hit=renew_on_hit(current),
         )
         if answer is None:
-            answer = answer_prepared(
+            answer = answered_prepared(
                 prepared,
                 source=source,
                 stores=stores,

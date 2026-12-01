@@ -79,6 +79,7 @@ from datasets_api.manifest_models import (
     CitationModel,
     CitationSource,
     MoveFactsModel,
+    RecordRead,
     RetentionModel,
     derived_frame_facts,
 )
@@ -326,12 +327,19 @@ def _recorded_facts(
     location = frame_file_location(servable, site=site)
     if location is None:
         return None
-    record = derived_frame_facts(
-        location.move_facts,
-        subject_id=spec_id,
-        artifact_digest=location.artifact_digest,
-        stamp=reads.facts_stamp,
+    return record_facts(
+        derived_frame_facts(
+            location.move_facts,
+            subject_id=spec_id,
+            artifact_digest=location.artifact_digest,
+            stamp=reads.facts_stamp,
+        )
     )
+
+
+def record_facts(record: RecordRead | None) -> MoveFactsModel | None:
+    """The facts `record`, a derived frame's record read under the serving stamp, states:
+    `None` for a record unread, unreadable or of none."""
     if record is None or record.facts is None:
         return None
     return MoveFactsModel.model_validate(record.facts)

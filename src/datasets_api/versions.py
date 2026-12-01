@@ -335,6 +335,16 @@ class WrittenVersion:
     state: VersionState
 
 
+@dataclass(frozen=True, kw_only=True)
+class DerivedRecordWrite:
+    """What `VersionRecordWriter.store_derived_facts` did: `updated`, the links of the frame
+    file it wrote, 0 when the version links no such file, and `stored`, what the link stores
+    after the call, `None` when none does or it stores nothing."""
+
+    updated: int
+    stored: Mapping[str, object] | None
+
+
 class VersionRecordWriter(Protocol):
     def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
         """Insert the immutable record once. Return `True` only when this call creates the
@@ -380,13 +390,13 @@ class VersionRecordWriter(Protocol):
         content_version: str,
         artifact_digest: str,
         move_facts: Mapping[str, object],
-    ) -> Mapping[str, object] | None:
+    ) -> DerivedRecordWrite:
         """Store `move_facts`, the record the run that computed the derived version
         `{subject_id, content_version}` wrote of its frame (`analysis.derived_facts_stamp`),
         with the version's link of `artifact_digest`, its frame file, in place of whatever the
-        link stores, a record of none included, so the last run to write wins. Return what the
-        link stores after the call, `None` when the version links no such file or the link
-        stores nothing."""
+        link stores, a record of none included, so the last run to write wins. Return how many
+        links the write updated, none when the version links no such file, and what the link
+        stores after the call (`DerivedRecordWrite`)."""
         ...
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
@@ -436,9 +446,9 @@ class NullVersionRecordWriter:
         content_version: str,
         artifact_digest: str,
         move_facts: Mapping[str, object],
-    ) -> Mapping[str, object] | None:
+    ) -> DerivedRecordWrite:
         # Nothing is linked, so no link stores the record.
-        return None
+        return DerivedRecordWrite(updated=0, stored=None)
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.

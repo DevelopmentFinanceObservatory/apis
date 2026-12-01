@@ -112,6 +112,7 @@ from datasets_api.versions import (
     RENDERED_FACT_FIELDS,
     SUM_RULE,
     ArtifactRecord,
+    DerivedRecordWrite,
     DescriptionDiverges,
     HeadFence,
     HeadFenceLost,
@@ -825,7 +826,7 @@ class LiveVersionRecordWriter:
         content_version: str,
         artifact_digest: str,
         move_facts: Mapping[str, object],
-    ) -> Mapping[str, object] | None:
+    ) -> DerivedRecordWrite:
         """See `VersionRecordWriter.store_derived_facts`. The link is written and read back
         under `lock_version_links`, which every link write takes (`_insert_artifact`), so the
         record read back is the one the link stores after this write, or after a concurrent
@@ -835,13 +836,17 @@ class LiveVersionRecordWriter:
         failure: str | None = None
         sqlstate: str | None = None
         stored: object = None
+        updated = 0
         try:
             with self._store.transaction() as tx:
                 lock_version_links(tx, subject_id=subject_id, content_version=content_version)
-                tx.execute(
-                    "UPDATE datasets.version_artifact SET move_facts = %s "
-                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
-                    (dict(move_facts), subject_id, content_version, artifact_digest),
+                updated = len(
+                    tx.fetch_all(
+                        "UPDATE datasets.version_artifact SET move_facts = %s "
+                        "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
+                        "RETURNING rendering_key",
+                        (dict(move_facts), subject_id, content_version, artifact_digest),
+                    )
                 )
                 row = tx.fetch_one(
                     "SELECT move_facts FROM datasets.version_artifact "
@@ -857,7 +862,10 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        return cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None
+        return DerivedRecordWrite(
+            updated=updated,
+            stored=cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None,
+        )
 
     def record_replacement_artifact(
         self,

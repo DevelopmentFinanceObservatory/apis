@@ -1095,30 +1095,52 @@ def test_a_record_that_no_longer_stands_is_recomputed_and_rewritten(
     assert link["move_facts"]["facts"] == stated
 
 
-@pytest.mark.parametrize(("deferred", "outcome", "unread"), [(False, "full", 0), (True, "weak", 1)])
-def test_each_record_write_logs_whether_a_root_was_read_without_facts(
+@pytest.mark.parametrize(
+    ("root", "outcome", "unread"),
+    [
+        ("read", "full", 0),
+        ("deferred", "weak", 1),
+        ("other-stamp", "weak", 1),
+        ("stamped-null", "full", 0),
+        ("unlinked", "unwritten", 0),
+    ],
+)
+def test_each_record_write_logs_whether_a_root_may_yet_be_read(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    deferred: bool,
+    root: str,
     outcome: str,
     unread: int,
 ) -> None:
     """A run that writes its record logs one `datasets_analysis_facts_record` line: `weak`,
-    with the count of roots whose facts it read none of, when its root's link stores a deferred
-    read, else `full`."""
+    with the count of roots whose link stores a deferred read or one under another stamp,
+    facts a later run may read; `full` when every root's link stores a read under the serving
+    stamp, a read stating none among them; and `unwritten` when the write finds no link of the
+    frame file to update."""
     rig = _Rig(monkeypatch)
-    if deferred:
-        root = _root_link(rig)
+    link = _root_link(rig)
+    stamp = facts_stamp(_code_index())
+    if root == "deferred":
         _store_link(
             rig,
-            root,
+            link,
             deferred_move_facts(
-                artifact_digest=root["artifact_digest"],
-                stamp=facts_stamp(_code_index()),
-                attempts=0,
-                graph=False,
+                artifact_digest=link["artifact_digest"], stamp=stamp, attempts=0, graph=False
             ),
         )
+    elif root == "other-stamp":
+        _store_link(rig, link, {**link["move_facts"], "stamp": "an-earlier-stamp"})
+    elif root == "stamped-null":
+        _store_link(
+            rig, link, {"artifact_digest": link["artifact_digest"], "stamp": stamp, "facts": None}
+        )
+    elif root == "unlinked":
+        write = LiveVersionRecordWriter.store_derived_facts
+
+        def unlinked(self: LiveVersionRecordWriter, **kwargs: Any) -> Any:
+            return write(self, **{**kwargs, "artifact_digest": "sha256:no-such-file"})
+
+        monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", unlinked)
     caplog.set_level(logging.INFO, logger="datasets_api.analysis")
 
     assert _post(rig).status_code == 200
@@ -1130,6 +1152,62 @@ def test_each_record_write_logs_whether_a_root_was_read_without_facts(
         and fields.get("event") == "datasets_analysis_facts_record"
     ]
     assert (fields["outcome"], fields["unread"]) == (outcome, unread)
+
+
+def test_a_failed_record_write_over_an_older_record_states_none_in_summary_and_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run whose record write fails while the link holds an older run's record under the
+    same stamp states no move facts in its summary, and its embedded manifest states the same
+    rather than reading the older record again; the GET states the older record."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    older = _states_one_record(rig, first)
+    assert older is not None
+    member = first.json()["ref"]["members"][0]
+    with rig.store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.analysis_answer", ())
+
+    def failing(self: LiveVersionRecordWriter, **kwargs: Any) -> Any:
+        raise DatasetsStoreUnavailable("the store is down")
+
+    monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", failing)
+
+    again = _post(rig)
+
+    assert again.status_code == 200, again.text
+    assert "move_facts" not in again.json()["summary"]
+    assert again.json()["manifest"]["move_facts"] is None
+    assert _derived(rig, member).json()["move_facts"] == older
+
+
+def test_a_write_between_a_hits_keying_and_its_manifest_read_does_not_split_its_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A concurrent run writes another record after a hit read the record its summary states
+    and before the hit reads the derived manifest it embeds: the embedded manifest states the
+    record the summary states, and the GET the one written since."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    stated = _states_one_record(rig, first)
+    assert stated is not None
+    member = first.json()["ref"]["members"][0]
+    written = {**stated, "rows": stated["rows"] + 1}
+    manifest = analysis_door.derived_manifest_model
+
+    def written_before(**kwargs: Any) -> Any:
+        _plant(rig, _pair_link(rig, member), written)
+        return manifest(**kwargs)
+
+    monkeypatch.setattr(analysis_door, "derived_manifest_model", written_before)
+    evaluations = _evaluations(monkeypatch)
+
+    again = _post(rig)
+
+    assert evaluations == []
+    assert again.json()["summary"]["move_facts"] == stated
+    assert again.json()["manifest"]["move_facts"] == stated
+    assert _derived(rig, member).json()["move_facts"] == written
 
 
 def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_it(

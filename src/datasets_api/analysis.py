@@ -216,7 +216,6 @@ from dataset_store.snapshot import (
     read_servable_version,
 )
 from datasets_api.admission import stored_read_reserver
-from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_record import MAX_SUMMED_NAMED
 from datasets_api.doors.publish import (
     PUBLISH_MAX_ROWS,
@@ -1003,6 +1002,9 @@ class ResolvedRoot:
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
     carried: CarriedFacts | None = field(default=None, compare=False)
+    # Whether the link its facts are read from stores a deferred read, one under another
+    # stamp, or none, which a refill may yet make a read of facts (`analysis_roots._root`).
+    facts_unread: bool = field(default=False, compare=False)
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -1125,19 +1127,6 @@ class AnalysisBounds:
     refuse_unmigrated_recipes: bool = False
 
 
-def settings_bounds(settings: DatasetsBuildSettings) -> AnalysisBounds:
-    """The tree-size, root-row and join-row bounds `settings` give a run, whether its inferred
-    sums read the codes their filters keep, and whether it refuses a derived root on a recipe
-    not yet at the canonical form."""
-    return AnalysisBounds(
-        max_nodes=settings.analysis_max_nodes,
-        max_root_rows=settings.analysis_max_root_rows,
-        max_join_rows=settings.analysis_max_join_rows,
-        sum_selected_codes=settings.analysis_sum_selected_codes,
-        refuse_unmigrated_recipes=settings.analysis_refuse_unmigrated_recipes,
-    )
-
-
 @dataclass(frozen=True, kw_only=True)
 class AnalysisResult:
     """A run's answer: the stored frame's pair and digests, its top step's summary, and the
@@ -1151,6 +1140,9 @@ class AnalysisResult:
     resolved_periods: tuple[dict[str, Any], ...]
     created: bool
     recipe: Mapping[str, str]
+    # The record of the frame's move facts its summary states (`_recorded_facts`), `None` for
+    # none this build reads.
+    record: RecordRead | None = None
 
     def ref(self) -> dict[str, Any]:
         """The format 2 ref naming the stored frame, with the hashes its stored recipe holds."""
@@ -3209,7 +3201,10 @@ def _record_stands(
     `resolved`, the request's roots: a record of none stands where the answer's basis says its
     summary stated none, and facts stand where they state what the roots' facts give through
     the steps `basis` keeps (`dfo_analysis_engine.calls.facts_stand`), every fact unknown for a
-    root that states none."""
+    root that states none. A record this build cannot read stands, stating none, so a repeat
+    over it computes nothing rather than computing again on every request."""
+    if not record.readable:
+        return True
     if record.facts is None or basis is None:
         return record.facts is None and basis is None
     if any(position >= len(resolved) for position in basis["roots"]):
@@ -3430,6 +3425,16 @@ def stored_heads(prepared: PreparedAnalysis) -> list[StoredHead]:
     return list(heads.values())
 
 
+@dataclass(frozen=True)
+class Answered:
+    """An answer body and the record of its frame's move facts its summary states, read once,
+    so a response embedding the derived manifest states the same record there
+    (`doors.analysis._ready`); `None` for a record this build does not read."""
+
+    body: dict[str, Any]
+    record: RecordRead | None
+
+
 def stored_answer(
     prepared: PreparedAnalysis,
     *,
@@ -3437,8 +3442,24 @@ def stored_answer(
     summary: bool = True,
     on_hit: Callable[[str, str, StoredArtifactLocation], None] | None = None,
 ) -> dict[str, Any] | None:
-    """The body stored under `prepared`'s key while its frame file is still served at the
-    digest the body's ref names, its ref names the recipe hashes the pair holds, and the record
+    """The body of `stored_answered`, else `None`.
+
+    Raises:
+        As `stored_answered`.
+    """
+    answered = stored_answered(prepared, stores=stores, summary=summary, on_hit=on_hit)
+    return None if answered is None else answered.body
+
+
+def stored_answered(
+    prepared: PreparedAnalysis,
+    *,
+    stores: AnalysisStores,
+    summary: bool = True,
+    on_hit: Callable[[str, str, StoredArtifactLocation], None] | None = None,
+) -> Answered | None:
+    """The body stored under `prepared`'s key, with the record its summary states (`Answered`),
+    while its frame file is still served at the digest the body's ref names, its ref names the recipe hashes the pair holds, and the record
     of the frame's move facts on that file's link, read under the serving stamp
     (`manifest_models.derived_frame_facts`), stands against the request's roots
     (`_record_stands`), else `None`. A record that does not stand, unread or read, is a miss
@@ -3488,7 +3509,7 @@ def stored_answer(
             body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
-        return body
+        return Answered(body=body, record=record)
 
 
 def run_prepared(
@@ -3538,6 +3559,25 @@ def answer_prepared(
     Raises:
         As `run_prepared`.
     """
+    return answered_prepared(
+        prepared, source=source, stores=stores, bounds=bounds, permit=permit, trace_id=trace_id
+    ).body
+
+
+def answered_prepared(
+    prepared: PreparedAnalysis,
+    *,
+    source: RootSource,
+    stores: AnalysisStores,
+    bounds: AnalysisBounds = _DEFAULT_BOUNDS,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+    trace_id: str | None = None,
+) -> Answered:
+    """`answer_prepared`'s body with the record its summary states (`AnalysisResult.record`).
+
+    Raises:
+        As `run_prepared`.
+    """
     return _run_prepared(
         prepared,
         source=source,
@@ -3545,7 +3585,7 @@ def answer_prepared(
         bounds=bounds,
         permit=permit,
         trace_id=trace_id,
-        then=lambda _result, body: body,
+        then=lambda result, body: Answered(body=body, record=result.record),
     )
 
 
@@ -3635,6 +3675,7 @@ def _stored_run[T](
         ),
         created=stored.created,
         recipe=stored.recipe,
+        record=record,
     )
     body = result.body()
     answer = AnswerRecord(
@@ -3655,15 +3696,20 @@ def _recorded_facts(
     link holds, a read of none for a result stating none
     (`VersionRecordWriter.store_derived_facts`); return the record as the link holds it after
     the write (`manifest_models.derived_frame_facts`), `None` when it holds none this build
-    reads. The last run to write wins. Logs one `datasets_analysis_facts_record` line: `weak`
-    with `unread`, the roots whose facts the run read none of (`ResolvedRoot.carried`), when
-    there is any, else `full`. A failed write is logged and returns `None`: the frame stands,
-    the answer states no move facts, and the next request of the answer misses on the record it
-    reads unread (`_record_stands`), so its run writes the record again.
+    reads. The last run to write wins. Logs one `datasets_analysis_facts_record` line: `weak`,
+    with `unread`, the roots whose links stored a deferred read or one under another stamp
+    (`ResolvedRoot.facts_unread`), facts a later run may read; `full` when there is none; and
+    `unwritten` when the version links no such file, so the next request of the answer finds
+    no record and may compute again.
+
+    A failed write is logged and returns `None`: the frame stands and the answer states no
+    move facts. The link keeps what it held, which may be an older run's record under the same
+    stamp, which the derived manifest route then states; the next request of the answer checks
+    that record against its roots (`_record_stands`) and computes again when it does not stand.
     """
     ref = stored.ref
     try:
-        held = stores.version_writer.store_derived_facts(
+        write = stores.version_writer.store_derived_facts(
             subject_id=ref.spec_id,
             content_version=ref.content_version,
             artifact_digest=stored.artifact_digest,
@@ -3681,8 +3727,8 @@ def _recorded_facts(
             exc_info=True,
         )
         return None
-    unread = sum(1 for root in computed.roots if root.carried is None)
-    outcome = "weak" if unread else "full"
+    unread = sum(1 for root in computed.roots if root.facts_unread)
+    outcome = "unwritten" if write.updated == 0 else "weak" if unread else "full"
     logger.info(
         "datasets_analysis_facts_record outcome=%s spec_id=%s content_version=%s unread=%d",
         outcome,
@@ -3700,7 +3746,7 @@ def _recorded_facts(
         },
     )
     return derived_frame_facts(
-        held,
+        write.stored,
         subject_id=ref.spec_id,
         artifact_digest=stored.artifact_digest,
         stamp=stores.facts_stamp,
@@ -4544,6 +4590,7 @@ __all__ = [
     "AnalysisStores",
     "AnalysisTooLarge",
     "AnchorRequest",
+    "Answered",
     "Computed",
     "DatasetRoot",
     "DerivedRoot",
@@ -4574,6 +4621,7 @@ __all__ = [
     "Verification",
     "VerificationCharge",
     "answer_prepared",
+    "answered_prepared",
     "column_for",
     "compute_analysis",
     "described_steps",
@@ -4590,6 +4638,7 @@ __all__ = [
     "run_anchor",
     "run_prepared",
     "stored_answer",
+    "stored_answered",
     "stored_heads",
     "verify_analysis",
 ]

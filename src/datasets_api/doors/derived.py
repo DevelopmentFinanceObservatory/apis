@@ -217,8 +217,9 @@ class DerivedManifest(BaseModel):
         description="the facts that guard analysis calls over this frame "
         "(`manifest_models.MoveFactsModel`), stored with the frame's file by the last analysis "
         "run that computed it. Null when no run computing it under the serving code index, "
-        "answer format and engine stored them, as for a frame a client published, and when "
-        "that run's result stated none"
+        "answer format and engine stored them, as for a frame a client published, when that "
+        "run's result stated none, when the stored record is one this build cannot read, and "
+        "when the pair serves no frame file"
     )
 
 

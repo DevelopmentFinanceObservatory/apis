@@ -1052,8 +1052,9 @@ def test_version_revocation_fk_rejects_an_unknown_version(live_store):
 
 def test_a_derived_record_replaces_what_the_link_stores_and_the_last_write_wins(live_store):
     """`store_derived_facts` replaces what the frame file's link stores, a record of none
-    included, and returns what the link holds after the write under Postgres. A later write
-    replaces a record stating facts with one stating none: the last run to write wins."""
+    included, and returns how many links it updated and what the link holds after the write
+    under Postgres. A later write replaces a record stating facts with one stating none: the
+    last run to write wins. A write naming no linked file updates none."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-derived-record-{suffix}"
     subject_id, content_version = f"ops_{suffix}", "ocv1"
@@ -1099,7 +1100,16 @@ def test_a_derived_record_replaces_what_the_link_stores_and_the_last_write_wins(
         move_facts=none,
     )
 
-    assert (first, last) == (stating, none)
+    missing = writer.store_derived_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact_digest=f"sha256:test-live-no-such-file-{suffix}",
+        move_facts=stating,
+    )
+
+    assert (first.updated, first.stored) == (1, stating)
+    assert (last.updated, last.stored) == (1, none)
+    assert (missing.updated, missing.stored) == (0, None)
 
 
 def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version(live_store):

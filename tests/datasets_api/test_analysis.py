@@ -651,7 +651,13 @@ class _NamedRootSource(FakeRootSource):
 
     def resolve(self, root, *, latest, trace_id, path_words=None):
         resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
-        artifact = SimpleNamespace(enrichment_stamp=_STAMP, move_facts=self.move_facts)
+        artifact = SimpleNamespace(
+            enrichment_stamp=_STAMP,
+            move_facts=self.move_facts,
+            rendering={"layout": "frame", "format": "parquet", "bundle": False},
+            move_facts_stamp=None if self.move_facts is None else _STAMP,
+            move_facts_deferred=False,
+        )
         named = analysis_roots._root(
             spec_id=resolved.dataset.spec_id,
             content_version=resolved.dataset.content_version,
