@@ -11,9 +11,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from dfo_frame_grammar import Frame
 
 from dataset_store.snapshot import StoredArtifactLocation
-from datasets_api import exports, pricing
+from datasets_api import analysis, exports, pricing
 from datasets_api.config import (
     ARROW_FOLD_BYTES_PER_ROW,
     FRAME1_DECODE_BYTES_PER_BYTE,
@@ -25,6 +26,7 @@ from datasets_api.deps import build_ledger
 from datasets_api.doors import files as files_door
 from datasets_api.ledger import ByteLedger, CallerClass, admitting_as
 from datasets_api.pricing import OperatorClass, PriceKind, RootRead, Step
+from dfo_analysis_engine.engine.join import JoinAmbiguousKeyError, run_join
 from dfo_analysis_engine.op_spec import Verb
 from materialise.errors import OverCeilingError
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
@@ -110,14 +112,85 @@ def test_an_analysis_run_is_priced_by_its_roots_and_its_verbs_class(
     )
 
 
-def test_each_join_adds_its_output_at_the_join_row_bound() -> None:
+@pytest.mark.parametrize(
+    ("input_rows", "written"),
+    [
+        pytest.param((100_000, 10), 20, id="many-to-one-at-twice-the-one-side"),
+        pytest.param((7_842, 116_880), 15_684, id="smaller-side-on-the-left"),
+        pytest.param((300_000, 400_000), 250_000, id="many-to-many-at-the-cap"),
+        pytest.param((None, 1_000), 2_000, id="one-side-bounds-it"),
+        pytest.param((None, None), 250_000, id="unbounded-at-the-cap"),
+        pytest.param((), 250_000, id="no-inputs-at-the-cap"),
+    ],
+)
+def test_each_join_adds_twice_its_smaller_side_at_most_the_join_row_bound(
+    input_rows: tuple[int | None, ...], written: int
+) -> None:
+    """A join writes two rows a matched key and matches each key once a side, so at most
+    twice its smaller input's rows, up to `analysis_max_join_rows`."""
     roots = [RootRead(rows=10, held=0)]
-    one = pricing.analysis_bytes(roots=roots, steps=[Step(Verb.JOIN)], max_join_rows=250_000)
-    two = pricing.analysis_bytes(
-        roots=roots, steps=[Step(Verb.JOIN), Step(Verb.JOIN)], max_join_rows=250_000
-    )
+    join = Step(Verb.JOIN, input_rows=input_rows)
+    one = pricing.analysis_bytes(roots=roots, steps=[join], max_join_rows=250_000)
+    two = pricing.analysis_bytes(roots=roots, steps=[join, join], max_join_rows=250_000)
 
-    assert two - one == 1_750 * 250_000
+    assert pricing.join_output_rows(join, max_join_rows=250_000) == written
+    assert two - one == 1_750 * written
+
+
+def test_the_engine_join_matches_each_key_once_a_side() -> None:
+    """What `pricing.join_output_rows` rests on: the engine refuses a join whose key repeats on
+    either side, here a donor's two recipients joined on the donor alone, and writes two rows
+    a matched key, so a join writes at most twice its smaller side's rows."""
+
+    def frame(stat_var: str, rows: list[tuple[str, str]]) -> Frame:
+        return Frame.build(
+            role_keys=["donor", "recipient"],
+            rows=[
+                {
+                    "stat_var": stat_var,
+                    "donor": donor,
+                    "recipient": recipient,
+                    "time_period": "2020",
+                    "value": 1.0,
+                }
+                for donor, recipient in rows
+            ],
+        )
+
+    many = frame("dcid:X", [("dcid:FRA", "dcid:KEN"), ("dcid:FRA", "dcid:TGO")])
+    one = frame("dcid:Y", [("dcid:FRA", "dcid:KEN")])
+
+    with pytest.raises(JoinAmbiguousKeyError):
+        run_join(many, one, join_keys=("donor",))
+    joined = run_join(many, one)
+    assert joined.frame.num_rows == 2 * min(many.num_rows, one.num_rows)
+
+
+def test_a_recorded_filter_and_join_prices_from_its_roots_rows() -> None:
+    """A filter of each root joined on its roles, as an outside caller ran it on dev over
+    116,880 and 7,842 recorded rows, writing 6,714 rows: its join is priced at twice the
+    smaller side, which fits the outside cap, where the join row bound alone did not."""
+    tree = {
+        "op_spec": {"verb": "join", "parameters": {"join_keys": ["donor", "recipient"]}},
+        "inputs": {
+            side: {
+                "op_spec": {"verb": "filter", "parameters": {"predicates": []}},
+                "inputs": {"frame_ref": {"root": index}},
+            }
+            for index, side in enumerate(("frame_ref", "right_frame_ref"))
+        },
+    }
+    rows = [116_880, 7_842]
+    roots = [RootRead(rows=count, held=pricing.root_read_bytes(None, rows=count)) for count in rows]
+    cap = _ledger().cap(CallerClass.outside)
+
+    def price(steps: list[Step]) -> int:
+        return pricing.analysis_bytes(roots=roots, steps=steps, max_join_rows=250_000)
+
+    assert price(analysis.tree_steps(tree, rows)) <= cap < price(analysis.tree_steps(tree))
+    assert price(analysis.tree_steps(tree, rows)) - price(analysis.tree_steps(tree)) == (
+        1_750 * (2 * 7_842 - 250_000)
+    )
 
 
 def test_a_root_read_is_its_stored_render_or_a_frame1_decode() -> None:
@@ -224,7 +297,7 @@ def test_every_engine_verb_is_classed() -> None:
     [
         (CallerClass.outside, OperatorClass.reducer, 1, 0, 817_569),
         (CallerClass.outside, OperatorClass.row_growing, 1, 0, 351_662),
-        (CallerClass.outside, OperatorClass.row_growing, 2, 1, 116_656),
+        (CallerClass.outside, OperatorClass.row_growing, 2, 1, 174_416),
         (CallerClass.studio, OperatorClass.reducer, 1, 0, 1_328_551),
         (CallerClass.studio, OperatorClass.row_growing, 2, 0, 527_493),
     ],
@@ -240,8 +313,9 @@ def test_the_root_rows_a_class_fits(
     )
 
     assert fitting == rows
-    per_row = 160 + (2_130 if operator is OperatorClass.row_growing else 825)
-    fixed = STORED_RENDER_BASE_BYTES * (1 + roots) + joins * 1_750 * 250_000
+    # Each join over two even sides writes a row a root row, within the 250,000 bound here.
+    per_row = 160 + (2_130 if operator is OperatorClass.row_growing else 825) + joins * 1_750
+    fixed = STORED_RENDER_BASE_BYTES * (1 + roots)
     assert fixed + rows * per_row <= cap < fixed + (rows + 1) * per_row
 
 

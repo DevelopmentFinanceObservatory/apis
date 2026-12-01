@@ -21,7 +21,7 @@ reservation, since a foreground caller could run it.
   Parquet footer gives (`stored_read`).
 - An analysis run reserves `ANALYSIS_BASE_BYTES`, the read of each root (`root_read_bytes`),
   an engine term of its root rows times its operator class's bytes a row, and a join term for
-  each join (`analysis`). A verification prices the same, each rendering it makes in memory at
+  each join over the most rows it writes (`join_output_rows`) (`analysis`). A verification prices the same, each rendering it makes in memory at
   its own render price.
 - A renewal reserves `RENEWAL_BASE_BYTES` and twice the object it reads and writes again
   (`renewal`).
@@ -246,7 +246,7 @@ LOW_CARDINALITY_REDUCER_BYTES_PER_ROW = 504
 # measured held 200 reporters and up to 400 counterparts, 80,000 pairs, with one StatVar.
 LOW_CARDINALITY_GROUPS = 80_000
 # Bytes a join holds per output row, beside its roots: the worst measured, 1,399 a row of its
-# 2 x 250,000-row output, times 1.25. A join writes at most `analysis_max_join_rows` rows.
+# 2 x 250,000-row output, times 1.25. A join writes at most `join_output_rows` rows.
 JOIN_BYTES_PER_OUTPUT_ROW = 1_750
 # What a run holds beside its roots and the engine: the store of its output, written a row
 # group at a time, and its digest, as a render from a stored frame holds them.
@@ -260,10 +260,13 @@ _YEARS_DIMENSION = "years"
 
 @dataclass(frozen=True)
 class Step:
-    """One verb of a tree, as pricing reads it: the verb and whether it keeps periods apart."""
+    """One verb of a tree, as pricing reads it: the verb, whether it keeps periods apart, and
+    the most rows each of its inputs holds as records bound them (`input_rows`), `None` for
+    an input they do not bound. Only a join's inputs are read (`join_output_rows`)."""
 
     verb: Verb
     per_period: bool = False
+    input_rows: tuple[int | None, ...] = ()
 
 
 def operator_class(step: Step) -> OperatorClass:
@@ -312,17 +315,36 @@ def engine_bytes_per_row(steps: Iterable[Step], roots: Sequence[RootRead]) -> in
     return REDUCER_BYTES_PER_ROW
 
 
+def join_output_rows(step: Step, *, max_join_rows: int) -> int:
+    """The most rows the join `step` writes, from the rows its inputs hold (`Step.input_rows`).
+
+    The engine's join (`dfo_analysis_engine.engine.join.run_join`) is an inner join, its only
+    kind, on the join keys and `time_period`. It refuses `JoinAmbiguousKeyError` when a key
+    repeats on either side, before it matches, so every key it matches pairs one row of each
+    side, and it writes two rows a matched key, one a side. It therefore writes at most twice
+    the rows of its smaller input, and refuses `JoinResultTooLargeError` past `max_join_rows`
+    (`Policy.max_frame_rows`) before it builds an output column. An input whose rows the
+    records do not bound leaves the other to bound the join; with neither, `max_join_rows`."""
+    known = [rows for rows in step.input_rows if rows is not None]
+    if not known:
+        return max_join_rows
+    return min(max_join_rows, 2 * min(known))
+
+
 def analysis_bytes(*, roots: Sequence[RootRead], steps: Sequence[Step], max_join_rows: int) -> int:
     """The bytes a run over `roots` of `steps` holds: `ANALYSIS_BASE_BYTES`, each root's read,
     the engine term (the root rows times `engine_bytes_per_row`) and, for each join,
-    `JOIN_BYTES_PER_OUTPUT_ROW` times `max_join_rows`."""
+    `JOIN_BYTES_PER_OUTPUT_ROW` times the most rows it writes (`join_output_rows`)."""
     rows = sum(root.rows for root in roots)
-    joins = sum(1 for step in steps if step.verb is Verb.JOIN)
     return (
         ANALYSIS_BASE_BYTES
         + sum(root.held for root in roots)
         + rows * engine_bytes_per_row(steps, roots)
-        + joins * JOIN_BYTES_PER_OUTPUT_ROW * max_join_rows
+        + sum(
+            JOIN_BYTES_PER_OUTPUT_ROW * join_output_rows(step, max_join_rows=max_join_rows)
+            for step in steps
+            if step.verb is Verb.JOIN
+        )
     )
 
 
@@ -360,19 +382,20 @@ def analysis_rows_fitting(
     cap: int, *, operator: OperatorClass, roots: int = 1, joins: int = 0, max_join_rows: int = 0
 ) -> int:
     """The most root rows a tree of `operator`'s class over `roots` roots read from stored
-    frames, with `joins` joins of `max_join_rows`, fits within `cap` (`analysis_bytes`), 0
-    when none does. A reducer is priced at high cardinality."""
+    frames fits within `cap` (`analysis_bytes`), 0 when none does, with `joins` joins over
+    those roots split evenly between two sides, so each join writes a row a root row
+    (`join_output_rows`), at most `max_join_rows`. A reducer is priced at high cardinality."""
     per_row = STORED_RENDER_BYTES_PER_ROW + (
         ROW_GROWING_BYTES_PER_ROW
         if operator is OperatorClass.row_growing
         else REDUCER_BYTES_PER_ROW
     )
-    fixed = (
-        ANALYSIS_BASE_BYTES
-        + roots * STORED_RENDER_BASE_BYTES
-        + joins * JOIN_BYTES_PER_OUTPUT_ROW * max_join_rows
-    )
-    return max(0, (cap - fixed) // per_row)
+    fixed = ANALYSIS_BASE_BYTES + roots * STORED_RENDER_BASE_BYTES
+    joined = joins * JOIN_BYTES_PER_OUTPUT_ROW
+    under = (cap - fixed) // (per_row + joined)
+    if under <= max_join_rows:
+        return max(0, under)
+    return max(0, (cap - fixed - joined * max_join_rows) // per_row)
 
 
 # --- Renewals and exports ------------------------------------------------------------------------

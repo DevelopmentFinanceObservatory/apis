@@ -2633,25 +2633,56 @@ def locate_roots(
     return [source.locate(root) for root in resolved]
 
 
-def tree_steps(node: Any) -> list[pricing.Step]:
+def _input_rows(node: Any, rows: Sequence[int | None] | None) -> int | None:
+    """The most rows the working subtree `node` writes as records bound them: the rows of
+    each root under it (`rows`, by root index) added up, `None` when any is unknown or
+    `rows` is `None`. No engine verb writes more rows than its inputs hold together: a filter,
+    rank, growth or aggregate at most its input's, a paired verb at most a row a paired key,
+    and a join at most twice its smaller side's (`pricing.join_output_rows`)."""
+    if rows is None:
+        return None
+    total = 0
+    for index in _roots_under(node):
+        held = rows[index] if index < len(rows) else None
+        if held is None:
+            return None
+        total += held
+    return total
+
+
+def tree_steps(node: Any, rows: Sequence[int | None] | None = None) -> list[pricing.Step]:
     """The verb of each step of the working tree `node`, as pricing reads it: a request's step
-    (`StepNode`) or a stored op-spec, with whether it keeps periods apart (`per_period`)."""
+    (`StepNode`) or a stored op-spec, with whether it keeps periods apart (`per_period`) and
+    the most rows each input holds (`_input_rows`) from `rows`, each root's recorded rows by
+    its index, `None` where the caller has none."""
     if not isinstance(node, Mapping) or "root" in node:
         return []
+    inputs = node.get("inputs", {})
+    input_rows = tuple(_input_rows(child, rows) for child in inputs.values())
     steps: list[pricing.Step] = []
     if "step" in node:
         step: StepNode = node["step"]
-        steps.append(pricing.Step(step.verb, per_period=step.arguments.get("per_period") is True))
+        steps.append(
+            pricing.Step(
+                step.verb,
+                per_period=step.arguments.get("per_period") is True,
+                input_rows=input_rows,
+            )
+        )
     elif "op_spec" in node:
         op_spec = node["op_spec"]
         parameters = op_spec.get("parameters") or {}
         steps.append(
-            pricing.Step(Verb(op_spec["verb"]), per_period=parameters.get("per_period") is True)
+            pricing.Step(
+                Verb(op_spec["verb"]),
+                per_period=parameters.get("per_period") is True,
+                input_rows=input_rows,
+            )
         )
-    for child in node.get("inputs", {}).values():
-        steps.extend(tree_steps(child))
+    for child in inputs.values():
+        steps.extend(tree_steps(child, rows))
     for anchor in node.get(_ANCHOR_ROOTS, ()):
-        steps.extend(tree_steps(anchor))
+        steps.extend(tree_steps(anchor, rows))
     return steps
 
 
@@ -2683,7 +2714,7 @@ def run_price(
     """
     return pricing.analysis(
         roots=root_reads(located),
-        steps=tree_steps(working),
+        steps=tree_steps(working, [root.rows for root in located]),
         max_join_rows=bounds.max_join_rows,
         cap=pricing.class_cap(ledger),
     )
@@ -3423,11 +3454,22 @@ def _verification_ask(
             reads.setdefault(_merge_key(held, planned), *root_reads([held]))
     return pricing.analysis(
         roots=list(reads.values()),
-        steps=tree_steps(working),
+        steps=tree_steps(working, _staged_rows(working, staged)),
         max_join_rows=bounds.max_join_rows,
         cap=charge.cap,
         kind=pricing.PriceKind.verification,
     )
+
+
+def _staged_rows(working: Mapping[str, Any], staged: Sequence[_Staged]) -> list[int | None] | None:
+    """The most rows each root of `working` is read with, by its index: a root a render
+    resolves at its `RenderNeeded.priced_rows`, a located root at its recorded rows. `None`
+    when `staged` leaves a root of `working` out, as it does a root found unavailable, since
+    its entries then no longer line up with the tree's root indices."""
+    roots = set(_roots_under(working)) if working else set()
+    if len(staged) != len(roots):
+        return None
+    return [held.priced_rows if isinstance(held, RenderNeeded) else held.rows for _, held in staged]
 
 
 def _staged_roots(
