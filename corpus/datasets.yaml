@@ -167,6 +167,17 @@
       entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
       operations: []
 
+- id: dataset-oda-kenya
+  query: ODA to Kenya in 2022
+  why: ODA to a recipient over every sector reads DAC2a in net disbursements, as aid to a recipient does, whichever table the binder rates first.
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none}
+  expect:
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2022, end: 2022}
+
 - id: dataset-net-bilateral-oda-kenya
   query: net bilateral ODA to Kenya in 2024
   why: Every DAC2a flow to a recipient country is bilateral, so the word restricts nothing and the net received family answers.

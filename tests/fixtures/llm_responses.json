@@ -26587,5 +26587,35 @@
     ],
     "dropped_qualifiers": [],
     "dates": []
+  },
+  "ExclusionRead@3c024839b279:27dc525397baa51552bc15958210f5667cca5c5d": {
+    "exclusions": []
+  },
+  "Extraction@840d8db0c01a:5e59b530c2eb66cc61404bf28cff6793b0af73ac": {
+    "kind": "resolution",
+    "variables": [
+      "ODA"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2022",
+        "end": "2022"
+      }
+    ]
   }
 }
