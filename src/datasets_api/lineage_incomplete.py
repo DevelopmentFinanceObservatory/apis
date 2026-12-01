@@ -36,20 +36,17 @@ computed version by the judgements they read (`version_store._refresh_judged_rec
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import cast
-
-from dfo_frame_grammar import STAT_VAR_COLUMN, Frame
 
 from dataset_store.snapshot import ManifestFacts, SnapshotReader, StoredVersion
 from datasets_api.manifest import JudgedIncompleteAfter, provenance_refs_of
 from description.facts import InputVersion
-from dfo_platform.columns import PROVENANCE_COLUMN
 from materialise.generation import bare_stat_var_ref
 from materialise.partial_period import start_of
 
-__all__ = ["derived_incomplete_after", "frame_cells"]
+__all__ = ["derived_incomplete_after"]
 
 type Cell = tuple[str | None, str]
 """A row's `provenance` cell, `None` for a frame with none, and its `stat_var` cell. Cells
@@ -62,31 +59,14 @@ _UNMARKED: State = ("unmarked", None, None)
 _UNKNOWN: State = ("unknown", None, None)
 
 
-def frame_cells(frame: Frame) -> set[Cell]:
-    """The distinct `(provenance, stat_var)` cells of `frame`'s rows."""
-    table = frame.table
-    if STAT_VAR_COLUMN not in table.column_names:
-        return set()
-    stat_vars = table.column(STAT_VAR_COLUMN).to_pylist()
-    provenances = (
-        table.column(PROVENANCE_COLUMN).to_pylist()
-        if PROVENANCE_COLUMN in table.column_names
-        else [None] * len(stat_vars)
-    )
-    return {
-        (provenance, stat_var)
-        for stat_var, provenance in zip(stat_vars, provenances, strict=True)
-        if isinstance(stat_var, str)
-    }
-
-
 def derived_incomplete_after(
-    inputs: Sequence[InputVersion], *, reader: SnapshotReader, frame: Frame
+    inputs: Sequence[InputVersion], *, reader: SnapshotReader, cells: Collection[Cell]
 ) -> JudgedIncompleteAfter | None:
-    """The `incomplete_after` record of a computed version over `inputs` whose rows are
-    `frame`'s, read through `reader` in one batch: one entry per output `provenance` cell and
-    state, holding the variables of its cells, every cell listed, with the newest build among
-    the input judgements read, `None` when one names none. `None` when unknown as a whole."""
+    """The `incomplete_after` record of a computed version over `inputs` whose rows hold the
+    distinct `cells` (`description_record.PublishedFrameFacts.cells`), read through `reader` in
+    one batch: one entry per output `provenance` cell and state, holding the variables of its
+    cells, every cell listed, with the newest build among the input judgements read, `None`
+    when one names none. `None` when unknown as a whole."""
     if not inputs:
         return None
     held = reader.read_versions_of([one.content_version for one in inputs])
@@ -127,7 +107,7 @@ def derived_incomplete_after(
         made.append(min(projected, key=_order_by_mark))
     made = made or [_UNMARKED]
     grouped: dict[tuple[str | None, State], list[str]] = {}
-    for provenance, stat_var in sorted(frame_cells(frame), key=lambda c: (c[0] or "", c[1])):
+    for provenance, stat_var in sorted(cells, key=lambda c: (c[0] or "", c[1])):
         cell = (provenance, bare_stat_var_ref(stat_var))
         for state in _states(cell, named=named, carried=carried, made=made):
             stat_vars = grouped.setdefault((provenance, state), [])

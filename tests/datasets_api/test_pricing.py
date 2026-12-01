@@ -257,6 +257,32 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
             id="stored-read-before-its-footer",
         ),
         pytest.param(
+            lambda: pricing.stored_frame_compare(
+                [
+                    _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=5_000),
+                    _location(FRAME1_MEDIA_TYPE, size_bytes=2_000),
+                ],
+                rows=1_000,
+                ledger=None,
+            ),
+            # The canonical copy's read of 1,000 rows beside the frame1 copy's recorded bytes.
+            (2 * STORED_RENDER_BASE_BYTES + 160_000 + 2_000, PriceKind.stored_read),
+            id="stored-frame-compare",
+        ),
+        pytest.param(
+            lambda: pricing.stored_frame_compare(
+                [
+                    _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=5_000),
+                    _location(FRAME1_MEDIA_TYPE, size_bytes=50_000),
+                ],
+                rows=1_000,
+                ledger=None,
+            ),
+            # The frame1 copy's decode beside the canonical copy's recorded bytes.
+            (2 * STORED_RENDER_BASE_BYTES + 500_000 + 5_000, PriceKind.stored_read),
+            id="stored-frame-compare-decoding-its-frame1-copy",
+        ),
+        pytest.param(
             lambda: pricing.serial(ByteLedger.single(300 * _MIB)),
             (300 * _MIB, PriceKind.serial),
             id="serial",
@@ -362,6 +388,12 @@ def test_the_root_rows_a_class_fits(
                 _location(CANONICAL_FRAME_MEDIA_TYPE), rows=10_000_000, ledger=ledger
             ),
             id="stat-var-read",
+        ),
+        pytest.param(
+            lambda ledger: pricing.stored_frame_compare(
+                [_location(CANONICAL_FRAME_MEDIA_TYPE)], rows=10_000_000, ledger=ledger
+            ),
+            id="stored-frame-compare",
         ),
     ],
 )

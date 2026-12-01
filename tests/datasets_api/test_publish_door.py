@@ -21,6 +21,7 @@ from dfo_frame_grammar import frame_sha256
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
+from artifact_store.inventory import InventoryBatch
 from dataset_store.snapshot import (
     FrameLineage,
     LiveSnapshotReader,
@@ -177,7 +178,6 @@ class _Deps:
             **kwargs,
             site=SITE,
             prepared_at=PREPARED_AT,
-            reserve_stored_read=None,
         )
 
 
@@ -509,6 +509,11 @@ class _ReEncodingArtifactStore:
         self.gets += 1
         return self._store.get(artifact_digest=artifact_digest, tier=tier)
 
+    def deferred(self, batch: InventoryBatch) -> _ReEncodingArtifactStore:
+        """This store's encoding over the wrapped store's view that defers its inventory rows
+        to `batch`."""
+        return _ReEncodingArtifactStore(self._store.deferred(batch))
+
 
 class _ReEncodingSink:
     def __init__(self, sink) -> None:
@@ -807,7 +812,6 @@ def test_verify_phase_catches_a_concurrent_publish_with_different_lineage(deps: 
             version_writer=deps.version_writer,
             site=SITE,
             prepared_at=PREPARED_AT,
-            reserve_stored_read=None,
         )
 
     assert excinfo.value.spec_id == _SPEC_ID
@@ -839,7 +843,6 @@ def test_verify_phase_derives_created_from_the_insert_not_from_reaching_it(deps:
         version_writer=deps.version_writer,
         site=SITE,
         prepared_at=PREPARED_AT,
-        reserve_stored_read=None,
     )
 
     assert result.created is False
@@ -869,7 +872,6 @@ def test_verify_phase_answers_the_digest_a_concurrent_publish_linked(deps: _Deps
         version_writer=deps.version_writer,
         site=SITE,
         prepared_at=PREPARED_AT,
-        reserve_stored_read=None,
     )
 
     assert result.created is False
@@ -897,7 +899,6 @@ def test_verify_phase_catches_a_revocation_landing_between_check_and_verify(deps
             version_writer=deps.version_writer,
             site=SITE,
             prepared_at=PREPARED_AT,
-            reserve_stored_read=None,
         )
 
     assert excinfo.value.id == _SPEC_ID
@@ -922,7 +923,6 @@ def test_publish_composed_with_a_null_version_writer_raises_publish_record_missi
             version_writer=NullVersionRecordWriter(),
             site=SITE,
             prepared_at=PREPARED_AT,
-            reserve_stored_read=None,
         )
 
     assert excinfo.value.spec_id == _SPEC_ID

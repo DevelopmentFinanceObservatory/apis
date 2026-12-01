@@ -23,9 +23,8 @@ import httpx
 import pytest
 
 from datasets_api import version_descriptions
-from datasets_api.description_record import publish_record
+from datasets_api.description_record import publish_record_of
 from datasets_api.description_store import DESCRIPTION_RECORD_INVALID_MARKER
-from datasets_api.doors.publish import publish_charge
 from datasets_api.ledger import Reservation, held_reservation
 from datasets_api.version_descriptions import MintDescriber, PublishDescriber
 from datasets_api.versions import DESCRIPTION_BUILD_FAILED_MARKER
@@ -333,7 +332,9 @@ def _publish(client) -> tuple[str, str]:
         pytest.param((version_descriptions, "mint_record"), _mint, id="mint-before-the-write"),
         pytest.param((MintDescriber, "describe"), _mint, id="mint-in-the-write"),
         pytest.param(
-            (version_descriptions, "publish_record"), _publish, id="publish-before-the-write"
+            (version_descriptions, "publish_record_of"),
+            _publish,
+            id="publish-before-the-write",
         ),
         pytest.param((PublishDescriber, "describe"), _publish, id="publish-in-the-write"),
     ],
@@ -483,18 +484,16 @@ def test_a_publish_label_read_is_bounded_and_a_failed_one_still_stores_the_recor
     assert record.evidence.labels == []
 
 
-def test_a_publish_label_read_holds_only_the_frame_it_describes(
+def test_a_publish_label_read_holds_no_reservation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The publish's label read waits on the graph, so its reservation shrinks first to the
-    bytes the frame it describes holds, below the publish's base charge, and the record is
-    stored with the labels read."""
-    asks: list[int | None] = []
+    """The publish's label read waits on the graph, so it runs once the publish's reservation
+    has ended, and the record is stored with the labels read."""
+    held_at_read: list[bool] = []
     lookup = EnrichmentLookup.lookup
 
     def watched(self: EnrichmentLookup, refs, *, deadline: float | None = None):
-        held = held_reservation()
-        asks.append(None if held is None else held.ask)
+        held_at_read.append(held_reservation() is not None)
         return lookup(self, refs, deadline=deadline)
 
     monkeypatch.setattr(EnrichmentLookup, "lookup", watched)
@@ -503,9 +502,7 @@ def test_a_publish_label_read_holds_only_the_frame_it_describes(
     response = publish(datasets_client(store), publish_body(steps=_summing_steps()))
 
     assert response.status_code == 200, response.text
-    (ask,) = asks
-    assert ask is not None
-    assert 0 < ask < publish_charge(0)
+    assert held_at_read == [False]
     record = read_record(store, subject_id=OPS_ID, content_version=OCV)
     assert record is not None
     assert served_steps(record) == _summing_steps()
@@ -531,9 +528,9 @@ def test_a_publish_builds_its_record_once(monkeypatch: pytest.MonkeyPatch) -> No
 
     def counted(*args: object, **kwargs: object) -> object:
         built.append(args)
-        return publish_record(*args, **kwargs)
+        return publish_record_of(*args, **kwargs)
 
-    monkeypatch.setattr(version_descriptions, "publish_record", counted)
+    monkeypatch.setattr(version_descriptions, "publish_record_of", counted)
     store = FakeVersionRecordDatasetStore()
 
     response = publish(datasets_client(store), publish_body(steps=quotient_steps()))
