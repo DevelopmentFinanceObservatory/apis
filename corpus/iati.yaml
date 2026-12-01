@@ -28,7 +28,6 @@
 
 - id: iati-unfpa-spending-2024
   query: IATI spending by UNFPA in 2024
-  activation: pending_data:iati
   why: The word spending reads the IATI disbursements parent of types 3, 4, 7 and 8, so UNFPA, which publishes expenditure alone, answers from its expenditure.
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
   expect:
