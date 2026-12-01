@@ -6,6 +6,7 @@ frame the analysis runner stored for a derived one.
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -13,7 +14,7 @@ import json
 import threading
 import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
@@ -1266,6 +1267,29 @@ def test_a_dead_prepares_unit_refuses_retryably_until_the_sweep_settles_it(
     assert answered.status_code == 200, answered.text
 
 
+def _watch_first_waits(monkeypatch: pytest.MonkeyPatch) -> Callable[[int], bool]:
+    """Returns `wait_for(count)`, true once `count` distinct calls have finished their first
+    claim-poll sleep, the point where `waited_for_claim` marks a call as having waited and its
+    reads start to queue for a permit."""
+    past: set[asyncio.Task[Any] | None] = set()
+    changed = threading.Condition()
+    sleep = asyncio.sleep
+
+    async def watched_sleep(delay: float) -> None:
+        await sleep(delay)
+        with changed:
+            past.add(asyncio.current_task())
+            changed.notify_all()
+
+    monkeypatch.setattr(exports_door, "asyncio", SimpleNamespace(sleep=watched_sleep))
+
+    def wait_for(count: int) -> bool:
+        with changed:
+            return changed.wait_for(lambda: len(past) >= count, timeout=10)
+
+    return wait_for
+
+
 def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.MonkeyPatch):
     """Waiters wake together, and each read after a wait queues for a permit in place of
     refusing."""
@@ -1273,6 +1297,7 @@ def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.Mo
     rig = _Rig("derived", monkeypatch)
     render = _HeldRender("derived", monkeypatch, results=[None])
     read_claim = LiveAllowanceLedger.read_claim
+    waited = _watch_first_waits(monkeypatch)
 
     def slow(ledger: LiveAllowanceLedger, key: str) -> Any:
         time.sleep(0.02)
@@ -1282,10 +1307,9 @@ def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.Mo
         leader = pool.submit(rig.prepare, "csv")
         assert render.entered.wait(10)
         waiters = []
-        for _ in range(7):
-            render.parked.clear()
+        for count in range(1, 8):
             waiters.append(pool.submit(rig.prepare, "csv"))
-            assert render.parked.wait(10)
+            assert waited(count)
         monkeypatch.setattr(LiveAllowanceLedger, "read_claim", slow)
         time.sleep(0.3)
         render.release.set()
