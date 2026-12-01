@@ -45,11 +45,12 @@ from datasets_api.doors.publish import (
     _INFLATE_STEP_BYTES,
     PublishBodyEncodingInvalid,
     PublishResult,
+    _publish_body_over_cap,
     build_publish_door,
     publish_charge,
     publish_decoded_cap,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, Reservation
+from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, Reservation
 from datasets_api.pricing import Price, PriceKind, stored_frame_read_bytes
 from datasets_api.publish_models import PublishFrameRequest, PublishFrameResponse
 from datasets_api.render import CANONICAL_FRAME_RENDERING
@@ -908,6 +909,32 @@ def test_a_class_whose_cap_holds_no_publish_charge_refuses_every_publish(
         0,
     ), response.text
     assert log.asks == []
+
+
+def test_a_publish_refused_by_its_class_cap_is_refused_for_capacity() -> None:
+    """A class whose cap holds no publish, or holds less than the largest body any instance
+    admits, refuses for capacity (`CapacityOverCeiling`), which no comparison reads as a
+    verdict. A body past `MAX_PUBLISH_BODY_BYTES` refuses for its size on every instance."""
+    none_fits = ByteLedger(
+        budget_bytes=120 * _MIB,
+        studio_reserve_bytes=0,
+        background_cap_bytes=100 * _MIB,
+        build_charge=100 * _MIB,
+        flat_charge=100 * _MIB,
+    )
+    with pytest.raises(CapacityOverCeiling):
+        publish_decoded_cap(none_fits, caller=CallerClass.outside)
+
+    ledger = build_ledger(DatasetsBuildSettings.from_env())
+    background = publish_decoded_cap(ledger, caller=CallerClass.background)
+    outside = publish_decoded_cap(ledger, caller=CallerClass.outside)
+    assert background < outside == publish.MAX_PUBLISH_BODY_BYTES
+    refused = {
+        cap: _publish_body_over_cap(count=cap + 1, cap=cap, measured=True)
+        for cap in (background, outside)
+    }
+    assert isinstance(refused[background], CapacityOverCeiling)
+    assert not isinstance(refused[outside], CapacityOverCeiling)
 
 
 @pytest.mark.parametrize(

@@ -217,7 +217,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import Deps, DepsCell
 from datasets_api.description_record import computed_inputs
 from datasets_api.doors.mint_errors import MintBackpressure
-from datasets_api.ledger import ByteLedger, CallerClass, caller_class
+from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, caller_class
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.pricing import (
@@ -962,9 +962,9 @@ def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
     The `Content-Length` check, the measuring inflation and the reservation all read it.
 
     Raises:
-        OverCeilingError: `publish_body_decoded_bytes`, when `caller`'s cap is below the charge
-            of an empty body, `pricing.PUBLISH_BASE_BYTES`, so no publish of its class can
-            reserve.
+        CapacityOverCeiling: `publish_body_decoded_bytes`, when `caller`'s cap is below the
+            charge of an empty body, `pricing.PUBLISH_BASE_BYTES`, so no publish of its class
+            can reserve.
     """
     cap = ledger.cap(caller)
     if publish_charge(0) > cap:
@@ -973,7 +973,7 @@ def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
             f"{publish_charge(0)} bytes any publish reserves; this instance admits no publish "
             "from it"
         )
-        raise OverCeilingError(
+        raise CapacityOverCeiling(
             detail, detail=detail, ceiling_kind="publish_body_decoded_bytes", cap=0
         )
     room = (cap - PUBLISH_BASE_BYTES) // PUBLISH_BYTES_PER_BODY_BYTE
@@ -982,14 +982,19 @@ def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
 
 def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeilingError:
     """The `over_ceiling` refusal for a body past `publish_decoded_cap`. `count` is its
-    `Content-Length`, or with `measured` the decoded bytes counted when inflation stopped."""
+    `Content-Length`, or with `measured` the decoded bytes counted when inflation stopped. A
+    `cap` below `MAX_PUBLISH_BODY_BYTES` is the room the caller's class cap leaves
+    (`publish_decoded_cap`, or the charge at the body's text width in `_publish_job`), so the
+    refusal is for capacity (`ledger.CapacityOverCeiling`); at it, the body passes what any
+    instance admits."""
     what = (
         f"the publish body decodes to more than {cap} bytes"
         if measured
         else f"the publish body's Content-Length is {count} bytes"
     )
     detail = f"{what}; this instance admits a publish of at most {cap} decoded bytes"
-    return OverCeilingError(
+    refusal = CapacityOverCeiling if cap < MAX_PUBLISH_BODY_BYTES else OverCeilingError
+    return refusal(
         detail, detail=detail, ceiling_kind="publish_body_decoded_bytes", count=count, cap=cap
     )
 
@@ -1000,8 +1005,8 @@ def _publish_stored_read(ledger: ByteLedger) -> Iterator[StoredReadPrice]:
     (`admission.stored_read_beside`), refusing as a publish refuses.
 
     Raises:
-        OverCeilingError: `bytes`, when the reservation with the read passes its class's cap,
-            so the stored frame cannot be compared on this instance.
+        CapacityOverCeiling: `bytes`, when the reservation with the read passes its class's
+            cap, so the stored frame cannot be compared on this instance.
         PublishBackpressure: The bytes are not free now, or another ask is queued.
     """
     with stored_read_beside(ledger) as reserve:
