@@ -259,9 +259,17 @@ class VersionWrite:
     `record` is inserted once, and its `artifacts` (the canonical frame and series statistics, which
     depend on no option and carry no fact a render reads) are linked whoever inserted it. Their
     inventory rows are written before it (`VersionRecordWriter.write_inventory`).
+
+    `judged_built_at` is the `built_at` of the catalogue build that judged this call's own
+    record (`manifest.JudgedIncompleteAfter.built_at`), `None` when this call judged none. It is
+    kept apart from `record`'s `incomplete_after_built_at`, which a version on record keeps from
+    its stored judgement when this call judged none. Only a write judged by a known build, no
+    older than the stored judgement's, stores the reads its build made of the frame again on a
+    version already on record (`version_store._refresh_rebuilt_reads`).
     """
 
     record: VersionRecord
+    judged_built_at: datetime | None = None
 
 
 @dataclass(frozen=True)

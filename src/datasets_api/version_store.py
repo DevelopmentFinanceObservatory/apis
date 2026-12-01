@@ -310,10 +310,18 @@ _INSERT_VERSION_SQL = (
 
 
 def _insert_version(
-    tx: Transaction, record: VersionRecord, *, trace_id: str | None, now: datetime
+    tx: Transaction,
+    record: VersionRecord,
+    *,
+    trace_id: str | None,
+    now: datetime,
+    judged_built_at: datetime | None = None,
 ) -> bool:
     """Insert `record` and link its artifacts, each under the head a derived record was
-    rendered from (`base_content_version`). `True` when this call created the row."""
+    rendered from (`base_content_version`). `True` when this call created the row.
+    `judged_built_at` is the build that judged this write's own record (`VersionWrite`), which
+    orders the reads a rebuild stores on a version already on record
+    (`_refresh_rebuilt_reads`)."""
     inserted_row = tx.fetch_one(
         _INSERT_VERSION_SQL,
         (
@@ -345,7 +353,7 @@ def _insert_version(
     if not created:
         _fill_year_coverage(tx, record)
         _refresh_judged_record(tx, record)
-        _refresh_rebuilt_reads(tx, record)
+        _refresh_rebuilt_reads(tx, record, judged_built_at=judged_built_at)
     if record.describer is not None:
         _record_description(tx, record, created=created, now=now)
     return created
@@ -461,7 +469,9 @@ def _judged_by_older_build(built_at: datetime | None, *, stored: object) -> bool
     return stored_built_at is not None and (built_at is None or built_at < stored_built_at)
 
 
-def _refresh_rebuilt_reads(tx: Transaction, record: VersionRecord) -> None:
+def _refresh_rebuilt_reads(
+    tx: Transaction, record: VersionRecord, *, judged_built_at: datetime | None
+) -> None:
     """Store on `record`'s version, already on record, the reads of the frame that a rebuild
     makes again: the members its trace resolved (`resolved_stat_vars`) and the rows its
     coverage counts (`rows`), each where `record` states it and the stored record differs. A
@@ -473,14 +483,14 @@ def _refresh_rebuilt_reads(tx: Transaction, record: VersionRecord) -> None:
     `_fill_year_coverage` writes them.
 
     Writers are ordered as `_refresh_judged_record` orders them, by the catalogue build that
-    judged each write (`ManifestFacts.incomplete_after_built_at`): a write judged by an older
-    build than the stored judgement's, or by no known build, leaves the stored reads standing,
-    so an instance still bound to the previous build during a rollout cannot write its reads
-    back over a newer image's. It runs after `_refresh_judged_record`, which leaves the stored
-    build as it was for such a write and moves it to the write's own for any other.
+    judged each write, here the build that judged this call's own record (`judged_built_at`,
+    `VersionWrite.judged_built_at`), never the stored judgement `record` may carry: a write
+    judged by no known build, or by an older build than the stored judgement's, leaves the
+    stored reads standing, so an instance still bound to the previous build during a rollout,
+    or one whose catalogue judged nothing, cannot write its reads back over a newer image's.
     """
     facts = record.facts
-    if not isinstance(facts, ManifestFacts):
+    if not isinstance(facts, ManifestFacts) or judged_built_at is None:
         return
     key = (record.subject_id, record.content_version)
     lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
@@ -491,9 +501,7 @@ def _refresh_rebuilt_reads(tx: Transaction, record: VersionRecord) -> None:
     )
     if row is None:
         return
-    if _judged_by_older_build(
-        facts.incomplete_after_built_at, stored=row["incomplete_after_built_at"]
-    ):
+    if _judged_by_older_build(judged_built_at, stored=row["incomplete_after_built_at"]):
         return
     for column, member, rebuilt in (
         ("trace", "resolved_stat_vars", facts.trace),
@@ -694,7 +702,13 @@ class LiveVersionRecordWriter:
         written: WrittenVersion | None = None
         try:
             with self._store.transaction() as tx:
-                created = _insert_version(tx, record, trace_id=trace_id, now=now)
+                created = _insert_version(
+                    tx,
+                    record,
+                    trace_id=trace_id,
+                    now=now,
+                    judged_built_at=write.judged_built_at,
+                )
                 written = WrittenVersion(created=created, state=_state(tx, record))
         except DescriptionDiverges:
             raise

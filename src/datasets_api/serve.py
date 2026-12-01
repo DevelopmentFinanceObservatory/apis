@@ -1187,7 +1187,8 @@ def _base_record(
     call's judged record (`_judged_facts`), which the write stores on the version unless an
     older build judged it than the one that judged the stored record
     (`VersionRecordWriter.write_version`), and every stored body takes the reads this call's
-    build made of the frame again (`_with_rebuilt_reads`), which the write stores too."""
+    build made of the frame again (`_with_rebuilt_reads`), which the write stores too only when
+    this call judged the record itself (`VersionWrite.judged_built_at`)."""
     judged = described.judged
     record = definition_version_record(
         manifest=described.manifest,
@@ -1265,6 +1266,7 @@ def _record_version(
                     artifacts=_option_free(built.statistics_artifact, built.frame_record),
                     describer=described.describer,
                 ),
+                judged_built_at=None if described.judged is None else described.judged.built_at,
             ),
             trace_id=trace_id,
         )

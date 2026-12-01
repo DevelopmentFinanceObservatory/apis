@@ -559,8 +559,9 @@ def test_a_rebuild_written_over_its_version_stores_the_reads_it_made_again(
     version_store, stored_as: Callable[[ManifestFacts], ManifestFacts]
 ):
     """A version on record whose trace states no `resolved_stat_vars`, or whose coverage
-    misstates its rows, takes both from a rebuild of the same frame written over it, in its
-    columns and in `immutable_body`, so it reads back as the rebuild wrote it."""
+    misstates its rows, takes both from a rebuild of the same frame that judged its own record
+    written over it, in its columns and in `immutable_body`, so it reads back as the rebuild
+    wrote it."""
     case = golden_cases()["definition"]
     rebuilt = facts_from_body(case["body"])
     assert isinstance(rebuilt, ManifestFacts)
@@ -576,7 +577,9 @@ def test_a_rebuild_written_over_its_version_stores_the_reads_it_made_again(
         )
 
     writer.record_version(record(stored_as(rebuilt)))
-    written = writer.write_version(VersionWrite(record=record(rebuilt)))
+    written = writer.write_version(
+        VersionWrite(record=record(rebuilt), judged_built_at=datetime(2026, 11, 2, tzinfo=UTC))
+    )
 
     with version_store.transaction() as tx:
         row = tx.fetch_one(
@@ -624,12 +627,46 @@ def test_a_rebuild_judged_by_an_older_build_leaves_the_stored_reads(version_stor
         )
 
     writer.record_version(record(newer))
-    written = writer.write_version(VersionWrite(record=record(older)))
+    written = writer.write_version(
+        VersionWrite(record=record(older), judged_built_at=older.incomplete_after_built_at)
+    )
 
     assert written.created is False
     stored = written.state.version.facts
     assert isinstance(stored, ManifestFacts)
     assert (stored.trace, stored.coverage) == (newer.trace, newer.coverage)
+
+
+def test_a_rebuild_that_judged_nothing_leaves_the_stored_reads(version_store):
+    """An instance bound to a stale catalogue judges nothing, so its write carries the stored
+    judgement and its build (`serve._judged_facts`). Its row count does not move the stored
+    one: only the build that judged this write's own record orders the reads
+    (`VersionWrite.judged_built_at`), and this write's is `None`."""
+    case = golden_cases()["definition"]
+    facts = facts_from_body(case["body"])
+    assert isinstance(facts, ManifestFacts)
+    judged = facts.incomplete_after if facts.incomplete_after is not None else ()
+    stored_at = datetime(2026, 11, 2, tzinfo=UTC)
+    stored = replace(facts, incomplete_after=judged, incomplete_after_built_at=stored_at)
+    stale = replace(_misstating_rows(stored), incomplete_after_built_at=stored_at)
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(stored))
+    written = writer.write_version(VersionWrite(record=record(stale), judged_built_at=None))
+
+    assert written.created is False
+    read = written.state.version.facts
+    assert isinstance(read, ManifestFacts)
+    assert (read.trace, read.coverage) == (stored.trace, stored.coverage)
 
 
 def test_live_writer_defaults_its_clock_to_the_real_utc_now(version_store):
