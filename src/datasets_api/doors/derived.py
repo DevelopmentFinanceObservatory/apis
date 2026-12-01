@@ -37,12 +37,15 @@ does, and answers its codes (`snapshot_not_found`, `snapshot_revoked`, `artifact
 file and the digest link bind `datasets.files`, whose writer refusals the file also answers
 (`excel_limit`, `parquet_size_bound`). All three admit every caller. The manifest and the
 link read and sign on the read executor, and a file renders on the work executor under a
-ledger reservation it holds until the file is sent (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
+ledger reservation that, once the render ends, keeps the file's bytes and one slice until the
+file is sent, and is given back when no slice is accepted for
+`DATASETS_DERIVED_SEND_STALL_SECONDS` (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
 manifest this door answers (`derived_manifest_model`).
 """
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
 import zlib
@@ -54,7 +57,7 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
-from starlette.types import Receive, Scope, Send
+from starlette.types import Message, Receive, Scope, Send
 
 from artifact_store import ArtifactSigningError, Tier
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
@@ -108,6 +111,7 @@ from datasets_api.recipe_store import RecipeReader
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.compression import COMPRESS_LEVEL, MINIMUM_SIZE
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
 from dfo_platform.static_response import accepts_gzip
@@ -495,7 +499,7 @@ class _DerivedRoutes:
                     options=options,
                     current=current,
                     deadline=_sdmx_deadline(current.settings.definition_timeout_seconds),
-                    then=lambda file: (file, hand_over_held(file)),
+                    then=_handed_to_send,
                 ),
                 refuse=DerivedBackpressure,
             )
@@ -514,14 +518,32 @@ class _DerivedRoutes:
                     "Content-Disposition": disposition,
                 },
                 accept_encoding=", ".join(request.headers.getlist("accept-encoding")),
+                stall_seconds=current.settings.derived_send_stall_seconds,
             )
         )
 
 
 # The bytes of a derived file handed to the server at once (`_HeldFileResponse`).
 _SEND_CHUNK_BYTES = 1 << 20
+
 # The smallest derived file sent gzip-encoded, as the platform's gzip layer judges a body.
 _GZIP_MINIMUM_BYTES = MINIMUM_SIZE
+
+SEND_STALLED = "datasets_derived_send_stalled"
+"""The event of the line a derived file's send logs when it is cut off for want of a slice
+accepted in time (`_HeldFileResponse`)."""
+
+
+class _SendStalled(Exception):
+    """The server accepted no message of a derived file's send within its stall deadline."""
+
+
+def _handed_to_send(file: DerivedFile) -> tuple[DerivedFile, Callable[[], object]]:
+    """`file` and what gives back the ledger reservation its render holds, handed over to the
+    send (`ledger.hand_over_held`) once the render ends: it keeps the file's bytes and one
+    slice of them, which the send holds beside the file (`_chunks`), and gives the rest back
+    now, so a client that reads slowly holds what the send holds and no ledger holder."""
+    return file, hand_over_held(file, keep=len(file.data) + _SEND_CHUNK_BYTES)
 
 
 def _gzips(file: DerivedFile, *, accept_encoding: str) -> bool | None:
@@ -553,12 +575,16 @@ async def _chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
 
 class _HeldFileResponse(StreamingResponse):
     """A derived file sent in slices of `_SEND_CHUNK_BYTES` under the ledger reservation its
-    render took (`ledger.Reservation.hand_over`), so the server holds one slice beside the
-    file at a time. A CSV file whose client accepts gzip leaves gzip-encoded slice by slice
-    (`_gzips`), with no `Content-Length`. Any other file leaves with its `Content-Length`. The
-    file lives in the body's generator alone, and the reservation is given back as the file
-    is freed: when the send ends, whether it completed, failed or the client left, and a
-    response never sent gives it back once it is freed."""
+    render took, handed over and shrunk to the file and one slice (`_handed_to_send`), so the
+    server holds one slice beside the file at a time. A CSV file whose client accepts gzip
+    leaves gzip-encoded slice by slice (`_gzips`), with no `Content-Length`. Any other file
+    leaves with its `Content-Length`. The file lives in the body's generator alone, and the
+    reservation is given back as the file is freed: when the send ends, whether it completed,
+    failed or the client left, and a response never sent gives it back once it is freed.
+
+    Each message waits at most `stall_seconds` for the server to accept it. A send that waits
+    longer is cut off: it logs one `SEND_STALLED` warning, stops without completing the
+    response, so the server closes the connection, and gives the bytes back."""
 
     def __init__(
         self,
@@ -567,6 +593,7 @@ class _HeldFileResponse(StreamingResponse):
         release: Callable[[], object],
         headers: dict[str, str],
         accept_encoding: str,
+        stall_seconds: float,
     ) -> None:
         gzip = _gzips(file, accept_encoding=accept_encoding)
         encoding = {"content-encoding": "gzip"} if gzip else {"content-length": str(len(file.data))}
@@ -577,6 +604,38 @@ class _HeldFileResponse(StreamingResponse):
             headers={**headers, **encoding, **vary},
         )
         self._release = release
+        self._stall_seconds = stall_seconds
+        self._file_bytes = len(file.data)
+
+    async def stream_response(self, send: Send) -> None:
+        sent = 0
+
+        async def accepted(message: Message) -> None:
+            nonlocal sent
+            try:
+                async with asyncio.timeout(self._stall_seconds) as deadline:
+                    await send(message)
+            except TimeoutError:
+                if deadline.expired():
+                    raise _SendStalled() from None
+                raise
+            sent += len(message.get("body", b""))
+
+        try:
+            await super().stream_response(accepted)
+        except _SendStalled:
+            logger.warning(
+                "derived file send stalled after %d bytes",
+                sent,
+                extra={
+                    JSON_FIELDS_ATTR: {
+                        "event": SEND_STALLED,
+                        "sent_bytes": sent,
+                        "file_bytes": self._file_bytes,
+                        "stall_seconds": self._stall_seconds,
+                    }
+                },
+            )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:

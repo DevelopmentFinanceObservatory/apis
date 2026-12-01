@@ -298,6 +298,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # request deadline (503).
     materialise_wait_seconds: float = Field(default=DEFAULT_MATERIALISE_WAIT_SECONDS, gt=0)
 
+    # Seconds a derived file's send (`doors.derived._HeldFileResponse`) waits for the server to
+    # accept one slice. A send past it is cut off and gives its ledger bytes back, so a client
+    # that stops reading holds the file's bytes for no longer. It must be finite: an endless
+    # wait would let a stalled client hold them for good.
+    derived_send_stall_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
+
     # Analysis executor threads (`datasets_api.doors.analysis`): recipe trees the runner
     # computes. A same-sized semaphore refuses retryable 503 when full. A run reads its root
     # frames, computes and stores under one ledger reservation of the flat charge. A

@@ -11,6 +11,7 @@ import gzip
 import hashlib
 import io
 import json
+import logging
 import threading
 import time
 import zipfile
@@ -22,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import anyio
 import httpx
 import openpyxl
 import pyarrow as pa
@@ -72,6 +74,7 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from dc_sdmx import SdmxClient
 from dfo_platform.caller import CallerUnresolved, address_key
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise.formats import (
     ExcelIllegalCharacterError,
     ExcelLimitError,
@@ -1420,9 +1423,10 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
     monkeypatch: pytest.MonkeyPatch, encoding: str
 ):
     """The file route sends the file in slices, gzip-encoded as one stream for a client that
-    accepts gzip, and at every slice the server sends, the ledger reservation its render took
-    is held exactly while the file's bytes are alive. The layers that re-emit a response as a
-    stream carry one slice past the bytes' end."""
+    accepts gzip, and at every slice the server sends, the ledger reservation its render took,
+    shrunk at hand-over to the file and one slice, is held exactly while the file's bytes are
+    alive. The layers that re-emit a response as a stream carry one slice past the bytes'
+    end."""
     rig = _Rig("derived", monkeypatch)
     ledgers: list[Any] = []
     alive: set[int] = set()
@@ -1475,10 +1479,10 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
 
     assert response.status_code == 200, response.text
     assert at_send
-    flat = ledgers[0].flat_charge
-    assert at_send[:-1] == [(True, flat)] * (len(at_send) - 1)
-    assert at_send[-1] in {(True, flat), (False, 0)}
     (file,) = files
+    kept = len(file) + 16
+    assert at_send[:-1] == [(True, kept)] * (len(at_send) - 1)
+    assert at_send[-1] in {(True, kept), (False, 0)}
     assert response.content == file
     assert response.headers["vary"] == "Accept-Encoding"
     if encoding == "gzip":
@@ -1491,6 +1495,145 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
         assert b"".join(sent) == file
         assert len(at_send) == -(-len(file) // 16)
     assert not alive
+    assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
+
+
+def _watched_ledger(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The ledgers the derived file route reserves on, as it reserves."""
+    ledgers: list[Any] = []
+    slot = derived_door.bounded_materialise_slot
+
+    def watched(ledger: Any, **kwargs: Any) -> Any:
+        ledgers.append(ledger)
+        return slot(ledger, **kwargs)
+
+    monkeypatch.setattr(derived_door, "bounded_materialise_slot", watched)
+    return ledgers
+
+
+def _derived_file_path(rig: _Rig) -> str:
+    frame = rig.frame
+    return (
+        f"/api/datasets/derived/{frame['spec_id']}/{frame['content_version']}/file"
+        "?format=csv&bundle=false"
+    )
+
+
+def test_stalled_derived_downloads_hold_their_file_alone_and_admit_an_outside_render(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A derived file's reservation shrinks at hand-over to the file and one slice and leaves
+    the ledger's holders. So on default settings, whose outside class holds two flat charges
+    and three holders, three downloads whose clients read nothing hold their files' bytes and
+    no holder, and an outside render beside them answers. Each download then completes."""
+    rig = _Rig("derived", monkeypatch)
+    ledgers = _watched_ledger(monkeypatch)
+    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    stalls = threading.Semaphore(0)
+    reading = threading.Event()
+
+    def stalling(app: Any) -> Any:
+        async def stalled(scope: Any, receive: Any, send: Any) -> None:
+            first = True
+
+            async def sending(message: Any) -> None:
+                nonlocal first
+                if first and message["type"] == "http.response.body" and message["body"]:
+                    first = False
+                    stalls.release()
+                    await anyio.to_thread.run_sync(reading.wait, 10)
+                await send(message)
+
+            await app(scope, receive, sending)
+
+        return stalled
+
+    client = TestClient(stalling(rig.client.app), raise_server_exceptions=False)
+    client.app_state.update(rig.client.app_state)
+    path = _derived_file_path(rig)
+
+    with ThreadPoolExecutor(3) as pool:
+        downloads = [pool.submit(client.get, path) for _ in range(3)]
+        try:
+            assert all(stalls.acquire(timeout=10) for _ in downloads)
+            held = ledgers[0].held_by_class()
+            rendered = rig.client.get(path)
+        finally:
+            reading.set()
+        responses = [download.result(10) for download in downloads]
+
+    assert rendered.status_code == 200, rendered.text
+    assert held == {
+        **dict.fromkeys(CallerClass, 0),
+        CallerClass.outside: 3 * (len(rendered.content) + 16),
+    }
+    assert [response.status_code for response in responses] == [200] * 3
+    assert all(response.content == rendered.content for response in responses)
+    assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
+
+
+def test_a_derived_download_whose_client_reads_nothing_gives_its_bytes_back_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """A derived file's send waits at most `DATASETS_DERIVED_SEND_STALL_SECONDS` for the server
+    to accept a slice. A client that accepts none is cut off at that deadline, holding the file
+    and one slice until then: the send logs `datasets_derived_send_stalled`, ends short of the
+    file, and gives its bytes back."""
+    monkeypatch.setenv("DATASETS_DERIVED_SEND_STALL_SECONDS", "0.001")
+    rig = _Rig("derived", monkeypatch)
+    ledgers = _watched_ledger(monkeypatch)
+    # Slices small enough that the file passes what the layers re-emitting the stream carry.
+    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    held_at_stall: list[dict[CallerClass, int]] = []
+    cut_off = threading.Event()
+
+    class _CutOff(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            fields = getattr(record, JSON_FIELDS_ATTR, None) or {}
+            if fields.get("event") == derived_door.SEND_STALLED:
+                cut_off.set()
+
+    def stalling(app: Any) -> Any:
+        async def stalled(scope: Any, receive: Any, send: Any) -> None:
+            first = True
+
+            async def sending(message: Any) -> None:
+                nonlocal first
+                if first and message["type"] == "http.response.body" and message["body"]:
+                    first = False
+                    held_at_stall.append(ledgers[0].held_by_class())
+                    # Accepts nothing until the send is cut off, or for good without a deadline.
+                    await anyio.to_thread.run_sync(cut_off.wait, 10)
+                await send(message)
+
+            await app(scope, receive, sending)
+
+        return stalled
+
+    client = TestClient(stalling(rig.client.app), raise_server_exceptions=False)
+    client.app_state.update(rig.client.app_state)
+    handler = _CutOff()
+    logging.getLogger(derived_door.__name__).addHandler(handler)
+    try:
+        with caplog.at_level(logging.WARNING, logger=derived_door.__name__):
+            response = client.get(_derived_file_path(rig))
+    finally:
+        logging.getLogger(derived_door.__name__).removeHandler(handler)
+
+    stalled_lines = [
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, None))
+        and fields.get("event") == derived_door.SEND_STALLED
+    ]
+    [(file_bytes, stall_seconds)] = [
+        (line["file_bytes"], line["stall_seconds"]) for line in stalled_lines
+    ]
+    assert response.status_code == 200
+    assert len(response.content) < file_bytes
+    (at_stall,) = held_at_stall
+    assert at_stall[CallerClass.outside] == file_bytes + 16
+    assert stall_seconds == 0.001
     assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
 
 

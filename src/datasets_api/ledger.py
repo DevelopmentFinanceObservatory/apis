@@ -43,7 +43,9 @@ outside holders of a few kilobytes each.
 A reservation is held for as long as the bytes it prices live. A holder whose bytes outlive
 the block that reserved them, as a file sent after its render ends, hands the reservation to
 the code that frees them (`Reservation.hand_over`), which gives the bytes back when it frees
-them.
+them. The hand-over shrinks the reservation to the bytes that code keeps and takes it out of
+the holders `most_holders` counts, since that code reads no store, so a client that reads
+slowly holds its bytes and no holder. An exclusive hold waits for those bytes too.
 
 `caller_class` names the class of the request in context. Work that is admitted as a class of
 its own binds it (`admitting_as`). The work executor binds the class of each job it seats
@@ -170,15 +172,29 @@ class Reservation:
     _released: bool = field(default=False, init=False)
     _token: Token[Reservation | None] | None = field(default=None, init=False)
     _handed: weakref.finalize | None = field(default=None, init=False)
+    # Whether the ledger counts this reservation among its holders (`ByteLedger.most_holders`),
+    # until it is handed over.
+    _holder: bool = field(default=True, init=False)
 
-    def hand_over(self, owner: object) -> Callable[[], object]:
-        """Keep the bytes past the block that entered the reservation, for bytes the block
-        hands on, as a response body sent after the work ends. They are given back once:
-        by the returned call, by `owner`, the object that holds them, being freed, or by the
-        block ending on an error, whichever comes first. A second hand-over returns the first
-        one's call."""
+    def hand_over(self, owner: object, *, keep: int) -> Callable[[], object]:
+        """Keep `keep` of the bytes held outside any scope past the block that entered the
+        reservation, for bytes the block hands on, as a response body sent after the work ends,
+        and give the rest back now (`shrink_to`, never growing). The reservation then leaves
+        the holders the ledger counts (`ByteLedger.most_holders`): the code it hands to frees
+        bytes and reads no store, so a client that reads slowly pins no holder. The bytes kept
+        are given back once: by the returned call, by `owner`, the object that holds them,
+        being freed, or by the block ending on an error, whichever comes first. A second
+        hand-over returns the first one's call and changes nothing.
+
+        Raises:
+            ValueError: As `shrink_to`, for a reservation that is exclusive or released, or a
+                negative `keep`.
+        """
         if self._handed is None:
+            self.shrink_to(min(keep, self.ask))
             self._handed = weakref.finalize(owner, self.release)
+            self._holder = False
+            self.ledger._leave_holders(self.caller)
         return self._handed
 
     @property
@@ -191,7 +207,11 @@ class Reservation:
         if self._released:
             raise ValueError("reservation released twice")
         self._released = True
-        self.ledger._give(self.ask, caller=self.caller, exclusive=self.exclusive)
+        if self._holder:
+            self.ledger._give(self.ask, caller=self.caller, exclusive=self.exclusive)
+        else:
+            # A handed-over reservation left the holders when it was handed over.
+            self.ledger._return(self.ask, caller=self.caller)
 
     @contextmanager
     def beside(self, extra: int) -> Iterator[None]:
@@ -259,13 +279,13 @@ class Reservation:
                 self._handed()
 
 
-def hand_over_held(owner: object) -> Callable[[], object]:
-    """`Reservation.hand_over` of the reservation the context holds, or a call that gives back
-    nothing where it holds none, as on a process with no ledger."""
+def hand_over_held(owner: object, *, keep: int) -> Callable[[], object]:
+    """`Reservation.hand_over` of the reservation the context holds, keeping `keep` bytes, or
+    a call that gives back nothing where it holds none, as on a process with no ledger."""
     reservation = _held.get()
     if reservation is None:
         return lambda: None
-    return reservation.hand_over(owner)
+    return reservation.hand_over(owner, keep=keep)
 
 
 def holding() -> bool:
@@ -355,7 +375,8 @@ class ByteLedger:
         if self._exclusive_held or self._holders >= self.most_holders:
             return False
         if waiter.exclusive:
-            return self._holders == 0
+            # A handed-over reservation holds bytes and no holder (`Reservation.hand_over`).
+            return self._holders == 0 and not any(self._held.values())
         if (
             waiter.caller is not CallerClass.studio
             and self._non_studio_holders >= self._non_studio_holder_cap
@@ -405,10 +426,11 @@ class ByteLedger:
         self._cond.notify_all()
 
     def _give(self, ask: int, *, caller: CallerClass, exclusive: bool) -> None:
-        """Take `ask` (the whole budget when `exclusive`) off `caller`'s held bytes and grant the
-        waiters it frees. A return of more than the class holds raises `ValueError` and changes
-        nothing, and the waiters are granted on that path too, so one accounting error leaves
-        every balance as it was and stalls no waiter."""
+        """Take `ask` (the whole budget when `exclusive`) off `caller`'s held bytes, and its
+        holder off the holders, and grant the waiters it frees. A return of more than the
+        class holds raises `ValueError` and changes nothing, and the waiters are granted on
+        that path too, so one accounting error leaves every balance as it was and stalls no
+        waiter."""
         returned = self.budget if exclusive else ask
         with self._cond:
             try:
@@ -417,9 +439,22 @@ class ByteLedger:
                 if exclusive:
                     self._exclusive_held = False
                 self._held[caller] -= returned
-                self._holders -= 1
-                if caller is not CallerClass.studio:
-                    self._non_studio_holders -= 1
+                self._drop_holder(caller)
+            finally:
+                self._grant()
+
+    def _drop_holder(self, caller: CallerClass) -> None:
+        """Take one holder of `caller`'s class off the holders. Called holding `_cond`."""
+        self._holders -= 1
+        if caller is not CallerClass.studio:
+            self._non_studio_holders -= 1
+
+    def _leave_holders(self, caller: CallerClass) -> None:
+        """Take a handed-over reservation of `caller`'s class off the holders, its bytes still
+        held (`Reservation.hand_over`), and grant the waiters that frees."""
+        with self._cond:
+            try:
+                self._drop_holder(caller)
             finally:
                 self._grant()
 
@@ -435,7 +470,8 @@ class ByteLedger:
 
     def _return(self, returned: int, *, caller: CallerClass) -> None:
         """Take `returned` bytes off `caller`'s held bytes, leaving the holder count, and grant
-        the waiters they free (`Reservation.beside`, `Reservation.shrink_to`). A return of more
+        the waiters they free (`Reservation.beside`, `Reservation.shrink_to`, and the release of
+        a reservation handed over, which left the holders then). A return of more
         than the class holds raises `ValueError` and changes nothing, and the waiters are
         granted on that path too."""
         with self._cond:
@@ -580,8 +616,9 @@ class ByteLedger:
 
     @contextmanager
     def exclusive(self) -> Iterator[None]:
-        """Hold the whole ledger, waiting as long as the holders now take to finish, so no
-        frame holder overlaps the block. A graph release swap runs under it, since the old and
+        """Hold the whole ledger, waiting as long as the holders now take to finish and the
+        bytes handed over (`Reservation.hand_over`) take to be given back, so no frame holder
+        overlaps the block. A graph release swap runs under it, since the old and
         new release's views are both resident while the new one loads. It is charged to Studio,
         so it blocks every ask queued behind it."""
         waiter = _Waiter(ask=self.budget, caller=CallerClass.studio, exclusive=True)
