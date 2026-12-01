@@ -531,21 +531,71 @@ jobs:
       # image's format root, which stops the deploy with both services on their
       # current image. A run that fails at unchanged formats therefore passes on
       # an earlier build of the same release (deploy/search-catalogue.md).
+      # A verify that exits 4 (`release_mismatch`: a graph release published
+      # after the run started) runs the job and verify again, up to two more
+      # rounds; any other exit, or a mismatch after the last round, fails the step.
       - name: Build the search catalogue on the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
           set -euo pipefail
-          if ! gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --wait; then
-            echo "::warning::The search catalogue build failed; verify decides whether a published build serves."
-          fi
-          gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --wait \
-            --args=-m,search.catalogue.verify
+          # `--wait` makes gcloud exit 1 for any failure, so the verify execution
+          # starts with `--async`, the step waits on it by name, and a failure's exit
+          # code comes from that execution's own task. The scheduled run of the job
+          # can start meanwhile, so the newest execution is not the one to read.
+          for round in 0 1 2; do
+            if [ "$round" -gt 0 ]; then
+              echo "::warning::Verify found the published search catalogue built against another release than the pointer names; running the search catalogue job again, retry ${round} of 2."
+            fi
+            if ! gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --wait; then
+              echo "::warning::The search catalogue build failed; verify decides whether a published build serves."
+            fi
+            execution="$(gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --async \
+              --args=-m,search.catalogue.verify \
+              --format='value(metadata.name)')"
+            if [ -z "${execution}" ]; then
+              echo "::error::The verify execution did not start."
+              exit 1
+            fi
+            deadline=$((SECONDS + 1800))
+            until [ -n "$(gcloud run jobs executions describe "${execution}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --format='value(status.completionTime)')" ]; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::Verify execution ${execution} did not finish in 30 minutes."
+                exit 1
+              fi
+              sleep 10
+            done
+            succeeded="$(gcloud run jobs executions describe "${execution}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --format='value(status.succeededCount)')"
+            if [ "${succeeded}" = "1" ]; then
+              exit 0
+            fi
+            code="$(gcloud run jobs executions tasks list \
+              --execution="${execution}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --format='value(status.lastAttemptResult.exitCode)')"
+            if [ -z "${code}" ]; then
+              echo "::error::Verify execution ${execution} failed and its task has no exit code."
+              exit 1
+            fi
+            if [ "${code}" != "4" ]; then
+              echo "::error::Verify execution ${execution} failed with exit code ${code}."
+              exit 1
+            fi
+          done
+          echo "::error::Search catalogue verify still reports release_mismatch after 2 retries."
+          exit 1
 
       # Image-only update against the service `infra` already defined. This
       # step uses `gcloud run services update`, not `gcloud run services

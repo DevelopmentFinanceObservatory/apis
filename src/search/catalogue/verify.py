@@ -22,7 +22,10 @@ outcome:
 It checks which release a build read, not which run built it, so a deploy whose own run is
 refused or fails passes on an earlier build of the same release. The deploy runs it as an
 execution of the search catalogue job after the job's own run, whatever that run's exit status,
-before the services move (deploy/search-catalogue.md).
+before the services move (deploy/search-catalogue.md). On exit 4 the deploy runs the job
+again and verify again, up to two more rounds, since a release published after the job's run
+reads as a mismatch until a run builds it; any other exit, or a mismatch after the last round,
+stops the deploy.
 """
 
 from __future__ import annotations
