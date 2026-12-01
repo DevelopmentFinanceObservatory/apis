@@ -53,13 +53,10 @@ The prices:
   (`serve.build_version`). It describes and records the version holding nothing, and a
   rendering the call asks for renders from the stored frame as a head hit does.
 - A render from a stored frame reserves `STORED_RENDER_BASE_BYTES` and
-  `STORED_RENDER_BYTES_PER_ROW` a recorded row, and for a fold the larger of the Arrow fold's
-  share, `ARROW_FOLD_BYTES_PER_ROW` a row and `ARROW_FOLD_BYTES_PER_GROUP` a group, its groups
-  bounded by the version's records (`groupby.recorded_fold_groups`) and one a row where they
-  bound none, and the share of the row fold it falls back to, `ROW_FOLD_BYTES_PER_ROW` a row
-  (`config.fold_bytes`). Whether a frame falls back turns on the members each group observes,
-  which no record holds, so every fold is priced for either. A frame1 document holds at least
-  its decode (`render`).
+  `STORED_RENDER_BYTES_PER_ROW` a recorded row, with `ARROW_FOLD_BYTES_PER_ROW` a row and
+  `ARROW_FOLD_BYTES_PER_GROUP` a group for a fold, its groups bounded by the version's records
+  (`groupby.recorded_fold_groups`) and one a row where they bound none, and a frame1 document
+  at least its decode (`render`).
 - A comparison with a stored frame, by the publish door for a pair recorded without a frame
   hash and by an analysis run or verification for the pair it answers, reads that frame under
   a reservation of its own, holding nothing else, priced on its links before it reads any
@@ -177,9 +174,9 @@ def stored_render_charge(
 ) -> int:
     """The bytes a render from the stored frame at `location` holds, priced from its recorded
     `rows` before it is read (`config.stored_render_bytes`): the render's base and share per
-    row, and when the render `folds` it, a fold's share (`config.fold_bytes`) for at most
-    `fold_max_rows` rows and for the `groups` groups the records bound it to keep
-    (`groupby.recorded_fold_groups`), one a row when `groups` is `None`. A frame1 document holds at least its decode
+    row, and when the render `folds` it, a fold's share for at most `fold_max_rows` rows and
+    for the `groups` groups the records bound it to keep (`groupby.recorded_fold_groups`), one
+    a row when `groups` is `None`. A frame1 document holds at least its decode
     (`frame1_decode_bytes`): its decode's transient objects are freed before the render holds
     its rows, so the larger of the two is its peak."""
     charge = stored_render_bytes(rows, folds=folds, fold_max_rows=fold_max_rows, groups=groups)
@@ -199,9 +196,8 @@ def render(
 ) -> Price:
     """A render from the stored frame at `location`, of `rows` recorded rows, that `folds` it
     or not (`current.render_folds`), its fold priced up to `fold_max_rows` rows and `groups`
-    groups, one a row when `None`, at the larger of the Arrow fold's share and the row fold's
-    (`stored_render_charge`, `config.fold_bytes`). Every render from a stored frame prices
-    itself here before it reserves.
+    groups, one a row when `None` (`stored_render_charge`). Every render from a stored frame
+    prices itself here before it reserves.
 
     Raises:
         CapacityOverCeiling: `rows`, past the cap of the caller's class (`class_cap`), with the

@@ -125,7 +125,6 @@ def fold_groupby_sum_table(
         axis=axis,
         classification=classification,
         summable_axes=summable_axes,
-        hierarchy=None,
         missing_declared_as_zero=missing_declared_as_zero,
         value_column=value_column,
         expected_population=expected_population,
@@ -145,11 +144,10 @@ def fold_groupby_sum_table(
 
 
 _DESCENDING_ROWS = (
-    "groupby_sum_chunks() requires chunks in non-decreasing row_sort_key "
+    "fold_groupby_sum_table() requires rows in non-decreasing row_sort_key "
     "order (every column but value_column); this precondition is what a "
-    "genuine materialised frame chunk stream always satisfies -- a caller "
-    "supplying an out-of-order chunk stream has a caller-shape bug, not a "
-    "malformed request"
+    "genuine materialised frame always satisfies -- a caller supplying rows "
+    "out of order has a caller-shape bug, not a malformed request"
 )
 
 
@@ -174,7 +172,6 @@ def groupby_sum_table(
             axis=axis,
             classification=classification,
             summable_axes=summable_axes,
-            hierarchy=None,
             missing_declared_as_zero=missing_declared_as_zero,
             value_column=_VALUE_COLUMN,
             expected_population=expected_population,

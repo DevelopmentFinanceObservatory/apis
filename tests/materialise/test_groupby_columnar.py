@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
-from functools import partial
+from functools import partial, reduce
+from operator import add
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -26,7 +28,6 @@ from materialise.reshape import (
     apply_reshapes,
     classify_columns,
     decode_columns,
-    fold_groupby_sum_chunks,
     groupby_sum,
 )
 
@@ -189,10 +190,19 @@ def _outcome(call: Callable[[], object]) -> tuple:
     return ("table", rows_table(table))
 
 
+def _summed_in_row_order(table: reshape.Table, **arguments: Any) -> reshape.Table:
+    """`groupby_sum` over `table` with each group's values added left to right from `0.0`, as
+    the fold adds them, where `groupby_sum` itself compensates rounding (`_CANCELLING`)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(reshape, "sum", lambda values: reduce(add, values, 0.0), raising=False)
+        return groupby_sum(table, **arguments)
+
+
 @pytest.mark.parametrize(("rows", "rearrange", "options"), _CASES)
-def test_the_arrow_fold_gives_the_row_fold_s_outcome(monkeypatch, rows, rearrange, options):
-    """The Arrow fold gives the row fold's outcome, and converts to Python no row, only the
-    distinct cells of the one column a refusal names."""
+def test_the_arrow_fold_gives_groupby_sum_s_outcome(monkeypatch, rows, rearrange, options):
+    """The Arrow fold gives `groupby_sum`'s outcome summed in row order, and converts to Python
+    no row, only the distinct cells of the one column a refusal names. Rows out of grain order
+    raise `MaterialisationUsageError`."""
     table = _table(rows)
     if rearrange is not None:
         table = rearrange(table)
@@ -216,13 +226,15 @@ def test_the_arrow_fold_gives_the_row_fold_s_outcome(monkeypatch, rows, rearrang
         finally:
             monkeypatch.undo()
 
-    arrow = _outcome(arrow_fold)
-    rows_fold = _outcome(lambda: fold_groupby_sum_chunks(iter((rows_table(table),)), **arguments))
+    arrow = _summed_or_refused(arrow_fold)
 
-    assert arrow == rows_fold
     assert all(len(cells.column_names) == 1 for cells in converted)
     if rearrange is _reversed:
         assert arrow[1] is MaterialisationUsageError
+    else:
+        assert arrow == _summed_or_refused(
+            partial(_summed_in_row_order, rows_table(table), **arguments)
+        )
 
 
 # The cells a generated frame draws from: each row holds the frame's own method, unit and
@@ -258,11 +270,12 @@ def _swap_two(table: pa.Table, rng: random.Random) -> pa.Table:
     return table.take(pa.array(order))
 
 
-def _generated_frame(seed: int) -> tuple[pa.Table, dict]:
+def _generated_frame(seed: int) -> tuple[pa.Table, dict, bool]:
     """A decoded frame of up to 48 rows over `_LOOKUP`'s StatVars, its facet cells drawn from
     `_METHODS`, `_UNITS` and `_PROVENANCES` (`_drawn`), and the fold's options. Values are quarters, so
     every order of summing a group gives the same total. One frame in four holds a group
-    whose total overflows, one in ten repeats a row and one in ten swaps two rows."""
+    whose total overflows, one in ten repeats a row and one in ten swaps two rows, which the
+    third result tells."""
     rng = random.Random(seed)
     base = rng.choice(_METHODS[:2])
     methods = (base, base, "Estimated", "Estimated", "Modelled", "Survey", *_METHODS[:2])
@@ -292,11 +305,12 @@ def _generated_frame(seed: int) -> tuple[pa.Table, dict]:
         ]
     table = _table(rows)
     draw = rng.random()
+    swapped = 0.1 <= draw < 0.2 and table.num_rows > 1
     if draw < 0.1:
         table = _twice(table)
-    elif draw < 0.2 and table.num_rows > 1:
+    elif swapped:
         table = _swap_two(table, rng)
-    return table, rng.choice(_POPULATIONS)
+    return table, rng.choice(_POPULATIONS), swapped
 
 
 def _summed_or_refused(call: Callable[[], object]) -> tuple:
@@ -305,13 +319,14 @@ def _summed_or_refused(call: Callable[[], object]) -> tuple:
     return ("refused", *outcome[1:]) if outcome[0] in ("raised", "violation") else outcome
 
 
-def test_the_arrow_fold_gives_the_row_fold_s_outcome_on_generated_frames():
+def test_the_arrow_fold_gives_groupby_sum_s_outcome_on_generated_frames():
     """Over 300 generated frames whose groups mix methods, units and provenances, the Arrow
-    fold gives the row fold's outcome, and both give `groupby_sum`'s on frames in grain order.
-    The frames cover every outcome the facets decide."""
+    fold gives `groupby_sum`'s outcome, and raises `MaterialisationUsageError` for each frame
+    whose rows leave grain order. The frames cover every outcome. Two engines over 300 frames
+    take about two seconds."""
     seen: set[str] = set()
     for seed in range(300):
-        table, options = _generated_frame(seed)
+        table, options, swapped = _generated_frame(seed)
         arguments = {
             "axis": "stat_var",
             "classification": classify_columns(tuple(table.column_names)),
@@ -320,15 +335,12 @@ def test_the_arrow_fold_gives_the_row_fold_s_outcome_on_generated_frames():
         }
 
         arrow = _summed_or_refused(partial(fold_groupby_sum_table, table, **arguments))
-        rows_fold = _summed_or_refused(
-            partial(fold_groupby_sum_chunks, iter((rows_table(table),)), **arguments)
-        )
-        whole = _summed_or_refused(partial(groupby_sum, rows_table(table), **arguments))
 
-        assert arrow == rows_fold, seed
-        if arrow[1] is MaterialisationUsageError:
+        if swapped:
+            assert arrow[1] is MaterialisationUsageError, seed
             seen.add("out of order")
             continue
+        whole = _summed_or_refused(partial(groupby_sum, rows_table(table), **arguments))
         assert arrow == whole, seed
         if arrow[0] == "refused":
             seen.add(arrow[2] or arrow[1].__name__)
@@ -414,13 +426,9 @@ def test_each_engine_keeps_its_own_summation_order():
 
 
 def test_a_plain_fold_reads_no_row_as_python(monkeypatch):
-    """A fold with no refusal folds no row in Python and converts no row to Python objects."""
+    """A fold with no refusal converts no row to Python objects."""
     table = _table(_plain_rows())
-    folded_rows: list[tuple] = []
     converted: list[pa.Table] = []
-    monkeypatch.setattr(
-        reshape._GroupbySumFold, "process_row", lambda _self, row: folded_rows.append(row)
-    )
     real_rows = groupby_columnar.canonical_frame_rows
     monkeypatch.setattr(
         groupby_columnar,
@@ -438,7 +446,6 @@ def test_a_plain_fold_reads_no_row_as_python(monkeypatch):
     assert isinstance(outcome.table, pa.Table)
     # (recipient, year, sector) groups: 3 x 2 x 2, and ZMB's one.
     assert outcome.table.num_rows == 3 * 2 * 2 + 1
-    assert folded_rows == []
     assert converted == []
 
 

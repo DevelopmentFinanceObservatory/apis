@@ -556,8 +556,8 @@ def non_finite_violation(*, axis: str, total: float) -> RollupNotSummableError:
 
 SUM_FOLD_VERSION = 1
 """The version of the rules by which a groupby sum refuses `rollup_not_summable`: `groupby_sum`
-and its fold here, and the checks `datasets_api.groupby` and `datasets_api.render` make around
-them. A record of a refused sum keys on it (`datasets.version_sum_refusal.fold_version`), so
+here, its Arrow fold and sum (`groupby_columnar`), and the checks `datasets_api.groupby` and
+`datasets_api.render` make around them. A record of a refused sum keys on it (`datasets.version_sum_refusal.fold_version`), so
 raising it when those rules change folds again every sum refused under the earlier rules.
 `tests/datasets_api/test_analysis_roots.py` pins it to a fingerprint of every function in those
 modules that raises `RollupNotSummableError` and of every repository function it calls, in
@@ -754,56 +754,23 @@ def groupby_sum(
     return Table(columns=output_columns, rows=tuple(output_rows))
 
 
-class _GroupAccumulator:
-    """Per-group running sum, representative row, and distinct passthrough
-    and axis values. The sets support homogeneity, hierarchy, and population
-    checks; their size follows distinct group values rather than row count.
-    """
-
-    __slots__ = ("axis_values", "observed_axis_values", "passthrough", "representative", "total")
-
-    def __init__(self) -> None:
-        self.total: float = 0.0
-        self.representative: list[object] | None = None
-        self.passthrough: dict[int, set[object]] = {}
-        self.axis_values: set[object] = set()
-        self.observed_axis_values: set[object] = set()
-
-
-@dataclass(frozen=True)
-class GroupbySumChunksOutcome:
-    """Exactly one of `table` and `violation` is set. The fold stores the
-    whole-table refusal so callers can run higher-precedence checks after
-    scanning the chunks.
-    """
-
-    table: Table | None
-    violation: RollupNotSummableError | ValueError | None
-
-
 @dataclass(frozen=True)
 class _GroupbySumFoldPlan:
-    """Every fact `fold_groupby_sum_chunks` derives once, before any row is
-    folded: the column positions the fold reads by index, and (when
-    `expected_population` is given) the population lookup its membership
-    check reads from. Built by `_plan_groupby_sum_fold`.
+    """Every fact a groupby sum over Arrow (`groupby_columnar`) derives once, before it reads
+    a row: the column positions it reads by index, and (when `expected_population` is given)
+    the population lookup its membership check reads from. Built by `_plan_groupby_sum_fold`.
     """
 
     axis: str
     value_column: str
     missing_declared_as_zero: bool
-    hierarchy: Mapping[object, object]
     columns: tuple[str, ...]
-    axis_pos: int
-    value_pos: int
     full_grain_positions: tuple[int, ...]
     passthrough_positions: tuple[int, ...]
     grouping_positions: tuple[int, ...]
-    remaining_positions: tuple[int, ...]
     value_pos_in_remaining: int
     output_columns: tuple[str, ...]
     has_expected_population: bool
-    population_other_key_positions: tuple[int, ...]
     population_index: dict[tuple, list[object]]
     other_population_columns: tuple[str, ...]
 
@@ -814,25 +781,22 @@ def _plan_groupby_sum_fold(
     axis: str,
     classification: ColumnClassification,
     summable_axes: frozenset[str],
-    hierarchy: Mapping[object, object] | None,
     missing_declared_as_zero: bool,
     value_column: str,
     expected_population: ExpectedPopulation | None,
 ) -> _GroupbySumFoldPlan:
     """Validates `axis`/`value_column` against `columns`, the two
-    row-content-independent preconditions `fold_groupby_sum_chunks` checks
-    before any row is read (`not_declared_summable`: `axis` absent from
-    `columns` or not in `summable_axes`; a missing `value_column`), and
-    derives every column position the fold needs.
+    row-content-independent preconditions a groupby sum checks before any row is read
+    (`not_declared_summable`: `axis` absent from `columns` or not in `summable_axes`; a
+    missing `value_column`), and derives every column position the sum needs.
 
     `expected_population`, when given, must name `axis` among its own
     columns and no column outside this call's grouping columns (raises
     `ValueError` otherwise). `population_index` is then
     `expected_population.members` keyed by each member's non-axis column
     values, with every axis member sharing a key collected into that key's
-    own list: what the membership check in `_resolve_groupby_sum_outcome`
-    reads to tell "this member never appeared" from "this member was never
-    expected".
+    own list: what the membership check reads to tell "this member never appeared" from "this
+    member was never expected".
     """
     if axis not in columns or axis not in summable_axes:
         raise RollupNotSummableError(
@@ -863,7 +827,6 @@ def _plan_groupby_sum_fold(
     value_pos_in_remaining = remaining_positions.index(value_pos)
     output_columns = tuple(columns[i] for i in remaining_positions)
 
-    population_other_key_positions: tuple[int, ...] = ()
     population_index: dict[tuple, list[object]] = {}
     other_population_columns: tuple[str, ...] = ()
     if expected_population is not None:
@@ -885,9 +848,6 @@ def _plan_groupby_sum_fold(
         other_member_positions = tuple(
             expected_population.columns.index(c) for c in other_population_columns
         )
-        population_other_key_positions = tuple(
-            grouping_positions.index(grouping_column_names[c]) for c in other_population_columns
-        )
         for member in expected_population.members:
             other_values = tuple(member[i] for i in other_member_positions)
             population_index.setdefault(other_values, []).append(member[population_axis_pos])
@@ -896,310 +856,16 @@ def _plan_groupby_sum_fold(
         axis=axis,
         value_column=value_column,
         missing_declared_as_zero=missing_declared_as_zero,
-        hierarchy=hierarchy or {},
         columns=tuple(columns),
-        axis_pos=axis_pos,
-        value_pos=value_pos,
         full_grain_positions=full_grain_positions,
         passthrough_positions=passthrough_positions,
         grouping_positions=grouping_positions,
-        remaining_positions=remaining_positions,
         value_pos_in_remaining=value_pos_in_remaining,
         output_columns=output_columns,
         has_expected_population=expected_population is not None,
-        population_other_key_positions=population_other_key_positions,
         population_index=population_index,
         other_population_columns=other_population_columns,
     )
-
-
-class _GroupbySumFold:
-    """One accumulator per output group plus the prior full-grain key.
-    Row-level violations are recorded during the fold; group checks resolve
-    after all rows arrive in `_resolve_groupby_sum_outcome`.
-    """
-
-    def __init__(self, plan: _GroupbySumFoldPlan) -> None:
-        self._plan = plan
-        self.groups: dict[tuple, _GroupAccumulator] = {}
-        self.group_order: list[tuple] = []
-        self._previous_full_grain: tuple | None = None
-        self.unique_violation: RollupNotSummableError | None = None
-        self.population_violation: ValueError | None = None
-        self.null_member_violation: RollupNotSummableError | None = None
-
-    def process_row(self, row: tuple[object, ...]) -> None:
-        """Fold one row. Chunks must follow non-decreasing `row_sort_key`
-        order (all columns except `value_column`), as materialised frame
-        chunks do. That order makes duplicate full-grain rows adjacent; a
-        descending key raises `MaterialisationUsageError`. Other group checks
-        resolve after folding and do not depend on row order.
-        """
-        plan = self._plan
-        full_key = tuple(_cell_sort_key(row[i]) for i in plan.full_grain_positions)
-        if self._previous_full_grain is not None:
-            if full_key == self._previous_full_grain:
-                if self.unique_violation is None:
-                    self.unique_violation = RollupNotSummableError(
-                        f"groupby axis {plan.axis!r} refused: input rows are not uniquely "
-                        f"keyed by their full grain (excluding {plan.value_column!r})",
-                        axis=plan.axis,
-                        precondition="unique_input_grain",
-                    )
-            elif full_key < self._previous_full_grain:
-                raise MaterialisationUsageError(
-                    "groupby_sum_chunks() requires chunks in non-decreasing row_sort_key "
-                    "order (every column but value_column); this precondition is what a "
-                    "genuine materialised frame chunk stream always satisfies -- a caller "
-                    "supplying an out-of-order chunk stream has a caller-shape bug, not a "
-                    "malformed request"
-                )
-        self._previous_full_grain = full_key
-
-        key = tuple(row[i] for i in plan.grouping_positions)
-        group = self.groups.get(key)
-        if group is None:
-            group = _GroupAccumulator()
-            group.representative = [row[i] for i in plan.remaining_positions]
-            self.groups[key] = group
-            self.group_order.append(key)
-            if (
-                plan.has_expected_population
-                and plan.other_population_columns
-                and self.population_violation is None
-            ):
-                group_key_values = tuple(key[i] for i in plan.population_other_key_positions)
-                if group_key_values not in plan.population_index:
-                    group_key = tuple(
-                        zip(plan.other_population_columns, group_key_values, strict=True)
-                    )
-                    self.population_violation = ValueError(
-                        f"expected_population has no member for group {group_key!r} on its "
-                        f"kept columns {plan.other_population_columns!r} -- every row group in "
-                        "this table must be described by the expected population"
-                    )
-
-        for pos in plan.passthrough_positions:
-            group.passthrough.setdefault(pos, set()).add(row[pos])
-
-        axis_value = row[plan.axis_pos]
-        if plan.hierarchy and axis_value is not None:
-            group.axis_values.add(axis_value)
-
-        if (
-            not plan.missing_declared_as_zero
-            and axis_value is None
-            and self.null_member_violation is None
-        ):
-            self.null_member_violation = RollupNotSummableError(
-                f"groupby axis {plan.axis!r} refused: a null/suppressed member is present "
-                "and the source has not declared missing members as zero",
-                axis=plan.axis,
-                precondition="missing_members",
-            )
-
-        if axis_value is not None:
-            group.observed_axis_values.add(axis_value)
-
-        assert group.representative is not None
-        cell_value = row[plan.value_pos]
-        assert isinstance(cell_value, int | float), (
-            f"groupby_sum_chunks() found a non-numeric {plan.value_column!r} cell: {cell_value!r}"
-        )
-        group.total += cell_value
-
-
-def _resolve_groupby_sum_outcome(
-    fold: _GroupbySumFold,
-    plan: _GroupbySumFoldPlan,
-    *,
-    expected_population: ExpectedPopulation | None,
-) -> GroupbySumChunksOutcome:
-    """Resolve the same violation as whole-table `groupby_sum` in this order:
-    unique input grain; per-group facet homogeneity, then hierarchy overlap;
-    invalid population-group key; null members; absent population members;
-    non-finite total. Groups are checked in first-appearance order. Return
-    exactly one of `table` or `violation`.
-    """
-    violation: RollupNotSummableError | ValueError | None = fold.unique_violation
-    estimated_totals: dict[tuple, dict[int, str]] = {}
-
-    if violation is None:
-        for key in fold.group_order:
-            group = fold.groups[key]
-            facet_violation: RollupNotSummableError | None = None
-            for pos in plan.passthrough_positions:
-                values = group.passthrough.get(pos, set())
-                if (
-                    len(values) > 1
-                    and (method := _estimated_total(plan.columns[pos], values)) is not None
-                ):
-                    estimated_totals.setdefault(key, {})[pos] = method
-                elif len(values) > 1:
-                    facet_violation = RollupNotSummableError(
-                        f"groupby axis {plan.axis!r} refused: column {plan.columns[pos]!r} is "
-                        "not homogeneous across the rows this axis would collapse together "
-                        f"(values {sorted(values, key=_cell_sort_key)!r})",
-                        axis=plan.axis,
-                        precondition="facet_homogeneity",
-                    )
-                    break
-            if facet_violation is not None:
-                violation = facet_violation
-                break
-            if plan.hierarchy:
-                axis_values = frozenset(group.axis_values)
-                hierarchy_violation: RollupNotSummableError | None = None
-                for value in axis_values:
-                    ancestor = _first_ancestor_in(plan.hierarchy, value, axis_values)
-                    if ancestor is not None:
-                        hierarchy_violation = RollupNotSummableError(
-                            f"groupby axis {plan.axis!r} refused: {ancestor!r} and {value!r} "
-                            "are both present in the same slice, and one is an ancestor of "
-                            "the other in the declared hierarchy",
-                            axis=plan.axis,
-                            precondition="parent_child_overlap",
-                        )
-                        break
-                if hierarchy_violation is not None:
-                    violation = hierarchy_violation
-                    break
-
-    if violation is None:
-        violation = fold.population_violation
-
-    if violation is None:
-        violation = fold.null_member_violation
-
-    if violation is None and not plan.missing_declared_as_zero and expected_population is not None:
-        for key in fold.group_order:
-            group_key_values = tuple(key[i] for i in plan.population_other_key_positions)
-            expected = frozenset(plan.population_index.get(group_key_values, ()))
-            observed = fold.groups[key].observed_axis_values
-            absent = expected - observed
-            if absent:
-                named = sorted(absent, key=_cell_sort_key)
-                truncated = len(named) > _MAX_NAMED_DUPLICATE_KEYS
-                named = named[:_MAX_NAMED_DUPLICATE_KEYS]
-                group_key = tuple(zip(plan.other_population_columns, group_key_values, strict=True))
-                violation = RollupNotSummableError(
-                    f"groupby axis {plan.axis!r} refused: expected member(s) {tuple(named)!r} "
-                    f"never appear in this slice for group {group_key!r}"
-                    f"{' (truncated)' if truncated else ''}, and "
-                    "the source has not declared missing members as zero",
-                    axis=plan.axis,
-                    precondition="missing_members",
-                )
-                break
-
-    output_rows: list[tuple] = []
-    if violation is None:
-        for key in fold.group_order:
-            group = fold.groups[key]
-            if not math.isfinite(group.total):
-                violation = RollupNotSummableError(
-                    f"groupby axis {plan.axis!r} refused: the summed total for this slice is "
-                    f"not a finite number ({group.total!r})",
-                    axis=plan.axis,
-                    precondition="finite_total",
-                )
-                break
-            assert group.representative is not None
-            representative = list(group.representative)
-            representative[plan.value_pos_in_remaining] = group.total
-            for pos, method in estimated_totals.get(key, {}).items():
-                representative[plan.remaining_positions.index(pos)] = method
-            output_rows.append(tuple(representative))
-
-    if violation is not None:
-        return GroupbySumChunksOutcome(table=None, violation=violation)
-
-    output_rows.sort(key=lambda r: tuple(_cell_sort_key(c) for c in r))
-    return GroupbySumChunksOutcome(
-        table=Table(columns=plan.output_columns, rows=tuple(output_rows)), violation=None
-    )
-
-
-def fold_groupby_sum_chunks(
-    chunks: Iterator[TableLike],
-    *,
-    axis: str,
-    classification: ColumnClassification,
-    summable_axes: frozenset[str],
-    hierarchy: Mapping[object, object] | None = None,
-    missing_declared_as_zero: bool = False,
-    expected_population: ExpectedPopulation | None = None,
-    value_column: str = _VALUE_COLUMN,
-) -> GroupbySumChunksOutcome:
-    """Fold chunks once, holding one accumulator per output group and one
-    previous grain key. Content-dependent violations are stored in the same
-    precedence order as `groupby_sum`; facet-axis and axis-declaration checks
-    raise before reading rows. An external higher-precedence check can run
-    before the wrapper raises a stored violation. Requires at least one chunk.
-    """
-    if axis in classification.facet_axis_columns:
-        raise RollupNotSummableError(
-            f"groupby axis {axis!r} is a facet axis and cannot be collapsed by summing",
-            axis=axis,
-            precondition="facet_axis",
-        )
-
-    try:
-        first_chunk = next(chunks)
-    except StopIteration:
-        raise MaterialisationUsageError(
-            "groupby_sum_chunks() requires at least one chunk"
-        ) from None
-    columns = first_chunk.columns
-
-    plan = _plan_groupby_sum_fold(
-        columns,
-        axis=axis,
-        classification=classification,
-        summable_axes=summable_axes,
-        hierarchy=hierarchy,
-        missing_declared_as_zero=missing_declared_as_zero,
-        value_column=value_column,
-        expected_population=expected_population,
-    )
-    fold = _GroupbySumFold(plan)
-    for chunk in itertools.chain((first_chunk,), chunks):
-        for row in chunk.rows:
-            fold.process_row(row)
-
-    return _resolve_groupby_sum_outcome(fold, plan, expected_population=expected_population)
-
-
-def groupby_sum_chunks(
-    chunks: Iterator[TableLike],
-    *,
-    axis: str,
-    classification: ColumnClassification,
-    summable_axes: frozenset[str],
-    hierarchy: Mapping[object, object] | None = None,
-    missing_declared_as_zero: bool = False,
-    expected_population: ExpectedPopulation | None = None,
-    value_column: str = _VALUE_COLUMN,
-) -> Table:
-    """Stream `groupby_sum` with the same result and refusal order. This
-    wrapper raises a stored violation. Call `fold_groupby_sum_chunks` when a
-    caller must run a higher-precedence check after the scan but before the
-    roll-up refusal is raised.
-    """
-    outcome = fold_groupby_sum_chunks(
-        chunks,
-        axis=axis,
-        classification=classification,
-        summable_axes=summable_axes,
-        hierarchy=hierarchy,
-        missing_declared_as_zero=missing_declared_as_zero,
-        expected_population=expected_population,
-        value_column=value_column,
-    )
-    if outcome.violation is not None:
-        raise outcome.violation
-    assert outcome.table is not None
-    return outcome.table
 
 
 def select_columns(
