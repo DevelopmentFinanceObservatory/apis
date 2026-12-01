@@ -1128,6 +1128,18 @@ class ResolveOptions(StrictModel):
             "to match against."
         ),
     )
+    skip_cache: bool = Field(
+        default=False,
+        description=(
+            "when true (the default is false), the request neither reads nor writes the "
+            "answer caches: the response cache, its dataset_resubmit part memo, the LLM "
+            "memo and the extraction store, so it extracts, recalls and binds as a "
+            "first-time query does. The graph, SDMX and rate-table client caches still "
+            "serve it. Only a request the website forwards for an API key may set it; "
+            "any other caller is refused request_invalid (400) with pointer "
+            "/response_options/skip_cache."
+        ),
+    )
 
 
 class ResolveRequest(StrictModel):
