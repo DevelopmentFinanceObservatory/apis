@@ -634,22 +634,20 @@ _IDS_DISBURSEMENT_NODES = {
 
 
 @pytest.mark.parametrize(
-    ("role_keys", "roles", "imf_credit", "label"),
-    [
-        (("destination",), _RECIPIENT, False, _IDS_BILATERAL),
-        (("origin", "destination"), _PAIR, True, _IDS_IMF_CREDIT),
-    ],
+    ("role_keys", "roles", "imf_credit"),
+    [(("destination",), _RECIPIENT, False), (("origin", "destination"), _PAIR, True)],
     ids=["external debt disbursements to Kenya", "from China to Kenya"],
 )
 def test_ids_disbursements_elect_the_twinned_totals_for_a_recipient_alone(
-    bind_catalogue, role_keys, roles, imf_credit, label
+    bind_catalogue, role_keys, roles, imf_credit
 ):
     """Every IDS recipient total of disbursements displaces its by-creditor twin, and the
     lender's series has none. With the recipient alone bound, the walk elects the totals
-    in place of refusing on the tie, and the answer takes a total's name in place of the
-    lender's series the sample was named by. With the creditor bound too, the series by
-    creditor answer, the lender's among them, under its name. The catalogue holds a family
-    of the five-tuple, as the dev build's mixes CRS and IDS rows."""
+    in place of refusing on the tie. With the creditor bound too, the series by creditor
+    answer, the lender's among them. Either way several series answer, so the label names
+    what they share in place of the lender's series the sample was named by. The catalogue
+    holds a family of the five-tuple, as the dev build's mixes CRS and IDS rows, and the
+    fake graph labels no property or value."""
     nodes = _IDS_DISBURSEMENT_NODES
     bind_catalogue(
         restrictive_catalogue(
@@ -697,7 +695,7 @@ def test_ids_disbursements_elect_the_twinned_totals_for_a_recipient_alone(
     assert (_IDS_IMF_CREDIT in members) is imf_credit
     assert (_IDS_BILATERAL in members) is not imf_credit
     assert shape.label == nodes[_IDS_IMF_CREDIT]["label"]
-    assert resolution.value.label == nodes[label]["label"]
+    assert resolution.value.label == "FinancialFlow [financialFlowType=Disbursement]"
 
 
 def test_the_walk_runs_once_for_a_query_asked_twice():

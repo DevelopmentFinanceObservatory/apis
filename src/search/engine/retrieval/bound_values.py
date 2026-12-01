@@ -3747,26 +3747,32 @@ def _walked_label(shape: ShapeDraft, group: MemberGroup, members: Mapping[str, d
     """The label of `shape` once the walk settles `group`, whose arcs `members` holds.
 
     A family the catalogue's tables hold keeps the label derive or a resubmit gave it by
-    `walked_family_label` where that label names the family: its total's name, a UN
-    family's shared values, or the name of a member the walk elected. Any other shape reads
-    as the first member of `group` with a name, else `shape`'s label. A sample label naming
-    a member the walk left out is renamed: "external debt disbursements to Kenya" recalls
-    IDS's IMF credit beside its recipient totals by creditor type, and the walk elects the
-    totals, so the answer takes a total's name in place of the IMF credit's."""
+    `walked_family_label` where that label names the family: its total's name or a UN
+    family's shared values. Otherwise the label names what the walk elected. Several
+    elected members read as their population type and the values they all share
+    (`shape.family_label`), in the shape's own property and value labels, since the name of
+    any one of them names a part. One elected member reads as its name. "External debt
+    disbursements to Kenya" recalls IDS's IMF credit beside its recipient totals by
+    creditor type, and the walk elects fifteen totals, so the answer reads as a financial
+    flow of disbursements in place of the IMF credit's name."""
     held = _shape_held_family(shape)
     if held is not None and (
-        shape.label == held.total_name
-        or (len(held.members) > 1 and held.un_only)
-        or any(read_name(members[sv], sv) == shape.label for sv in group.family if sv in members)
+        shape.label == held.total_name or (len(held.members) > 1 and held.un_only)
     ):
         return shape.label
+    elected = {m.stat_var: members[m.stat_var] for m in group.members if m.stat_var in members}
+    if len(elected) > 1:
+        return family_label(
+            population_type_label=shape.pop_type_name or shape.pop_type_dcid,
+            member_constraints=[read_constraints(arcs) for arcs in elected.values()],
+            prop_labels={
+                key.property_dcid: key.label for key in shape.slot_keys if key.property_dcid
+            },
+            value_labels=shape.value_labels or {},
+        )
     return (
         walked_family_label(
-            {m.stat_var: members[m.stat_var] for m in group.members if m.stat_var in members},
-            held=None,
-            population_type_label=None,
-            prop_labels={},
-            value_labels={},
+            elected, held=None, population_type_label=None, prop_labels={}, value_labels={}
         )
         or shape.label
     )
