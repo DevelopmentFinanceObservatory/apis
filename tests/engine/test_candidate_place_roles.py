@@ -2181,6 +2181,25 @@ def test_a_declared_provider_takes_the_side_a_rank_over_one_flow_axis_leaves_fre
     }
 
 
+def test_a_rank_over_donors_settles_the_recipient_beside_donor_totals_alone() -> None:
+    """Recall finds only DAC1's donor totals for "Korea's top donors", which declare the
+    donor axis alone. The rank still reads Korea as the recipient, so the house policies
+    ask a recipient question and move the election to a dataset that holds Korea there,
+    while a donor total keeps reading Korea on the one role it requires."""
+    donor_totals = _shape_for(_economic_activity_arcs("Nominal", {}, ("financingProvider",)))
+    state = _state(names_and_roles={}, places={"Korea": _KOR})
+    state.entities = ["Korea"]
+    state.place_sets = place_sets({"Korea": _KOR})
+    state.operations = _TOP_DONORS
+
+    state.undirected = settle_undirected_axis(state, [donor_totals])
+
+    assert state.undirected == UndirectedReading("destination", "operation")
+    bound = bind_place_roles(state, donor_totals)
+    assert not isinstance(bound, str), bound
+    assert settled_place_roles(donor_totals, bound).origin_dcids == [_KOR]
+
+
 @pytest.mark.parametrize(
     ("declared", "settled"),
     [
