@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 from collections.abc import Sequence
@@ -48,7 +49,7 @@ from spec_registry.errors import SpecRegistryStoreError
 
 from ._app_factories import make_client, offline_allowances
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, settings_with
 from ._executor_doubles import BrokenSubmitExecutor
 from ._snapshot_doubles import (
     FakeSnapshotReader,
@@ -1000,8 +1001,8 @@ def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity
     blocking_writer = BlockingFakeArtifactReferenceWriter()
     door = build_pin_door(
         deps=fake_deps_cell(
-            settings=DatasetsBuildSettings.from_env().model_copy(
-                update={"read_max_concurrency": 1}
+            settings=settings_with(
+                DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
             ),
             spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
             snapshot_reader=reader,
@@ -1010,7 +1011,9 @@ def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity
             allowances=_ledger(),
             now=lambda: _NOW,
         ),
-        settings=DatasetsBuildSettings.from_env().model_copy(update={"read_max_concurrency": 1}),
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
+        ),
         allowed_principals=frozenset({_PRINCIPAL}),
     )
     client = make_client_for_door(door)
@@ -1025,7 +1028,11 @@ def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity
     first_response: list = []
     # Share one portal loop for both requests; this door's test surface has no lifespan.
     with client:
-        first_thread = threading.Thread(target=lambda: first_response.append(_post()))
+        # The test binds the session's release, which a door reads; the thread carries it.
+        first_thread = threading.Thread(
+            target=contextvars.copy_context().run,
+            args=(lambda: first_response.append(_post()),),
+        )
         first_thread.start()
         # The blocking writer holds the only executor slot until released.
         assert blocking_writer.entered.wait(timeout=5.0), (
@@ -1056,8 +1063,8 @@ def test_broken_thread_pool_surfaces_as_internal_error_not_backpressure(
     )
     door = build_pin_door(
         deps=fake_deps_cell(
-            settings=DatasetsBuildSettings.from_env().model_copy(
-                update={"read_max_concurrency": 1}
+            settings=settings_with(
+                DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
             ),
             spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
             snapshot_reader=reader,
@@ -1066,7 +1073,9 @@ def test_broken_thread_pool_surfaces_as_internal_error_not_backpressure(
             allowances=_ledger(),
             now=lambda: _NOW,
         ),
-        settings=DatasetsBuildSettings.from_env().model_copy(update={"read_max_concurrency": 1}),
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
+        ),
         allowed_principals=frozenset({_PRINCIPAL}),
     )
     client = make_client_for_door(door)

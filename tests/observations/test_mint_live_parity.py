@@ -36,7 +36,7 @@ import pytest
 
 import search.observations
 from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.doors.observations import observations_body
 from datasets_api.version_store import LiveVersionRecordWriter
 from dc_sdmx import SdmxClient, SdmxObservation
@@ -480,7 +480,7 @@ def _mint_and_read_frozen(upstream: _Upstream, spec: Spec) -> dict[str, object]:
     client = make_client(
         registry=LiveSpecRegistry(store=spec_store),
         spec_reader=LiveSpecReader(store=spec_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         version_writer=LiveVersionRecordWriter(store=version_store),
         artifact_store=_InventoryRecordingArtifactStore(
             inventory=LiveArtifactInventory(store=version_store)

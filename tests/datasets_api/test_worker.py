@@ -180,13 +180,44 @@ def _claimed_operation(
     return claimed
 
 
-def test_each_finished_chunk_writes_the_running_total_with_no_thread(
+@dataclasses.dataclass
+class _ProgressWrites:
+    """Each progress write the operation store takes, with the thread that made it and whether
+    the build was still running then, and an event set after each."""
+
+    written: list[tuple[int, int, bool]] = dataclasses.field(default_factory=list)
+    wrote: threading.Event = dataclasses.field(default_factory=threading.Event)
+    building: bool = False
+
+
+def _record_progress_writes(
+    monkeypatch: pytest.MonkeyPatch, operation_store: LiveOperationStore
+) -> _ProgressWrites:
+    writes = _ProgressWrites()
+    progress = operation_store.progress
+
+    def recorded(id: str, *, attempt: int, rows_written: int):
+        written = progress(id, attempt=attempt, rows_written=rows_written)
+        writes.written.append((rows_written, threading.get_ident(), writes.building))
+        writes.wrote.set()
+        return written
+
+    monkeypatch.setattr(operation_store, "progress", recorded)
+    return writes
+
+
+def test_progress_is_written_by_a_writer_thread_coalesced_and_last_after_the_build(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Progress is written from the materialiser's own `add` calls, on its own thread."""
+    """The build's `add` writes nothing. A writer thread writes the first total at once, the
+    totals added within `PROGRESS_WRITE_SECONDS` of a write as one, and the final total once the
+    build has returned."""
     operation_store = _operation_store()
     operation = _claimed_operation(operation_store)
-    seen: list[tuple[int, int, frozenset[int | None]]] = []
+    writes = _record_progress_writes(monkeypatch, operation_store)
+    # Long enough that nothing but the end of the build ends the writer's wait after a write.
+    monkeypatch.setattr(worker_module, "PROGRESS_WRITE_SECONDS", 60.0)
+    during: list[list[tuple[int, int, bool]]] = []
 
     def _chunked_serve(
         stored,
@@ -201,26 +232,33 @@ def test_each_finished_chunk_writes_the_running_total_with_no_thread(
         progress,
         on_materialised=None,
     ):
-        for rows in (100, 23):
-            progress.add(rows)
-            current = operation_store.get(operation.id)
-            assert current is not None
-            started = frozenset(t.ident for t in threading.enumerate()) - threads_before
-            seen.append((current.rows_written, threading.get_ident(), started))
+        writes.building = True
+        progress.add(100)
+        assert writes.wrote.wait(5)
+        progress.add(20)
+        progress.add(3)
+        during.append(list(writes.written))
+        writes.building = False
         return _stub_manifest()
 
     monkeypatch.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
     monkeypatch.setattr(worker_module, "serve_current", _chunked_serve)
-    # Thread identities, not a count: a thread an earlier test left running can
-    # end mid-test and lower the count without this code starting or ending one.
-    threads_before = frozenset(t.ident for t in threading.enumerate())
     caller = threading.get_ident()
 
     run_operation(operation=operation, deps=_deps(), operation_store=operation_store)
 
-    assert seen == [(100, caller, frozenset()), (123, caller, frozenset())]
+    [(first, writer, first_building), (last, last_writer, last_building)] = writes.written
+    assert during == [[(100, writer, True)]]
+    assert (first, first_building, last, last_writer, last_building) == (
+        100,
+        True,
+        123,
+        writer,
+        False,
+    )
+    assert writer != caller
     stored = operation_store.get(operation.id)
-    assert stored is not None and stored.state == "done"
+    assert stored is not None and (stored.state, stored.rows_written) == ("done", 123)
 
 
 def test_non_final_transient_failure_releases_the_lease_and_raises(
@@ -326,7 +364,14 @@ def test_a_run_past_its_work_deadline_releases_before_it_renders_or_uploads(
         "_resolve_spec_requests",
         lambda *, spec_id, deps: (SimpleNamespace(spec_id=spec_id, identity={}), []),
     )
-    monkeypatch.setattr(serve_module, "prewrite_definition", lambda **_: SimpleNamespace())
+    monkeypatch.setattr(
+        serve_module,
+        "_materialise_scoped",
+        lambda requests, **_: (
+            SimpleNamespace(output_profile_seconds=0.0, coverage=SimpleNamespace(rows=0)),
+            None,
+        ),
+    )
 
     with pytest.raises(OperationTransientFailure) as excinfo:
         run_operation(
@@ -731,15 +776,29 @@ def _stub_manifest(content_version: str = "cv_stub") -> SimpleNamespace:
     )
 
 
-def test_a_progress_write_that_loses_the_fence_cancels_the_run_and_writes_nothing(
+def test_a_fence_lost_mid_build_stops_the_build_within_the_write_interval_and_one_chunk(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A refused progress write cancels the run and leaves the newer attempt's row unchanged."""
+    """Another attempt reclaims the row while the build runs. The writer's next write, made
+    within `PROGRESS_WRITE_SECONDS` of the change with no further chunk, is refused and sets the
+    fence flag, the chunk after it stops the build, and the newer attempt's row is unchanged."""
     now_box = {"t": datetime(2026, 1, 1, tzinfo=UTC)}
     operation_store = _operation_store(now=lambda: now_box["t"])
     operation = _claimed_operation(operation_store, lease_seconds=0)
-    reclaimed_box: dict[str, object] = {}
-    chunks = 0
+    writes = _record_progress_writes(monkeypatch, operation_store)
+    interval = 0.2
+    monkeypatch.setattr(worker_module, "PROGRESS_WRITE_SECONDS", interval)
+    fenced = threading.Event()
+    cancel = worker_module._FencedProgress.cancel
+
+    def cancelled(self) -> None:
+        cancel(self)
+        fenced.set()
+
+    monkeypatch.setattr(worker_module._FencedProgress, "cancel", cancelled)
+    reclaimed_box: dict[str, Operation] = {}
+    after_loss: list[int] = []
+    stopped_after: list[float] = []
 
     def _chunked_serve(
         stored,
@@ -754,8 +813,8 @@ def test_a_progress_write_that_loses_the_fence_cancels_the_run_and_writes_nothin
         progress,
         on_materialised=None,
     ):
-        nonlocal chunks
-        # Cloud Tasks retried onto another instance once this attempt's
+        progress.add(10)
+        assert writes.wrote.wait(5)
         # After the lease lapses, a new attempt reclaims the row.
         now_box["t"] = now_box["t"] + timedelta(seconds=1)
         reclaimed = operation_store.claim(
@@ -763,10 +822,15 @@ def test_a_progress_write_that_loses_the_fence_cancels_the_run_and_writes_nothin
         )
         assert reclaimed is not None
         reclaimed_box["op"] = reclaimed
-        for _ in range(3):
-            progress.add(10)  # one finished chunk
-            chunks += 1
-        raise AssertionError("the refused progress write never cancelled the run")
+        lost = time.monotonic()
+        progress.add(10)
+        after_loss.append(10)
+        # No chunk follows until the writer has written the change and been refused.
+        assert fenced.wait(5)
+        stopped_after.append(time.monotonic() - lost)
+        progress.add(10)
+        after_loss.append(10)
+        raise AssertionError("the refused progress write never stopped the build")
 
     monkeypatch.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
     monkeypatch.setattr(worker_module, "serve_current", _chunked_serve)
@@ -779,17 +843,13 @@ def test_a_progress_write_that_loses_the_fence_cancels_the_run_and_writes_nothin
             is_final_attempt=True,
         )
 
-    reclaimed = reclaimed_box["op"]
-    assert isinstance(reclaimed, Operation)
+    assert after_loss == [10]
+    assert [rows for rows, _, _ in writes.written] == [10, 20]
+    # The refused write waits out the interval after the first; the margin covers scheduling.
+    [waited] = stopped_after
+    assert waited < interval + 2.0
     current = operation_store.get(operation.id)
-    assert current is not None
-    assert chunks > 0
-    assert current.state == "running"
-    assert current.attempt_count == 2
-    assert chunks == 1
-    assert current.claimed_at == reclaimed.claimed_at
-    assert current.rows_written == reclaimed.rows_written
-    assert current.refusal_code is None
+    assert current == reclaimed_box["op"]
 
 
 def test_a_run_whose_attempt_was_reclaimed_before_it_started_writes_nothing(
@@ -883,7 +943,7 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
     head_store = _FencedHeadStore(operation_store)
     reclaimed_box: dict[str, Operation] = {}
 
-    def _write_then_lose_the_claim(*, prewrite, options, deps, trace_id):
+    def _write_then_lose_the_claim(described, *, deps, trace_id):
         now_box["t"] = now_box["t"] + timedelta(seconds=31)
         reclaimed = operation_store.claim(
             operation.id, submission_count=0, lease_seconds=1_500, final_delivery=False
@@ -897,20 +957,20 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
         "_resolve_spec_requests",
         lambda *, spec_id, deps: (SimpleNamespace(spec_id=spec_id, identity={}), []),
     )
-    monkeypatch.setattr(
-        serve_module,
-        "prewrite_definition",
-        lambda **_: SimpleNamespace(
-            result=SimpleNamespace(
-                content_version="cv_stub", trace=SimpleNamespace(family_statement=UNKNOWN_FAMILY)
-            )
-        ),
+    built = SimpleNamespace(
+        content_version="cv_stub",
+        trace=SimpleNamespace(family_statement=UNKNOWN_FAMILY),
+        inventory=(),
     )
-    monkeypatch.setattr(serve_module, "_write_definition_artifacts", _write_then_lose_the_claim)
+    monkeypatch.setattr(serve_module, "build_version", lambda **_: built)
+    monkeypatch.setattr(
+        serve_module, "describe_version", lambda built, **_: SimpleNamespace(built=built)
+    )
+    monkeypatch.setattr(serve_module, "_record_version", _write_then_lose_the_claim)
     monkeypatch.setattr(
         serve_module,
         "_materialisation_record",
-        lambda prewrite, **_: materialisation_record(
+        lambda described, **_: materialisation_record(
             subject_id=_SUBJECT_ID, content_version="cv_stub", trigger="worker"
         ),
     )
@@ -1190,6 +1250,8 @@ def test_a_worker_run_at_one_place_reads_the_breadth_a_sync_mint_reads():
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(worker_module, "_resolve_spec_requests", _resolve_served)
         mp.setattr(current_module, "serve_definition", _probing_serve_definition)
+        # The stub version is in no store, so its rendering answers as the stub manifest.
+        mp.setattr(current_module, "_minted_rendering", lambda _served, **_: _stub_manifest())
         # The stub manifest carries no trace to stamp or label.
         mp.setattr(current_module, "stamp_trace", lambda manifest, **_: manifest)
         mp.setattr(current_module, "_labelled", lambda manifest, **_: manifest)

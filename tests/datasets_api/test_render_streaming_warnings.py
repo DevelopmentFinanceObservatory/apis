@@ -61,6 +61,7 @@ def _options() -> MintOptions:
 
 def _render(chunks: Callable[[], Iterator[Frame]]) -> tuple:
     rendered = render_and_store(
+        facts_stamp=None,
         frame_chunks=chunks,
         options=_options(),
         spec={"spec_id": "streaming-warnings-test"},
@@ -138,6 +139,7 @@ _TWO_COLUMN_ROWS_BY_CHUNK = (
 
 def _render_two_columns(chunks: Callable[[], Iterator[Frame]]) -> tuple:
     rendered = render_and_store(
+        facts_stamp=None,
         frame_chunks=chunks,
         options=MintOptions(format="csv", bundle=False, columns=list(_TWO_COLUMN_OPTIONS_COLUMNS)),
         spec={"spec_id": "streaming-warnings-order-test"},

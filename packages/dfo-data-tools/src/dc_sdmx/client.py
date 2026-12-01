@@ -2331,17 +2331,17 @@ def _stream_rows(
         ) from exc
 
     def _capped_rows() -> Iterator[SdmxObservation]:
-        count = 0
+        read = 0
         try:
             for row in rows:
-                count += 1
-                if max_rows is not None and count > max_rows:
+                read += 1
+                if max_rows is not None and read > max_rows:
                     raise SdmxCapExceededError(
                         f"SDMX /data read exceeded the row cap of {max_rows} "
-                        f"(observed {count} rows before aborting)",
+                        f"(observed {read} rows before aborting)",
                         cap_kind="rows",
                         cap=max_rows,
-                        observed=count,
+                        observed=read,
                     )
                 yield row
         except UnicodeDecodeError as exc:
@@ -2352,6 +2352,9 @@ def _stream_rows(
         except SdmxResponseError as exc:
             # Attach the response status to lazy row-parse errors.
             raise SdmxResponseError(str(exc), upstream_status=response.status_code) from exc
+        finally:
+            # As `_stream_batches` counts them.
+            count("sdmx_rows", read)
 
     return roles, _capped_rows(), capped
 
@@ -2380,6 +2383,9 @@ def _stream_batches(
         try:
             for batch in batches:
                 cumulative += batch.num_rows
+                # Every row read, kept or not, on the door's timings, beside the rows a build
+                # keeps (`datasets_api.serve`), so its line states the fetch's filter ratio.
+                count("sdmx_rows", batch.num_rows)
                 if max_rows is not None and cumulative > max_rows:
                     raise SdmxCapExceededError(
                         f"SDMX /data read exceeded the row cap of {max_rows} "

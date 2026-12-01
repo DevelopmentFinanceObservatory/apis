@@ -16,9 +16,10 @@ from io import BytesIO
 import pytest
 
 from artifact_store import ArtifactWriteError, LiveArtifactInventory, Tier
-from dataset_store.snapshot import WORKING_TIER_RETENTION, LiveSnapshotReader
-from datasets_api import current, serve
+from dataset_store.snapshot import EVERY_FACTS_ROW, WORKING_TIER_RETENTION, LiveSnapshotReader
+from datasets_api import admission, current, serve
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.ledger import ByteLedger, Reservation
 from datasets_api.manifest_models import WarningModel
 from datasets_api.render import RENDITION_KEY
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
@@ -161,7 +162,8 @@ def _client(
         sdmx=sdmx,
         artifact_store=artifact_store,
         version_writer=version_writer or LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=snapshot_reader or LiveSnapshotReader(store=version_store),
+        snapshot_reader=snapshot_reader
+        or LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         reference_writer=FakeArtifactReferenceWriter(),
         coverage=_coverage_service([(stat_var, _RECIPIENT) for stat_var in stat_vars]),
         settings=settings,
@@ -533,10 +535,10 @@ def test_a_collapse_reminted_under_a_changed_catalogue_keeps_the_base_s_recorded
 class _RaceObservingWriter:
     """A `VersionRecordWriter` over `delegate` that keeps what each `write_version` stored.
 
-    Clients here write no head, so a call never reads the stored version before rendering; a
+    Clients here write no head, so a call never reads the stored version before it writes; a
     version a concurrent mint recorded first is found by the write transaction, which links
-    only the option-free artifacts (`rendered` false), and the call renders again from the
-    stored record.
+    the call's canonical frame and statistics to it, and the call renders the requested
+    rendering from the stored record, as a head hit does.
     """
 
     def __init__(self, delegate: LiveVersionRecordWriter) -> None:
@@ -549,27 +551,33 @@ class _RaceObservingWriter:
     def record_artifact(self, **kwargs) -> None:
         self._delegate.record_artifact(**kwargs)
 
+    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
+        self._delegate.write_inventory(
+            entries, subject_id=subject_id, content_version=content_version
+        )
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         written = self._delegate.write_version(write, trace_id=trace_id)
         self.written.append(written)
         return written
 
 
-# A write that found the winner's record, then the write of the render from it.
-_LOST_THEN_RENDERED = [False, True]
+# One version write, which found the winner's record.
+_FOUND_THE_WINNER = [False]
 
 
-def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(version_store):
-    """A concurrent first mint recorded the version before this call's write; the response
-    uses its stored record.
-    """
+def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
+    version_store, monkeypatch: pytest.MonkeyPatch
+):
+    """A concurrent first mint, which linked no bundle, recorded the version before this
+    call's write; the response uses its stored record, as a head hit of it would. The call asks
+    the ledger twice, for its build and then for the bundle's render from the stored frame."""
     stat_vars = ["dcid:RemintRace"]
     arcs = _arcs(stat_vars)
     winner, artifact_store = _client(version_store=version_store, stat_vars=stat_vars, arcs=arcs)
-    won = winner.post("/api/datasets", json=_bundled(stat_vars))
+    won = winner.post("/api/datasets", json=_mint_body(statvars=stat_vars))
     assert won.status_code == 200, won.text
     arcs[_DATASET] = {"typeOf": ("Dataset",), "name": (_RENAMED,)}
-
     writer = _RaceObservingWriter(LiveVersionRecordWriter(store=version_store))
     loser, _ = _client(
         version_store=version_store,
@@ -578,14 +586,24 @@ def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(vers
         artifact_store=artifact_store,
         version_writer=writer,
     )
+    granted: list[str | None] = []
+    label_grant = admission._label_grant
+
+    def granting(ledger: ByteLedger, reservation: Reservation) -> None:
+        granted.append(reservation.kind)
+        label_grant(ledger, reservation)
+
+    monkeypatch.setattr(admission, "_label_grant", granting)
 
     lost = loser.post("/api/datasets", json=_bundled(stat_vars))
 
     assert lost.status_code == 200, lost.text
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
+    assert granted == ["build", "render"]
     assert lost.json()["content_version"] == won.json()["content_version"]
     assert [source["label"] for source in lost.json()["citation"]["sources"]] == [_FIRST_NAME]
     assert _stored_fields(lost.json()) == _stored_fields(won.json())
+    assert _stored_fields(lost.json()) == _stored_fields(_snapshot(loser, lost.json()))
 
 
 def test_an_options_read_whose_write_finds_the_version_on_record_serves_its_warnings(
@@ -645,7 +663,7 @@ def test_a_write_that_loses_a_concurrent_first_mint_returns_the_winner_s_bundle(
     lost = loser.post("/api/datasets", json=_bundled(stat_vars))
 
     assert lost.status_code == 200, lost.text
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
     assert lost.json()["prepared_at"] == won["prepared_at"] == _prepared(0)
     assert lost.json()["artifacts"][0]["artifact_digest"] == won["artifacts"][0]["artifact_digest"]
     assert _bundle_created(artifact_store, lost.json()) == _prepared(0)
@@ -690,7 +708,7 @@ def test_a_collapse_whose_base_a_concurrent_mint_wrote_first_takes_the_base_s_pr
         client(), spec_id=spec_id, sidecar=sidecar, options=groupby_options
     )
 
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
     assert collapsed["content_version"] != base["content_version"]
     assert base["prepared_at"] == _prepared(0)
     assert collapsed["prepared_at"] == _prepared(0)
@@ -749,7 +767,7 @@ def test_a_collapse_whose_base_a_concurrent_mint_wrote_first_takes_the_base_s_wa
         options={"bundle": True, "groupby": {"by": ["recipient"], "op": "sum"}},
     )
 
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
     (recorded,) = _snapshot(client(), base)["warnings"]
     assert recorded["message"].endswith("country/GRC.")
     for served in (collapsed, _snapshot(client(), collapsed)):
@@ -782,7 +800,7 @@ def test_a_bundle_minted_by_the_loser_of_a_first_mint_is_dated_as_the_winner_s_r
     lost = loser.post("/api/datasets", json=_bundled(stat_vars)).json()
     snapshot = _snapshot(loser, lost)
 
-    assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    assert [written.created for written in writer.written] == _FOUND_THE_WINNER
     assert lost["content_version"] == won["content_version"]
     assert won["prepared_at"] == lost["prepared_at"] == snapshot["prepared_at"] == _prepared(0)
     assert _bundle_created(artifact_store, lost) == _prepared(0)
@@ -808,7 +826,7 @@ def test_a_rendering_that_fails_after_the_record_leaves_the_version_with_its_sta
     def failing_render(**_kwargs):
         raise ArtifactWriteError(object_name="bundle", digest="sha256:bundle")
 
-    monkeypatch.setattr(serve, render_name, failing_render)
+    monkeypatch.setattr(current, render_name, failing_render)
 
     failed = client.post("/api/datasets", json=_bundled(stat_vars))
 
@@ -848,9 +866,7 @@ def _bundle_codes(artifact_store, manifest: dict) -> str:
         return zf.read("data/codes.csv").decode("utf-8")
 
 
-def test_a_remint_returns_the_linked_bundle_until_it_expires_then_its_own_render(
-    version_store, monkeypatch: pytest.MonkeyPatch
-):
+def test_a_remint_returns_the_linked_bundle_until_it_expires_then_its_own_render(version_store):
     """A recipient renamed in the graph changes a fresh render's codes table. A re-mint lists
     the bundle linked at first mint while its unpinned working copy is servable, and its own
     render once that copy has aged out."""
@@ -868,8 +884,8 @@ def test_a_remint_returns_the_linked_bundle_until_it_expires_then_its_own_render
     )
 
     linked = client.post("/api/datasets", json=_bundled(stat_vars)).json()
-    after_expiry = datetime.now(UTC) + timedelta(days=31)
-    monkeypatch.setattr(serve, "utc_now", lambda: after_expiry)
+    (first_bundle,) = _bundle_entries(first)
+    _age_working_copy(version_store, first_bundle["artifact_digest"])
     expired = client.post("/api/datasets", json=_bundled(stat_vars)).json()
 
     assert linked["content_version"] == expired["content_version"] == first["content_version"]

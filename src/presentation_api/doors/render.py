@@ -33,8 +33,8 @@ The door accepts the target frame before it renders, in `_accept_target`:
   under several renderings, raw or collapsed, accepts a version linking a file of each of
   their groupbys and cuts, and a raw version alone when the plain rendering is one of them;
 - a derived frame (`ops_`) is accepted for a revision stored on a derived frame when the
-  target's recipe has the `normal_form_hash` the revision recorded, or, for a revision stored
-  before renderings were recorded, the stored frame's recipe holds.
+  recipe store holds a recipe for both frames under one `normal_form_hash`. The recipe rows
+  hold a derived frame's identity, so the hash a revision recorded is not read.
 
 Any other target refuses `render_target_mismatch` (409): another dataset or rendering, a frame
 of the other kind, a version or recipe the stores do not hold, and a door with no reader for
@@ -219,31 +219,22 @@ def _same_dataset_rendering(
     return refresh_can_answer(stored=stored_as, target=target_as)
 
 
-def _same_recipe(
-    *,
-    stored: FrameRef,
-    recorded: Mapping[str, object] | None,
-    target: FrameRef,
-    recipe_reader: RecipeReader | None,
-) -> bool:
-    """Whether `target`'s recipe has the normal form the revision `recorded`, or with no
-    `recorded` rendering, the normal form of `stored`'s recipe."""
+def _same_recipe(*, stored: FrameRef, target: FrameRef, recipe_reader: RecipeReader | None) -> bool:
+    """Whether the recipe store holds a recipe for both `stored` and `target` under one
+    `normal_form_hash`."""
     if recipe_reader is None:
         return False
-    if recorded is not None:
-        normal_form_hash = recorded.get("normal_form_hash")
-    else:
-        stored_recipe = recipe_reader.read_recipe(
-            spec_id=stored.spec_id, content_version=stored.content_version
-        )
-        normal_form_hash = stored_recipe.normal_form_hash if stored_recipe is not None else None
+    stored_recipe = recipe_reader.read_recipe(
+        spec_id=stored.spec_id, content_version=stored.content_version
+    )
+    if stored_recipe is None:
+        return False
     target_recipe = recipe_reader.read_recipe(
         spec_id=target.spec_id, content_version=target.content_version
     )
     return (
-        normal_form_hash is not None
-        and target_recipe is not None
-        and target_recipe.normal_form_hash == normal_form_hash
+        target_recipe is not None
+        and target_recipe.normal_form_hash == stored_recipe.normal_form_hash
     )
 
 
@@ -279,12 +270,7 @@ def _accept_target(*, record: RevisionRecord, target: FrameRef, deps: Components
         )
         rule = "the same dataset and rendering as"
     elif prefixes == ("ops", "ops"):
-        accepted = _same_recipe(
-            stored=stored,
-            recorded=record.frame_rendering,
-            target=target,
-            recipe_reader=deps.recipe_reader,
-        )
+        accepted = _same_recipe(stored=stored, target=target, recipe_reader=deps.recipe_reader)
         rule = "a recipe with the same normal_form_hash as"
     else:
         accepted = False

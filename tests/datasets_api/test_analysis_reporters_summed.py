@@ -29,6 +29,7 @@ from datasets_api import analysis, recipe_store
 from datasets_api.analysis import (
     AnalysisRequest,
     ResolvedRoot,
+    derived_facts_stamp,
     overlap_policy_key,
     overlapping_reporters,
     prepare_analysis,
@@ -45,6 +46,7 @@ from datasets_api.derived import (
 from datasets_api.description_store import read_description
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.publish_models import MAX_RECIPE_BYTES
 from datasets_api.recipe_store import (
     LiveRecipeStore,
@@ -69,8 +71,10 @@ from ._analysis_doubles import (
     step,
 )
 from ._release_doubles import IndexServingRelease
+from ._render_inputs import SITE
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .conftest import FakeDatasetStore
+from .test_analysis import _stored_frame_of
 from .test_definition_door import _client
 from .test_serve_groupby_collapse import (
     _LEDGER,
@@ -94,6 +98,8 @@ _THIRD = "provenance/LedgerThird"
 
 
 _WARNED = [{"code": "reporters_summed", "severity": "warn", "message": reporters_summed_message()}]
+# The warning of a run whose top step adds two of the Ledger's reporting organisations.
+_COUNTED = [{**_WARNED[0], "reporting_organisation_count": 2}]
 
 
 def _ledger_frame(
@@ -139,8 +145,9 @@ def _run(stores: Stores, tree: dict, root_source: Any) -> Any:
     return run_analysis(request, source=root_source, stores=stores.analysis())
 
 
-def _values(result: Any) -> list[float]:
-    return result.evaluation.frame.table.column("value").to_pylist()
+def _values(stores: Stores, result: Any) -> list[float]:
+    """The values of the frame `result` stored, which an answer holds no copy of."""
+    return _stored_frame_of(stores, result.evaluation.ref).table.column("value").to_pylist()
 
 
 def _recipe_body(stores: Stores, result: Any) -> dict[str, Any]:
@@ -170,8 +177,8 @@ def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_run_warning_row(
     result = _run(stores, _SUMMED, _ledger_source(stores))
 
     body = result.body()
-    assert _values(result) == [180.0]
-    assert body["warnings"] == _WARNED
+    assert _values(stores, result) == [180.0]
+    assert body["warnings"] == _COUNTED
     assert "warnings" not in _recipe_body(stores, result)
     policy = overlapping_reporters(ledger_index(reporters=True))
     assert {NORTH, SOUTH} <= policy
@@ -180,12 +187,12 @@ def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_run_warning_row(
             policy_key=overlap_policy_key(policy),
             overlapping_reporters=policy,
             summed_reporters=frozenset({frozenset({NORTH, SOUTH})}),
-            warnings=tuple(_WARNED),
+            warnings=tuple(_COUNTED),
         )
     ]
     lean = AnalysisReady.model_validate({**body, "summary": None}).model_dump(mode="json")
     assert "summary" not in lean
-    assert lean["warnings"] == _WARNED
+    assert lean["warnings"] == _COUNTED
 
 
 @pytest.mark.parametrize(
@@ -217,7 +224,7 @@ def test_an_inner_sum_warns_under_a_top_step_that_adds_nothing() -> None:
 
     result = _run(stores, tree, _ledger_source(stores))
 
-    assert _values(result) == [180.0]
+    assert _values(stores, result) == [180.0]
     assert result.body()["warnings"] == _WARNED
 
 
@@ -226,7 +233,7 @@ def test_a_sum_over_a_dataset_declaring_no_overlap_does_not_warn() -> None:
 
     result = _run(stores, _SUMMED, _ledger_source(stores, reporters=False))
 
-    assert _values(result) == [180.0]
+    assert _values(stores, result) == [180.0]
     assert result.body()["warnings"] == []
     assert "warnings" not in _recipe_body(stores, result)
     assert _run_warnings(stores, result) == []
@@ -264,14 +271,15 @@ def _manifest_warnings(
         version_writer=stores.version_writer,
         artifact_store=stores.artifact_store,
         recipe_reader=stores.recipe_store,
-        enrichment=stores.analysis().enrichment,
+        facts_stamp=derived_facts_stamp(serving_facts_stamp(ledger_index())),
         now=lambda: stores.now,
-        fold_max_rows=1_000_000,
+        frame1_max_bytes=DatasetsBuildSettings().frame1_decode_max_bytes,
     )
     facts = read_derived_manifest(
         spec_id=ref.spec_id,
         content_version=ref.content_version,
         reads=reads,
+        site=SITE,
         serving_policy=overlapping_reporters(ledger_index()) if serving is None else serving,
     )
     return manifest_body(facts)["warnings"]
@@ -293,7 +301,7 @@ def test_a_stored_warning_outlives_a_release_dropping_a_reporter_its_sum_never_r
     without_third = overlapping_reporters(ledger_index())
 
     assert _THIRD not in without_third
-    assert _manifest_warnings(stores, stored, serving=without_third) == _WARNED
+    assert _manifest_warnings(stores, stored, serving=without_third) == _COUNTED
     assert _manifest_warnings(stores, stored, serving=without_third - {SOUTH}) == []
 
 
@@ -344,7 +352,7 @@ def test_a_derived_root_of_a_warned_run_carries_the_warning_on_its_manifest_and_
     warnings = _manifest_warnings(stores, stored)
     onward = _run(stores, step("rank", stored.model_dump(), rank_by=["destination"]), roots)
 
-    assert warnings == _WARNED
+    assert warnings == _COUNTED
     assert onward.body()["warnings"] == _WARNED
 
 
@@ -381,8 +389,8 @@ def test_a_total_over_subtotals_warns_whether_the_subtotals_come_inline_or_store
     total = _run(stores, step("aggregate", inner, aggregation="sum", group_by=[]), roots)
 
     assert subtotals.body()["warnings"] == []
-    assert _values(total) == [230.0]
-    assert total.body()["warnings"] == _WARNED
+    assert _values(stores, total) == [230.0]
+    assert total.body()["warnings"] == _COUNTED
 
 
 def test_a_rerun_under_one_policy_with_a_reworded_message_is_what_the_manifest_serves(
@@ -399,8 +407,8 @@ def test_a_rerun_under_one_policy_with_a_reworded_message_is_what_the_manifest_s
     second = _run(stores, _SUMMED, roots)
 
     assert second.evaluation.ref == first.evaluation.ref
-    assert second.body()["warnings"] == _WARNED
-    assert _manifest_warnings(stores, second.evaluation.ref) == _WARNED
+    assert second.body()["warnings"] == _COUNTED
+    assert _manifest_warnings(stores, second.evaluation.ref) == _COUNTED
 
 
 class _SummedRootSource(FakeRootSource):
@@ -530,7 +538,7 @@ def test_a_served_sum_of_one_stat_var_two_members_file_warns_on_the_body_and_the
     served = client.get(f"{path}/file?format=parquet&bundle=false&layout=frame")
     assert served.status_code == 200, served.text
     assert pq.read_table(io.BytesIO(served.content)).column("value").to_pylist() == [1400.0]
-    warned = _WARNED if overlapping else []
+    warned = _COUNTED if overlapping else []
     assert response.json()["warnings"] == warned
     assert client.get(path).json()["warnings"] == warned
 
@@ -567,8 +575,8 @@ def test_a_release_declaring_the_overlap_reruns_a_stored_answer_and_warns() -> N
 
     assert second.status_code == 200, second.text
     assert second.json()["ref"]["members"] == [member]
-    assert second.json()["warnings"] == _WARNED
-    assert client.get(path).json()["warnings"] == _WARNED
+    assert second.json()["warnings"] == _COUNTED
+    assert client.get(path).json()["warnings"] == _COUNTED
 
 
 _PUBLISHER = "principal-publisher"
@@ -638,12 +646,12 @@ def test_a_run_of_a_frame_a_client_published_first_warns_and_leaves_the_posted_r
     assert rerun.status_code == 200, rerun.text
     assert rerun.json()["ref"]["members"] == [member]
     manifest = client.get(derived).json()
-    assert manifest["warnings"] == _WARNED
+    assert manifest["warnings"] == _COUNTED
     assert (manifest["left_out"], manifest["left_out_complete"]) == (None, None)
     assert client.get(f"{frames}/recipe", headers=_AUTH).json() == posted
     put = client.put(f"{frames}/recipe", json=posted, headers=_AUTH)
     assert put.status_code == 200, put.text
-    assert client.get(derived).json()["warnings"] == _WARNED
+    assert client.get(derived).json()["warnings"] == _COUNTED
 
 
 def _compact(recipe: dict[str, Any]) -> bytes:
@@ -693,10 +701,10 @@ def test_a_run_of_a_frame_whose_posted_recipe_is_full_size_warns_and_leaves_it_a
 
     assert rerun.status_code == 200, rerun.text
     assert rerun.json()["ref"]["members"] == [member]
-    assert rerun.json()["warnings"] == _WARNED
+    assert rerun.json()["warnings"] == _COUNTED
     manifest = client.get(derived)
     assert manifest.status_code == 200, manifest.text
-    assert manifest.json()["warnings"] == _WARNED
+    assert manifest.json()["warnings"] == _COUNTED
     stored = client.get(f"{frames}/recipe", headers=_AUTH).json()
     assert _compact(stored) == _compact(posted)
 
@@ -758,7 +766,7 @@ def test_a_stored_answer_embeds_the_warnings_of_its_own_policy_over_a_subset_pol
         assert len(tx.fetch_all("SELECT request_key FROM datasets.analysis_answer")) == 2
         assert len(tx.fetch_all("SELECT policy_key FROM datasets.frame_run_warning")) == 2
     assert hit.json()["ref"] == computed.json()["ref"] == older.json()["ref"]
-    assert hit.json()["warnings"] == hit.json()["manifest"]["warnings"] == _WARNED
+    assert hit.json()["warnings"] == hit.json()["manifest"]["warnings"] == _COUNTED
 
 
 @pytest.mark.parametrize(
@@ -968,11 +976,11 @@ def test_two_instances_serving_different_overlap_policies_each_answer_their_own_
         return body["warnings"]
 
     for client, warned in [
-        (declaring, _WARNED),
+        (declaring, _COUNTED),
         (plain, []),
-        (declaring, _WARNED),
+        (declaring, _COUNTED),
         (plain, []),
-        (declaring, _WARNED),
+        (declaring, _COUNTED),
     ]:
         assert answers(client) == warned
     assert len(pairs) == 1

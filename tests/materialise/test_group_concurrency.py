@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from dc_sdmx import SdmxClient, SdmxResponseError
-from materialise import EnrichmentLookup, generation, materialise_group
+from materialise import generation, materialise_group
 from materialise.errors import OverCeilingError
 from materialise.generation import _DISPATCH_LOOK_AHEAD_POOLS, _GroupRowStreamer
 from series_coverage.index import CoverageIndex
@@ -111,7 +111,6 @@ def test_member_concurrency_dispatches_every_group_member_at_once_barrier_proof(
         ],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -195,7 +194,6 @@ def test_group_dcid_order_first_member_error_wins_over_a_wall_clock_faster_sibli
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -278,7 +276,6 @@ def test_group_member_concurrency_one_reproduces_serial_behaviour_exactly():
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=ceiling,
             materialiser_build="build-123",
@@ -376,7 +373,6 @@ def test_a_slow_chunk_leaves_every_other_worker_fetching_and_the_rows_in_dcid_or
             ],
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -464,7 +460,6 @@ def test_a_stalled_first_chunk_lets_dispatch_run_at_most_the_look_ahead():
             ],
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -594,7 +589,6 @@ def _read_group_of(count: int, *, workers: int):
             transport=httpx.MockTransport(respond),
         ),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

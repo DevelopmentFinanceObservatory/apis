@@ -9,9 +9,11 @@ import json
 from collections.abc import Mapping, Sequence
 
 import httpx
+import pytest
 from dfo_frame_grammar import STATUS_COLUMN
 
 from artifact_store import ArtifactStore, Tier
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import ArtifactRecord
@@ -185,6 +187,38 @@ def link_frame1_only(
             (subject_id, content_version, rendering_key(CANONICAL_FRAME_RENDERING)),
         )
     return stored.digest
+
+
+FRAME1_PAST_DECODE_CAP = DEFAULT_FRAME1_DECODE_MAX_BYTES + 1
+"""A frame1 document's recorded size one byte past the default serving decode cap."""
+
+
+def record_frame1_size(
+    version_store: FakeVersionRecordDatasetStore, *, digest: str, size_bytes: int
+) -> None:
+    """Records `size_bytes` as the size of the stored object `digest`."""
+    with version_store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
+            (size_bytes, digest),
+        )
+
+
+def spy_on_requests(
+    monkeypatch: pytest.MonkeyPatch, artifact_store: ArtifactStore, *, digest: str
+) -> list[Tier]:
+    """The tiers `artifact_store.get` is asked to read `digest` from, one per request, taken
+    as the request is made, before any byte is read."""
+    requested: list[Tier] = []
+    get = artifact_store.get
+
+    def spy(*, artifact_digest: str, tier: Tier) -> bytes:
+        if artifact_digest == digest:
+            requested.append(tier)
+        return get(artifact_digest=artifact_digest, tier=tier)
+
+    monkeypatch.setattr(artifact_store, "get", spy)
+    return requested
 
 
 def _statistics_row(rows: Sequence[Mapping[str, object]]) -> Mapping[str, object]:

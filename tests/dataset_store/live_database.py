@@ -74,6 +74,21 @@ def connect_live() -> pg8000.legacy.Connection:
     return connect_to(database_name())()
 
 
+def connect_live_as(role: str) -> Callable[[], pg8000.legacy.Connection]:
+    """A connect callable for the database this process's live tests use, whose connection
+    acts as `role` (`SET ROLE`) for its whole session: every statement after it runs with
+    `role`'s privileges alone. The DSN's role must be a member of `role` or a superuser."""
+
+    def connect() -> pg8000.legacy.Connection:
+        connection = connect_live()
+        connection.autocommit = True
+        connection.run(f'SET ROLE "{role}"')
+        connection.autocommit = False
+        return connection
+
+    return connect
+
+
 def live_params() -> dict[str, str]:
     """The `DATASET_STORE_*` settings that reach `connect_live`'s database as the DSN's role."""
     assert SERVER_DSN

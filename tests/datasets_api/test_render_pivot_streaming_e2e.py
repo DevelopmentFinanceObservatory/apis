@@ -16,6 +16,7 @@ from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api import render as render_module
 from datasets_api.mint_models import GroupbyOptions, MintOptions, PivotOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import render_and_store
 from materialise.enrichment import EnrichmentLookup
 from materialise.pipeline import ConcatenatedFrameChunks
@@ -50,6 +51,7 @@ def _render(
 ):
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=None if code_index is None else serving_facts_stamp(code_index),
         frame_chunks=chunks,
         options=options,
         spec={"spec_id": "pivot-streaming-e2e"},
@@ -270,8 +272,7 @@ _GROUPBY_COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit", "pr
 # fixture): every resolved StatVar contributes a row for it, so the
 # population check raises no `missing_members` refusal. In `row_sort_key`
 # order (stat_var first, then role columns, then time_period): every
-# `SV_A` row precedes every `SV_B` row, which precedes every `SV_C` row --
-# `groupby_sum_chunks` requires non-decreasing order.
+# `SV_A` row precedes every `SV_B` row, which precedes every `SV_C` row.
 _GROUPBY_ROWS = (
     ("dcid:SV_A", "country/KEN", "2022", 10.0, "USD", "p1"),
     ("dcid:SV_B", "country/KEN", "2022", 5.0, "USD", "p1"),
@@ -283,6 +284,7 @@ _GROUPBY_RESOLVED_REFS = ("dcid:SV_A", "dcid:SV_B", "dcid:SV_C")
 def _render_groupby_pivot(chunks: Callable[[], Iterator[Frame]]):
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_INDEX),
         frame_chunks=chunks,
         options=MintOptions(
             format="csv",
@@ -353,3 +355,35 @@ def test_a_pivot_whose_index_is_not_the_outermost_sort_column_matches_across_chu
     body = one_bytes.decode("utf-8")
     assert "2020" in body
     assert "2021" in body
+
+
+def test_a_render_given_a_code_index_and_no_facts_stamp_refuses_at_entry() -> None:
+    """A render that decodes under a code index keys the move facts it may read by the caller's
+    facts stamp, so a call naming an index and no stamp raises before it reads a frame."""
+    read: list[object] = []
+
+    def chunks() -> Iterator[Frame]:
+        read.append(None)
+        return iter(())
+
+    with pytest.raises(ValueError, match="facts_stamp"):
+        render_and_store(
+            facts_stamp=None,
+            frame_chunks=chunks,
+            options=MintOptions(format="csv", bundle=False),
+            spec={"spec_id": "no-stamp"},
+            provenance_refs=[],
+            citations={},
+            reproducing_call=None,
+            content_version="cv",
+            prepared_at=PREPARED_AT,
+            site=SITE,
+            artifact_store=FakeArtifactStore(),
+            entity_columns=(),
+            enrichment=None,
+            pivot_max_output_cells=0,
+            groupby_fold_max_rows=0,
+            code_index=_INDEX,
+            resolved_stat_var_refs=(),
+        )
+    assert read == []

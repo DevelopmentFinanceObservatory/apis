@@ -35,8 +35,11 @@ from code_index.types import (
     StatVarRow,
     summable_axes,
 )
+from datasets_api.decode import build_decode_plan
 from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.reshape import RollupNotSummableError, TableLike
+from materialise.columnar import grouped_in_row_order
+from materialise.profile import OutputProfile
+from materialise.reshape import RollupNotSummableError, Table, TableLike
 from materialise.roles import KNOWN_ROLE_NAMES
 from series_coverage.schema import ABSENT_ENTITY
 
@@ -225,7 +228,7 @@ class SpliceCheck:
     `composite` that serves its StatVar (`code_index.composites.component_of`). Each noted
     chunk keeps only its distinct cells with their components, and its distinct cells with
     the kept codes and StatVars of the members `selection` keeps, so the check holds at most
-    a few short columns per frame row, beside the fold's `_ARROW_FOLD_BYTES_PER_ROW`, and no
+    a few short columns per frame row, beside the fold's `config.ARROW_FOLD_BYTES_PER_ROW`, and no
     Python object per row.
 
     `refuse_structure` reads every row, whatever `selection` keeps, and raises
@@ -290,7 +293,7 @@ class SpliceCheck:
         components = pa.array([self._component(ref) for ref in refs], pa.string()).take(positions)
         keyed = cells.select(list(self.cell_columns)).append_column(_COMPONENT_COLUMN, components)
         self._cell_parts.append(
-            keyed.group_by([*self.cell_columns, _COMPONENT_COLUMN], use_threads=False).aggregate([])
+            grouped_in_row_order(keyed, keys=[*self.cell_columns, _COMPONENT_COLUMN])
         )
         if self._missing_reads_zero:
             return
@@ -302,10 +305,10 @@ class SpliceCheck:
             .filter(selected)
         )
         self._member_parts.append(
-            members.group_by(
-                [*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN, _STAT_VAR_COLUMN],
-                use_threads=False,
-            ).aggregate([])
+            grouped_in_row_order(
+                members,
+                keys=[*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN, _STAT_VAR_COLUMN],
+            )
         )
 
     def refuse_structure(self) -> None:
@@ -321,10 +324,10 @@ class SpliceCheck:
             )
         if not self._cell_parts:
             return
-        held = (
-            pa.concat_tables(self._cell_parts, promote_options="default")
-            .group_by(list(self.cell_columns), use_threads=False)
-            .aggregate([(_COMPONENT_COLUMN, "distinct")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs widen the aggregation name
+        held = grouped_in_row_order(
+            pa.concat_tables(self._cell_parts, promote_options="default"),
+            keys=self.cell_columns,
+            aggregations=[(_COMPONENT_COLUMN, "distinct")],
         )
         lengths = cast(
             "pa.Int32Array",
@@ -344,6 +347,7 @@ class SpliceCheck:
             "values are not added",
             axis=_STAT_VAR_COLUMN,
             precondition="spliced_overlap",
+            cell=first,
         )
 
     def refuse_missing(self) -> None:
@@ -362,10 +366,10 @@ class SpliceCheck:
             )
         if not self._member_parts:
             return
-        groups = (
-            pa.concat_tables(self._member_parts, promote_options="default")
-            .group_by([*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN], use_threads=False)
-            .aggregate([(_STAT_VAR_COLUMN, "distinct")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs widen the aggregation name
+        groups = grouped_in_row_order(
+            pa.concat_tables(self._member_parts, promote_options="default"),
+            keys=[*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN],
+            aggregations=[(_STAT_VAR_COLUMN, "distinct")],
         )
         for group in groups.to_pylist():
             observed = set(group.pop(f"{_STAT_VAR_COLUMN}_distinct"))
@@ -379,6 +383,7 @@ class SpliceCheck:
                     "not declared missing members as zero",
                     axis=_STAT_VAR_COLUMN,
                     precondition="missing_members",
+                    cell=group,
                 )
 
     def _codes(self, ref: str) -> str:
@@ -1262,6 +1267,114 @@ def roll_up_levels(
     return rolled
 
 
+def recorded_fold_groups(
+    *,
+    by: Sequence[str],
+    levels: Mapping[str, int] | None,
+    rows: int,
+    profile: OutputProfile,
+    resolved_stat_var_refs: Sequence[str],
+    index: CodeIndex,
+) -> int:
+    """The most groups a groupby keeping `by`, rolled up to `levels`, keeps of a stored frame of
+    `rows` rows, from the records alone: the version's stored output `profile`, the StatVars its
+    trace resolved (`resolved_stat_var_refs`) and the code index, at most `rows`.
+
+    A sum keys its groups by every grain and role column but `stat_var`, which it collapses,
+    and by each decoded code column it does not sum away (`collapse_axes`): the kept summable
+    axes and the axes no declaration lets it sum (`unsummed_axes`). Facets and units pass
+    through, one value a group. So the groups are at most the profile's distinct count of each
+    of those frame columns, multiplied, times the distinct code tuples the kept code columns
+    hold. Each StatVar decodes to one tuple, so the tuples are at most the frame's StatVars.
+
+    Where the build recorded every StatVar of the frame among the trace's
+    (`OutputProfile.stat_vars_within_trace`), the tuples are also at most those the resolved
+    StatVars decode to after the roll-up, and one of empty cells for a StatVar the decode does
+    not read. The decode is the render's (`decode.build_decode_plan`) over the resolved
+    StatVars, so it leaves no composite's component axes out, which only adds tuples. A
+    profile that records a StatVar outside the trace, or records nothing, as one stored before
+    profiles did, is bounded by its StatVars alone, as is one whose traced StatVars decode no
+    code system (`recorded_stat_var_bound`).
+
+    The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var` and
+    when a counted column has no distinct count."""
+    if _STAT_VAR_COLUMN in by:
+        return rows
+    tuples = _profiled_stat_vars(profile)
+    if tuples is None:
+        return rows
+    if profile.stat_vars_within_trace:
+        traced = _traced_code_tuples(by, levels=levels, refs=resolved_stat_var_refs, index=index)
+        if traced is not None:
+            tuples = min(tuples, traced)
+    groups = tuples
+    for column in profile.columns:
+        if column.kind not in ("grain", "role") or column.name == _STAT_VAR_COLUMN:
+            continue
+        if column.distinct is None:
+            return rows
+        groups *= column.distinct
+    return min(rows, groups)
+
+
+def recorded_stat_var_bound(
+    profile: OutputProfile | None, *, traced: Callable[[], int | None]
+) -> int | None:
+    """The most StatVars a version's frame holds as its records bound them: its stored output
+    `profile`'s distinct count of `stat_var`, and at most `traced()`, the count of the StatVars
+    its trace resolved, only where the build recorded every StatVar of the frame among the
+    trace's (`OutputProfile.stat_vars_within_trace`) and the trace names them. A frame holding
+    a StatVar outside its trace holds more than the trace's, so a profile that records one, or
+    records nothing, is bounded by its own count alone, as is one whose trace names none.
+    `None` where the records bound none: no profile, or no distinct count of `stat_var`."""
+    counted = _profiled_stat_vars(profile)
+    if counted is None or profile is None or not profile.stat_vars_within_trace:
+        return counted
+    bound = traced()
+    return counted if bound is None else min(counted, bound)
+
+
+def _profiled_stat_vars(profile: OutputProfile | None) -> int | None:
+    """The stored output `profile`'s distinct count of `stat_var`, `None` without one."""
+    if profile is None:
+        return None
+    return next(
+        (
+            column.distinct
+            for column in profile.columns
+            if column.name == _STAT_VAR_COLUMN and column.kind in ("grain", "role")
+        ),
+        None,
+    )
+
+
+def _traced_code_tuples(
+    by: Sequence[str],
+    *,
+    levels: Mapping[str, int] | None,
+    refs: Sequence[str],
+    index: CodeIndex,
+) -> int | None:
+    """The distinct code tuples the columns a groupby keeping `by` keeps decode to over the
+    StatVars `refs`, after the roll-up to `levels`, with one of empty cells for a StatVar the
+    decode does not read, `None` when `refs` decode no code system."""
+    plan = build_decode_plan(Table(columns=(), rows=()), index=index, extra_refs=refs)
+    if plan is None:
+        return None
+    decoded = tuple(code_system for _column, code_system in plan.requests)
+    lookup: Mapping[str, Mapping[str, str]] = plan.lookup
+    rolled = levels_in_frame(levels=levels, decoded_code_systems=decoded)
+    if rolled:
+        lookup = roll_up_levels(lookup, index=index, levels=rolled)
+    summed = frozenset(
+        collapse_axes(by=by, decoded_code_systems=decoded, declarations=index.declarations)
+    )
+    kept = tuple(code_system for code_system in decoded if code_system not in summed)
+    tuples = {tuple(cells.get(code_system) for code_system in kept) for cells in lookup.values()}
+    tuples.add((None,) * len(kept))
+    return len(tuples)
+
+
 def contributing_dcids(table: TableLike) -> frozenset[str]:
     """Return distinct StatVars with rows, before `stat_var` collapses.
 
@@ -1451,3 +1564,114 @@ def refuse_provenance_disagreement(*, provenance_refs: Sequence[str]) -> None:
             axis="provenance",
             precondition="provenance_disagreement",
         )
+
+
+SUMMED_READ_BY: tuple[str, ...] = ("time_period",)
+"""The `groupby.by` of a summed read of a spec (`{"by": ["time_period"], "op": "sum"}`): every
+StatVar of the frame added into one series per role tuple and period."""
+
+
+def lacks_summable_axis(
+    *,
+    by: Sequence[str],
+    decoded_code_systems: Sequence[str],
+    declarations: Mapping[str, CodeSystemDeclaration],
+) -> bool:
+    """Whether a groupby that leaves out `stat_var` has no decoded declared-summable axis to
+    add the frame's StatVars over, so it refuses `no_summable_axis` when more than one StatVar
+    holds rows (`refuse_no_summable_axis`)."""
+    return _STAT_VAR_COLUMN not in by and not declared_axes_present(
+        decoded_code_systems=decoded_code_systems, declarations=declarations
+    )
+
+
+def refuse_no_summable_axis(
+    *,
+    by: Sequence[str],
+    decoded_code_systems: Sequence[str],
+    declarations: Mapping[str, CodeSystemDeclaration],
+    contributors: int,
+) -> None:
+    """Raise `RollupNotSummableError` (`rollup_not_summable`, `no_summable_axis`) when `by`
+    leaves out `stat_var`, the frame decodes no declared-summable axis
+    (`lacks_summable_axis`), and `contributors`, the StatVars with rows, number more than one.
+    A sole contributor reads as itself."""
+    if contributors > 1 and lacks_summable_axis(
+        by=by, decoded_code_systems=decoded_code_systems, declarations=declarations
+    ):
+        raise RollupNotSummableError(
+            f"groupby.by omits {_STAT_VAR_COLUMN!r} but this frame decodes no "
+            "declared-summable axis to collapse its contributing StatVars over; "
+            "this family's members carry no summable axis, so they cannot be summed",
+            axis=_STAT_VAR_COLUMN,
+            precondition="no_summable_axis",
+        )
+
+
+def refuse_frameless_sum(
+    *,
+    decoded_code_systems: Sequence[str],
+    declarations: Mapping[str, CodeSystemDeclaration],
+    lookup: Mapping[str, Mapping[str, str]],
+    components: bool = False,
+) -> None:
+    """Raise `RollupNotSummableError` (`rollup_not_summable`) for a sum written as a
+    frame-layout file that is no grammar frame (`yields_grammar_frame`, with `components`), so
+    the two agree by construction: `unsummed_axis_values` when an axis no sum collapses holds
+    several values across the resolved members in `lookup`, so the sum keeps them apart and
+    its rows hold no `stat_var`, and `no_summable_axis` when the frame decodes no summable
+    axis and adds no composite's components. A frame-layout file holds a frame, the one an
+    analysis root reads, so such a root is read unsummed (`analysis_roots`)."""
+    if yields_grammar_frame(
+        decoded_code_systems=decoded_code_systems,
+        declarations=declarations,
+        lookup=lookup,
+        components=components,
+    ):
+        return
+    for code_system in unsummed_axes(
+        decoded_code_systems=decoded_code_systems, declarations=declarations
+    ):
+        if len({cells.get(code_system) for cells in lookup.values()}) > 1:
+            raise RollupNotSummableError(
+                f"groupby refused for a frame-layout file: the axis {code_system!r}, which no "
+                "sum collapses, holds several values across the members, so the sum is no "
+                "grammar frame",
+                axis=code_system,
+                precondition="unsummed_axis_values",
+            )
+    raise RollupNotSummableError(
+        "groupby refused for a frame-layout file: this frame decodes no declared-summable "
+        "axis to collapse its StatVars over, so the sum is no grammar frame",
+        axis=_STAT_VAR_COLUMN,
+        precondition="no_summable_axis",
+    )
+
+
+def refuse_groupby_stat_vars(
+    stat_vars: Iterable[str],
+    *,
+    sums: bool,
+    by: Sequence[str],
+    decoded_code_systems: Sequence[str],
+    index: CodeIndex,
+    composite: CompositeDeclaration | None,
+) -> None:
+    """The check of a groupby over `stat_vars`, the `dcid:` refs of the StatVars with rows: one
+    that sums them (`sums`) refuses two that decode alike (`refuse_stat_var_collision`), and one
+    that sums nothing refuses several with no summable axis (`refuse_no_summable_axis`)."""
+    distinct = sorted(set(stat_vars))
+    if not sums:
+        refuse_no_summable_axis(
+            by=by,
+            decoded_code_systems=decoded_code_systems,
+            declarations=index.declarations,
+            contributors=len(distinct),
+        )
+        return
+    refuse_stat_var_collision(
+        Table(columns=(_STAT_VAR_COLUMN,), rows=tuple((ref,) for ref in distinct)),
+        index=index,
+        decoded_code_systems=decoded_code_systems,
+        composite=composite,
+    )

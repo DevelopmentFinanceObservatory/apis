@@ -12,8 +12,9 @@ check is due again after the retry time the refresh or the run gave, between one
 - `pending`: newer data is building as a queued operation, and the slot serves the frame of its
   last check until a check after the retry time finds it built; a read during the slot's first
   check states it too, on the card's own frame with no check time;
-- `stale`: the check failed, the card cannot be drawn on the newer frame, or no Datasets surface
-  answers in this app; the slot serves the frame of its last check, or the card's own frame
+- `stale`: the check failed, the card cannot be drawn on the newer frame, its derived frame's
+  recipe is one no run replays (`NewestUnreplayable`), or no Datasets surface answers in this
+  app; the slot serves the frame of its last check, or the card's own frame
   when the newer one cannot be drawn.
 
 A snapshot slot states `current`, since its rows are the share's for good.
@@ -86,7 +87,7 @@ from materialise.formats import ExcelIllegalCharacterError
 from presentation_api import retention as frame_retentions
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from presentation_api.doors.components import classify_components_exception
-from presentation_api.newest_frames import FRESHNESS_WINDOW, NewestPending
+from presentation_api.newest_frames import FRESHNESS_WINDOW, NewestPending, NewestUnreplayable
 from presentation_api.reply import serialize_read_reply
 from presentation_api.retention import stated_retention
 from presentation_api.routes import SHARES_ENDPOINT
@@ -802,6 +803,19 @@ def _check(
             frame,
             exc_info=True,
             extra={JSON_FIELDS_ATTR: _newest_refusal_fields(exc)},
+        )
+        return SlotCheck(frame=last, freshness="stale", checked_at=now, next_check_at=due)
+    if isinstance(answer, NewestUnreplayable):
+        # A recipe no run replays is a stored state, not a failure, so its line holds no
+        # traceback. `FRESHNESS_WINDOW` is the longest a slot waits for a check, which a frozen
+        # recipe, never cleared, and an unmigrated one, settled only by an operator's sweep,
+        # both take.
+        logger.info(
+            "Share %s keeps its last frame: the recipe of %s answers %s",
+            label,
+            frame,
+            answer.code,
+            extra={JSON_FIELDS_ATTR: {"code": answer.code}},
         )
         return SlotCheck(frame=last, freshness="stale", checked_at=now, next_check_at=due)
     if isinstance(answer, NewestPending):

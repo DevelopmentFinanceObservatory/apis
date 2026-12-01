@@ -18,9 +18,10 @@ marks its roots too.
 `render_ahead` renders, from one head of a dataset, each rendering of the dataset's links that
 an analysis root read from any head since `read_since`, latest read first, up to `limit`, and
 skips each one a link already records as rendered from that head under the serving stamp, so a
-second run renders nothing. It renders as a root does (`current.head_rendering`), under a
-materialise permit, so the render writes the link and its head row with the serving stamp and
-the first reader of that head reads it with no render. The render leaves the new row's `read_at`
+second run renders nothing. Of the links under a version whose profile's labels were not read,
+the run renders one again, so the version's record reads them, and counts the rest as recorded,
+whether that render reads the labels or not. It renders as a root does (`current.head_rendering`), under a ledger reservation, so the render writes the link and
+its head row with the serving stamp and the first reader of that head reads it with no render. The render leaves the new row's `read_at`
 unset, so a rendering nobody reads ages out of the window and is no longer rendered ahead. A
 rendering that mints nothing, as a sum that leaves the frame as it is, is linked under the head
 itself with no head row, and a root reads it from that link (`render_ahead` skips it once
@@ -30,8 +31,8 @@ other.
 Two callers run it, neither on a request thread:
 
 - The datasets worker, after an operation whose run materialised a raw version, renders ahead
-  from that version under the worker's one materialise permit, after the operation completes, so
-  the caller polling it is not held by renders of other roots
+  from that version under the worker's one-build ledger reservation, after the operation
+  completes, so the caller polling it is not held by renders of other roots
   (`operations.worker.run_operation`). A rebuild on a request thread queues a render-ahead
   operation for the worker instead (`operations.render_ahead_queue`), one per dataset and head.
   `DATASETS_RENDER_AHEAD_PER_HEAD` caps each, and the run's work deadline bounds it.
@@ -65,7 +66,13 @@ from datasets_api.render import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import current_rendering_keys
-from datasets_api.versions import HeadVersion, ReadRendering, VersionLister, rendering_stamp
+from datasets_api.versions import (
+    HeadVersion,
+    ReadRendering,
+    VersionLister,
+    link_stamp,
+    rendering_stamp,
+)
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.store_errors import safe_diagnostics
 
@@ -184,44 +191,71 @@ def _canonical(rendering: Mapping[str, object]) -> str:
     return json.dumps(dict(rendering), sort_keys=True, default=str)
 
 
+@dataclass(frozen=True)
+class _Recorded:
+    """The renderings, in `_canonical` form, a head records as made from it (`renderings`), and
+    those a link records under a version whose profile's labels were not read (`unlabelled`),
+    each with that version's `content_version`."""
+
+    renderings: set[str]
+    unlabelled: dict[str, str]
+
+
 def _recorded_from(
     versions: Sequence[HeadVersion],
     own: Iterable[Mapping[str, object]],
     *,
     head: str,
     stamp: str,
-) -> set[str]:
-    """The renderings, in `_canonical` form, a link records as made from `head` under `stamp`,
-    and every complete rendering of `own`, the files linked under `head` itself, where a
-    rendering that minted nothing from it is linked."""
-    recorded = {
+) -> _Recorded:
+    """The renderings a link records as made from `head` under `stamp`, and every complete
+    rendering of `own`, the files linked under `head` itself, where a rendering that minted
+    nothing from it is linked. A link under a version whose profile's labels were not read
+    (`HeadVersion.labels_incomplete`) counts as unlabelled, so the render ahead renders one of
+    its version's links again and its record takes a profile whose labels were read
+    (`version_store._refresh_labelled_profile`)."""
+    renderings = {
         _canonical(rendering) for rendering in own if not is_incomplete_rendering(rendering)
     }
+    unlabelled: dict[str, str] = {}
     for version in versions:
         for link in version.links:
-            if not is_incomplete_rendering(link.rendering) and (
-                link.rendered_under.get(head) == stamp
+            if is_incomplete_rendering(link.rendering) or (
+                link.rendered_under.get(head) != link_stamp(stamp, link.rendering)
             ):
-                recorded.add(_canonical(link.rendering))
-    return recorded
+                continue
+            key = _canonical(link.rendering)
+            if version.labels_incomplete:
+                unlabelled.setdefault(key, version.content_version)
+            else:
+                renderings.add(key)
+    return _Recorded(renderings=renderings, unlabelled=unlabelled)
 
 
 def _due(
-    read: Sequence[ReadRendering], *, recorded: set[str], deps: DefinitionDeps
+    read: Sequence[ReadRendering], *, recorded: _Recorded, deps: DefinitionDeps
 ) -> list[tuple[ReadRendering, Mapping[str, object]]]:
     """Each of `read` this build renders as minting options, with the complete rendering it
-    renders, that `recorded` does not hold, in the order of `read`."""
+    renders, that `recorded` does not hold, in the order of `read`. Of the renderings linked
+    under a version whose labels were not read, the first renders again and the rest count as
+    recorded, so a run renders one per such version whatever that render reads."""
     due: list[tuple[ReadRendering, Mapping[str, object]]] = []
     seen: set[str] = set()
+    relabelling: set[str] = set()
     for entry in read:
         rendering = complete_rendering(entry.rendering)
         key = _canonical(rendering)
-        if key in recorded or key in seen:
+        if key in recorded.renderings or key in seen:
             continue
         seen.add(key)
         options = rendering_options(rendering, site=deps.settings.site)
         if options is None or (options.groupby is None and not options.without_party_totals):
             continue
+        version = recorded.unlabelled.get(key)
+        if version is not None:
+            if version in relabelling:
+                continue
+            relabelling.add(version)
         due.append((entry, rendering))
     return due
 

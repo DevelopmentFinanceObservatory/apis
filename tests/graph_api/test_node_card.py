@@ -27,7 +27,7 @@ from graph_api.doors import members as members_door
 from graph_api.doors import node as node_door
 from graph_generation import UNKNOWN_GENERATION
 from graph_release.context import bound_release, current_release, served_origin_key
-from materialise import EnrichmentLookup, MaterialisationRequest, materialise_spec, place_scope
+from materialise import MaterialisationRequest, materialise_spec, place_scope
 from materialise.facet_profile import FacetProfile, read_facet_profiles
 from materialise.graph import Facet, GraphReadError, SubjectPage
 from materialise.place_scope import DEFAULT_SCOPE_CHILD_TYPE, DEFAULT_SCOPE_PARENT
@@ -449,7 +449,6 @@ def _mint_dispatches(
         ),
         sdmx=SdmxClient(base_url=_SDMX_BASE, transport=httpx.MockTransport(answer)),
         graph=profile_graph,
-        enrichment=EnrichmentLookup(profile_graph),
         parties={},
         materialiser_build="build",
         capability_version="cap",

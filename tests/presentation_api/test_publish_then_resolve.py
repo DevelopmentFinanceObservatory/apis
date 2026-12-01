@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from assembler.catalogue import CatalogueRelease
 from assembler.fakes import FakeReleaseRegistry, FakeRevisionStore
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_store import LiveDescriptionStore
@@ -85,7 +85,7 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
         inventory=LiveArtifactInventory(store=store),
         client=FakeGCSClient(),
     )
-    snapshot_reader = LiveSnapshotReader(store=store)
+    snapshot_reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     publish_door = build_publish_door(
         deps=fake_deps_cell(
             artifact_store=artifact_store,

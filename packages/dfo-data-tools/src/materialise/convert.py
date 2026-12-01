@@ -47,6 +47,7 @@ from typing import Literal, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from dfo_frame_grammar import array_kernel, scalar_kernel
 
 from dc_sdmx.results import VALUE_COLUMN
 from materialise.columnar import leading_years, observed_values
@@ -337,116 +338,202 @@ def convert_scalar(
     return v * (d_r_b / d_r_t) * x_target_b / x_source_t
 
 
+def _flat(values: pa.Array | pa.ChunkedArray) -> pa.Array:
+    """`values` as one array."""
+    return values if isinstance(values, pa.Array) else values.combine_chunks()
+
+
+def _distinct_codes(values: pa.Array) -> tuple[pa.Array, list[object]]:
+    """Each row's position among `values`' distinct values, a null among them, and the
+    distinct values in order of first appearance."""
+    encoded = array_kernel("dictionary_encode", values, null_encoding="encode")
+    assert isinstance(encoded, pa.DictionaryArray)
+    return encoded.indices.cast(pa.int64()), encoded.dictionary.to_pylist()  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+
+
+def _rows_where(mask: pa.Array) -> list[int]:
+    """The positions, ascending, of the rows `mask` marks true."""
+    return cast("list[int]", array_kernel("indices_nonzero", mask).to_pylist())
+
+
+def _any(mask: pa.Array) -> bool:
+    """Whether `mask`, a boolean column with no null, marks any row."""
+    return bool(scalar_kernel("any", mask).as_py())
+
+
 def _resolve_targets(
     rows: pa.Table,
     target: UniformTarget | RoleShapedTarget,
     *,
     declared_roles: tuple[str, ...],
-    skip: Sequence[bool],
-) -> list[str]:
+    skip: pa.Array,
+) -> pa.Array:
     """Returns one target `CurrencyUnit` dcid per row. Uniform targets repeat one dcid.
-    Role-shaped targets resolve the row's bound entity, raising `MaterialisationUsageError`
-    if the map lacks it. Null-value rows are skipped and receive placeholder empty strings.
-    Frame construction filters those rows before reading their unit."""
+    Role-shaped targets resolve each distinct bound entity once, raising
+    `MaterialisationUsageError` for the first row whose entity the map lacks. Null-value
+    rows are skipped and receive placeholder empty strings. Frame construction filters
+    those rows before reading their unit."""
     if isinstance(target, UniformTarget):
-        return [target.currency] * rows.num_rows
+        return pa.repeat(pa.scalar(target.currency, pa.string()), rows.num_rows)
 
     graph_role = graph_role_for_spec_role(spec_role=target.spec_role, declared_roles=declared_roles)
-    entities = rows[graph_role].to_pylist()
-    currencies: list[str] = []
-    for entity, is_skipped in zip(entities, skip, strict=True):
-        if is_skipped:
-            currencies.append("")
-            continue
-        currency = target.currency_by_entity.get(entity) if entity is not None else None
-        if currency is None:
-            raise MaterialisationUsageError(
-                f"convert_member_marked's role-shaped target carries no currency for "
-                f"entity {entity!r} bound in role {graph_role!r}"
-            )
-        currencies.append(currency)
-    return currencies
+    entities = _flat(rows[graph_role])
+    codes, distinct = _distinct_codes(entities)
+    currency_by_code = pa.array(
+        [
+            None if entity is None else target.currency_by_entity.get(cast("str", entity))
+            for entity in distinct
+        ],
+        type=pa.string(),
+    )
+    currencies = array_kernel("take", currency_by_code, codes)
+    unmapped = array_kernel("and_not", array_kernel("is_null", currencies), skip)
+    if _any(unmapped):
+        entity = entities[_rows_where(unmapped)[0]].as_py()
+        raise MaterialisationUsageError(
+            f"convert_member_marked's role-shaped target carries no currency for "
+            f"entity {entity!r} bound in role {graph_role!r}"
+        )
+    return array_kernel("if_else", skip, pa.scalar("", pa.string()), currencies)
 
 
 def _apply_fallback(
-    r_raw: Sequence[str | None],
+    r_raw: pa.Array,
     *,
     fallback_entity: str | None,
     deflator_entities: frozenset[str],
-    skip: Sequence[bool],
-) -> tuple[list[str | None], list[tuple[int, tuple[str, str]]]]:
-    """Each non-skipped row's deflator key (`deflator_key`): `fallback_entity` only when the
-    row's entity is absent from the entire deflator table. Returns effective entities and one `(row, (entity, fallback
-    entity))` per substituted row."""
-    effective: list[str | None] = []
-    substituted: list[tuple[int, tuple[str, str]]] = []
-    for row, (entity, is_skipped) in enumerate(zip(r_raw, skip, strict=True)):
-        if is_skipped or entity is None:
-            effective.append(entity)
+    skip: pa.Array,
+) -> tuple[pa.Array, list[tuple[int, tuple[str, str]]]]:
+    """Each non-skipped row's deflator key (`deflator_key`), resolved once per distinct
+    entity: `fallback_entity` only when the row's entity is absent from the entire deflator
+    table. Skipped rows and null entities keep their cell. Returns effective entities and
+    one `(row, (entity, fallback entity))` per substituted row, in row order."""
+    codes, distinct = _distinct_codes(r_raw)
+    keys: list[str | None] = []
+    pairs: list[tuple[str, str] | None] = []
+    for entity in distinct:
+        if entity is None:
+            keys.append(None)
+            pairs.append(None)
             continue
-        key = deflator_key(entity, fallback_entity=fallback_entity, held=deflator_entities)
-        effective.append(key)
-        if key != entity:
-            substituted.append((row, (entity, key)))
-    return effective, substituted
+        key = deflator_key(
+            cast("str", entity), fallback_entity=fallback_entity, held=deflator_entities
+        )
+        keys.append(key)
+        pairs.append((cast("str", entity), key) if key != entity else None)
+    effective = array_kernel(
+        "if_else", skip, r_raw, array_kernel("take", pa.array(keys, type=pa.string()), codes)
+    )
+    substituted_codes = pa.array([pair is not None for pair in pairs], type=pa.bool_())
+    substituted_rows = array_kernel("and_not", array_kernel("take", substituted_codes, codes), skip)
+    rows = _rows_where(substituted_rows)
+    row_codes = cast(
+        "list[int]", array_kernel("take", codes, pa.array(rows, pa.int64())).to_pylist()
+    )
+    return effective, [
+        (row, cast("tuple[str, str]", pairs[code]))
+        for row, code in zip(rows, row_codes, strict=True)
+    ]
 
 
 @dataclass
 class _Terms:
-    """Gap and projection bookkeeping shared by every term lookup of one member."""
+    """Gap and projection bookkeeping shared by every term lookup of one member.
+    `deflator_gap_rows` marks the rows a missing deflator leaves out."""
 
-    skip: Sequence[bool]
+    skip: pa.Array
     converted: frozenset[str]
     gaps: dict[str, set[str]]
     projected: list[tuple[int, str]]
-    deflator_gap_rows: set[int] = field(default_factory=set)
+    deflator_gap_rows: pa.Array | None = None
+
+    def leave_out(self, rows: pa.Array) -> None:
+        """Marks `rows` as left out for a missing deflator."""
+        self.deflator_gap_rows = (
+            rows
+            if self.deflator_gap_rows is None
+            else array_kernel("or_", self.deflator_gap_rows, rows)
+        )
+
+    def left_out(self) -> pa.Array:
+        """The rows a missing deflator leaves out, none when no term marked one."""
+        if self.deflator_gap_rows is None:
+            return pa.repeat(pa.scalar(False), len(self.skip))
+        return self.deflator_gap_rows
+
+
+def _pair_codes(keys: pa.Array, years: pa.Array) -> tuple[pa.Array, list[tuple[object, object]]]:
+    """Each row's position among the distinct `(key, year)` pairs of `keys` and `years`,
+    nulls among them, and those pairs in order of first appearance."""
+    key_codes, distinct_keys = _distinct_codes(keys)
+    year_codes, distinct_years = _distinct_codes(years)
+    width = pa.scalar(max(len(distinct_years), 1), pa.int64())
+    pair_codes, merged = _distinct_codes(
+        array_kernel("add", array_kernel("multiply", key_codes, width), year_codes)
+    )
+    step = width.as_py()
+    pairs = [
+        (distinct_keys[code // step], distinct_years[code % step])
+        for code in cast("list[int]", merged)
+    ]
+    return pair_codes, pairs
 
 
 def _term_values(
     lookup: Mapping[tuple[str, int], tuple[float, str]],
     terms: _Terms,
     *,
-    keys: Sequence[str | None],
-    years: Sequence[int | None],
+    keys: pa.Array,
+    years: pa.Array,
     at_base_year: bool,
     kind: Literal["exchange_rate", "deflator"],
-) -> list[float | None]:
-    """Looks up one term per row. Skipped null-value rows return `None`. Missing terms and
-    terms under a facet outside `terms.converted` (`converted_facets`) are added to
-    `terms.gaps`. The caller raises after checking every term. A row missing the deflator of
-    a named entity in a named year joins `terms.deflator_gap_rows`, the rows a conversion
-    leaves out; a deflator term with no entity or year refuses (`_DEFLATOR_UNKEYED`), since
-    no record could name the row it would leave out. A converted projected
-    term records its row and key in `terms.projected`."""
+) -> pa.Array:
+    """Looks up one term per row, once per distinct `(key, year)` a non-skipped row reads.
+    Skipped null-value rows return null. Missing terms and terms under a facet outside
+    `terms.converted` (`converted_facets`) are added to `terms.gaps`. The caller raises
+    after checking every term. A row missing the deflator of a named entity in a named year
+    joins `terms.deflator_gap_rows`, the rows a conversion leaves out; a deflator term with
+    no entity or year refuses (`_DEFLATOR_UNKEYED`), since no record could name the row it
+    would leave out. A converted projected term records its row and key in
+    `terms.projected`, in row order."""
     missing_cause = "rate_missing" if kind == "exchange_rate" else "deflator_missing"
     refused_cause = "base_year_projected" if at_base_year else missing_cause
-    # Rows repeat a few (entity, year) keys, so each distinct key is looked up once.
-    outcomes: dict[tuple[str | None, int | None], _TermOutcome] = {}
-    values: list[float | None] = []
-    for index, (key_entity, year, is_skipped) in enumerate(
-        zip(keys, years, terms.skip, strict=True)
-    ):
-        if is_skipped:
-            values.append(None)
-            continue
-        outcome = outcomes.get((key_entity, year))
-        if outcome is None:
-            outcome = outcomes[key_entity, year] = _term_outcome(
-                lookup,
-                terms,
-                key_entity=key_entity,
-                year=year,
-                kind=kind,
-                missing_cause=missing_cause,
-                refused_cause=refused_cause,
-            )
-        value, leaves_row_out, projected_key = outcome
-        if leaves_row_out:
-            terms.deflator_gap_rows.add(index)
-        if projected_key is not None:
-            terms.projected.append((index, projected_key))
-        values.append(value)
-    return values
+    codes, pairs = _pair_codes(keys, years)
+    read = array_kernel("unique", array_kernel("filter", codes, array_kernel("invert", terms.skip)))
+    outcomes: list[_TermOutcome] = [(None, False, None)] * len(pairs)
+    for code in cast("list[int]", read.to_pylist()):
+        key_entity, year = pairs[code]
+        outcomes[code] = _term_outcome(
+            lookup,
+            terms,
+            key_entity=cast("str | None", key_entity),
+            year=cast("int | None", year),
+            kind=kind,
+            missing_cause=missing_cause,
+            refused_cause=refused_cause,
+        )
+
+    def per_row(values: pa.Array) -> pa.Array:
+        return array_kernel("take", values, codes)
+
+    leaves_out = per_row(pa.array([outcome[1] for outcome in outcomes], type=pa.bool_()))
+    if _any(leaves_out):
+        terms.leave_out(array_kernel("and_not", leaves_out, terms.skip))
+    is_projected = per_row(
+        pa.array([outcome[2] is not None for outcome in outcomes], type=pa.bool_())
+    )
+    projected_rows = _rows_where(array_kernel("and_not", is_projected, terms.skip))
+    if projected_rows:
+        row_codes = cast(
+            "list[int]",
+            array_kernel("take", codes, pa.array(projected_rows, pa.int64())).to_pylist(),
+        )
+        terms.projected.extend(
+            (row, cast("str", outcomes[code][2]))
+            for row, code in zip(projected_rows, row_codes, strict=True)
+        )
+    values = per_row(pa.array([outcome[0] for outcome in outcomes], type=pa.float64()))
+    return array_kernel("if_else", terms.skip, pa.scalar(None, pa.float64()), values)
 
 
 type _TermOutcome = tuple[float | None, bool, str | None]
@@ -496,10 +583,6 @@ def _raise_if_gaps(gaps: Mapping[str, set[str]], *, causes: Sequence[str] = _GAP
             )
 
 
-def _as_float_array(values: Sequence[float | None]) -> pa.Array:
-    return pa.array(values, type=pa.float64())
-
-
 def _pc_multiply(left: pa.Array, right: pa.Array) -> pa.Array:
     """Narrows PyArrow's broad stub return to `pa.Array` for arithmetic chaining."""
     return cast(pa.Array, pc.multiply(left, right))
@@ -512,17 +595,17 @@ def _pc_divide(left: pa.Array, right: pa.Array) -> pa.Array:
 
 @dataclass(frozen=True)
 class _GatheredTerms:
-    """Every term one member's rows read, with the fallback and gap bookkeeping. Current
-    prices fill `x_target_t`. Constant prices fill `d_r_b`, `d_r_t`, `x_target_b` and
-    `deflation_basis`, whose prices the deflator role's entities are."""
+    """Every term one member's rows read, one `float64` value per row, with the fallback and
+    gap bookkeeping. Current prices fill `x_target_t`. Constant prices fill `d_r_b`, `d_r_t`,
+    `x_target_b` and `deflation_basis`, whose prices the deflator role's entities are."""
 
     terms: _Terms
-    target_currencies: Sequence[str]
-    x_source_t: list[float | None]
-    x_target_t: list[float | None] | None = None
-    d_r_b: list[float | None] | None = None
-    d_r_t: list[float | None] | None = None
-    x_target_b: list[float | None] | None = None
+    target_currencies: pa.Array
+    x_source_t: pa.Array
+    x_target_t: pa.Array | None = None
+    d_r_b: pa.Array | None = None
+    d_r_t: pa.Array | None = None
+    x_target_b: pa.Array | None = None
     fallback: list[tuple[int, tuple[str, str]]] = field(default_factory=list)
     deflation_basis: DeflationBasis | None = None
 
@@ -533,10 +616,10 @@ def _gather_terms(
     base_year: int | None,
     recipe: ConversionRecipe,
     native_currency: str,
-    target_currencies: Sequence[str],
-    deflator_entities: Sequence[str | None] | None,
-    years: Sequence[int | None],
-    skip: Sequence[bool],
+    target_currencies: pa.Array,
+    deflator_entities: pa.Array | None,
+    years: pa.Array,
+    skip: pa.Array,
     exchange_rate_table: RateTable,
     deflator_table: RateTable | None,
 ) -> _GatheredTerms:
@@ -556,8 +639,8 @@ def _gather_terms(
         gaps={cause: set() for cause in _GAP_PRIORITY},
         projected=[],
     )
-    keys: dict[TermKey, Sequence[str | None]] = {
-        "native": [native_currency] * n,
+    keys: dict[TermKey, pa.Array] = {
+        "native": pa.repeat(pa.scalar(native_currency, pa.string()), n),
         "target": target_currencies,
     }
     lookups = {"exchange_rate": exchange_rate_table.lookup}
@@ -575,12 +658,13 @@ def _gather_terms(
             skip=skip,
         )
         lookups["deflator"] = deflator_table.lookup
+    base_years = pa.repeat(pa.scalar(base_year, pa.int64()), n)
     values = {
         term.name: _term_values(
             lookups[term.table],
             terms,
             keys=keys[term.key],
-            years=[base_year] * n if term.at_base_year else years,
+            years=base_years if term.at_base_year else years,
             at_base_year=term.at_base_year,
             kind=term.table,
         )
@@ -621,15 +705,17 @@ def require_conversion_coverage(
         base_year=base_year,
         recipe=recipe,
         native_currency=native_currency,
-        target_currencies=target_currencies,
-        deflator_entities=deflator_entities,
-        years=years,
-        skip=[False] * len(years),
+        target_currencies=pa.array(target_currencies, type=pa.string()),
+        deflator_entities=(
+            None if deflator_entities is None else pa.array(deflator_entities, type=pa.string())
+        ),
+        years=pa.array(years, type=pa.int64()),
+        skip=pa.repeat(pa.scalar(False), len(years)),
         exchange_rate_table=exchange_rate_table,
         deflator_table=deflator_table,
     )
     _raise_if_gaps(gathered.terms.gaps, causes=_REFUSING_GAPS)
-    return frozenset(gathered.terms.deflator_gap_rows)
+    return frozenset(_rows_where(gathered.terms.left_out()))
 
 
 @dataclass(frozen=True)
@@ -646,12 +732,11 @@ class _MemberInputs:
 
 def _gather_rows(
     rows: pa.Table, inputs: _MemberInputs
-) -> tuple[_GatheredTerms, list[str | None] | None, list[int | None]]:
+) -> tuple[_GatheredTerms, pa.Array | None, pa.Array]:
     """Every term `rows` read (`_gather_terms`), with each row's entity on the recipe's
     deflator role at constant prices and each row's year."""
-    nulls = pc.is_null(observed_values(rows[VALUE_COLUMN])).to_pylist()
-    skip: list[bool] = [bool(value) for value in nulls]
-    years: list[int | None] = leading_years(rows).to_pylist()
+    skip = array_kernel("is_null", observed_values(rows[VALUE_COLUMN]))
+    years = leading_years(rows)
     request = inputs.unit_request
     target_currencies = _resolve_targets(
         rows, request.target, declared_roles=inputs.declared_roles, skip=skip
@@ -660,7 +745,7 @@ def _gather_rows(
     r_role = None
     if request.prices == "constant" and inputs.deflator_table is not None:
         r_role = resolve_deflator_role(inputs.recipe, declared_roles=inputs.declared_roles)
-        deflator_entities = rows[r_role].to_pylist()
+        deflator_entities = _flat(rows[r_role])
     gathered = _gather_terms(
         prices=request.prices,
         base_year=request.base_year,
@@ -679,12 +764,6 @@ def _gather_rows(
     return gathered, deflator_entities, years
 
 
-def _keyed[T](value: T | None) -> T:
-    """`value` of a row `_term_values` left out, which only a keyed term can be."""
-    assert value is not None  # an unkeyed deflator term refuses (`_DEFLATOR_UNKEYED`)
-    return value
-
-
 def _gather_kept(
     rows: pa.Table, inputs: _MemberInputs
 ) -> tuple[pa.Table, _GatheredTerms, tuple[tuple[str, tuple[int, ...]], ...]]:
@@ -695,15 +774,31 @@ def _gather_kept(
     gathered, deflator_entities, years = _gather_rows(rows, inputs)
     _raise_if_gaps(gathered.terms.gaps, causes=_REFUSING_GAPS)
     dropped = gathered.terms.deflator_gap_rows
-    if not dropped:
+    if dropped is None or not _any(dropped):
         return rows, gathered, ()
     assert deflator_entities is not None  # a deflator gap reads a deflator entity
-    omitted = _omitted_years(
-        (_keyed(deflator_entities[row]), _keyed(years[row])) for row in sorted(dropped)
+    # A left-out row reads a keyed deflator term: an unkeyed one refuses (`_DEFLATOR_UNKEYED`).
+    omitted_pairs = (
+        pa.table(
+            {
+                "entity": array_kernel("filter", deflator_entities, dropped),
+                "year": array_kernel("filter", years, dropped),
+            }
+        )
+        .group_by(["entity", "year"], use_threads=False)
+        .aggregate([])
     )
-    kept = rows.filter(pa.array([row not in dropped for row in range(rows.num_rows)]))
+    assert omitted_pairs["entity"].null_count == 0 and omitted_pairs["year"].null_count == 0
+    omitted = _omitted_years(
+        zip(
+            cast("list[str]", omitted_pairs["entity"].to_pylist()),
+            cast("list[int]", omitted_pairs["year"].to_pylist()),
+            strict=True,
+        )
+    )
+    kept = rows.filter(array_kernel("invert", dropped))
     gathered, _entities, _years = _gather_rows(kept, inputs)
-    assert not gathered.terms.deflator_gap_rows
+    assert gathered.terms.deflator_gap_rows is None or not _any(gathered.terms.deflator_gap_rows)
     return kept, gathered, omitted
 
 
@@ -741,21 +836,19 @@ def convert_member_marked(
         ),
     )
     v = observed_values(rows[VALUE_COLUMN])
-    target_currencies = gathered.target_currencies
     terms = gathered.terms
-    x_source_t = _as_float_array(gathered.x_source_t)
     if unit_request.prices == "current":
         assert gathered.x_target_t is not None
-        result = _pc_divide(_pc_multiply(v, _as_float_array(gathered.x_target_t)), x_source_t)
+        result = _pc_divide(_pc_multiply(v, gathered.x_target_t), gathered.x_source_t)
         deflator_table_version = None
         table_refresh_date: str | None = exchange_rate_table.refresh_date
     else:
         assert deflator_table is not None
         assert gathered.d_r_b is not None and gathered.d_r_t is not None
         assert gathered.x_target_b is not None
-        term1 = _pc_divide(_as_float_array(gathered.d_r_b), _as_float_array(gathered.d_r_t))
-        step = _pc_multiply(_pc_multiply(v, term1), _as_float_array(gathered.x_target_b))
-        result = _pc_divide(step, x_source_t)
+        term1 = _pc_divide(gathered.d_r_b, gathered.d_r_t)
+        step = _pc_multiply(_pc_multiply(v, term1), gathered.x_target_b)
+        result = _pc_divide(step, gathered.x_source_t)
         deflator_table_version = deflator_table.version
         table_refresh_date = (
             exchange_rate_table.refresh_date
@@ -769,7 +862,7 @@ def convert_member_marked(
         prices=unit_request.prices,
         base_year=unit_request.base_year,
         basis=gathered.deflation_basis,
-        target_currencies=[_iso_currency(currency) for currency in target_currencies],
+        target_currencies=_iso_currencies(gathered.target_currencies),
     )
     record = ConversionRecord(
         recipe_id=recipe.recipe_id,
@@ -793,6 +886,15 @@ def convert_member_marked(
     )
 
 
+def _iso_currencies(currencies: pa.Array) -> pa.Array:
+    """`_iso_currency` of each row's `CurrencyUnit` dcid, once per distinct dcid."""
+    codes, distinct = _distinct_codes(currencies)
+    iso = [
+        None if currency is None else _iso_currency(cast("str", currency)) for currency in distinct
+    ]
+    return array_kernel("take", pa.array(iso, type=pa.string()), codes)
+
+
 def _apply_conversion(
     rows: pa.Table,
     *,
@@ -800,29 +902,37 @@ def _apply_conversion(
     prices: str,
     base_year: int | None,
     basis: str | None,
-    target_currencies: Sequence[str],
+    target_currencies: pa.Array,
 ) -> pa.Table:
     """Replaces `OBS_VALUE` with the result's `repr()` (`""` for null) and `unit` with a
     per-row `{currency, prices, base_year, deflation_basis}` struct, null when the value is
     null. `basis` is whose prices deflated a constant-price row
     (`ConversionRecipe.deflator_entity_roles`), `None` at current prices. Other columns and
     row order stay unchanged."""
-    values = result.to_pylist()
-    value_strings = pa.array(
-        ["" if value is None else repr(value) for value in values], type=pa.string()
+    converted_rows = array_kernel("is_valid", result)
+    # Nulls read as 0.0 here and are blanked below; `float.__repr__` prints each value as
+    # `repr` does, which `observed_values` parses back exactly.
+    filled = array_kernel("fill_null", result, pa.scalar(0.0, pa.float64()))
+    texts = pa.array(
+        list(map(float.__repr__, cast("list[float]", filled.to_pylist()))), type=pa.string()
     )
-    unit_cells = [
-        None
-        if value is None
-        else {
-            "currency": currency,
-            "prices": prices,
-            "base_year": base_year,
-            "deflation_basis": basis,
-        }
-        for value, currency in zip(values, target_currencies, strict=True)
-    ]
-    unit_array = pa.array(unit_cells, type=_UNIT_STRUCT_TYPE)
+    value_strings = array_kernel("if_else", converted_rows, texts, pa.scalar("", pa.string()))
+
+    def child(values: pa.Array | pa.Scalar) -> pa.Array:
+        if isinstance(values, pa.Scalar):
+            values = pa.repeat(values, len(result))  # ty: ignore[no-matching-overload]  # pyarrow-stubs
+        return array_kernel("if_else", converted_rows, values, pa.scalar(None, values.type))
+
+    unit_array = pa.StructArray.from_arrays(
+        [
+            child(target_currencies),
+            child(pa.scalar(prices, pa.string())),
+            child(pa.scalar(base_year, pa.int64())),
+            child(pa.scalar(basis, pa.string())),
+        ],
+        fields=list(_UNIT_STRUCT_TYPE),
+        mask=array_kernel("invert", converted_rows),
+    )
 
     converted = rows.set_column(
         rows.schema.get_field_index(VALUE_COLUMN), VALUE_COLUMN, value_strings

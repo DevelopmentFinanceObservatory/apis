@@ -20,6 +20,7 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic.experimental.missing_sentinel import MISSING
 
+import datasets_api.current as current_module
 import datasets_api.serve as serve_module
 import materialise.generation as generation_module
 from artifact_store import LiveArtifactInventory
@@ -294,13 +295,13 @@ def test_a_repeat_collapsed_mint_answers_from_the_recorded_version(
     """The second mint finds the collapsed version on record and answers from its stored facts,
     with the warnings the first mint returned."""
     persisted_versions: list[str] = []
-    persisted_response = serve_module.persisted_response
+    persisted_response = current_module.persisted_response
 
     def _recording_persisted_response(**kwargs):
         persisted_versions.append(kwargs["persisted"].content_version)
         return persisted_response(**kwargs)
 
-    monkeypatch.setattr(serve_module, "persisted_response", _recording_persisted_response)
+    monkeypatch.setattr(current_module, "persisted_response", _recording_persisted_response)
     version_store = FakeVersionRecordDatasetStore()
     client = _client(
         graph=_graph(),

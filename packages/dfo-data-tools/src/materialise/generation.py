@@ -39,6 +39,7 @@ from dfo_platform.executor import submit_with_context
 from dfo_platform.timings import phase, record_elapsed
 from materialise import columnar
 from materialise.ceiling import check_ceiling
+from materialise.columnar import row_positions
 from materialise.content_version import stream_frame_sha256
 from materialise.continued_series import ContinuedSeries
 from materialise.convert import ConversionRecord, merged_record
@@ -924,7 +925,7 @@ def _most_recent_rows(table: pa.Table, limit: int) -> pa.Table:
     row index) apply that stable-sort-then-tail rule columnwise."""
     if table.num_rows <= limit:
         return table
-    indexed = table.append_column("_row_index", pa.array(range(table.num_rows), type=pa.int64()))
+    indexed = table.append_column("_row_index", row_positions(table.num_rows))
     order = pc.sort_indices(
         indexed,
         sort_keys=[("TIME_PERIOD", "ascending"), ("_row_index", "ascending")],

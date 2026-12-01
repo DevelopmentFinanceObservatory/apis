@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import materialise.generation as generation_module
 from materialise import EnrichmentLookup, MaterialisationResult, materialise_group
+from materialise.profile import OutputProfile
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
@@ -75,8 +76,9 @@ def _coverage() -> CoverageIndex:
     )
 
 
-def _run(monkeypatch, *, target_rows: int | None) -> MaterialisationResult:
-    """Runs `materialise_group` with a fresh mock fetch and optional chunk-size override."""
+def _run(monkeypatch, *, target_rows: int | None) -> tuple[MaterialisationResult, OutputProfile]:
+    """Runs `materialise_group` with a fresh mock fetch and optional chunk-size override, and
+    labels its output profile from the same graph (`MeasuredProfile.labelled`)."""
     if target_rows is not None:
         monkeypatch.setattr(generation_module, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
     graph = FakeGraphReader(
@@ -87,27 +89,24 @@ def _run(monkeypatch, *, target_rows: int | None) -> MaterialisationResult:
         _request(stat_var=stat_var, facet_bindings=_BOUND_FACETS, entity=entity)
         for _, stat_var, entity, _ in _MEMBERS
     ]
-    return materialise_group(
+    result = materialise_group(
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
         coverage=_coverage(),
     )
+    return result, result.output_profile.labelled(EnrichmentLookup(graph))
 
 
 def test_streamed_output_profile_matches_the_single_chunk_case(monkeypatch):
-    whole = _run(monkeypatch, target_rows=None)
+    whole, whole_profile = _run(monkeypatch, target_rows=None)
     assert len(list(whole.frame_chunks())) == 1
 
-    streamed = _run(monkeypatch, target_rows=1)
+    streamed, streamed_profile = _run(monkeypatch, target_rows=1)
     assert len(list(streamed.frame_chunks())) == len(_MEMBERS)
-
-    whole_profile = whole.output_profile
-    streamed_profile = streamed.output_profile
 
     assert streamed_profile.rows == whole_profile.rows
     assert streamed_profile.columns == whole_profile.columns

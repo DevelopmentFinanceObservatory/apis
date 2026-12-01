@@ -43,7 +43,7 @@ from datasets_api.render import (
     is_frame1_rendering,
     is_statistics_rendering,
 )
-from datasets_api.versions import HeadVersion
+from datasets_api.versions import HeadVersion, link_stamp
 from dfo_platform.problem import Refusal
 
 _GROUPBY_KEY = "groupby"
@@ -146,13 +146,16 @@ def mintings_rendered_under(
     """The minting options the files linked under `version` record as rendered from
     `head_content_version` under `code_index_stamp`, the code index and render format
     (`versions.rendering_stamp`): each link whose row for that head records that stamp
-    (`HeadLink.rendered_under`). A link written before rows recorded a stamp, under another
-    index, or under an earlier render format (`versions.RENDER_FORMAT`) records none, so a
-    render from that head under this index may make another version."""
+    (`HeadLink.rendered_under`), with the sum rule for a summing rendering
+    (`versions.link_stamp`). A link written before rows recorded a stamp, under another index,
+    under an earlier render format (`versions.RENDER_FORMAT`) or, for a sum, under an earlier
+    sum rule (`versions.SUM_RULE`) records none, so a render from that head under this index may
+    make another version."""
     return recorded_mintings(
         link.rendering
         for link in version.links
-        if link.rendered_under.get(head_content_version) == code_index_stamp
+        if link.rendered_under.get(head_content_version)
+        == link_stamp(code_index_stamp, link.rendering)
     )
 
 

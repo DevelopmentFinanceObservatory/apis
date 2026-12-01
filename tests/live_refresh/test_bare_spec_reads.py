@@ -9,7 +9,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.datasets_api._frame_doubles import link_frame1_only
+from tests.datasets_api._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only
 from tests.live_refresh.composed_app import (
     DATASET,
     FRAME_OPTIONS,
@@ -18,9 +18,8 @@ from tests.live_refresh.composed_app import (
     compose,
 )
 
-# Past the 216,600,000 bytes a read that decodes a frame1 document alone takes at the default
-# fold ceiling (`datasets_api.render.frame1_decode_max_bytes`).
-_OVERSIZED = 250_000_000
+# One byte past the default serving frame1 decode cap (`DATASETS_FRAME1_DECODE_MAX_BYTES`).
+_OVERSIZED = FRAME1_PAST_DECODE_CAP
 _CALLER = {"x-forwarded-for": "198.51.100.1, 203.0.113.9"}
 
 

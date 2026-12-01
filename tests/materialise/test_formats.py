@@ -10,14 +10,18 @@ import csv
 import hashlib
 import io
 import json
+import random
 import time
 from dataclasses import dataclass
 from datetime import datetime
 
 import openpyxl
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes
+from dfo_frame_grammar import frame as frame_grammar_frame
+from dfo_frame_grammar.arrow import build_frame_from_arrow
 from dfo_frame_grammar.grammar import ComposedUnit, FrameError, StatVarPart, UnitRequest
 
 import materialise.formats as materialise_formats
@@ -26,6 +30,7 @@ from materialise.formats import (
     EXCEL_MAX_CELL_CHARS,
     EXCEL_MAX_COLUMNS,
     FRAME1_MEDIA_TYPE,
+    ArrowRows,
     ExcelIllegalCharacterError,
     ExcelLimitError,
     ParquetSizeBoundError,
@@ -359,6 +364,61 @@ def test_a_frame_writes_what_its_rows_write_and_never_builds_them(unit, monkeypa
 
     assert (csv_bytes, schema) == expected
     assert _excel_cells(excel) == excel_cells
+
+
+_REF_UNIT_FRAME = build_frame(
+    role_keys=("recipient",),
+    rows=[
+        {
+            "stat_var": "dcid:Exemplar",
+            "recipient": "country/TGO",
+            "time_period": "2015",
+            "value": 1.5,
+            "unit": "USDollar",
+        }
+    ],
+)
+_CONVERTED_UNIT_FRAME = build_frame(
+    role_keys=("recipient",),
+    rows=[
+        {
+            "stat_var": "dcid:Exemplar",
+            "recipient": "country/GHA",
+            "time_period": "2015",
+            "value": 2.5,
+            "unit": {"currency": "EUR", "prices": "constant", "base_year": 2024},
+        }
+    ],
+)
+
+
+@pytest.mark.parametrize("converted_first", [False, True], ids=["ref-first", "converted-first"])
+def test_a_frame_s_unit_column_is_typed_alike_whichever_chunk_comes_first(converted_first):
+    """A chunk of ref units ahead of a chunk of converted units types `unit` as the reverse
+    order does, so every writer gives each unit as its canonical text."""
+    chunks = (_REF_UNIT_FRAME, _CONVERTED_UNIT_FRAME)
+    if converted_first:
+        chunks = chunks[::-1]
+    rendering = Rendering(column_types={"value": "number"})
+    converted = '{"base_year":2024,"currency":"EUR","prices":"constant"}'
+    expected = [converted, "USDollar"] if converted_first else ["USDollar", converted]
+
+    parquet = pq.read_table(io.BytesIO(write_parquet(chunks, rendering=rendering).data))
+    csv_rows = list(
+        csv.DictReader(io.StringIO(write_csv(chunks, rendering=rendering).data.decode()))
+    )
+    schema = table_schema_for(chunks[0], rendering=rendering)
+
+    assert parquet.column("unit").to_pylist() == expected
+    assert [row["unit"] for row in csv_rows] == expected
+    assert {field["name"]: field["type"] for field in schema["fields"]}["unit"] == "string"
+
+
+def test_arrow_rows_refuses_a_column_that_holds_no_text():
+    table = _REF_UNIT_FRAME.table.append_column("count", pa.array([1], pa.int64()))
+
+    with pytest.raises(MaterialisationUsageError):
+        ArrowRows(columns=(*_REF_UNIT_FRAME.columns, "count"), table=table)
 
 
 def test_table_schema_for_infers_types_from_cells_not_headers():
@@ -757,6 +817,156 @@ def test_write_parquet_refuses_when_only_the_closing_footer_crosses_the_bound():
     assert str(bound) in str(error)
 
 
+_ORACLE_UNITS = (
+    "USDollar",
+    "EUR",
+    None,
+    {"currency": "EUR", "prices": "constant", "base_year": 2024},
+    {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
+)
+
+_ORACLE_FACETS = (None, "", "OECD_CRS", "Gross")
+
+
+def _oracle_frame(seed: int, rows: int, *, units: tuple[object, ...], null_head: int = 0) -> Frame:
+    """A seeded frame of `rows` rows drawing its units from `units` and its facet cells from
+    `_ORACLE_FACETS`, nulls and empty strings among them. `Frame.build` refuses an empty facet,
+    so the facet columns are set on the built table, which `Frame` trusts. The first `null_head`
+    rows hold null facets, so a chunk of only those rows types the facet columns `any`."""
+    rng = random.Random(seed)
+    frame = build_frame(
+        role_keys=("provider", "recipient"),
+        rows=[
+            {
+                "stat_var": "dcid:Amount_FinancialFlow",
+                "provider": f"country/P{rng.randrange(5)}",
+                "recipient": f"country/R{index:05d}",
+                "time_period": str(2000 + rng.randrange(20)),
+                "value": rng.choice((0.0, 1.5, -2.25, rng.uniform(-1e12, 1e12))),
+                "unit": rng.choice(units),
+            }
+            for index in range(rows)
+        ],
+    )
+    table = frame.table
+    for name in ("measurementMethod", "provenance"):
+        cells = [None] * null_head + [rng.choice(_ORACLE_FACETS) for _ in range(rows - null_head)]
+        table = table.set_column(
+            table.schema.get_field_index(name), name, pa.array(cells, pa.string())
+        )
+    return Frame(columns=frame.columns, table=table)
+
+
+def _uneven_chunks(frame: Frame, seed: int) -> list[Frame]:
+    """`frame` sliced into chunks of seeded sizes from 1 to 90 rows, empty chunks among them."""
+    rng = random.Random(seed)
+    chunks, start = [], 0
+    while start < frame.table.num_rows:
+        size = rng.choice((0, 1, 7, 33, 90))
+        chunks.append(Frame(columns=frame.columns, table=frame.table.slice(start, size)))
+        start += size
+    return chunks
+
+
+def _parquet_row_path_and_arrow_path(chunks: list[Frame], *, rendering: Rendering, monkeypatch):
+    """The Parquet written from `chunks` as row tables, the row path, and as frames, with the row
+    conversion barred so the frames take the Arrow path alone."""
+    rows = write_parquet(
+        [_Table(columns=chunk.columns, rows=chunk.rows) for chunk in chunks], rendering=rendering
+    )
+
+    def barred(*_: object) -> None:
+        raise AssertionError("a frame chunk took the row path")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(materialise_formats, "_rows_to_arrow_table", barred)
+        patch.setattr(Frame, "rows", property(barred))
+        arrow = write_parquet(chunks, rendering=rendering)
+    return rows, arrow
+
+
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize(
+    "rendering",
+    [_PLAIN_RENDERING, Rendering(column_types={"value": "number"}), _FRIENDLY_RENDERING],
+    ids=["plain", "declared", "friendly"],
+)
+@pytest.mark.parametrize(
+    ("units", "null_head"),
+    [(_ORACLE_UNITS, 0), (_ORACLE_UNITS[:3], 0), (_ORACLE_UNITS, 120)],
+    ids=["structured-units", "ref-units", "any-facets"],
+)
+def test_a_frame_writes_the_parquet_digest_of_its_rows(
+    seed, rendering, units, null_head, monkeypatch
+):
+    """A frame written in Arrow gives the file its rows give, over groups that split chunks:
+    null against empty facets, `any` columns, composed and converted units, empty chunks."""
+    monkeypatch.setattr(materialise_formats, "_PARQUET_ROW_GROUP_ROWS", 50)
+    frame = _oracle_frame(seed, 400, units=units, null_head=null_head)
+    # The first chunk alone holds the null facets, so they type `any` from it.
+    head = (
+        [Frame(columns=frame.columns, table=frame.table.slice(0, null_head))] if null_head else []
+    )
+    tail = Frame(columns=frame.columns, table=frame.table.slice(null_head))
+    chunks = [*head, *_uneven_chunks(tail, seed)]
+
+    rows, arrow = _parquet_row_path_and_arrow_path(
+        chunks, rendering=rendering, monkeypatch=monkeypatch
+    )
+
+    assert arrow.digest == rows.digest
+    assert pq.ParquetFile(io.BytesIO(arrow.data)).metadata.num_row_groups == 8
+
+
+def test_a_frame_chunk_converts_one_group_window_at_a_time(monkeypatch):
+    """A single 400-row frame chunk written in 50-row groups hands the Arrow conversion at most
+    one group's rows per call, so buffered memory is one group whatever the chunk's size."""
+    monkeypatch.setattr(materialise_formats, "_PARQUET_ROW_GROUP_ROWS", 50)
+    frame = _oracle_frame(0, 400, units=_ORACLE_UNITS)
+    converted: list[int] = []
+    convert = materialise_formats._frame_to_arrow_table
+
+    def counted(table: pa.Table, **kwargs: object) -> pa.Table:
+        converted.append(table.num_rows)
+        return convert(table, **kwargs)
+
+    monkeypatch.setattr(materialise_formats, "_frame_to_arrow_table", counted)
+    write_parquet((frame,), rendering=_PLAIN_RENDERING)
+
+    assert converted == [50] * 8
+
+
+def test_a_large_frame_writes_the_parquet_digest_of_its_rows(monkeypatch):
+    """At the real group size, chunks that straddle the 100,000-row groups and columns past one
+    data page write the file the rows write. 250,000 rows take about two seconds on the row
+    path, the smallest frame with three groups."""
+    rows = 250_000
+    table = pa.table(
+        {
+            "stat_var": ["dcid:Amount_FinancialFlow"] * rows,
+            "recipient": [f"country/R{index:07d}" for index in range(rows)],
+            "time_period": [str(2000 + index % 20) for index in range(rows)],
+            "value": [index * 0.37 for index in range(rows)],
+            "unit": ["USDollar" if index % 3 else None for index in range(rows)],
+            "provenance": [None if index % 5 == 0 else "OECD_CRS" for index in range(rows)],
+        }
+    )
+    frame = build_frame_from_arrow(table, role_keys=("recipient",))
+    chunks = [
+        Frame(columns=frame.columns, table=frame.table.slice(start, 70_001))
+        for start in range(0, rows, 70_001)
+    ]
+
+    written_rows, arrow = _parquet_row_path_and_arrow_path(
+        chunks, rendering=Rendering(column_types={"value": "number"}), monkeypatch=monkeypatch
+    )
+
+    assert arrow.digest == written_rows.digest
+    metadata = pq.ParquetFile(io.BytesIO(arrow.data)).metadata
+    assert metadata.num_row_groups == 3
+    assert metadata.row_group(0).column(1).total_uncompressed_size > 1 << 20
+
+
 # --- write_frame1 -----------------------------------------------------
 
 
@@ -825,9 +1035,23 @@ def test_write_frame1_over_several_chunks_gives_the_bytes_and_digest_of_one_whol
 def test_write_frame1_streams_a_multi_chunk_frame_in_bounded_writes(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    # Each 64-row chunk is sixteen 4-row encoder slices, so a write holds the
+    # write buffer plus at most one slice, never a whole chunk.
     monkeypatch.setattr(materialise_formats, "_FRAME1_WRITE_BYTES", 512)
+    monkeypatch.setattr(frame_grammar_frame, "CANONICAL_SLICE_ROWS", 4)
     frame = _many_row_frame(200)
     whole = canonical_frame_bytes(frame)
+
+    def document(start: int, rows: int) -> bytes:
+        return canonical_frame_bytes(
+            Frame(columns=frame.columns, table=frame.table.slice(start, rows))
+        )
+
+    empty = document(0, 0)
+    # The longest row's bytes with its leading comma, and the longest piece:
+    # the document prefix or one slice of such rows.
+    row_bytes = max(len(document(row, 1)) - len(empty) + 1 for row in range(200))
+    largest_piece = max(len(empty) - len(b"]}"), 4 * row_bytes)
 
     class _RecordingSink:
         def __init__(self) -> None:
@@ -838,12 +1062,11 @@ def test_write_frame1_streams_a_multi_chunk_frame_in_bounded_writes(
             return len(data)
 
     sink = _RecordingSink()
-    artifact = _real_write_frame1(_chunks_of(frame, 32), sink=sink)
+    artifact = _real_write_frame1(_chunks_of(frame, 64), sink=sink)
 
     assert artifact.size_bytes == sum(sink.writes) == len(whole)
     assert len(sink.writes) > 10
-    # Each write holds one block plus at most one row's bytes, far below the document size.
-    assert max(sink.writes) < 1024 < len(whole)
+    assert max(sink.writes) < 512 + largest_piece < len(whole)
 
 
 # --- read_frame1 / frame_entity_columns -----------------------------

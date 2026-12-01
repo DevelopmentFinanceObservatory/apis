@@ -2,28 +2,50 @@
 
 A recipe is the op-spec tree analysis-mcp ran to produce an `ops_`/`ocv_` frame. It lives in
 `datasets.frame_recipe`, keyed by the frame's pair, outside the version lineage the publish door
-compares on a republish. A frame published without a recipe gains one from a later write.
+compares on a republish. A frame published without a recipe gains one from a later write. The
+row's `normal_form_hash` and `replay_key` columns hold the frame's identity: the render door
+compares them across frames, and a cached answer naming other hashes is a miss.
+
+A recipe states its form in `schema_version`. 2 (`RECIPE_FORM`) is the canonical form the
+analysis route writes: its anchor roots and roots as `canonical_recipe` places them, its root
+options as the route writes them, no legacy `kind` column, every root one the analysis runner
+reads and none scoped, every mint-record copy judged, every constant-price unit pin naming its
+deflation basis, and no owner's mark (`form_faults`). `write_recipe` stores every recipe at 2.
+It stores a body stating 2 only when it is in that form and gives the hashes it is written
+under, and brings a body stating 1 to that form by the rewrite `maintenance normalise-recipes` makes of
+a stored version 1 row (`maintenance.normalised_record`), recomputing its hashes and keeping
+each rewritten root's former options in `root_options.READ_OPTIONS`. A body stating 1 that
+rewrite cannot bring there is stored as sent, at version 1, with one
+`datasets_recipe_stored_unnormalised` warning naming the skip reasons and the route, or,
+while the write fence is on (`LiveRecipeStore.write_fence`), refused with `RecipeFormRefused`
+naming them. A body stating 2 outside the canonical form or under hashes it does not give
+is refused with `RecipeFormRefused`. `normalise-recipes` settles the version 1 rows these
+writes leave, where it can.
 
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
-and `replay_key` match the stored ones. A different `normal_form_hash` or `replay_key` raises
-`RecipeDiverges`. A pair with no version row raises `RecipeFrameNotStored`, so a recipe and a
-replay key only ever name a frame this store holds. The stored body is the first writer's: a
-repeat write leaves it, because two writers of one frame can differ in display text the hashes
-leave out, and only `datasets-maintenance normalise-recipes`
-(`maintenance.run_normalise_recipes`) rewrites it. A write leaves its size the size checked
-when it was written (`publish_models.MAX_RECIPE_BYTES`); the maintenance rewrite skips a
-recipe whose rewritten body would pass that bound. Its `left_out` is the first writer's, null for a frame a client published before any
-run.
+and `replay_key`, those it was sent with or those of its canonical form, match the stored ones,
+and changes nothing: the stored body stands, because two writers of one frame can differ in
+display text the hashes leave out. So a version 1 row stored before writes were brought to the
+canonical form, or one the sweep leaves, takes a repeat of its own body. A write whose
+hashes a self-consistent stored body gives in canonical form, or the other way round
+(`canonical_recipe`, `names_same_recipe`), succeeds the same way, so a canonical write meets
+a version 1 row before the sweep rewrites it. Any other different `normal_form_hash` or
+`replay_key` raises `RecipeDiverges`. A pair with no version row raises
+`RecipeFrameNotStored`, so a recipe and a replay key only ever name a frame this store holds.
 
 The warnings an Analysis run raises live beside the body, in `datasets.frame_run_warning`,
 keyed by the pair and the run's overlap policy (`RunWarnings.policy_key`). `write_recipe` with
 `run_warnings` writes the run's row in the transaction that writes or matches the recipe, and
 replaces the warnings, reporters and `recorded_at` of a row the key already holds, so a row
 holds the text of the latest run under its key: neither key hashes the message or severity
-the warning catalogue gives. A row holds 1 to `MAX_RUN_WARNINGS` warnings in at most
-`MAX_RUN_WARNING_BYTES` of JSON (`run_warnings_breach`). The analysis runner checks both
-before it stores anything, and the table's CHECKs refuse a row past either as the store's
-backstop: the write raises `RunWarningsRefused`, and nothing the call wrote is kept. The
+the warning catalogue gives. The `reporting_organisation_count` of a `reporters_summed`
+warning is stored in a column of its own, beside the digest of the warnings it was written
+with, and given back to the warning on read while that digest matches (`_stored_warnings`,
+`_read_warnings`), so the row's `warnings` hold only fields an image without the count reads
+(`0060_frame_run_warning_reporter_count.sql`). A row holds 1 to `MAX_RUN_WARNINGS` warnings in
+at most `MAX_RUN_WARNING_BYTES` of JSON as stored (`run_warnings_breach`). The analysis runner
+checks both before it stores anything, and the table's CHECKs refuse a row past either as the
+store's backstop: the write raises `RunWarningsRefused`, and nothing the call wrote is kept. The
 manifest validates each stored warning as a `WarningModel`, so a change of that model's shape
 needs a migration of this table's rows, as `datasets_api.warning_backfill` migrates the
 warnings of version rows. `read_recipe_with_warnings` reads a pair's recipe and every warning
@@ -37,36 +59,67 @@ it; the released recipe is still read by its pair.
 
 An analysis answer (`AnswerRecord`) is the 200 body of `POST /api/datasets/analysis`, kept in
 `datasets.analysis_answer` under the run's request key (`datasets_api.analysis.request_key`)
-beside the frame pair it names. `write_answer` replaces the key's row, so a recomputed answer
-stands in for one whose frame file is no longer served. `read_answer` with `summary` false
-reads the body without its `summary`, removed by the query, for a request that does not ask
-for it.
+beside the frame pair it names and its facts basis (`datasets_api.analysis.facts_basis`).
+`write_answer` replaces the key's row, so a recomputed answer stands in for one whose frame
+file is no longer served. `read_answer` with `summary` false reads the body without its
+`summary`, removed by the query, for a request that does not ask for it, and the facts basis
+either way, since a hit checks the frame's move facts record against it.
 
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, cast
+from enum import StrEnum
+from typing import Any, Protocol, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from dfo_frame_grammar.grammar import (
+    ComposedUnit,
+    FrameError,
+    UnitCell,
+    UnitRequest,
+    unit_cell_from_json,
+)
 
 from dataset_store import DatasetStore, Transaction
+from dataset_store.snapshot import NO_FACTS, LiveSnapshotReader
 from datasets_api.refusals import classify_datasets_refusal
+from datasets_api.root_options import (
+    UNREADABLE_BODY,
+    options_malformed,
+    record_rendering,
+    stated_options,
+)
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
+from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
+from dfo_analysis_engine.recipe import (
+    RECIPE_SCHEMA_VERSION,
+    derived_nodes,
+    normal_form,
+    normal_form_hash,
+    replay_key,
+    root_identity,
+)
+from dfo_analysis_engine.rolling import anchor_roots_of
 from dfo_platform import ProblemSpec
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.problem import Refusal
 from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
+from spec_registry import LiveSpecReader
 
 logger = logging.getLogger(__name__)
+
+_STORED_UNNORMALISED_EVENT = "datasets_recipe_stored_unnormalised"
 
 _RUN_WARNING_CHECKS = frozenset({"frame_run_warning_count", "frame_run_warning_bytes"})
 """The CHECK constraints of `datasets.frame_run_warning` (`0052_frame_run_warning.sql`)."""
@@ -84,12 +137,66 @@ MAX_RUN_WARNING_BYTES = 16_384
 
 def run_warnings_breach(warnings: Sequence[Mapping[str, object]]) -> str | None:
     """The `datasets.frame_run_warning` CHECK a row of `warnings` breaks, or `None` when it
-    holds 1 to `MAX_RUN_WARNINGS` of them in at most `MAX_RUN_WARNING_BYTES`."""
+    holds 1 to `MAX_RUN_WARNINGS` of them in at most `MAX_RUN_WARNING_BYTES` as stored
+    (`_stored_warnings`)."""
     if not 1 <= len(warnings) <= MAX_RUN_WARNINGS:
         return "frame_run_warning_count"
-    if len(_warnings_json(warnings).encode()) > MAX_RUN_WARNING_BYTES:
+    stored, _count = _stored_warnings(warnings)
+    if len(_warnings_json(stored).encode()) > MAX_RUN_WARNING_BYTES:
         return "frame_run_warning_bytes"
     return None
+
+
+_REPORTER_COUNT = "reporting_organisation_count"
+
+
+def _stored_warnings(
+    warnings: Sequence[Mapping[str, object]],
+) -> tuple[list[Mapping[str, object]], int | None]:
+    """`warnings` as a run warning row's `warnings` column holds them, each without
+    `reporting_organisation_count`, and the count the `reporters_summed` warning states, which
+    the row's own column holds."""
+    count = next(
+        (
+            cast(int, warning[_REPORTER_COUNT])
+            for warning in warnings
+            if warning.get("code") == REPORTERS_SUMMED and warning.get(_REPORTER_COUNT) is not None
+        ),
+        None,
+    )
+    return [
+        {field: value for field, value in warning.items() if field != _REPORTER_COUNT}
+        for warning in warnings
+    ], count
+
+
+def warnings_digest(stored: Sequence[Mapping[str, object]]) -> str:
+    """The sha256 of the canonical JSON of `stored`, a run warning row's `warnings` as stored
+    (`_stored_warnings`), which the row's `reporting_organisation_count_of` holds beside the
+    count written with them. JSONB keeps neither key order nor spacing, so the digest sorts
+    keys and drops spaces, and gives the same value for the warnings as written and as read."""
+    canonical = json.dumps(
+        [dict(warning) for warning in stored],
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _read_warnings(
+    stored: Sequence[Mapping[str, object]], *, count: int | None, count_of: str | None
+) -> tuple[Mapping[str, object], ...]:
+    """A run warning row's `warnings`, the `reporters_summed` warning given `count`, the row's
+    `reporting_organisation_count`, when it is set and `count_of`, the digest it was written
+    with, is that of `stored` (`warnings_digest`). An image without the count that replaced
+    the warnings since leaves a digest of others, and its warnings get no count."""
+    if count is None or count_of != warnings_digest(stored):
+        return tuple(stored)
+    return tuple(
+        {**warning, _REPORTER_COUNT: count} if warning.get("code") == REPORTERS_SUMMED else warning
+        for warning in stored
+    )
 
 
 def _warnings_json(warnings: Sequence[Mapping[str, object]]) -> str:
@@ -174,13 +281,30 @@ class ReplayedFrame:
 
 
 @dataclass(frozen=True)
+class RecipeWritten:
+    """A recipe write's outcome: whether it created the pair's row, and the
+    `normal_form_hash` and `replay_key` the row holds, the write's own or those of a stored
+    row naming the same recipe (`names_same_recipe`)."""
+
+    created: bool
+    normal_form_hash: str
+    replay_key: str
+
+
+@dataclass(frozen=True)
 class AnswerRecord:
-    """An analysis run's 200 body under its request key, and the frame pair it names."""
+    """An analysis run's 200 body under its request key, the frame pair it names, and the
+    facts basis a hit checks the record of its frame's move facts against
+    (`datasets_api.analysis.facts_basis`), `None` for a body whose summary states none. A read
+    also gives `recipe`, the `normal_form_hash` and `replay_key` the pair's stored recipe holds
+    now, `None` when the pair holds none; a write leaves it unset."""
 
     request_key: str
     spec_id: str
     content_version: str
     body: Mapping[str, object]
+    facts_basis: Mapping[str, object] | None = None
+    recipe: Mapping[str, str] | None = None
 
 
 class RecipeRefusal(Refusal):
@@ -270,6 +394,52 @@ class ReplayKeyHeld(RecipeRefusal):
         )
 
 
+class RecipeFormRefused(RecipeRefusal):
+    """A recipe stating `schema_version` 2 that is not in the canonical form or does not give
+    the hashes it sends (`form_faults`), or, while the write fence is on
+    (`LiveRecipeStore.write_fence`), a recipe stating 1 that the rewrite leaves at version 1,
+    its reasons in `skipped`. Maps to `request_invalid` (400), naming each fault or reason."""
+
+    code = "request_invalid"
+
+    def __init__(
+        self,
+        *,
+        spec_id: str,
+        content_version: str,
+        faults: Sequence[FormFault] = (),
+        skipped: Sequence[str] = (),
+    ) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        self.faults = tuple(faults)
+        self.skipped = tuple(skipped)
+        if self.skipped:
+            message = (
+                f"the recipe for spec_id {spec_id!r} content_version {content_version!r} "
+                f"states schema_version 1 and cannot be brought to the canonical form, "
+                f"schema_version {RECIPE_FORM}, while recipe writes are fenced; it holds "
+                f"{', '.join(self.skipped)}"
+            )
+        else:
+            message = (
+                f"the recipe for spec_id {spec_id!r} content_version {content_version!r} is "
+                f"not in the canonical form, schema_version {RECIPE_FORM}, with the hashes it "
+                f"gives itself; it holds {', '.join(self.faults)}"
+            )
+        super().__init__(message)
+
+
+@dataclass(frozen=True, slots=True)
+class NormalisedRecipe:
+    """A record as the store writes it. `skipped` holds the `maintenance.RecipeSkip` or
+    `maintenance.WriteSkip` values that leave a body stating version 1 as sent; it is empty
+    for a record in the canonical form."""
+
+    record: RecipeRecord
+    skipped: tuple[str, ...] = ()
+
+
 class RecipeReader(Protocol):
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         """Return the pair's stored recipe, or `None` when it holds none."""
@@ -286,17 +456,52 @@ class RecipeReader(Protocol):
 
 
 class RecipeStore(RecipeReader, Protocol):
-    def write_recipe(
-        self, record: RecipeRecord, *, run_warnings: RunWarnings | None = None
-    ) -> bool:
-        """Store the pair's recipe once and index its replay key, and store `run_warnings` under
-        the pair and its policy key, replacing the row that key holds. Return `True` only when
-        this call creates the recipe row.
+    def normalised(self, record: RecipeRecord) -> NormalisedRecipe:
+        """`record` as `write_recipe` stores it: a body stating `RECIPE_FORM` as it is, and any
+        other brought to that form as `maintenance normalise-recipes` brings a stored row
+        (`maintenance.normalised_record`), with its hashes recomputed. A body the rewrite
+        leaves at version 1 comes back as sent, its reasons in `skipped`.
 
         Raises:
+            RecipeFormRefused: The body states `RECIPE_FORM` outside the canonical form or
+                under hashes it does not give, or the write fence is on and the rewrite leaves
+                the body at version 1.
+        """
+        ...
+
+    def write_refusal(self, record: RecipeRecord) -> RecipeFormRefused | None:
+        """The refusal `write_recipe` would raise for `record` before it writes anything, `None`
+        when it raises none: `form_refusal`, and while the write fence is on, the refusal of a
+        body stating 1 that the rewrite leaves at version 1 (`normalised`). A publish asks it
+        before it records the frame."""
+        ...
+
+    def write_recipe(
+        self,
+        record: RecipeRecord,
+        *,
+        route: str | None = None,
+        run_warnings: RunWarnings | None = None,
+    ) -> RecipeWritten:
+        """Store the pair's recipe once, in the canonical form (`normalised`), and index its
+        replay key, and store `run_warnings` under the pair and its policy key, replacing the
+        row that key holds. A body the rewrite leaves at version 1 is stored as sent, unless the write
+        fence refuses it (`normalised`), and a call that
+        creates its row logs one `datasets_recipe_stored_unnormalised` warning with the skip
+        reasons, the pair's `spec_id` and `route`, the name of the route that sent it. Return whether this call creates the row and the hashes the row holds,
+        which for a recipe sent at schema version 1 are those of its canonical form. A stored
+        recipe that hashes as the canonical record does once in canonical form
+        (`canonical_recipe`, `names_same_recipe`) stands as stored, as an identical one does,
+        and so does one holding the hashes the recipe was sent with. A recipe sent at schema
+        version 1 whose canonical replay key a row of the same recipe holds under another pair,
+        at version 2 or at version 1 already in the canonical form, is stored retired
+        (`superseded_at`), as the sweep retires such a row.
+
+        Raises:
+            RecipeFormRefused: `normalised` refuses `record`.
             RecipeFrameNotStored: The pair has no version row.
             RecipeDiverges: The pair holds a recipe with another `normal_form_hash` or
-                `replay_key`.
+                `replay_key` that differs by more than its canonical form.
             ReplayKeyHeld: Another pair holds `record.replay_key`.
             RunWarningsRefused: `run_warnings` break a CHECK of the warning table.
         """
@@ -313,7 +518,8 @@ class RecipeStore(RecipeReader, Protocol):
 
     def read_answer(self, *, request_key: str, summary: bool = True) -> AnswerRecord | None:
         """Return the analysis answer stored under `request_key`, or `None`. With `summary`
-        false the body leaves out its `summary` member, which the store never sends."""
+        false the body leaves out its `summary` member, which the store never sends; the facts
+        basis is read either way."""
         ...
 
     def write_answer(self, record: AnswerRecord) -> None:
@@ -321,20 +527,416 @@ class RecipeStore(RecipeReader, Protocol):
         ...
 
 
+_ANCHOR_ROOTS = "anchor_roots"
+_PRIMARY_SLOT = "frame_ref"
+_ROLLING = "rolling"
+# The members of a stored recipe body its two hashes fill.
+_HASH_MEMBERS = ("normal_form_hash", "replay_key")
+
+
+def canonical_tree(tree: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The recipe tree `tree` with its anchor roots on its top node alone: the roots its
+    latest period is taken over (`dfo_analysis_engine.rolling.anchor_roots_of`), named there
+    when there are any, and every `anchor_roots` below the top removed. `tree` itself when it
+    is already so.
+
+    The runner calls it before it evaluates and hashes a tree, `maintenance normalise-recipes`
+    rewrites every stored tree to it, and the write path compares a stored body under it
+    (`names_same_recipe`), so the three place a recipe's anchors by one rule.
+
+    Raises:
+        AnalysisRefused: As `anchor_roots_of` refuses, `op_spec_invalid` for a predicate that
+            is no object.
+    """
+    if "root" in tree:
+        return tree
+    anchors = anchor_roots_of(tree)
+    canonical = _unanchored(tree)
+    if anchors:
+        canonical[_ANCHOR_ROOTS] = [dict(node) for node in anchors]
+    return tree if canonical == tree else canonical
+
+
+def _unanchored(node: Mapping[str, Any]) -> dict[str, Any]:
+    """The derived node `node` with no `anchor_roots` on it or any node below it."""
+    unanchored = {key: value for key, value in node.items() if key != _ANCHOR_ROOTS}
+    unanchored["inputs"] = {
+        slot: child if "root" in child else _unanchored(child)
+        for slot, child in node["inputs"].items()
+    }
+    return unanchored
+
+
+def canonical_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The recipe `body` in the canonical form the analysis route stores, `body` itself when it
+    already is: its tree's anchor roots on the top node alone (`canonical_tree`), its roots
+    numbered in the order a depth-first walk first reaches them, slots in
+    `recipe.input_slots` order and then the top node's anchor roots, `roots` in that order
+    with any no node reaches left out, and each anchor root naming its root's frame. Anchor
+    roots the top node did not name, an empty `anchor_roots` naming none, are listed in root
+    order.
+
+    The route numbers its roots by the same walk before it evaluates (`analysis._renumbered`),
+    so a row the task hoists and the route's own write of its request store one recipe.
+
+    Raises:
+        AnalysisRefused: As `canonical_tree`.
+    """
+    tree = cast("Mapping[str, Any]", body["tree"])
+    roots = cast("Sequence[Mapping[str, Any]]", body["roots"])
+    canonical = canonical_tree(tree)
+    if "root" in canonical:
+        return body
+    order: list[int] = []
+    numbered = _numbered(canonical, order)
+    if _ANCHOR_ROOTS in numbered:
+        anchors = numbered[_ANCHOR_ROOTS]
+        if not tree.get(_ANCHOR_ROOTS):
+            # Anchor roots the top node did not state, `[]` stating none as an absent member
+            # does, which `anchor_roots_of` derived.
+            anchors = sorted(anchors, key=lambda node: node["root"])
+        numbered[_ANCHOR_ROOTS] = [
+            {
+                **({"frame": frame} if (frame := roots[order[node["root"]]].get("frame")) else {}),
+                **node,
+            }
+            for node in anchors
+        ]
+    ordered = [roots[index] for index in order]
+    if numbered == tree and ordered == list(roots):
+        return body
+    return {**body, "tree": numbered, "roots": ordered}
+
+
+def _numbered(node: Mapping[str, Any], order: list[int]) -> dict[str, Any]:
+    """`node` with each root numbered by where a depth-first walk first reaches it, appending
+    each old index to `order` as it is reached."""
+    if "root" in node:
+        if node["root"] not in order:
+            order.append(node["root"])
+        return {**node, "root": order.index(node["root"])}
+    inputs = cast("Mapping[str, Mapping[str, Any]]", node["inputs"])
+    slots = [_PRIMARY_SLOT, *sorted(slot for slot in inputs if slot != _PRIMARY_SLOT)]
+    numbered = {
+        **node,
+        "inputs": {slot: _numbered(inputs[slot], order) for slot in slots if slot in inputs},
+    }
+    if _ANCHOR_ROOTS in node:
+        numbered[_ANCHOR_ROOTS] = [_numbered(root, order) for root in node[_ANCHOR_ROOTS]]
+    return numbered
+
+
+def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
+    """The `normal_form_hash` and `replay_key` of the recipe `body`, its `tree`, `roots` and
+    `execution_identity`, as the analysis route names the frame it runs: the normal form reads
+    each root's `spec_id` and `options`, and the replay key each root's identity (its dataset
+    pair and any `enrichment_stamp`)."""
+    roots = cast("Sequence[Mapping[str, Any]]", body["roots"])
+    normal_hash = normal_form_hash(normal_form(cast("Mapping[str, Any]", body["tree"]), roots))
+    key = replay_key(
+        normal_form_hash=normal_hash,
+        root_datasets=[
+            root_identity(root["dataset"], enrichment_stamp=root.get("enrichment_stamp"))
+            for root in roots
+        ],
+        execution_identities=[cast(str, body["execution_identity"])],
+    )
+    return normal_hash, key
+
+
+def names_same_recipe(
+    stored: Mapping[str, Any], *, stored_hashes: tuple[str, str], record: RecipeRecord
+) -> bool:
+    """Whether the stored recipe body `stored`, whose row holds `stored_hashes`, and `record`
+    name one recipe: each body reproduces its own hashes, and the two hash alike in the
+    canonical form the runner stores (`canonical_recipe`, `recipe_hashes`). That is the
+    equivalence a repeat write already rests on, so display members, `left_out` and root
+    record members the hashes leave out do not count, and a body whose hashes it does not
+    give itself stays divergent. The test is symmetric: a canonical write meets a row stored
+    before the runner placed anchors or numbered roots so, and a writer that still sends that
+    form meets the row `maintenance normalise-recipes` rewrote. Options the task rewrites
+    from a root version's roles, such as the legacy `kind` column, are no part of the
+    canonical form, so a write still naming them diverges from a rewritten row."""
+    try:
+        if recipe_hashes(stored) != stored_hashes:
+            return False
+        incoming = cast("Mapping[str, Any]", record.body)
+        if recipe_hashes(incoming) != (record.normal_form_hash, record.replay_key):
+            return False
+        return recipe_hashes(canonical_recipe(stored)) == recipe_hashes(canonical_recipe(incoming))
+    except UNREADABLE_BODY:
+        # A body that is no recipe tree the engine reads names no recipe the other could
+        # match, and the write diverges as a differing hash does.
+        return False
+
+
+RECIPE_FORM = RECIPE_SCHEMA_VERSION
+"""The `schema_version` of a recipe in the canonical form: its tree's anchor roots and roots
+as `canonical_recipe` places them, each root's options as `root_options.stated_options` writes
+them, naming no `LEGACY_KIND_COLUMN` and stating a rendering the analysis runner reads
+(`root_options.record_rendering`), no root stating a scope, each mint-record copy judged
+(`RENDERING_SHARED`), no unit pin at constant prices without its deflation basis, and no
+`FROZEN_MARK`. The analysis route writes every recipe so, `write_recipe` stores every recipe
+so, and `maintenance normalise-recipes` writes it on each row it brings to that form. A row
+stating 1 is one stored in its writer's form before `write_recipe` brought every recipe to this
+one, or one `restore-recipes` put back. The hashes read a recipe's `tree`, `roots` and
+`execution_identity` alone, so the version moves neither.
+
+The faults `form_faults` finds are fixed for this form number: every row stored at it passes
+the test, so a build may add a `FormFault` here only for a body no row stored at this form can
+hold, as `FROZEN_MARKED`, which only a version 1 row carries, and any other change to the test
+names a new form, 3. The test leaves op-specs to the engine: a body holding one it does not
+parse is stored, and its verdict is `Frozen(body_unreadable)` (`replay_verdict`), so no run
+expands it."""
+
+LEGACY_KIND_COLUMN = "kind"
+"""The column token for every party role's kind that recipes recorded before the mint door read
+the kinds as `default_enrichment.KIND_COLUMNS`. The door refuses it as `column_unknown`."""
+
+MINT_RECORD_KEY = "stat_var_count"
+"""The member every root a recipe copied from a data-mcp mint record carries
+(`common.materialisation.mint_record.MintRecord`, which dumps it even when `None`). The
+analysis route's runner records its roots itself (`analysis_roots._root`) and writes none."""
+
+RENDERING_SHARED = "rendering_shared"
+"""The root record member `maintenance normalise-recipes` writes on each mint-record copy it
+judges: true when the root's recorded options may be another request's, false otherwise. It
+describes the root's reading, so the normal form, which reads a root's `spec_id` and `options`
+alone, leaves it out."""
+
+FROZEN_MARK = "frozen"
+"""The top-level member `maintenance normalise-recipes --accept` writes on a version 1 row the
+owner accepts as never replaying, holding the reason the run left it (`maintenance.RecipeSkip`).
+The hashes read no top-level member but `tree`, `roots` and `execution_identity`, so the mark
+moves neither, and the run that next brings the row to `RECIPE_FORM` drops it."""
+
+PIN_SLOTS: Mapping[str, str | None] = {
+    "unit": None,
+    "left_unit": "frame_ref",
+    "right_unit": "right_frame_ref",
+    "numerator_unit": "frame_ref",
+    "denominator_unit": "denominator_frame_ref",
+}
+"""The frame slot whose roots feed each op-spec parameter that pins a unit
+(`dfo_analysis_engine.op_spec.PinnedUnit`), `None` for every slot. A slot left unset falls back
+to `frame_ref`, which is then a second slice of the same frame."""
+
+
+class FormFault(StrEnum):
+    """How a recipe falls short of the canonical form (`form_faults`)."""
+
+    # Its anchor roots or root order differ from `canonical_recipe`'s, or the engine cannot
+    # place them.
+    TREE = "tree_not_canonical"
+    # A root's options differ from `root_options.stated_options`, are no object, or state
+    # `columns` or `groupby.by` that are no list of names (`root_options.options_malformed`).
+    ROOT_OPTIONS = "root_options_not_canonical"
+    # A root's `options.columns` name `LEGACY_KIND_COLUMN`.
+    KIND_COLUMN = "kind_column"
+    # A root states a rendering the analysis runner does not read
+    # (`root_options.record_rendering`), such as a pivot, so the runner cannot expand it.
+    ROOT_UNREAD = "root_not_read"
+    # A root states a `scope` other than `{}`. The runner reads a root by its `dataset` alone, so
+    # only a root whose `spec_id` names its scoped identity, with the scope cleared, is canonical.
+    ROOT_SCOPED = "root_scoped"
+    # A mint-record copy (it carries `MINT_RECORD_KEY`) holds no boolean `RENDERING_SHARED`.
+    UNJUDGED_COPY = "mint_copy_unjudged"
+    # A unit pin (`PIN_SLOTS`) has a constant-price side naming no deflation basis.
+    PIN_WITHOUT_BASIS = "pin_without_basis"
+    # The body holds `FROZEN_MARK`, which only a version 1 row carries.
+    FROZEN_MARKED = "frozen_marked"
+    # The recipe's own hashes (`recipe_hashes`) are not the ones it is written under.
+    HASHES = "hashes_not_reproduced"
+
+
+def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
+    """How the recipe `body` falls short of the canonical form `RECIPE_FORM` names, in
+    `FormFault` order, empty when it is in that form. The test reads `body` alone and is
+    total: a body that is no recipe, such as a tree naming a root index past its `roots`,
+    holds a fault, and the test raises nothing a body can cause (`UNREADABLE_BODY`).
+
+    Every row stored at `RECIPE_FORM` passes it: the analysis route writes only such bodies,
+    `write_recipe` refuses any other stating that form, and `maintenance normalise-recipes`
+    writes it only on a body that passes. So the analysis runner reads every root of such a
+    row, and none states a scope."""
+    found: set[FormFault] = set()
+    try:
+        if canonical_recipe(body) != body:
+            found.add(FormFault.TREE)
+    except UNREADABLE_BODY:
+        found.add(FormFault.TREE)
+    if FROZEN_MARK in body:
+        found.add(FormFault.FROZEN_MARKED)
+    roots = body.get("roots")
+    if not isinstance(roots, list):
+        found.add(FormFault.TREE)
+    for root in roots if isinstance(roots, list) else ():
+        if record_rendering(root) is None:
+            found.add(FormFault.ROOT_UNREAD)
+        if isinstance(root, Mapping) and states_scope(root):
+            found.add(FormFault.ROOT_SCOPED)
+        options = root.get("options") if isinstance(root, Mapping) else None
+        if not isinstance(options, Mapping):
+            found.add(FormFault.ROOT_OPTIONS)
+            continue
+        if options_malformed(options) or stated_options(options) != options:
+            found.add(FormFault.ROOT_OPTIONS)
+        columns = options.get("columns")
+        if isinstance(columns, list) and LEGACY_KIND_COLUMN in columns:
+            found.add(FormFault.KIND_COLUMN)
+        if MINT_RECORD_KEY in root and not isinstance(root.get(RENDERING_SHARED), bool):
+            found.add(FormFault.UNJUDGED_COPY)
+    tree = body.get("tree")
+    try:
+        if isinstance(tree, Mapping) and pins_without_basis(tree):
+            found.add(FormFault.PIN_WITHOUT_BASIS)
+    except UNREADABLE_BODY:
+        # A tree the walk cannot read is no tree the engine reads either.
+        found.add(FormFault.TREE)
+    return [fault for fault in FormFault if fault in found]
+
+
+def states_scope(root: Mapping[str, Any]) -> bool:
+    """Whether the recipe root record `root` states a `scope` other than `{}`, the empty scope
+    the analysis runner records (`analysis_roots._root`)."""
+    return root.get("scope") not in (None, {})
+
+
+def pins_without_basis(tree: Mapping[str, Any]) -> list[str]:
+    """The op-spec parameters of `tree` that pin a unit (`PIN_SLOTS`) with a constant-price
+    side naming no deflation basis, in walk order. A pin that is no unit cell is left to the
+    engine, which refuses it."""
+    named: list[str] = []
+    if "root" in tree:
+        return named
+    for node in derived_nodes(tree):
+        parameters = node["op_spec"].get("parameters") or {}
+        for name in sorted(PIN_SLOTS.keys() & parameters.keys()):
+            try:
+                cell = unit_cell_from_json(parameters[name])
+            except FrameError:
+                continue
+            if cell is not None and constant_without_basis(cell):
+                named.append(name)
+    return named
+
+
+def constant_without_basis(cell: UnitCell) -> bool:
+    """Whether `cell`, or a side of it when composed, is a converted unit at constant prices
+    that names no deflation basis."""
+    sides = (cell.numerator, cell.denominator) if isinstance(cell, ComposedUnit) else (cell,)
+    return any(side_without_basis(side) for side in sides)
+
+
+def side_without_basis(side: object) -> bool:
+    """Whether `side` is a converted unit at constant prices that names no deflation basis."""
+    return (
+        isinstance(side, UnitRequest) and side.prices == "constant" and side.deflation_basis is None
+    )
+
+
+def form_refusal(record: RecipeRecord) -> RecipeFormRefused | None:
+    """The refusal of `record` when its body states `RECIPE_FORM` but holds a `FormFault` or
+    is written under hashes it does not give, `None` for any other record. It reads `record`
+    alone, so a publish asks it before it writes anything (`doors.publish.record_published_frame`)
+    and `write_recipe` asks it again."""
+    body = cast("Mapping[str, Any]", record.body)
+    if body.get("schema_version") != RECIPE_FORM:
+        return None
+    faults = form_faults(body)
+    try:
+        hashes = recipe_hashes(body)
+    except UNREADABLE_BODY:
+        hashes = None
+    if hashes != (record.normal_form_hash, record.replay_key):
+        faults.append(FormFault.HASHES)
+    if not faults:
+        return None
+    return RecipeFormRefused(
+        spec_id=record.spec_id, content_version=record.content_version, faults=faults
+    )
+
+
+# A write inserts again only after another transaction released the replay key that kept
+# its previous insert out, so a third attempt needs a third release between two statements.
+_INSERT_ATTEMPTS = 3
+
+
 def _write_recipe(
     tx: Transaction,
     record: RecipeRecord,
     *,
     recorded_at: datetime,
-    run_warnings: RunWarnings | None,
-) -> bool:
-    """Insert `record`, or compare it with the row that kept the insert out, then write
-    `run_warnings` under their key, replacing the row it holds.
+    retire_beside_twin: bool = False,
+    sent_hashes: tuple[str, str] | None = None,
+    run_warnings: RunWarnings | None = None,
+) -> RecipeWritten:
+    """`_stored_recipe`, then `run_warnings` written under their key, replacing the row it
+    holds (`_write_run_warnings`)."""
+    written = _stored_recipe(
+        tx,
+        record,
+        recorded_at=recorded_at,
+        retire_beside_twin=retire_beside_twin,
+        sent_hashes=sent_hashes,
+    )
+    if run_warnings is not None:
+        _write_run_warnings(tx, record, run_warnings=run_warnings, recorded_at=recorded_at)
+    return written
+
+
+def _write_run_warnings(
+    tx: Transaction, record: RecipeRecord, *, run_warnings: RunWarnings, recorded_at: datetime
+) -> None:
+    stored, count = _stored_warnings(run_warnings.warnings)
+    tx.execute(
+        "INSERT INTO datasets.frame_run_warning "
+        "(subject_id, content_version, policy_key, overlapping_reporters, summed_reporters, "
+        "warnings, reporting_organisation_count, reporting_organisation_count_of, recorded_at) "
+        "VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s, %s) "
+        "ON CONFLICT (subject_id, content_version, policy_key) DO UPDATE SET "
+        "warnings = EXCLUDED.warnings, "
+        "reporting_organisation_count = EXCLUDED.reporting_organisation_count, "
+        "reporting_organisation_count_of = EXCLUDED.reporting_organisation_count_of, "
+        "overlapping_reporters = EXCLUDED.overlapping_reporters, "
+        "summed_reporters = EXCLUDED.summed_reporters, "
+        "recorded_at = EXCLUDED.recorded_at",
+        (
+            record.spec_id,
+            record.content_version,
+            run_warnings.policy_key,
+            json.dumps(sorted(run_warnings.overlapping_reporters)),
+            _summed_json(run_warnings.summed_reporters),
+            _warnings_json(stored),
+            count,
+            None if count is None else warnings_digest(stored),
+            recorded_at,
+        ),
+    )
+
+
+def _stored_recipe(
+    tx: Transaction,
+    record: RecipeRecord,
+    *,
+    recorded_at: datetime,
+    retire_beside_twin: bool = False,
+    sent_hashes: tuple[str, str] | None = None,
+) -> RecipeWritten:
+    """Insert `record`, or compare it with the row that kept the insert out. With
+    `retire_beside_twin`, a live row of another pair holding the replay key in the canonical
+    form with `record`'s hashes, the twin the sweep retires a row beside, has `record` inserted
+    retired (`superseded_at`), since a retired row claims no key. `sent_hashes`, the
+    `normal_form_hash` and `replay_key` the writer sent before `record` was brought to the
+    canonical form, also match the pair's row (`_held_recipe`).
 
     `ON CONFLICT DO NOTHING` covers both the pair's primary key and the unique replay key, and
-    waits for a concurrent inserter to commit. Each read after it runs as its own statement, so
-    under READ COMMITTED it sees the row that won. Version rows are never deleted, so the
-    existence check cannot go stale before the insert.
+    waits for a concurrent inserter to commit. The lookup after it runs as its own statement,
+    so under READ COMMITTED it sees the row that won, reading the pair's row and the live
+    holder of the key in one snapshot. Recipe rows are never deleted, but `normalise-recipes`,
+    `restore-recipes` and `supersede_replay` can retire a row or rewrite its key between the
+    insert and the lookup. A lookup that finds neither row inserts again. Version rows are
+    never deleted, so the existence check cannot go stale before the insert.
     """
     pair = (record.spec_id, record.content_version)
     version = tx.fetch_one(
@@ -344,71 +946,106 @@ def _write_recipe(
     )
     if version is None:
         raise RecipeFrameNotStored(spec_id=record.spec_id, content_version=record.content_version)
-    inserted = tx.fetch_one(
-        "INSERT INTO datasets.frame_recipe "
-        "(subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT DO NOTHING RETURNING subject_id",
-        (*pair, record.normal_form_hash, record.replay_key, dict(record.body), recorded_at),
-    )
-    if inserted is None:
-        _match_stored(tx, record)
-    if run_warnings is not None:
-        tx.execute(
-            "INSERT INTO datasets.frame_run_warning "
-            "(subject_id, content_version, policy_key, overlapping_reporters, summed_reporters, "
-            "warnings, recorded_at) VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s) "
-            "ON CONFLICT (subject_id, content_version, policy_key) DO UPDATE SET "
-            "warnings = EXCLUDED.warnings, "
-            "overlapping_reporters = EXCLUDED.overlapping_reporters, "
-            "summed_reporters = EXCLUDED.summed_reporters, "
-            "recorded_at = EXCLUDED.recorded_at",
+    retired_at: datetime | None = None
+    for _ in range(_INSERT_ATTEMPTS):
+        inserted = tx.fetch_one(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+            "replay_key, recipe, recorded_at, superseded_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING RETURNING subject_id",
             (
                 *pair,
-                run_warnings.policy_key,
-                json.dumps(sorted(run_warnings.overlapping_reporters)),
-                _summed_json(run_warnings.summed_reporters),
-                _warnings_json(run_warnings.warnings),
+                record.normal_form_hash,
+                record.replay_key,
+                dict(record.body),
                 recorded_at,
+                retired_at,
             ),
         )
-    return inserted is not None
-
-
-def _match_stored(tx: Transaction, record: RecipeRecord) -> None:
-    """Compare `record` with the stored recipe row that kept its insert out.
-
-    Raises:
-        RecipeDiverges: The pair's row holds another `normal_form_hash` or `replay_key`.
-        ReplayKeyHeld: Another pair's row holds `record.replay_key`.
-    """
-    pair = (record.spec_id, record.content_version)
-    stored = tx.fetch_one(
-        "SELECT normal_form_hash, replay_key FROM datasets.frame_recipe "
-        "WHERE subject_id = %s AND content_version = %s",
-        pair,
+        if inserted is not None:
+            return RecipeWritten(
+                created=True,
+                normal_form_hash=record.normal_form_hash,
+                replay_key=record.replay_key,
+            )
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
+            "FROM datasets.frame_recipe "
+            "WHERE (subject_id = %s AND content_version = %s) "
+            "OR (replay_key = %s AND superseded_at IS NULL)",
+            (*pair, record.replay_key),
+        )
+        stored = next(
+            (row for row in rows if (row["subject_id"], row["content_version"]) == pair), None
+        )
+        if stored is not None:
+            return _held_recipe(record, stored, sent_hashes=sent_hashes)
+        if rows and retire_beside_twin and _is_twin(rows[0], record):
+            retired_at = recorded_at
+            continue
+        if rows:
+            raise ReplayKeyHeld(
+                replay_key=record.replay_key,
+                spec_id=record.spec_id,
+                content_version=record.content_version,
+                holder_spec_id=cast(str, rows[0]["subject_id"]),
+                holder_content_version=cast(str, rows[0]["content_version"]),
+            )
+    raise RuntimeError(
+        f"replay_key {record.replay_key!r} was released {_INSERT_ATTEMPTS} times between "
+        "a recipe insert and its lookup"
     )
-    if stored is None:
-        holder = tx.fetch_one(
-            "SELECT subject_id, content_version FROM datasets.frame_recipe "
-            "WHERE replay_key = %s AND superseded_at IS NULL",
-            (record.replay_key,),
-        )
-        if holder is None:
-            # Recipe rows are never deleted, so the conflicting row cannot have gone.
-            raise AssertionError("a recipe insert conflicted with no stored recipe row")
-        raise ReplayKeyHeld(
-            replay_key=record.replay_key,
-            spec_id=record.spec_id,
-            content_version=record.content_version,
-            holder_spec_id=cast(str, holder["subject_id"]),
-            holder_content_version=cast(str, holder["content_version"]),
-        )
-    for field in ("normal_form_hash", "replay_key"):
+
+
+def _is_twin(held: Mapping[str, object], record: RecipeRecord) -> bool:
+    """Whether the live row `held` names `record`'s recipe under `record`'s hashes. A row
+    stating `RECIPE_FORM` gives its own hashes (`form_refusal`), so holding them makes it the
+    same recipe. A row stating version 1, stored before the sweep stated its canonical form,
+    is the same recipe when its body gives the hashes it is stored under and, in the canonical
+    form (`canonical_recipe`), `record`'s."""
+    body = held["recipe"]
+    hashes = (record.normal_form_hash, record.replay_key)
+    if not isinstance(body, Mapping) or (held["normal_form_hash"], held["replay_key"]) != hashes:
+        return False
+    if body.get("schema_version") == RECIPE_FORM:
+        return True
+    recipe = cast("Mapping[str, Any]", body)
+    try:
+        return recipe_hashes(recipe) == hashes == recipe_hashes(canonical_recipe(recipe))
+    except UNREADABLE_BODY:
+        return False
+
+
+def _held_recipe(
+    record: RecipeRecord,
+    stored: Mapping[str, object],
+    *,
+    sent_hashes: tuple[str, str] | None = None,
+) -> RecipeWritten:
+    """The outcome of writing `record` over the pair's `stored` row: the stored hashes when
+    both name one recipe, else `RecipeDiverges`. A row holding `sent_hashes`, those the
+    writer sent before `record` was brought to the canonical form, names the recipe sent, as
+    a version 1 row stored before writes were normalised, or left by the sweep, does."""
+    held = RecipeWritten(
+        created=False,
+        normal_form_hash=cast(str, stored["normal_form_hash"]),
+        replay_key=cast(str, stored["replay_key"]),
+    )
+    if (held.normal_form_hash, held.replay_key) == sent_hashes:
+        return held
+    differs = any(stored[field] != getattr(record, field) for field in _HASH_MEMBERS)
+    if differs and names_same_recipe(
+        cast("Mapping[str, Any]", stored["recipe"]),
+        stored_hashes=(held.normal_form_hash, held.replay_key),
+        record=record,
+    ):
+        return held
+    for field in _HASH_MEMBERS:
         if stored[field] != getattr(record, field):
             raise RecipeDiverges(
                 spec_id=record.spec_id, content_version=record.content_version, field=field
             )
+    return held
 
 
 _READ_RECIPE = (
@@ -456,22 +1093,69 @@ def _broken_check(exc: BaseException) -> str | None:
 
 
 class LiveRecipeStore:
-    def __init__(self, *, store: DatasetStore, now: Clock = utc_now) -> None:
+    """The recipe store over the Datasets database. With `write_fence` on
+    (`DATASETS_RECIPE_WRITE_FENCE`), a body stating 1 that the rewrite leaves at version 1 is
+    refused with `RecipeFormRefused` naming its reasons, and nothing is written."""
+
+    def __init__(
+        self, *, store: DatasetStore, now: Clock = utc_now, write_fence: bool = False
+    ) -> None:
         self._store = store
         self._now = now
+        self.write_fence = write_fence
+
+    def normalised(self, record: RecipeRecord) -> NormalisedRecipe:
+        # `maintenance` imports this module, so its rewrite is imported where it runs.
+        from datasets_api.maintenance import normalised_record
+
+        normalised = normalised_record(
+            record,
+            # The rewrite reads versions and links, no move facts row.
+            snapshots=LiveSnapshotReader(store=self._store, facts_stamp=NO_FACTS),
+            specs=LiveSpecReader(store=self._store),
+        )
+        if self.write_fence and normalised.skipped:
+            raise RecipeFormRefused(
+                spec_id=record.spec_id,
+                content_version=record.content_version,
+                skipped=normalised.skipped,
+            )
+        return normalised
+
+    def write_refusal(self, record: RecipeRecord) -> RecipeFormRefused | None:
+        if not self.write_fence:
+            return form_refusal(record)
+        try:
+            self.normalised(record)
+        except RecipeFormRefused as refused:
+            return refused
+        return None
 
     def write_recipe(
-        self, record: RecipeRecord, *, run_warnings: RunWarnings | None = None
-    ) -> bool:
+        self,
+        record: RecipeRecord,
+        *,
+        route: str | None = None,
+        run_warnings: RunWarnings | None = None,
+    ) -> RecipeWritten:
+        sent_canonical = record.body.get("schema_version") == RECIPE_FORM
+        sent_hashes = (record.normal_form_hash, record.replay_key)
+        normalised = self.normalised(record)
+        record = normalised.record
         recorded_at = self._now()
         failure: str | None = None
         sqlstate: str | None = None
         refusal: RecipeRefusal | None = None
-        created = False
+        written: RecipeWritten | None = None
         try:
             with self._store.transaction() as tx:
-                created = _write_recipe(
-                    tx, record, recorded_at=recorded_at, run_warnings=run_warnings
+                written = _write_recipe(
+                    tx,
+                    record,
+                    recorded_at=recorded_at,
+                    retire_beside_twin=not sent_canonical,
+                    sent_hashes=sent_hashes,
+                    run_warnings=run_warnings,
                 )
         except RecipeRefusal as exc:
             refusal = exc
@@ -493,7 +1177,29 @@ class LiveRecipeStore:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         if refusal is not None:
             raise refusal
-        return created
+        # The transaction either returned an outcome or raised, which the branches above
+        # re-raise.
+        assert written is not None
+        if written.created and normalised.skipped:
+            logger.warning(
+                "Datasets recipe stored unnormalised spec_id=%s content_version=%s reasons=%s "
+                "route=%s",
+                record.spec_id,
+                record.content_version,
+                ",".join(normalised.skipped),
+                route,
+                extra={
+                    JSON_FIELDS_ATTR: {
+                        "event": _STORED_UNNORMALISED_EVENT,
+                        "spec_id": record.spec_id,
+                        "content_version": record.content_version,
+                        "reason": normalised.skipped[0],
+                        "reasons": list(normalised.skipped),
+                        "route": route,
+                    }
+                },
+            )
+        return written
 
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         row = self._fetch_one(
@@ -517,7 +1223,8 @@ class LiveRecipeStore:
                 recipe = tx.fetch_one(_READ_RECIPE, (spec_id, content_version))
                 if recipe is not None:
                     rows = tx.fetch_all(
-                        "SELECT policy_key, overlapping_reporters, summed_reporters, warnings "
+                        "SELECT policy_key, overlapping_reporters, summed_reporters, warnings, "
+                        "reporting_organisation_count, reporting_organisation_count_of "
                         "FROM datasets.frame_run_warning "
                         "WHERE subject_id = %s AND content_version = %s "
                         "ORDER BY recorded_at, policy_key",
@@ -538,7 +1245,11 @@ class LiveRecipeStore:
                 policy_key=cast(str, row["policy_key"]),
                 overlapping_reporters=frozenset(cast(list[str], row["overlapping_reporters"])),
                 summed_reporters=_stored_sets(row["summed_reporters"]),
-                warnings=tuple(cast(list[Mapping[str, object]], row["warnings"])),
+                warnings=_read_warnings(
+                    cast(list[Mapping[str, object]], row["warnings"]),
+                    count=cast("int | None", row["reporting_organisation_count"]),
+                    count_of=cast("str | None", row["reporting_organisation_count_of"]),
+                ),
             )
             for row in rows
         ]
@@ -578,13 +1289,21 @@ class LiveRecipeStore:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
     def read_answer(self, *, request_key: str, summary: bool = True) -> AnswerRecord | None:
-        # The top step's summary grows with the frame (an aggregate's `group_summaries` holds
-        # one entry per row, megabytes for a sum by recipient and purpose), so a lean read
-        # drops it in the database and neither sends nor parses it.
+        # A top-step summary runs to 4 MiB of JSON (`SUMMARY_MAX_BYTES` of the client
+        # contract's `analysis_summary`), so a lean read drops it in the database and neither
+        # sends nor parses it.
         body = "body" if summary else "body - 'summary' AS body"
+        # The pair's recipe hashes ride in the same read, so a body naming hashes its pair no
+        # longer holds is told apart without another round trip.
+        held = (
+            "(SELECT {column} FROM datasets.frame_recipe AS recipe "
+            "WHERE recipe.subject_id = answer.subject_id "
+            "AND recipe.content_version = answer.content_version) AS recipe_{column}"
+        )
         row = self._fetch_one(
-            f"SELECT subject_id, content_version, {body} FROM datasets.analysis_answer "
-            "WHERE request_key = %s",
+            f"SELECT subject_id, content_version, {body}, facts_basis, "
+            f"{held.format(column='normal_form_hash')}, {held.format(column='replay_key')} "
+            "FROM datasets.analysis_answer AS answer WHERE request_key = %s",
             (request_key,),
             reading=f"analysis answer {request_key!r}",
         )
@@ -595,6 +1314,13 @@ class LiveRecipeStore:
             spec_id=cast(str, row["subject_id"]),
             content_version=cast(str, row["content_version"]),
             body=cast(Mapping[str, object], row["body"]),
+            facts_basis=cast("Mapping[str, object] | None", row.get("facts_basis")),
+            recipe=None
+            if row["recipe_normal_form_hash"] is None
+            else {
+                "normal_form_hash": cast(str, row["recipe_normal_form_hash"]),
+                "replay_key": cast(str, row["recipe_replay_key"]),
+            },
         )
 
     def write_answer(self, record: AnswerRecord) -> None:
@@ -604,17 +1330,19 @@ class LiveRecipeStore:
             with self._store.transaction() as tx:
                 tx.execute(
                     "INSERT INTO datasets.analysis_answer "
-                    "(request_key, subject_id, content_version, body, recorded_at) "
-                    "VALUES (%s, %s, %s, %s, %s) "
+                    "(request_key, subject_id, content_version, body, facts_basis, recorded_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s) "
                     "ON CONFLICT (request_key) DO UPDATE SET "
                     "subject_id = EXCLUDED.subject_id, "
                     "content_version = EXCLUDED.content_version, "
-                    "body = EXCLUDED.body, recorded_at = EXCLUDED.recorded_at",
+                    "body = EXCLUDED.body, facts_basis = EXCLUDED.facts_basis, "
+                    "recorded_at = EXCLUDED.recorded_at",
                     (
                         record.request_key,
                         record.spec_id,
                         record.content_version,
                         dict(record.body),
+                        None if record.facts_basis is None else dict(record.facts_basis),
                         self._now(),
                     ),
                 )

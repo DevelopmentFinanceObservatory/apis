@@ -15,7 +15,7 @@ from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from dataset_store import LiveDatasetStore
 from dataset_store import close_shared_pool as close_dataset_pool
 from dataset_store import shared_pool as dataset_shared_pool
-from dataset_store.snapshot import LiveSnapshotReader, SnapshotReader
+from dataset_store.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
 from datasets_api.allowance import SharedAllowanceLedger
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.recipe_store import LiveRecipeStore, RecipeReader
@@ -63,7 +63,8 @@ def build_live_frame_store(
             token=settings.graph_token,
             un_base_url=settings.datasets.un_graph_base_url,
         )
-        snapshot_reader = LiveSnapshotReader(store=store)
+        # Presentation states no move facts, so its version reads load no facts row.
+        snapshot_reader = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS)
         recipe_reader = LiveRecipeStore(store=store)
         description_reader: DescriptionReader = LiveDescriptionStore(store=store)
         artifacts = LiveArtifactStore(
@@ -88,7 +89,7 @@ def build_live_frame_store(
             read_budget_seconds=min(
                 PRESENTATION_COMPONENTS_TIMEOUT_SECONDS, PRESENTATION_FRAMES_TIMEOUT_SECONDS
             ),
-            fold_max_rows=settings.groupby_fold_max_rows,
+            frame1_max_bytes=settings.frame1_decode_max_bytes,
         )
         unmetered_frame_store = LiveFrameStore(
             snapshots=snapshot_reader,
@@ -98,7 +99,7 @@ def build_live_frame_store(
             allowances=None,
             spec_reader=spec_reader,
             recipe_reader=recipe_reader,
-            fold_max_rows=settings.groupby_fold_max_rows,
+            frame1_max_bytes=settings.frame1_decode_max_bytes,
         )
     except BaseException:
         if graph is not None:

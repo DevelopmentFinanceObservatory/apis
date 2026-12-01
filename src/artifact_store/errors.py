@@ -191,3 +191,18 @@ class ArtifactIntegrityError(ArtifactStoreError):
             f"artifact object for digest {digest!r} in tier {tier.value!r} does not hash to "
             f"that digest -- computed {computed_digest!r}"
         )
+
+
+class ArtifactCopyMismatchError(ArtifactStoreError):
+    """A server-side renewal (`RenewingArtifactStore.renew`) found the source object's size
+    unlike its recorded size, or the object it wrote carries other GCS checksums (CRC32C, and
+    MD5 where both have one) than its source. `object_name` is the object that disagrees."""
+
+    def __init__(self, *, digest: str, tier: Tier, object_name: str) -> None:
+        self.digest = digest
+        self.tier = tier
+        self.object_name = object_name
+        super().__init__(
+            f"artifact object {object_name!r} for digest {digest!r} in tier {tier.value!r} "
+            f"does not match its source's recorded size or checksums"
+        )

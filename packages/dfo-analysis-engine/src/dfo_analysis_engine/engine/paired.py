@@ -24,7 +24,10 @@ with its side. A paired member's periods the other side lacks are recorded as
 dropped from both sides. Each result row is one paired member and one period
 both sides hold.
 
-`on` naming a column a side lacks refuses (`PairedUnknownColumnError`).
+`on` naming a column a side lacks, or one that cannot be a role column of a frame,
+refuses before any work (`PairedUnknownColumnError`). The grammar reserves
+`reporting_organisation` and the other fixed columns
+(`dfo_frame_grammar.grammar.normalize_role_keys`), so `on` cannot pair by reporter.
 Three calls have no row to return and refuse: a side holding no row, or no
 paired member sharing a period (`ComparisonPeriodsDisjointError`); and no
 member pairing at all (`PairedNoKeyMatchedError`). A sum or difference that
@@ -39,7 +42,7 @@ from dataclasses import dataclass, field
 from typing import Literal, cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, FrameError
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -47,13 +50,19 @@ from dfo_frame_grammar.grammar import (
     VALUE_COLUMN,
     ComposedUnit,
     UnitCell,
+    normalize_role_keys,
 )
 
-from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
+from dfo_analysis_engine.engine.aggregate import (
+    ComposedUnitSumError,
+    refuse_untyped_code_groups,
+    refuse_untyped_code_matches,
+)
 from dfo_analysis_engine.engine.columnar import (
     attribute_column,
     cells_of,
     distinct,
+    equal_rows,
     no_sets,
     repeated,
     reported,
@@ -63,17 +72,14 @@ from dfo_analysis_engine.engine.columnar import (
     summed_sets_of,
 )
 from dfo_analysis_engine.engine.common import (
-    FACT_WHEN_SET,
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
-    UnknownEntityColumnError,
     agreed_facets,
     combine_exclusions,
     facet_columns,
     frame_keeping_role_types,
     record_exclusion,
-    validate_entity_columns,
 )
 from dfo_analysis_engine.engine.compare import (
     CompareNonFiniteResultError,
@@ -84,9 +90,11 @@ from dfo_analysis_engine.engine.compare import (
     slice_pair,
 )
 from dfo_analysis_engine.engine.two_sided import (
+    CellCodes,
     Key,
     KeyPairs,
     KeyPeriods,
+    PeriodPairing,
     key_sample,
     pair_periods,
     split_keys,
@@ -100,7 +108,8 @@ DATA_SIDE: Mapping[str, SliceSide] = {"compare": "right", "sum_of": "left"}
 
 
 class PairedUnknownColumnError(Exception):
-    """`on` names `columns` that `side`'s frame holds no member column for.
+    """`on` names `columns` that `side`'s frame holds no member column for: a
+    column it lacks, or one the grammar reserves (`_pairable_columns`).
     `available` is what a retry could name there."""
 
     def __init__(
@@ -161,7 +170,8 @@ class PairedResult:
     every period some member shares with its partner, and a side's coverage
     fraction the (member, period) cells it shares over those it holds.
     `unit` is the result's unit, and `left_resolved_unit` and
-    `right_resolved_unit` each side's. Every field a single-series `compare`
+    `right_resolved_unit` each side's. `same_stat_var_cell_count` is how many
+    `cells` carry one StatVar on both sides. Every field a single-series `compare`
     (`CompareResult`) or `sum_of` (`SumOfResult`) result names is named
     alike here, but for those it keeps per period, which a paired result
     keeps per member: `cells` and the `*_only_periods` below.
@@ -186,6 +196,7 @@ class PairedResult:
     data_side: SliceSide
     left_stat_vars: tuple[str, ...]
     right_stat_vars: tuple[str, ...]
+    same_stat_var_cell_count: int
     left_entities: Mapping[str, str]
     right_entities: Mapping[str, str]
     unit: UnitCell | None
@@ -207,7 +218,7 @@ class PairedResult:
     left_only_periods: tuple[KeyPeriods, ...] = ()
     right_only_periods: tuple[KeyPeriods, ...] = ()
     exclusions: Exclusions = field(default_factory=Exclusions)
-    reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
+    reporters_summed: int = field(default=0, metadata={NOT_A_FACT: True})
     summed_reporters: pa.Array = field(
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
@@ -255,6 +266,27 @@ def _members(side: SideSlice, frame: Frame, columns: tuple[str, ...]) -> _Member
         by_key.setdefault(key, {})[period] = value
         rows[key, period] = index
     return _Members(slice=side, frame=frame, columns=columns, by_key=by_key, rows=rows)
+
+
+def _paired_cells(
+    left: _Members, right: _Members, *, paired_keys: Sequence[Key], data_columns: Sequence[str]
+) -> tuple[PeriodPairing, list[tuple[Key, str]], list[tuple[Key, str]], list[tuple[Key, str]]]:
+    """`pair_periods` over the two sides' members, with the (key, period) of
+    each matched cell and of each side's cells outside every shared period.
+    The sides' values stay in their `by_key` maps; the code columns
+    `pair_periods` reads are freed on return, before the output frame is
+    built."""
+    left_cells = CellCodes.from_mapping(left.by_key)
+    right_cells = CellCodes.from_mapping(right.by_key)
+    pairing = pair_periods(
+        left_cells, right_cells, numerator_by=data_columns, paired_keys=paired_keys, pooled=False
+    )
+    return (
+        pairing,
+        left_cells.pairs(pairing.matched),
+        left_cells.pairs(pairing.numerator_unmatched),
+        right_cells.pairs(pairing.denominator_unmatched),
+    )
 
 
 def _record(
@@ -333,6 +365,21 @@ def run_paired_sum_of(
     )
 
 
+def _pairable_columns(frame: Frame) -> tuple[str, ...]:
+    """The columns of `frame` that `on` may name: its role columns, each a column the grammar
+    lets a frame declare as a role (`normalize_role_keys`). The output keys its rows on the
+    data side's `on` columns, so a reserved column such as `reporting_organisation` cannot
+    pair, whether its cells are all named or partly null."""
+    pairable = []
+    for column in frame.columns:
+        try:
+            normalize_role_keys((column,))
+        except FrameError:
+            continue
+        pairable.append(column)
+    return tuple(pairable)
+
+
 def _run_paired(
     verb: PairedVerb,
     left_frame: Frame,
@@ -352,12 +399,9 @@ def _run_paired(
         (data_columns, other_columns) if data_side == "left" else (other_columns, data_columns)
     )
     for side, frame, by in (("left", left_frame, left_by), ("right", right_frame, right_by)):
-        try:
-            validate_entity_columns(frame, by)
-        except UnknownEntityColumnError as exc:
-            raise PairedUnknownColumnError(
-                side=side, columns=exc.columns, available=exc.available
-            ) from exc
+        available = _pairable_columns(frame)
+        if unknown := [column for column in by if column not in available]:
+            raise PairedUnknownColumnError(side=side, columns=unknown, available=available)
     left_slice, right_slice = slice_pair(
         left_frame,
         right_frame,
@@ -368,21 +412,19 @@ def _run_paired(
         left_by=left_by,
         right_by=right_by,
     )
+    refuse_untyped_code_groups(left_frame, dict.fromkeys(left_by, "on"), table=left_slice.table)
+    refuse_untyped_code_groups(right_frame, dict.fromkeys(right_by, "on"), table=right_slice.table)
+    refuse_untyped_code_matches(
+        left_frame,
+        right_frame,
+        [((left, "on"), (right, "on")) for left, right in zip(left_by, right_by, strict=True)],
+        left_table=left_slice.table,
+        right_table=right_slice.table,
+    )
     if verb == "sum_of":
         for side, side_slice in (("left", left_slice), ("right", right_slice)):
             if isinstance(side_slice.unit, ComposedUnit):
                 raise ComposedUnitSumError(side_slice.unit, side=side)
-        facets: tuple[FacetSelection, ...] = ()
-        facet_warnings: tuple[str, ...] = ()
-        if left_slice.populated and right_slice.populated:
-            facets, facet_warnings = agreed_facets(
-                left_slice.facet_selections,
-                right_slice.facet_selections,
-                sides=("left", "right"),
-                result="sum",
-            )
-    else:
-        facets, facet_warnings = compare_facets(left_slice, right_slice)
 
     left = _members(left_slice, left_frame, left_by)
     right = _members(right_slice, right_frame, right_by)
@@ -390,16 +432,18 @@ def _run_paired(
         raise ComparisonPeriodsDisjointError(
             left_periods=left_slice.periods(), right_periods=right_slice.periods()
         )
-    paired, left_unmatched = split_keys(sorted(left.by_key), right, pooled=False)
-    _, right_unmatched = split_keys(sorted(right.by_key), left, pooled=False)
+    paired, left_unmatched = split_keys(sorted(left.by_key), right.by_key, pooled=False)
+    _, right_unmatched = split_keys(sorted(right.by_key), left.by_key, pooled=False)
     if not paired:
         raise PairedNoKeyMatchedError(
-            left_keys=key_sample(left, left_by),
-            right_keys=key_sample(right, right_by),
+            left_keys=key_sample(left.by_key, left_by),
+            right_keys=key_sample(right.by_key, right_by),
             left_key_count=len(left.by_key),
             right_key_count=len(right.by_key),
         )
-    pairing = pair_periods(left, right, numerator_by=data_columns, paired_keys=paired, pooled=False)
+    pairing, matched, left_outside, right_outside = _paired_cells(
+        left, right, paired_keys=paired, data_columns=data_columns
+    )
     if not pairing.matched_periods:
         raise ComparisonPeriodsDisjointError(
             left_periods=pairing.numerator_periods, right_periods=pairing.denominator_periods
@@ -407,26 +451,25 @@ def _run_paired(
 
     cells: list[PairedCell] = []
     kept: list[tuple[Key, str]] = []
-    for key, periods in pairing.shared.items():
+    for key, period in matched:
         key_pairs = tuple(zip(data_columns, key, strict=True))
-        for period in periods:
-            left_value, right_value = left.by_key[key][period], right.by_key[key][period]
-            value = left_value + right_value if verb == "sum_of" else right_value - left_value
-            if not math.isfinite(value):
-                raise CompareNonFiniteResultError(
-                    time_period=period, quantity="sum" if verb == "sum_of" else "delta"
-                )
-            kept.append((key, period))
-            cells.append(
-                PairedCell(
-                    key=key_pairs,
-                    time_period=period,
-                    left_value=left_value,
-                    right_value=right_value,
-                    # Signed zero normalised, as every verb's output is.
-                    value=value + 0.0,
-                )
+        left_value, right_value = left.by_key[key][period], right.by_key[key][period]
+        value = left_value + right_value if verb == "sum_of" else right_value - left_value
+        if not math.isfinite(value):
+            raise CompareNonFiniteResultError(
+                time_period=period, quantity="sum" if verb == "sum_of" else "delta"
             )
+        kept.append((key, period))
+        cells.append(
+            PairedCell(
+                key=key_pairs,
+                time_period=period,
+                left_value=left_value,
+                right_value=right_value,
+                # Signed zero normalised, as every verb's output is.
+                value=value + 0.0,
+            )
+        )
 
     exclusions = combine_exclusions(left_slice.exclusions, right_slice.exclusions)
     for side, members, unmatched in (
@@ -441,15 +484,27 @@ def _run_paired(
             cells=((key, period) for key in unmatched for period in members.by_key[key]),
         )
     for side, members, outside in (
-        ("left", left, pairing.numerator_unmatched),
-        ("right", right, pairing.denominator_unmatched),
+        ("left", left, left_outside),
+        ("right", right, right_outside),
     ):
         exclusions = _record(
             exclusions, members, reason="period_unmatched", side=side, cells=outside
         )
 
+    left_rows, right_rows = left.taken(kept), right.taken(kept)
+    if verb == "sum_of":
+        facets, facet_warnings = agreed_facets(
+            left_slice.facet_selections,
+            right_slice.facet_selections,
+            sides=("left", "right"),
+            result="sum",
+        )
+    else:
+        facets, facet_warnings = compare_facets(
+            left_slice, right_slice, left_rows=left_rows, right_rows=right_rows
+        )
     data = left if data_side == "left" else right
-    data_rows = data.taken(kept)
+    data_rows = left_rows if data_side == "left" else right_rows
     count = len(cells)
     members = row_members(
         row_cells(left.taken(kept)),
@@ -480,8 +535,9 @@ def _run_paired(
         frame=output_frame,
         stat_var=stat_var,
         data_side=data_side,
-        left_stat_vars=tuple(distinct(left.taken(kept), STAT_VAR_COLUMN)),
-        right_stat_vars=tuple(distinct(right.taken(kept), STAT_VAR_COLUMN)),
+        left_stat_vars=tuple(distinct(left_rows, STAT_VAR_COLUMN)),
+        right_stat_vars=tuple(distinct(right_rows, STAT_VAR_COLUMN)),
+        same_stat_var_cell_count=equal_rows(left_rows, right_rows, STAT_VAR_COLUMN),
         left_entities=held_entities(left_frame, left_slice.table, entity=left_entity),
         right_entities=held_entities(right_frame, right_slice.table, entity=right_entity),
         unit=left_slice.unit,

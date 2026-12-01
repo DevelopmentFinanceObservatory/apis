@@ -425,7 +425,11 @@
                   "content_version": "cv_00000000000000000000000000000001"
                 },
                 "parameters": {
-                  "periods": 1
+                  "window_start": "2023",
+                  "window_end": "2024",
+                  "entity_by": [
+                    "recipient"
+                  ]
                 }
               },
               "inputs": {
@@ -488,6 +492,10 @@
             "content_version": "ocv_00000000000000000000000000000001",
             "artifact_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
             "created": true
+          },
+          "recipe": {
+            "normal_form_hash": "rnf_00000000000000000000000000000001",
+            "replay_key": "rpk_00000000000000000000000000000001"
           }
         }
       }
@@ -507,7 +515,7 @@
           "cache-control": "no-store"
         },
         "body": {
-          "schema_version": 1,
+          "schema_version": 2,
           "normal_form_hash": "rnf_00000000000000000000000000000001",
           "replay_key": "rpk_00000000000000000000000000000001",
           "execution_identity": "engine-test|grammar-1.0.0|reduction-test",
@@ -524,7 +532,11 @@
                 "content_version": "cv_00000000000000000000000000000001"
               },
               "parameters": {
-                "periods": 1
+                "window_start": "2023",
+                "window_end": "2024",
+                "entity_by": [
+                  "recipient"
+                ]
               }
             },
             "inputs": {

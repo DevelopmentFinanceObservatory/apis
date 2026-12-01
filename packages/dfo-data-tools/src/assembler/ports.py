@@ -158,8 +158,9 @@ class ResolvedFrame:
     World Development Indicators variable, and defines the version's measure
     (`description.world_bank`); it is empty otherwise. `rendering` is the JSON object a card
     revision stores with the frame (`RevisionRecord.frame_rendering`), as the frame's stored
-    records say at this load. It holds a dataset frame's groupby and party-totals cut, or a
-    derived frame's recipe `normal_form_hash`, and is `None` when the records do not say.
+    records say at this load. It holds a dataset frame's groupby and party-totals cut, and is
+    `None` for a derived frame, whose recipe row holds its identity, and when the records do
+    not say.
     `codes_by_label` holds, for each decoded `stat_var_<code_system>` column of the frame, each
     code dcid the column holds by its code index label, for the labels no other code of that
     code system carries. A stored revision's `select` value naming such a label binds that
@@ -300,8 +301,10 @@ class RevisionRecord:
     # The rendering of the frame `stored_intent.frame_ref` names, recorded when the revision
     # first drew that frame (`ResolvedFrame.rendering`) and kept by every revision on the same
     # frame, so a draw on a later frame matches the rendering the card was made from. Recorded
-    # at create; `None` for a note, a frame whose records did not say, and a revision stored
-    # before migration 0011.
+    # at create; `None` for a note, a derived frame, a frame whose records did not say, and a
+    # revision stored before migration 0011. A revision written on a derived frame while its
+    # recipe hash was recorded here holds `{"normal_form_hash": ...}`, which no reader reads,
+    # since the recipe rows hold a derived frame's identity.
     frame_rendering: Mapping[str, object] | None = None
 
 

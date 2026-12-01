@@ -9,7 +9,6 @@ from collections.abc import Iterator
 import pytest
 
 from materialise import MaterialisationResult, materialise_group, materialise_spec
-from materialise.enrichment import EnrichmentLookup
 from materialise.facets import FacetBinding, UnitRequest
 from materialise.rate_tables import RateTableCache
 from materialise.reported_share import reported_share
@@ -79,7 +78,6 @@ def _minted(
         "graph": _graph(arcs),
         "materialiser_build": "test-build",
         "capability_version": "v1",
-        "enrichment": EnrichmentLookup(_graph(arcs)),
         "parties": {},
         "rate_cache": RateTableCache(),
         "coverage": _coverage_for([(_BARE_STAT_VAR, _KEN), (_BARE_STAT_VAR, _REGION)]),

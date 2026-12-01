@@ -93,7 +93,10 @@ __all__ = [
     "root_identity",
 ]
 
-RECIPE_SCHEMA_VERSION = 1
+RECIPE_SCHEMA_VERSION = 2
+"""The `schema_version` of a recipe in its canonical form, the one apis' analysis route stores.
+A stored recipe stating 1 is in the form its writer sent. The two hashes leave the member out,
+so the version names a recipe's form and moves neither."""
 
 NORMAL_FORM_IDENTITY_VERSION = "rnf1"
 NORMAL_FORM_HASH_PREFIX = "rnf_"

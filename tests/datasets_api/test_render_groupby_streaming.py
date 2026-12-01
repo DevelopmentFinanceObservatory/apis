@@ -16,7 +16,7 @@ from code_index.types import StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import _RenderReads, _reshape
-from materialise import reshape
+from materialise import groupby_codes, reshape
 from materialise.enrichment import EnrichmentLookup
 from materialise.reshape import RollupNotSummableError, Table
 
@@ -295,8 +295,8 @@ def test_distinct_measures_sharing_every_decoded_axis_value_still_refuse_when_st
 def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table_result(
     monkeypatch,
 ):
-    """Frame chunks collapse without a row read as Python. No slice builds its rows, the row
-    fold runs on none, and the result is the one the whole-table path gives the same rows."""
+    """Frame chunks collapse without a row read as Python. No slice builds its rows, and the
+    result is the one the whole-table path gives the same rows."""
     frame = _frame()
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
     reshaped = {
@@ -316,10 +316,16 @@ def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table
 
     slices = _slices(monkeypatch, frame, rows=2)
     assert [type(chunk) for chunk in slices] == [render._FrameSlice, render._FrameSlice]
-    folded: list[tuple] = []
-    monkeypatch.setattr(
-        reshape._GroupbySumFold, "process_row", lambda _self, row: folded.append(row)
-    )
+    row_folds: list[int] = []
+    for module in (reshape, groupby_codes):
+        original = module.groupby_sum
+
+        def recording(table, /, *args, _original=original, **kwargs):
+            if table.rows:
+                row_folds.append(len(table.rows))
+            return _original(table, *args, **kwargs)
+
+        monkeypatch.setattr(module, "groupby_sum", recording)
     by_arrow = _reshape(
         slices[0],
         reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
@@ -328,7 +334,7 @@ def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table
     )
 
     assert all("rows" not in vars(chunk) for chunk in slices[1:])
-    assert folded == []
+    assert row_folds == []
     assert by_arrow.table == whole.table
     assert by_arrow.warnings == whole.warnings
     assert by_arrow.collapse == whole.collapse

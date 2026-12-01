@@ -1107,17 +1107,18 @@ def test_two_entity_columns_each_enrich_with_their_own_field_in_one_request():
     artifact = manifest["artifacts"][0]
     fetched = artifact_store.fetch(artifact["url"])
     rows = list(csv.reader(io.StringIO(fetched.decode("utf-8"))))
-    # Each enrichment sits beside its entity column and that entity's name.
+    # Each enrichment sits beside its entity column and that entity's name. The entity columns
+    # take the stored frame's order, as every render of the version does.
     assert rows[0] == [
         "stat_var",
         "stat_var_label",
+        "provider",
+        "provider_label",
+        "provider_kind",
         "recipient",
         "recipient_label",
         "recipient_kind",
         "recipient_iso3",
-        "provider",
-        "provider_label",
-        "provider_kind",
         "time_period",
         "value",
         "unit",
@@ -1205,14 +1206,15 @@ def test_a_genuine_label_role_column_selects_rather_than_colliding_with_the_enri
     artifact = resp.json()["artifacts"][0]
     fetched = artifact_store.fetch(artifact["url"])
     rows = list(csv.reader(io.StringIO(fetched.decode("utf-8"))))
+    # The entity columns take the stored frame's order, as every render of the version does.
     assert rows[0] == [
         "stat_var",
         "stat_var_label",
+        "label",
+        "label_label",
         "recipient",
         "recipient_label",
         "recipient_kind",
-        "label",
-        "label_label",
         "time_period",
         "value",
         "unit",
@@ -1419,7 +1421,9 @@ def test_a_pivot_mint_over_the_cell_cap_refuses_from_the_stored_shape_without_re
 
     assert resp.status_code == 422, resp.text
     assert resp.json()["code"] == "pivot_over_cell_cap"
-    assert spy.calls == 1
+    # The mint renders as a head hit does, which refuses from the recorded pivot facts before
+    # it reads the stored frame (`current.plan_stored_render`), so the fold never runs.
+    assert spy.calls == 0
     assert spy.rows_read is False
 
 

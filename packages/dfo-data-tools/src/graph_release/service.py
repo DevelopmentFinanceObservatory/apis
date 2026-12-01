@@ -12,7 +12,7 @@ release. The download needs no guard, since the local directory is an
 in-memory filesystem on Cloud Run and the files are resident whether or not a
 guard is held. The views live on the heap, where they would otherwise sit
 beside the old release's views and every frame being built. On the Datasets
-surface and its worker the guard is `MaterialisePermits.every_permit`, so the
+surface and its worker the guard is `ByteLedger.exclusive`, so the
 build and the flip wait for those frames to finish, and no frame starts until
 the flip ends. A failed recheck keeps the served release, leaves the guards
 and logs `graph_release_recheck_failed`. A release refused for what its bytes hold
@@ -103,7 +103,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_RECHECK_SECONDS = 60.0
 
-# A permit drain longer than this already turns waiting mints into `MintBackpressure`.
+# A ledger drain longer than this already turns waiting mints into `MintBackpressure`.
 _DRAIN_WARNING_SECONDS = 30.0
 
 # Failures the same release raises on every load, so a recheck does not load it again.

@@ -1,8 +1,9 @@
 """Suite-wide fixtures: response contracts, offline clients, coverage, catalogue, graph
-release, resolvekit."""
+release, resolvekit, and a memory limit no test reads from its machine."""
 
 import contextlib
 import importlib
+import importlib.util
 import os
 import shutil
 import sys
@@ -212,6 +213,25 @@ def _offline_graph_base(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     if request.node.get_closest_marker("live") or "SEARCH_GRAPH_BASE" in os.environ:
         return
     monkeypatch.setenv("SEARCH_GRAPH_BASE", _OFFLINE_GRAPH_BASE)
+
+
+_NO_MEMORY_LIMIT = Path("/nonexistent/dfo-apis-tests/memory-limit")
+"""A directory no machine holds, for the memory limit's sources."""
+
+
+@pytest.fixture(autouse=True)
+def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point the memory limit's sources (`datasets_api.config.CGROUP_MEMORY_LIMITS` and
+    `MEMINFO`) at files no machine holds, so no test that starts the live worker or a
+    maintenance task reads the machine it runs on, and each reads the limit as unknown, as on
+    a host without `/proc`. A test that wants a limit patches its own. An install without
+    FastAPI, such as the SDMX live job's, has no `datasets_api` to patch."""
+    if importlib.util.find_spec("fastapi") is None:
+        return
+    monkeypatch.setattr(
+        "datasets_api.config.CGROUP_MEMORY_LIMITS", (_NO_MEMORY_LIMIT / "memory.max",)
+    )
+    monkeypatch.setattr("datasets_api.config.MEMINFO", _NO_MEMORY_LIMIT / "meminfo")
 
 
 @pytest.fixture(autouse=True)

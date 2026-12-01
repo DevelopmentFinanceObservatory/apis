@@ -18,10 +18,11 @@ become `EditConflict`. A revised component whose stored composition row is missi
 raises `EditConflict`. Other store failures become `PresentationStoreUnavailable`, which
 records whether the driver failure meant a dead connection so the presentation pool discards it.
 
-`rehash_derived_rendering` moves the revisions drawing one derived frame from its recipe's old
-`normal_form_hash` to a new one, for `datasets-maintenance normalise-recipes`.
+`count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
+normalise-recipes`.
 `described_heads` lists the head revisions that carry a description, for
-`datasets-maintenance remint-card-descriptions`.
+`datasets-maintenance remint-card-descriptions`, and `frame_heads` the head revisions that draw a
+frame, for `datasets-maintenance list-frame-references`, which reads them in `read_snapshot`.
 """
 
 from __future__ import annotations
@@ -54,7 +55,16 @@ from presentation_store.store_errors import (
     violated_constraint,
 )
 
-__all__ = ["DescribedHead", "LivePresentationStore", "described_heads", "rehash_derived_rendering"]
+__all__ = [
+    "DescribedHead",
+    "DrawnCards",
+    "FrameHead",
+    "LivePresentationStore",
+    "count_drawing_cards",
+    "described_heads",
+    "frame_heads",
+    "read_snapshot",
+]
 
 _REVISION_COLUMNS = (
     "revision, stored_intent, resolved_payload, catalog_version, schema_version, "
@@ -416,39 +426,39 @@ class LivePresentationStore:
         )
 
 
-# The revisions drawing one frame (`stored_intent.frame_ref`) under one stored rendering.
-_RENDERING_REVISIONS = (
-    "WHERE frame_rendering = %s::jsonb AND stored_intent -> 'frame_ref' = %s::jsonb"
-)
+@dataclass(frozen=True)
+class DrawnCards:
+    """The cards drawing one frame: `heads`, the components whose head revision, each
+    component's latest, draws it, and `revisions`, every revision drawing it."""
+
+    heads: int
+    revisions: int
 
 
-def rehash_derived_rendering(
-    store: DatasetStore,
-    *,
-    spec_id: str,
-    content_version: str,
-    old_hash: str,
-    new_hash: str,
-    dry_run: bool = False,
-) -> int:
-    """Rewrite the `frame_rendering` of every revision drawing the derived frame `spec_id`,
-    `content_version` under the recipe hash `old_hash` to `new_hash`, in one transaction, and
-    return how many revisions that is. `dry_run` counts them and changes nothing."""
+def count_drawing_cards(store: DatasetStore, *, spec_id: str, content_version: str) -> DrawnCards:
+    """The cards drawing the frame `spec_id`, `content_version` (`stored_intent.frame_ref`), for
+    `datasets-maintenance normalise-recipes`. A frame's pair names it, so the revisions'
+    recorded renderings are not read."""
     pair = json.dumps({"spec_id": spec_id, "content_version": content_version})
-    old = json.dumps({"normal_form_hash": old_hash})
     with store.transaction() as tx:
-        if dry_run:
-            rows = tx.fetch_all(
-                f"SELECT component_id FROM presentation.component_revision {_RENDERING_REVISIONS}",
-                (old, pair),
-            )
-        else:
-            rows = tx.fetch_all(
-                "UPDATE presentation.component_revision SET frame_rendering = %s::jsonb "
-                f"{_RENDERING_REVISIONS} RETURNING component_id",
-                (json.dumps({"normal_form_hash": new_hash}), old, pair),
-            )
-    return len(rows)
+        # The heads are taken among the components some revision of which draws the pair, so
+        # the read stays on that pair's revisions.
+        row = tx.fetch_one(
+            "SELECT (SELECT count(*) FROM presentation.component_revision "
+            "WHERE stored_intent -> 'frame_ref' = %s::jsonb) AS revisions, "
+            "(SELECT count(*) FROM (SELECT DISTINCT ON (component_id) stored_intent "
+            "FROM presentation.component_revision WHERE component_id IN "
+            "(SELECT component_id FROM presentation.component_revision "
+            "WHERE stored_intent -> 'frame_ref' = %s::jsonb) "
+            "ORDER BY component_id, revision DESC) AS head "
+            "WHERE stored_intent -> 'frame_ref' = %s::jsonb) AS heads",
+            (pair, pair, pair),
+        )
+    if row is None:
+        return DrawnCards(heads=0, revisions=0)
+    return DrawnCards(
+        heads=int(cast(int, row["heads"])), revisions=int(cast(int, row["revisions"]))
+    )
 
 
 @dataclass(frozen=True)
@@ -466,30 +476,84 @@ def described_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[De
     """Each component's head revision that carries a description and draws a frame, in
     component id order, read `page_size` components to a transaction. A head without a
     description, such as a note or a card minted before descriptions, is left out."""
+    for row in _head_rows(store, page_size=page_size):
+        frame_ref = cast("Mapping[str, str] | None", row["frame_ref"])
+        if row["described"] and frame_ref is not None:
+            yield DescribedHead(
+                component_id=cast(str, row["component_id"]),
+                revision=cast(int, row["revision"]),
+                spec_id=frame_ref["spec_id"],
+                content_version=frame_ref["content_version"],
+                created_at=cast(datetime, row["created_at"]),
+            )
+
+
+@dataclass(frozen=True)
+class FrameHead:
+    """A component's head revision, its latest, and the frame it draws (`stored_intent ->
+    'frame_ref'`)."""
+
+    component_id: str
+    revision: int
+    spec_id: str
+    content_version: str
+
+
+@contextmanager
+def read_snapshot(store: DatasetStore) -> Generator[Transaction, None, None]:
+    """A read-only transaction at REPEATABLE READ, so every query in it reads the one snapshot
+    its first query takes and no write committed meanwhile reaches it. Paged reads such as
+    `frame_heads` and `presentation_store.shares.live_share_frames` read one instant in it."""
+    with store.transaction() as tx:
+        tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        yield tx
+
+
+def frame_heads(tx: Transaction, *, page_size: int = 500) -> Iterator[FrameHead]:
+    """Each component's head revision that draws a frame, in component id order, read
+    `page_size` components to a query, every page in `tx`. A head that draws none, such as a
+    note, is left out, and so is every earlier revision, whatever it draws. A caller that
+    opens `tx` at REPEATABLE READ reads every page from one snapshot."""
     after = ""
     while True:
-        with store.transaction() as tx:
-            rows = tx.fetch_all(
-                "SELECT DISTINCT ON (component_id) component_id, revision, "
-                "stored_intent -> 'frame_ref' AS frame_ref, created_at, "
-                "COALESCE(jsonb_typeof(resolved_payload -> 'description') = 'object', false) "
-                "AS described FROM presentation.component_revision WHERE component_id > %s "
-                "ORDER BY component_id, revision DESC LIMIT %s",
-                (after, page_size),
-            )
+        rows = _head_page(tx, after=after, page_size=page_size)
         for row in rows:
             frame_ref = cast("Mapping[str, str] | None", row["frame_ref"])
-            if row["described"] and frame_ref is not None:
-                yield DescribedHead(
+            if frame_ref is not None:
+                yield FrameHead(
                     component_id=cast(str, row["component_id"]),
                     revision=cast(int, row["revision"]),
                     spec_id=frame_ref["spec_id"],
                     content_version=frame_ref["content_version"],
-                    created_at=cast(datetime, row["created_at"]),
                 )
         if len(rows) < page_size:
             return
         after = cast(str, rows[-1]["component_id"])
+
+
+def _head_rows(store: DatasetStore, *, page_size: int) -> Iterator[Mapping[str, object]]:
+    """Each component's head revision, in component id order, `page_size` components to a
+    transaction, with its `frame_ref`, `created_at` and whether it carries a description."""
+    after = ""
+    while True:
+        with store.transaction() as tx:
+            rows = _head_page(tx, after=after, page_size=page_size)
+        yield from rows
+        if len(rows) < page_size:
+            return
+        after = cast(str, rows[-1]["component_id"])
+
+
+def _head_page(tx: Transaction, *, after: str, page_size: int) -> list[Mapping[str, object]]:
+    """The head revisions of the `page_size` components after `after`, in component id order."""
+    return tx.fetch_all(
+        "SELECT DISTINCT ON (component_id) component_id, revision, "
+        "stored_intent -> 'frame_ref' AS frame_ref, created_at, "
+        "COALESCE(jsonb_typeof(resolved_payload -> 'description') = 'object', false) "
+        "AS described FROM presentation.component_revision WHERE component_id > %s "
+        "ORDER BY component_id, revision DESC LIMIT %s",
+        (after, page_size),
+    )
 
 
 def _insert_generated_subject(

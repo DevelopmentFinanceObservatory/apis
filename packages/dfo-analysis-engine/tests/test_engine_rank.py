@@ -5,6 +5,7 @@ coverage grid, and every refusal condition.
 from __future__ import annotations
 
 import json
+import math
 import tracemalloc
 from pathlib import Path
 
@@ -635,7 +636,7 @@ def test_heterogeneous_unit_frame_refuses() -> None:
 
 
 def test_aggregated_ranking_excludes_unitless_rows_like_aggregate_does() -> None:
-    """The same `math.fsum` reduction `aggregate` already applies this
+    """The same `sums.summed_total` reduction `aggregate` already applies this
     policy to: ETH's own unitless row must not be silently ranked inside a
     result the output frame labels `dcid:USDollar`."""
     frame = unit_and_unitless_row_frame()
@@ -731,6 +732,46 @@ def test_non_finite_aggregated_result_refuses() -> None:
             frame,
             rank_by=("reporter",),
             aggregation="sum",
+            window_start=None,
+            window_end=None,
+            ascending=False,
+        )
+
+
+def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Frame:
+    """`rows` as a stored frame (`Frame.from_table`) whose row `at` holds `value`, which no
+    built frame may hold. `Frame.build` sorts rows by reporter and then period, and `at`
+    indexes that sorted order."""
+    built = _frame(rows)
+    position = built.table.schema.get_field_index("value")
+    values = built.table.column("value").to_pylist()
+    values[at] = value
+    table = built.table.set_column(position, "value", pa.array(values, pa.float64()))
+    return Frame.from_table(columns=built.columns, table=table)
+
+
+@pytest.mark.parametrize("value", [math.inf, math.nan])
+@pytest.mark.parametrize("at", [1, 2], ids=["usa_2020", "usa_2021"])
+@pytest.mark.parametrize("aggregation", ["sum", "mean", "max", "min"])
+@pytest.mark.parametrize("per_period", [True, False])
+def test_a_reduced_cell_holding_a_value_that_is_not_finite_refuses(
+    value: float, at: int, aggregation: str, *, per_period: bool
+) -> None:
+    """The bad value sits in a dcid:USA row, the first (2020) or the last (2021), after a
+    finite 2020 value. A cell reduced by `aggregation` that holds `inf` or NaN refuses: per
+    period a one-row cell, over the window a two-row one."""
+    if aggregation == "min" and value == math.inf:
+        value = -math.inf  # `min` over a finite member and `inf` is that finite member
+    frame = _stored_frame(
+        [_row(year="2020"), _row(year="2021"), _row(reporter="dcid:GBR")], value=value, at=at
+    )
+
+    with pytest.raises(NonFiniteAggregateResultError):
+        run_rank(
+            frame,
+            rank_by=("reporter",),
+            aggregation=aggregation,
+            per_period=per_period,
             window_start=None,
             window_end=None,
             ascending=False,

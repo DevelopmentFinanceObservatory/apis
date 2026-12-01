@@ -1,4 +1,4 @@
-"""Runs `prewrite_definition` over test doubles, with the dependencies a mint door supplies."""
+"""Builds and describes a mint over test doubles, with the dependencies a mint door supplies."""
 
 from __future__ import annotations
 
@@ -6,13 +6,15 @@ from collections.abc import Sequence
 
 from code_index.shared import get_index
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.serve import DefinitionPrewrite, prewrite_definition
+from datasets_api.serve import DescribedVersion, ServeDeps, build_version, describe_version
 from dc_sdmx import SdmxClient
 from materialise import CollectionFacetProbe, EnrichmentLookup, MaterialisationRequest
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from spec_registry.reader import StoredDefinition
+
+from ._artifact_doubles import FakeArtifactStore
 
 
 def prewrite(
@@ -21,28 +23,35 @@ def prewrite(
     graph: GraphReader,
     sdmx: SdmxClient,
     precomputed_probe: CollectionFacetProbe | None = None,
-) -> DefinitionPrewrite:
-    """`prewrite_definition` for `requests` under a fixture definition, reading `graph` and
-    `sdmx`. `precomputed_probe` is the probe a mint door makes before the prewrite."""
-    return prewrite_definition(
-        stored=StoredDefinition(
-            spec_id="spec_fixture",
-            schema_version=1,
-            identity={},
-            identity_bytes=b"{}",
-            identity_digest="sha256:fixture",
-        ),
-        requests=requests,
+) -> DescribedVersion:
+    """`build_version` then `describe_version` for `requests` under a fixture definition,
+    reading `graph` and `sdmx` and storing into a fake artifact store, without documentation.
+    `precomputed_probe` is the probe a mint door makes before the build."""
+    stored = StoredDefinition(
+        spec_id="spec_fixture",
+        schema_version=1,
+        identity={},
+        identity_bytes=b"{}",
+        identity_digest="sha256:fixture",
+    )
+    deps = ServeDeps(
         sdmx=sdmx,
         graph=graph,
-        ceiling=DEFAULT_SYNC_CEILING_ROWS,
+        artifact_store=FakeArtifactStore(),
         materialiser_build="build-1",
         capability_version="cap-1",
+        ceiling=DEFAULT_SYNC_CEILING_ROWS,
+        member_concurrency=2,
         enrichment=EnrichmentLookup(graph),
         code_index=get_index(),
         rate_cache=RateTableCache(),
-        member_concurrency=2,
         settings=DatasetsBuildSettings(),
-        precomputed_probe=precomputed_probe,
-        documented=False,
     )
+    built = build_version(
+        stored=stored,
+        requests=requests,
+        deps=deps,
+        ceiling=DEFAULT_SYNC_CEILING_ROWS,
+        precomputed_probe=precomputed_probe,
+    )
+    return describe_version(built, stored=stored, requests=requests, deps=deps, documented=False)

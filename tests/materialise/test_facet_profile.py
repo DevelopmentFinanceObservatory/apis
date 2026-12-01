@@ -20,7 +20,6 @@ from graph_generation import FakeGeneration
 from graph_release.context import bound_release, bound_release_or_none
 from graph_release.service import ReleaseService
 from materialise import (
-    EnrichmentLookup,
     MaterialisationRequest,
     facet_profile,
     materialise_spec,
@@ -200,7 +199,6 @@ def _mint(
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

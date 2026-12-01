@@ -17,7 +17,6 @@ from materialise.codes import MaterialisationWarning
 from materialise.content_version import mint_version
 from materialise.convert import ConversionRecord
 from materialise.dependencies import Dependencies, build_dependencies
-from materialise.enrichment import EnrichmentLookup
 from materialise.errors import FacetBindingUnsupportedError, MaterialisationUsageError
 from materialise.facets import (
     CollectionFacetProbe,
@@ -53,7 +52,7 @@ from materialise.graph import Facet, GraphReader
 from materialise.group_facets import group_breadth, group_variable_breadth, select_group_facets
 from materialise.held_runs import HeldRun
 from materialise.member_conversion import decide_member_conversion, refuse_if_every_row_omitted
-from materialise.profile import OutputProfile
+from materialise.profile import MeasuredProfile
 from materialise.progress import RowProgress
 from materialise.rate_tables import RateTableCache
 from materialise.reported_share import YearTotals
@@ -124,6 +123,12 @@ class MaterialisationRequest:
     # requests of one component materialise together, and a composite's components compose
     # into one frame (`materialise.composite.compose_components`).
     component: ComponentRole | None = None
+    # The StatVar's `statType` and `measurementDenominator` as the graph read of a pinned
+    # `dcid:` shape states them (`datasets_api.shape.resolve_shape`), carried into the trace's
+    # `resolved_stat_vars` entry. None on a request whose arcs the code index or the
+    # definition's identity states.
+    stat_type: str | None = None
+    measurement_denominator: str | None = None
 
     def __post_init__(self) -> None:
         for axis, binding in self.facet_bindings.items():
@@ -185,6 +190,9 @@ class MaterialisationResult:
     `held_runs` holds the runs of partial and projected years the read's sources hold past
     its served actual years, whatever its window, one per kind and source
     (`materialise.held_runs`): the runs the cut holds back unless the window opts in.
+    `output_profile` is the frame's measured profile, whose role columns' graph fields its
+    caller reads (`MeasuredProfile.labelled`), so materialisation reads no graph to profile
+    the frame.
     """
 
     frame_chunks: Callable[[], Iterator[Frame]]
@@ -194,7 +202,7 @@ class MaterialisationResult:
     coverage: Coverage
     warnings: tuple[MaterialisationWarning, ...]
     series_statistics: SeriesStatisticsFile
-    output_profile: OutputProfile
+    output_profile: MeasuredProfile
     conversion_record: ConversionRecord | None
     member_conversion_records: Mapping[str, ConversionRecord | None]
     dependencies: Dependencies
@@ -301,7 +309,6 @@ def materialise_group(
     ceiling: int = DEFAULT_SYNC_CEILING_ROWS,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
     member_concurrency: int = DEFAULT_MEMBER_CONCURRENCY,
     rate_cache: RateTableCache | None = None,
@@ -397,7 +404,6 @@ def materialise_group(
             graph_revision=graph_revision,
             materialiser_build=materialiser_build,
             capability_version=capability_version,
-            enrichment=enrichment,
             parties=parties,
             dependencies=build_dependencies(
                 requests,
@@ -432,7 +438,6 @@ def materialise_group(
         graph_revision=graph_revision,
         materialiser_build=materialiser_build,
         capability_version=capability_version,
-        enrichment=enrichment,
         parties=parties,
         zero_absent_members=absent_zero_members(
             outcome.selections,
@@ -463,7 +468,6 @@ def materialise_spec(
     ceiling: int = DEFAULT_SYNC_CEILING_ROWS,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
     rate_cache: RateTableCache | None = None,
     coverage: CoverageIndex | None = None,
@@ -484,7 +488,6 @@ def materialise_spec(
         ceiling=ceiling,
         materialiser_build=materialiser_build,
         capability_version=capability_version,
-        enrichment=enrichment,
         parties=parties,
         rate_cache=rate_cache,
         coverage=coverage,

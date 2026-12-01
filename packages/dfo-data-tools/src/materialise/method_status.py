@@ -12,6 +12,7 @@ from it, `materialise.facets` continues a reported series with an estimated one 
 
 from __future__ import annotations
 
+import hashlib
 import importlib.resources
 import json
 from collections.abc import Mapping
@@ -73,6 +74,14 @@ def method_status_classes() -> Mapping[str, StatusClass]:
     method the file leaves out is unclassed.
     """
     return _method_status().classes
+
+
+def method_status_classes_digest() -> str:
+    """The SHA-256 of `method_status_classes` as JSON with sorted keys, `sha256:<hex>`: the
+    classification a groupby sum's fold reads (`reshape._estimated_total`), so a record of
+    a refused sum keys on it (`datasets.version_sum_refusal.method_status`)."""
+    text = json.dumps(dict(method_status_classes()), sort_keys=True, separators=(",", ":"))
+    return f"sha256:{hashlib.sha256(text.encode()).hexdigest()}"
 
 
 def reported_provenances() -> frozenset[str]:

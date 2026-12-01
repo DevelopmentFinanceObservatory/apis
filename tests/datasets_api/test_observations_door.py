@@ -12,6 +12,7 @@ from typing import cast
 import pytest
 from fastapi.testclient import TestClient
 
+import datasets_api.doors.observations as observations_door
 import search.engine.region.observations.bulk_role_series
 import search.observations
 import tests.fixtures
@@ -24,10 +25,13 @@ from dataset_store.snapshot import (
     Revocation,
     StoredVersion,
 )
-from datasets_api.admission import MaterialisePermits
+from datasets_api import pricing
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
+from datasets_api.deps import build_ledger
 from datasets_api.doors.observations import build_observations_door, observations_body
 from datasets_api.doors.pin import pin_artifact
+from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_platform.app import Surface, create_app
 from dfo_platform.doors import endpoint_exemplars
@@ -50,7 +54,7 @@ from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 from ._app_factories import offline_allowances
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, ledger_of
 from ._graph_doubles import FakeMintGraphReader
 from ._snapshot_doubles import (
     FakeSnapshotReader,
@@ -59,7 +63,7 @@ from ._snapshot_doubles import (
     _store_and_locate,
 )
 from ._version_facts import facts_from_body
-from .test_materialise_semaphore import _FrameTrackingPermits
+from .test_materialise_semaphore import _FrameTrackingLedger
 from .test_pin_door import FakeArtifactReferenceWriter
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -257,9 +261,9 @@ class _World:
         store: FakeArtifactStore | None = None,
         now: datetime = _NOW,
         base_content_version: str | None = None,
-        permits: MaterialisePermits | None = None,
+        permits: ByteLedger | None = None,
     ) -> None:
-        self.permits = permits if permits is not None else MaterialisePermits(1)
+        self.permits = permits if permits is not None else ledger_of(1)
         self.store = store if store is not None else FakeArtifactStore()
         self.reader = reader if reader is not None else FakeSnapshotReader()
         self.reader.versions[(_SPEC, _CV)] = StoredVersion(
@@ -305,7 +309,7 @@ class _World:
                 graph=self.graph,
                 code_index=_index(),
                 now=lambda: self.now,
-                materialise_semaphore=self.permits,
+                materialise_ledger=self.permits,
             )
         )
         catalogue = self.catalogue
@@ -467,18 +471,22 @@ def test_a_version_without_a_frame1_refuses_observations_unavailable():
 
 
 def test_a_frame1_document_past_the_decode_bound_refuses_before_it_is_read(frame_storage):
-    """A stored frame recorded at 250 MB is past the 216,600,000 bytes a read that decodes a
-    frame1 document alone may take, so the document refuses `over_ceiling` (`bytes`) unread, as
+    """A stored frame recorded one byte past `frame1_decode_max_bytes` is past the bound of a
+    read that decodes a frame1 document, so the document refuses `over_ceiling` (`bytes`)
+    without its object requested, as
     Presentation's frame store refuses it (`tests/presentation_store/test_frame_store.py`). Its
     record decides that, so it refuses with the materialise permit held, where a wait for the
     permit would refuse a retryable 503. A canonical frame is bounded by the rows its version
     records instead, so it serves."""
     world = _standard_world()
     csv, frame = world.reader.locations[(_SPEC, _CV)]
-    world.reader.locations[(_SPEC, _CV)] = [csv, replace(frame, size_bytes=250_000_000)]
+    world.reader.locations[(_SPEC, _CV)] = [
+        csv,
+        replace(frame, size_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES + 1),
+    ]
 
     if frame_storage == "frame1":
-        assert world.permits.acquire(timeout=0)
+        assert _hold_all(world.permits)
         response = world.get()
 
         assert response.status_code == 422, response.text
@@ -491,23 +499,95 @@ def test_a_frame1_document_past_the_decode_bound_refuses_before_it_is_read(frame
         assert world.get().status_code == 200
 
 
-def test_a_version_past_the_row_bound_refuses_before_its_frame_is_read():
-    """A preview decodes every row of the stored frame, so a version recording more rows than
-    `groupby_fold_max_rows` refuses `over_ceiling` (`rows`) on its record, with the materialise
-    permit held and its frame never fetched, however the frame is stored."""
-    world = _standard_world()
+def _hold_all(ledger: ByteLedger) -> bool:
+    """Fill `ledger` for an outside caller, so a read that waited for bytes would refuse."""
+    return ledger.try_reserve(ledger.budget, caller=CallerClass.outside) is not None
+
+
+def _recording_rows(world: _World, rows: int) -> None:
+    """Make the version `world` serves record `rows` rows, its frame unchanged."""
     version = world.reader.versions[(_SPEC, _CV)]
     facts = cast(ManifestFacts, version.facts)
-    past = replace(facts, coverage={**facts.coverage, "rows": 2_000_001})
-    world.reader.versions[(_SPEC, _CV)] = replace(version, facts=past)
+    recorded = replace(facts, coverage={**facts.coverage, "rows": rows})
+    world.reader.versions[(_SPEC, _CV)] = replace(version, facts=recorded)
+
+
+def _outside_rows_fitting(series: int) -> int:
+    """The most rows a preview of a version of `series` series fits within the outside cap of
+    the default ledger (`pricing.observations_bytes`)."""
+    cap = build_ledger(DatasetsBuildSettings.from_env()).cap(CallerClass.outside)
+    room = cap - pricing.OBSERVATIONS_BASE_BYTES - pricing.OBSERVATIONS_BYTES_PER_SERIES * series
+    return room // pricing.OBSERVATIONS_BYTES_PER_ROW
+
+
+@pytest.mark.parametrize(
+    ("rows", "serves"),
+    [
+        pytest.param(700_001, True, id="past-the-fold-ceiling"),
+        pytest.param(_outside_rows_fitting(2), True, id="at-the-bound"),
+        pytest.param(_outside_rows_fitting(2) + 1, False, id="one-past-the-bound"),
+    ],
+)
+def test_a_preview_serves_up_to_the_rows_its_price_fits_and_refuses_past_them(
+    rows: int, serves: bool
+) -> None:
+    """A preview's own row bound is the most rows its price fits within the caller's class cap
+    (`pricing.observations`), past the fold ceiling: a version of two series recording 700,001
+    rows, or as many as fit the outside cap, serves. One row more refuses `over_ceiling`
+    (`rows`) on its record, with every byte of the ledger held so a read that waited would
+    refuse, its frame never fetched, and the bound as its cap."""
+    world = _standard_world(permits=build_ledger(DatasetsBuildSettings.from_env()))
+    _recording_rows(world, rows)
     _csv, frame = world.reader.locations[(_SPEC, _CV)]
 
-    assert world.permits.acquire(timeout=0)
+    if serves:
+        response = world.get()
+        assert response.status_code == 200, response.text
+        return
+    ledger = world.permits
+    assert ledger.try_reserve(ledger.cap(CallerClass.outside), caller=CallerClass.outside)
     response = world.get()
 
     assert response.status_code == 422, response.text
-    assert (response.json()["code"], response.json()["ceiling_kind"]) == ("over_ceiling", "rows")
+    body = response.json()
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "rows")
+    assert body["count"] == rows
     assert frame.artifact_digest not in {digest for digest, _tier in world.store.gets}
+
+
+def test_a_preview_holds_only_its_series_once_its_frame_is_decoded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A preview reserves its price for the frame's read and decode, then shrinks to the
+    series it keeps (`pricing.observations_retained_bytes`) before the graph reads for labels,
+    which it holds through the assembly."""
+    ledger = build_ledger(DatasetsBuildSettings.from_env())
+    world = _standard_world(permits=ledger)
+    decoded: list[dict] = []
+    held_at_labels: list[int] = []
+    load, constraints = observations_door._load_series_reads, observations_door._member_constraints
+
+    def loading(*args: object, **kwargs: object) -> dict:
+        series = load(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+        decoded.append(series)
+        return series
+
+    def labelling(*args: object, **kwargs: object) -> dict:
+        held_at_labels.append(ledger.held_by_class()[CallerClass.outside])
+        return constraints(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(observations_door, "_load_series_reads", loading)
+    monkeypatch.setattr(observations_door, "_member_constraints", labelling)
+
+    response = world.get()
+
+    assert response.status_code == 200, response.text
+    [series] = decoded
+    retained = pricing.observations_retained_bytes(
+        points=sum(len(read.points) for read in series.values()), series=len(series)
+    )
+    assert held_at_labels == [retained]
+    assert sum(ledger.held_by_class().values()) == 0
 
 
 def test_a_groupby_collapse_refuses_observations_unavailable():
@@ -1108,7 +1188,7 @@ def test_the_too_large_omission_counts_the_stored_series(small_caps):
 def test_an_observations_read_frees_its_frame_before_its_permit_is_released():
     """The read loads and decodes the stored frame under one permit. When it gives the permit
     back, nothing references the frame's bytes."""
-    permits = _FrameTrackingPermits(1)
+    permits = ledger_of(1, _FrameTrackingLedger)
 
     class _TrackingStore(FakeArtifactStore):
         def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
@@ -1120,6 +1200,26 @@ def test_an_observations_read_frees_its_frame_before_its_permit_is_released():
 
     assert resp.status_code == 200, resp.text
     assert len(permits.read) == 1
+    assert permits.freed_at_release == [True]
+
+
+def test_an_observations_read_holds_its_permit_until_its_decoded_series_are_freed(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The series the read decodes from the frame stay under the permit while the answer is
+    assembled from them, and nothing references them when the permit is given back."""
+    permits = ledger_of(1, _FrameTrackingLedger)
+
+    class _Tracked(observations_door.SeriesRead):
+        def __init__(self, **fields: object) -> None:
+            super().__init__(**fields)  # ty: ignore[invalid-argument-type]
+            permits.watch(self)
+
+    monkeypatch.setattr(observations_door, "SeriesRead", _Tracked)
+    resp = _standard_world(permits=permits).get()
+
+    assert resp.status_code == 200, resp.text
+    assert permits.read
     assert permits.freed_at_release == [True]
 
 

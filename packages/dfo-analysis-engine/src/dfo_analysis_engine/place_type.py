@@ -46,6 +46,8 @@ from collections.abc import Callable, Collection, Mapping
 from types import MappingProxyType
 from typing import Literal, get_args
 
+from dfo_spec_kit.registry import FLOW_ROLE_AXES
+
 # The subject role a place-less request leaves open.
 PLACE_ROLE = "observationAbout"
 
@@ -58,6 +60,22 @@ FLOW_ROLE_COLUMNS: Mapping[str, str] = MappingProxyType(
 # agency that extends the funds, on the origin axis beside `financingProvider`. A frame names
 # a role column by the role its StatVars declare, so an IATI frame holds `financingExtender`.
 PARTY_ROLES: frozenset[str] = frozenset({*FLOW_ROLE_COLUMNS.values(), "financingExtender"})
+
+# The axis an identity's `entities` binds its refs on: a flow's giving side (`origin`), its
+# receiving side (`destination`), or the place a series is about (`place`).
+IdentityAxis = Literal["origin", "destination", "place"]
+
+# The axis each key of a spec identity's `entities` names: the axis labels, `observationAbout`,
+# and each graph role the spec kit's registry places on a flow axis (`FLOW_ROLE_AXES`), which a
+# mint keeps as the caller spelled it. Role names are open, so a key outside this table is an
+# axis of its own.
+_IDENTITY_KEY_AXES: dict[str, IdentityAxis] = {
+    PLACE_ROLE: "place",
+    "origin": "origin",
+    "destination": "destination",
+    **FLOW_ROLE_AXES,
+}
+IDENTITY_KEY_AXES: Mapping[str, IdentityAxis] = MappingProxyType(_IDENTITY_KEY_AXES)
 
 # The population a search names for the total across each flow party role's whole side.
 WHOLE_SIDE_POPULATIONS: Mapping[str, str] = MappingProxyType(
@@ -107,6 +125,12 @@ PRIVATE_CLASS: PartyClass = "private"
 WHOLE_CELL = "true"
 
 _ENRICHMENT_SUFFIXES = ("_type", "_party_kind", "_party_class", "_party_whole")
+
+
+def party_roles_on(axis: str) -> tuple[str, ...]:
+    """The party roles (`PARTY_ROLES`) on flow `axis`, sorted: `financingExtender` and
+    `financingProvider` on the origin, `financingRecipient` on the destination."""
+    return tuple(sorted(role for role in PARTY_ROLES if IDENTITY_KEY_AXES[role] == axis))
 
 
 def type_column(role: str) -> str:

@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.doors import definition as definition_module
 from datasets_api.schema import OptionsEnvelope as PublishedOptionsEnvelope
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
@@ -239,7 +239,7 @@ def test_a_stale_options_call_records_the_version_and_advances_the_head():
             inventory=LiveArtifactInventory(store=version_store)
         ),
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         head_writer=head_store,
         sdmx_transport=httpx.MockTransport(_counted),
     )
@@ -288,7 +288,7 @@ def _versioned_client(*, store: FakeDatasetStore, fetches: list[httpx.Request]):
             inventory=LiveArtifactInventory(store=version_store)
         ),
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         head_writer=head_store,
         sdmx_transport=httpx.MockTransport(_counted),
     )
@@ -464,7 +464,7 @@ def test_a_posted_definition_for_another_spec_refuses_even_when_the_path_id_has_
         ),
         version_writer=LiveVersionRecordWriter(store=version_store),
         head_writer=head_store,
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
     )
     definition = client.post("/api/datasets", json=_body()).json()["definition"]
     spec_id = definition["spec_id"]

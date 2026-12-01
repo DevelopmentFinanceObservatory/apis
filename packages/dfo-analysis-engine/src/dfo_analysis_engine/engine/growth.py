@@ -3,7 +3,7 @@ across each entity's calendar window, read from the window's two endpoint
 years.
 
 Growth is single-op arithmetic -- one subtraction, one division per entity
--- not a reduction over many rows, so `math.fsum` is never used here.
+-- not a reduction over many rows, so `sums.summed_total` is never used here.
 Single-op arithmetic (growth, compare, filter predicates) is IEEE-exact
 as-is: IEEE-754 arithmetic on two already-finite floats is exact for that
 purpose.
@@ -58,6 +58,7 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
+from dfo_analysis_engine.engine.aggregate import refuse_untyped_code_groups
 from dfo_analysis_engine.engine.columnar import (
     Groups,
     agreed_cells,
@@ -291,7 +292,10 @@ def run_growth(
     (whole calendar years) -- a relative rate or an absolute change per
     `change`. See the module docstring for the endpoint and non-finite-base
     policies; see each raised exception's own docstring for its refusal
-    condition.
+    condition. An `entity_by` ISO code column whose window rows read
+    `untyped` for more than one place refuses
+    (`aggregate.refuse_untyped_code_groups`), since those places would grow
+    as one series.
     `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
     reporter cell carries on those its `window_end` row read, the current period
     (`columnar.agreed_cells`); a growth rate adds none.
@@ -324,6 +328,7 @@ def run_growth(
         [(column, "ascending") for column in (*entity_by, TIME_PERIOD_COLUMN)]
     )
 
+    refuse_untyped_code_groups(frame, dict.fromkeys(entity_by, "entity_by"), table=windowed)
     if not keys_unique(windowed, (*entity_by, TIME_PERIOD_COLUMN)):
         raise GrowthAmbiguousEntityError(
             entity_by=entity_by, available=available_entity_columns(frame)

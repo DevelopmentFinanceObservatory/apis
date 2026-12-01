@@ -26,7 +26,7 @@ import pytest
 
 from artifact_store import LiveArtifactInventory
 from code_index.shared import get_index
-from dataset_store.snapshot import LiveSnapshotReader, ManifestFacts
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, ManifestFacts
 from datasets_api.adapter import build_identity_document, to_materialisation_request
 from datasets_api.current import DefinitionDeps, serve_current, serve_current_head
 from datasets_api.manifest import version_document, year_members
@@ -190,7 +190,7 @@ class _Rig:
             rate_cache=RateTableCache(),
             coverage=FakeCoverageService(_index(indexed)),
             version_writer=LiveVersionRecordWriter(store=version_store),
-            snapshot_reader=LiveSnapshotReader(store=version_store),
+            snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
             head_store=LiveHeadStore(store=version_store, now=self.clock),
             head_recheck_interval=_RECHECK,
             head_max_age=timedelta(hours=24),

@@ -26,6 +26,7 @@ from series_coverage.index import (
     elected_year,
 )
 from series_coverage.schema import FacetMetadata, RoleNames, YearHorizon
+from tests._group_order import reverse_group_by
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue, dev_provenance_nodes, documenting
 from tests.series_coverage.support import (
     _ROWS,
@@ -1406,8 +1407,15 @@ def _grouped_index() -> CoverageIndex:
     return CoverageIndex(table, _GROUPED_ROLE_NAMES, horizon=horizon)
 
 
-def test_index_rows_are_grouped_by_sorted_variable_and_facet() -> None:
+@pytest.mark.parametrize("reversed_groups", [False, True], ids=["arrow-order", "reversed"])
+def test_index_rows_are_grouped_by_sorted_variable_and_facet(
+    monkeypatch: pytest.MonkeyPatch, reversed_groups: bool
+) -> None:
+    """`PairRows.groups` comes in `(variable, facet_id)` order whatever order Arrow's
+    `group_by` gives its groups in."""
     idx = _grouped_index()
+    if reversed_groups:
+        reverse_group_by(monkeypatch)
     for name in _KEY_COLUMNS:
         dictionary = cast(
             "list[str]",

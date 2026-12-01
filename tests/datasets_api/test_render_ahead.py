@@ -26,6 +26,7 @@ from datasets_api.render_ahead import heads_read_since, render_ahead
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister
 
+from ._deps_doubles import settings_with
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import (
     _BARE,
@@ -161,6 +162,55 @@ def test_a_second_render_ahead_from_the_same_head_renders_nothing(
     assert work["_render_stored_rendering"] == 0
 
 
+def test_a_render_ahead_renders_again_a_sum_whose_profile_labels_were_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sum recorded with a profile its label read could not give (`labels_incomplete`) is
+    rendered again from the same head, and its record takes the profile whose labels this
+    render read, so the marker clears and the run after renders nothing."""
+    _, store, spec_id, _, deps, store_new_head = _read_spec_root()
+    head = store_new_head(monkeypatch)
+    assert _ahead(deps, spec_id, head).rendered == 1
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET labels_incomplete = 'deadline' "
+            "WHERE subject_id = %s AND base_content_version = %s",
+            (spec_id, head),
+        )
+
+    again = _ahead(deps, spec_id, head)
+
+    with store.transaction() as tx:
+        markers = tx.fetch_all(
+            "SELECT labels_incomplete FROM datasets.version_record "
+            "WHERE subject_id = %s AND base_content_version = %s",
+            (spec_id, head),
+        )
+    assert (again.due, again.rendered) == (1, 1)
+    assert [row["labels_incomplete"] for row in markers] == [None]
+    assert _ahead(deps, spec_id, head).rendered == 0
+
+
+def test_a_render_ahead_renders_one_link_of_a_version_whose_labels_were_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Of two sums linked under one version whose profile's labels were not read, a run renders
+    the latest read again and counts the other as recorded, whatever that render reads."""
+    _, _, spec_id, _, deps, store_new_head = _read_spec_root(two_axes=True)
+    head = store_new_head(monkeypatch)
+    assert _ahead(deps, spec_id, head).rendered == 2
+    assert deps.version_lister is not None
+    first, second = deps.version_lister.list_head_versions(spec_id, head_content_version=head)
+    marked = dataclasses.replace(first, links=(*first.links, *second.links), labels_incomplete=True)
+    monkeypatch.setattr(LiveVersionLister, "list_head_versions", lambda *_args, **_kwargs: [marked])
+
+    work = _count_work(monkeypatch)
+    again = _ahead(deps, spec_id, head)
+
+    assert (again.due, again.rendered, again.left) == (1, 1, 0)
+    assert work["_render_stored_rendering"] == 1
+
+
 @pytest.mark.parametrize("unread", ["never_read", "read_before_the_window"])
 def test_a_rendering_no_root_read_in_the_window_is_not_rendered_ahead(
     monkeypatch: pytest.MonkeyPatch, unread: str
@@ -234,7 +284,7 @@ def test_the_maintenance_run_renders_from_each_read_head_within_the_total_cap(
             (spec_id, head, deps.now(), deps.now()),
         )
     capped = dataclasses.replace(
-        deps, settings=deps.settings.model_copy(update={"render_ahead_max": 1})
+        deps, settings=settings_with(deps.settings, update={"render_ahead_max": 1})
     )
 
     assert heads_read_since(store, read_since=deps.now() - timedelta(days=1)) == [(spec_id, head)]
@@ -269,9 +319,10 @@ def test_an_inline_rebuild_queues_one_render_ahead_that_the_worker_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A rebuild on a request thread stores the new head and queues its render ahead as one
-    operation, which renders nothing on that thread; the worker's run of it renders the root's
-    sum, so the root's next read renders nothing. Storing the same head again, while the
-    operation is queued or once it is done, queues nothing new."""
+    operation, which renders nothing on that thread beside the mint's own rendering; the
+    worker's run of it renders the root's sum, so the root's next read renders nothing.
+    Storing the same head again, while the operation is queued or once it is done, queues
+    nothing new."""
     stores: list[LiveOperationStore] = []
 
     def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
@@ -303,7 +354,8 @@ def test_an_inline_rebuild_queues_one_render_ahead_that_the_worker_runs(
     work.clear()
     read = _post(client, tree)
 
-    assert inline_renders == 0
+    # The mint's bare file, rendered from the frame it stored.
+    assert inline_renders == 1
     assert worker_renders == 1
     done = operations.get(operation_id)
     assert done is not None
@@ -464,7 +516,7 @@ def test_a_store_failure_in_a_render_ahead_operation_is_retried_by_cloud_tasks(
 
 
 def test_a_verification_records_no_read() -> None:
-    settings = DatasetsBuildSettings.from_env().model_copy(update={"verify_principal": "probe"})
+    settings = settings_with(DatasetsBuildSettings.from_env(), update={"verify_principal": "probe"})
     client, store, root = _rig(settings=settings)
     tree = _aggregate(root, group_by=["recipient"])
     assert _post(client, tree).status_code == 200

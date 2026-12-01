@@ -408,7 +408,7 @@ def _check_empty_probe(
     refused: Sequence[str] = (),
     failed: UnReadFailure | None = None,
 ) -> tuple[WarningModel, ...]:
-    """Run `refuse_unserved_empty_probe` over `requests` as `prewrite_definition` runs it for a
+    """Run `refuse_unserved_empty_probe` over `requests` as `serve.build_version` runs it for a
     result whose probe was empty, after the UN front door refused `refused` and the UN read
     `failed`. Returns the `un_system_unavailable` warnings of a check that refuses nothing."""
     availability = _scope() if availability is None else availability
@@ -773,7 +773,7 @@ def test_a_prewrite_refuses_an_empty_probe_under_withheld_provenances():
 def test_a_prewrite_serves_an_empty_probe_with_nothing_withheld_as_the_empty_result():
     minted = prewrite([_request()], graph=FakeGraphReader(), sdmx=_sdmx_never_read())
 
-    assert minted.result.probe_empty
+    assert minted.built.probe_empty
     assert minted.manifest.coverage.rows == 0
     assert [w.code for w in minted.manifest.warnings if w.severity == "warn"] == ["empty_result"]
     assert minted.manifest.citation.sources == []
@@ -795,7 +795,7 @@ def test_a_prewrite_whose_withheld_re_read_fails_refuses_and_returns_no_manifest
 def _selection_check(
     graph: object, request: MaterialisationRequest, *, refused: Sequence[str] = ()
 ) -> None:
-    """Run `refuse_unserved_selection` for `request` as `prewrite_definition` runs it for a
+    """Run `refuse_unserved_selection` for `request` as `serve.build_version` runs it for a
     member's `default_facet_undefined` refusal, after the UN front door refused `refused`."""
     with recording_un_blocked_places() as blocked:
         note_un_blocked_places(refused)

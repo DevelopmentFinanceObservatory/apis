@@ -34,7 +34,10 @@ type Site = tuple[str, str, str]
 """A call as `(path under src, enclosing function, callee)`."""
 
 _EXEMPT: dict[Site, str] = {
-    ("datasets_api/maintenance.py", "_pinned_frame1_versions", "rendering_key"): (
+    ("datasets_api/maintenance.py", "_frame1_only_versions", "rendering_key"): (
+        "looks up the canonical frame, which has no party-kind cell"
+    ),
+    ("datasets_api/maintenance.py", "_hashless_versions", "rendering_key"): (
         "looks up the canonical frame, which has no party-kind cell"
     ),
     ("datasets_api/maintenance.py", "run_backfill_frame1", "ArtifactRecord"): (

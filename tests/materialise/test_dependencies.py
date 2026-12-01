@@ -20,7 +20,7 @@ from code_index.loader import parse_index
 from code_index.scope_conventions import destination_side
 from dc_sdmx import SdmxClient
 from graph_release.context import current_release
-from materialise import EnrichmentLookup, MaterialisationRequest, materialise_group
+from materialise import MaterialisationRequest, materialise_group
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
 from materialise.dependencies import (
@@ -903,7 +903,6 @@ def _materialise(
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-1",
         capability_version="cap-1",

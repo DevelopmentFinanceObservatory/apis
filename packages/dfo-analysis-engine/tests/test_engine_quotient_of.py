@@ -793,6 +793,18 @@ def test_a_side_whose_sum_overflows_refuses_non_finite() -> None:
     assert exc_info.value.reason == "overflow"
 
 
+def test_a_side_whose_running_sum_overflows_on_the_way_divides_its_exact_total() -> None:
+    numerator = _keyed(
+        GDP,
+        "donor",
+        {"dcid:A": {"2020": 1.0e308}, "dcid:B": {"2020": 1.0e308}, "dcid:C": {"2020": -1.0e308}},
+    )
+
+    result = _run(numerator, _series(POPULATION, {"2020": 1.0e8}))
+
+    assert [entry.quotient for entry in result.period_quotients] == [1.0e300]
+
+
 def test_a_negative_zero_quotient_is_normalised() -> None:
     result = _run(_series(GDP, {"2020": 0.0}), _series(POPULATION, {"2020": -5.0}))
 

@@ -8,9 +8,12 @@ revocations under it, and a request naming a posted id honours revocations under
 and every served id bound to it. A quarantined path id, or a quarantined served id bound to
 it, refuses `identity_quarantined`. The links
 name the path id, so a click honours the revocations the request did (`render.linked_under`).
-`output_options` uses the current capability document. Working artifacts expire 30 days after
-`stored_at`. Pinned artifacts are permanent. An empty servable listable-artifact set returns
-`artifact_expired`. Revocation returns `snapshot_revoked` before expiry is checked.
+`output_options` uses the current capability document. Each listed file states the move facts
+stored for it (`ArtifactEntryModel.move_facts`), so a reader picks one rendering's facts by
+its digest when the files state different ones and the manifest's shared `move_facts` is
+absent. Working artifacts expire 30 days after `stored_at`. Pinned artifacts are permanent. An
+empty servable listable-artifact set returns `artifact_expired`. Revocation returns
+`snapshot_revoked` before expiry is checked.
 
 Reads run on the surface's read executor (`datasets_api.deps`). Full capacity or
 shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and
@@ -32,7 +35,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from artifact_store import Tier
-from code_index.shared import get_index
+from code_index.query import CodeIndex
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     ArtifactNotFound,
@@ -63,7 +66,8 @@ from datasets_api.manifest import (
     stored_manifest_facts,
     stored_output_profile,
 )
-from datasets_api.manifest_models import Manifest
+from datasets_api.manifest_models import FILE_FACTS_CONTEXT, FactsKey, Manifest
+from datasets_api.move_facts import serving_facts_stamp, stored_judged
 from datasets_api.output_options import derive_output_options
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -100,15 +104,15 @@ class SnapshotBackpressure(Backpressure):
 
 
 def _stored_snapshot_manifest(
-    stored_version: StoredVersion, *, settings: DatasetsBuildSettings
+    stored_version: StoredVersion, *, settings: DatasetsBuildSettings, code_index: CodeIndex
 ) -> Manifest:
     """The stored version's manifest with no artifacts, its `output_options` derived from its
-    stored profile and current capabilities."""
+    stored profile and the current capabilities of the serving `code_index`."""
     capabilities = build_capabilities(
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
-        code_index_stamp=get_index().stamp,
-        declarations=get_index().declarations,
+        code_index_stamp=code_index.stamp,
+        declarations=code_index.declarations,
         settings=settings,
     )
     facts = stored_manifest_facts(stored_version)
@@ -120,9 +124,9 @@ def _stored_snapshot_manifest(
                 profile,
                 identity=cast("Mapping[str, object]", facts.definition.get("identity", {})),
                 capabilities=capabilities,
-                parties=get_index().parties,
+                parties=code_index.parties,
                 datasets=source_refs_of(facts.trace),
-                code_systems=frame_code_systems(facts.trace, index=get_index()),
+                code_systems=frame_code_systems(facts.trace, index=code_index),
             )
             if profile is not None
             else None
@@ -352,7 +356,9 @@ def read_snapshot_manifest(
     settings: DatasetsBuildSettings,
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None = None,
     enrichment_digest: str | None,
+    code_index: CodeIndex,
     revoked_under: Sequence[str] = (),
+    move_facts_stamp: str | None = None,
 ) -> Manifest:
     """Load a snapshot and list its servable artifacts under their stable download links.
 
@@ -377,6 +383,11 @@ def read_snapshot_manifest(
     (`render.stored_artifact_entry`). A file with no twin under it, such as a pinned file or
     an older layout, is listed with no stamp. The callers pass their code index's. `None`
     lists every link and states no stamp, for a read that serves no listing to a client.
+    `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`). Each
+    file states the move facts stored for it under that stamp and the version's judged digest
+    (`move_facts.stored_judged`, `render.stored_artifact_entry`).
+    `code_index` is the serving code index, whose declarations and parties derive the
+    manifest's `output_options`.
     """
     read_at = now()
     stored = read_stored_version(
@@ -395,6 +406,8 @@ def read_snapshot_manifest(
         settings=settings,
         rendering_keys=rendering_keys,
         enrichment_digest=enrichment_digest,
+        move_facts_stamp=move_facts_stamp,
+        code_index=code_index,
     )
 
 
@@ -407,10 +420,12 @@ def servable_snapshot_manifest(
     settings: DatasetsBuildSettings,
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None,
     enrichment_digest: str | None,
+    code_index: CodeIndex,
+    move_facts_stamp: str | None = None,
 ) -> Manifest:
     """The manifest `read_snapshot_manifest` gives of `stored`, a version it read at `now`, for
     a caller that has read the version itself (`read_servable_version`)."""
-    manifest = _stored_snapshot_manifest(stored.version, settings=settings)
+    manifest = _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)
     servable = servable_listable_locations(
         stored.servable,
         now=now,
@@ -422,12 +437,19 @@ def servable_snapshot_manifest(
             raise ArtifactExpired(id=id, content_version=content_version)
     else:
         servable = _narrow_to_rendering(servable, rendering_keys=rendering_keys(manifest))
+    judged = stored_judged(stored.version)
+    facts_key = (
+        FactsKey(stamp=move_facts_stamp, judged=judged)
+        if move_facts_stamp is not None and judged is not None
+        else None
+    )
     artifacts = [
         stored_artifact_entry(
             location,
             subject_id=id,
             content_version=content_version,
             enrichment_digest=enrichment_digest,
+            facts_key=facts_key,
         )
         for location in servable
     ]
@@ -442,10 +464,11 @@ def read_snapshot_currency(
     snapshot_reader: SnapshotReader,
     now: Clock,
     settings: DatasetsBuildSettings,
+    code_index: CodeIndex,
     revoked_under: Sequence[str] = (),
 ) -> Manifest:
     """Load stored manifest fields for write-free definition currency checks. `revoked_under`
-    is `read_snapshot_manifest`'s.
+    and `code_index` are `read_snapshot_manifest`'s.
 
     Check spec, version, and revocation once, then return an empty artifact list.
     """
@@ -457,7 +480,7 @@ def read_snapshot_currency(
         now=now(),
         revoked_under=revoked_under,
     )
-    return _stored_snapshot_manifest(stored.version, settings=settings)
+    return _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)
 
 
 def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
@@ -479,6 +502,8 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
                 settings=current.settings,
                 revoked_under=subject_ids,
                 enrichment_digest=current.code_index.enrichment_digest,
+                move_facts_stamp=serving_facts_stamp(current.code_index),
+                code_index=current.code_index,
             )
             return with_retention(
                 manifest,
@@ -502,7 +527,9 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
             record_manifest(manifest)
         return call.delivered(
             JSONResponse(
-                linked_under(manifest, id).model_dump(mode="json", exclude_none=True),
+                linked_under(manifest, id).model_dump(
+                    mode="json", exclude_none=True, context={FILE_FACTS_CONTEXT: True}
+                ),
                 headers=no_store_headers(server_timing=call.server_timing),
             )
         )

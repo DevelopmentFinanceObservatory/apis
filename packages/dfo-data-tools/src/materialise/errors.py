@@ -249,6 +249,17 @@ class MaterialisationUsageError(ValueError):
     `dcid:` prefix."""
 
 
+class ZeroRowUnitError(MaterialisationUsageError):
+    """A composite component with zero rows in a cell has no unit to restate, because the
+    cell's rows state `unit_count` units where one is needed. `cell` is the cell's role
+    tuple and period, as `(role values, period)`."""
+
+    def __init__(self, message: str, *, cell: tuple[tuple[object, ...], object], unit_count: int):
+        super().__init__(message)
+        self.cell = cell
+        self.unit_count = unit_count
+
+
 class UpstreamResponseError(Exception):
     """Marks upstream data that conflicts with a valid request. `frame_build` raises when a
     row's `variableMeasured` differs from the requested StatVar. Generation raises when

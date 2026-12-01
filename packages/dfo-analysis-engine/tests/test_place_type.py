@@ -11,12 +11,17 @@ from __future__ import annotations
 import pytest
 
 from dfo_analysis_engine.place_type import (
+    IDENTITY_KEY_AXES,
     PARTY_KINDS,
+    PARTY_ROLES,
+    PLACE_ROLE,
     UNTYPED,
+    WHOLE_SIDE_POPULATIONS,
     at_one_level,
     enrichment_columns,
     enrichment_role,
     levels_of,
+    party_roles_on,
 )
 
 # Territories each sovereign state's own figures leave out: countries.
@@ -100,14 +105,15 @@ def test_places_of_a_type_whose_places_nest_do_not_sit_at_one_level() -> None:
         ("financingProvider_party_class", "financingProvider"),
         ("financingProvider_party_whole", "financingProvider"),
         ("financingProvider_type", "financingProvider"),
+        ("financingExtender_party_kind", "financingExtender"),
+        ("financingExtender_type", "financingExtender"),
         ("financingRecipient", None),
         ("flow_kind", None),
         ("financingRecipient_label", None),
     ],
 )
 def test_an_enrichment_column_names_the_role_it_describes(column: str, role: str | None) -> None:
-    roles = ("observationAbout", "financingProvider", "financingRecipient")
-    assert enrichment_role(column, roles=roles) == role
+    assert enrichment_role(column, roles={PLACE_ROLE, *PARTY_ROLES}) == role
     if role is not None:
         assert column in enrichment_columns(role)
 
@@ -125,3 +131,36 @@ def test_an_enrichment_column_names_the_role_it_describes(column: str, role: str
 )
 def test_a_party_kind_cell_names_one_of_three_kinds(cell: str, accepted: bool) -> None:
     assert (cell in PARTY_KINDS) is accepted
+
+
+def test_the_extending_agency_is_a_party_on_the_origin_beside_the_provider() -> None:
+    """IATI's `financingExtender` carries a kind and sits on the origin axis, so its whole side
+    is every donor, as the provider's is."""
+    assert party_roles_on("origin") == ("financingExtender", "financingProvider")
+    assert party_roles_on("destination") == ("financingRecipient",)
+    assert {role: IDENTITY_KEY_AXES[role] for role in PARTY_ROLES} == {
+        "financingExtender": "origin",
+        "financingProvider": "origin",
+        "financingRecipient": "destination",
+    }
+    assert WHOLE_SIDE_POPULATIONS == {
+        "financingExtender": "all donors",
+        "financingProvider": "all donors",
+        "financingRecipient": "all recipients",
+    }
+
+
+@pytest.mark.parametrize(
+    ("key", "axis"),
+    [
+        ("observationAbout", "place"),
+        ("origin", "origin"),
+        ("destination", "destination"),
+        ("creditor", "origin"),
+        ("debtor", "destination"),
+        ("source", "origin"),
+        ("target", "destination"),
+    ],
+)
+def test_an_identity_key_names_its_axis(key: str, axis: str) -> None:
+    assert IDENTITY_KEY_AXES[key] == axis

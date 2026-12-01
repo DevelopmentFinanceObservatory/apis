@@ -109,6 +109,12 @@ class ManifestFacts:
     `incomplete_after_built_at` is the `built_at` of the origin catalogue build that judged
     `incomplete_after`, a collapse's that of its base's, and `None` with it or on a version
     recorded before versions stored it.
+    `labels_incomplete` says why `output_profile`'s graph fields were not read
+    (`datasets_api.serve.LabelsIncomplete`): `deadline` when the label read ran out of time,
+    `graph_error` when the graph failed it. Every ref then counts as missing each graph field
+    (`materialise.profile.MeasuredProfile.unlabelled`). `None` when the labels were read, and
+    on a version recorded before versions stored it or by an image that does not write it,
+    neither of which records a profile whose read failed.
     """
 
     prepared_at: datetime
@@ -124,6 +130,7 @@ class ManifestFacts:
     default_scope_plural: bool | None = None
     incomplete_after: Sequence[Mapping[str, object]] | None = None
     incomplete_after_built_at: datetime | None = None
+    labels_incomplete: str | None = None
 
 
 @dataclass(frozen=True)
@@ -175,6 +182,7 @@ VERSION_FACT_COLUMNS = (
     "continuations",
     "incomplete_after",
     "incomplete_after_built_at",
+    "labels_incomplete",
 )
 
 
@@ -193,6 +201,7 @@ def version_fact_values(facts: VersionFacts) -> tuple[object, ...]:
             _json(None if facts.continuations is None else list(facts.continuations)),
             _json(None if facts.incomplete_after is None else list(facts.incomplete_after)),
             facts.incomplete_after_built_at,
+            None,
         )
     return (
         facts.prepared_at,
@@ -211,6 +220,7 @@ def version_fact_values(facts: VersionFacts) -> tuple[object, ...]:
         None,
         _json(None if facts.incomplete_after is None else list(facts.incomplete_after)),
         facts.incomplete_after_built_at,
+        facts.labels_incomplete,
     )
 
 
@@ -260,6 +270,7 @@ def _version_facts(
             ),
             incomplete_after=cast("list[Mapping[str, object]] | None", row["incomplete_after"]),
             incomplete_after_built_at=built_at,
+            labels_incomplete=cast("str | None", row["labels_incomplete"]),
         )
     input_content_versions = cast("list[str] | None", row["input_content_versions"])
     if input_content_versions is not None:
@@ -297,6 +308,10 @@ class StoredArtifactLocation:
     """One version-linked artifact location, keyed by digest, rendering and tier. A digest can have
     multiple renderings or both working and pinned locations. `created_at` records the digest's
     first sighting. Promotion leaves it unchanged. `stored_at` starts this tier's retention clock.
+    `move_facts` holds the rows stored of the move facts of the file of `artifact_digest` in
+    the version (`datasets.move_facts`), one per key the file was read under, each the JSON
+    `datasets_api.manifest_models.facts_row` writes: the rows its reader's `facts_stamp` names
+    (`LiveSnapshotReader`).
     """
 
     artifact_digest: str
@@ -309,6 +324,7 @@ class StoredArtifactLocation:
     tier: str
     bucket: str
     object_name: str
+    move_facts: tuple[Mapping[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -386,6 +402,99 @@ _LOCATIONS_SQL = (
     "va.artifact_digest, va.rendering_key, al.tier"
 )
 
+# The move facts rows of a version's files, keyed by file digest and read key (`move_facts`
+# on each `StoredArtifactLocation`), in a fixed order.
+_MOVE_FACTS_SQL = (
+    "SELECT artifact_digest, move_facts FROM datasets.move_facts "
+    "WHERE subject_id = %s AND content_version = %s{stamp} "
+    "ORDER BY artifact_digest, stamp, judged"
+)
+# Narrows `_MOVE_FACTS_SQL` to the rows of one facts stamp and of the derived stamps built on it,
+# which extend it after a `+` (`datasets_api.analysis.derived_facts_stamp`).
+_SERVING_STAMP_SQL = " AND (stamp = %s OR substr(stamp, 1, %s) = %s)"
+
+
+class _EveryFactsRow:
+    """The facts stamp of a read that loads every move facts row (`EVERY_FACTS_ROW`)."""
+
+    def __repr__(self) -> str:
+        return "EVERY_FACTS_ROW"
+
+
+class _NoFacts:
+    """The facts stamp of a read that loads no move facts row (`NO_FACTS`)."""
+
+    def __repr__(self) -> str:
+        return "NO_FACTS"
+
+
+EVERY_FACTS_ROW = _EveryFactsRow()
+"""Read every move facts row of a file, under any stamp (`LiveSnapshotReader`'s
+`facts_stamp`): the readers of `datasets-maintenance` tasks, the reference gate's among them
+(`datasets_api.maintenance`), and the bundles' readers before they are stamped: the surface's,
+which `datasets_api.deps.Deps.serving` stamps for each request, and the worker's, which
+`datasets_api.current.DefinitionDeps` stamps for each run."""
+
+NO_FACTS = _NoFacts()
+"""Read no move facts row: the locations carry none, for a reader of no move facts, as
+Presentation's (`LiveSnapshotReader`'s `facts_stamp`)."""
+
+FactsRows = str | _EveryFactsRow | _NoFacts
+"""The move facts rows a snapshot read loads: those of a facts stamp and the derived stamps built
+on it, `EVERY_FACTS_ROW` or `NO_FACTS`."""
+
+
+def _move_facts_rows(
+    tx: Transaction, *, subject_id: str, content_version: str, stamp: FactsRows
+) -> list[Mapping[str, object]]:
+    """The move facts rows of the version's files: those of `stamp` and of the derived stamps
+    built on it, every row for `EVERY_FACTS_ROW`, and none for `NO_FACTS`.
+
+    Raises:
+        TypeError: `stamp` is none of those, as `None`, which once meant every row.
+    """
+    if not isinstance(stamp, str | _EveryFactsRow | _NoFacts):
+        raise TypeError(
+            f"a move facts read names a stamp, EVERY_FACTS_ROW or NO_FACTS, not {stamp!r}"
+        )
+    if isinstance(stamp, _NoFacts):
+        return []
+    if isinstance(stamp, _EveryFactsRow):
+        return tx.fetch_all(_MOVE_FACTS_SQL.format(stamp=""), (subject_id, content_version))
+    prefix = f"{stamp}+"
+    return tx.fetch_all(
+        _MOVE_FACTS_SQL.format(stamp=_SERVING_STAMP_SQL),
+        (subject_id, content_version, stamp, len(prefix), prefix),
+    )
+
+
+def _stored_locations(
+    tx: Transaction,
+    *,
+    subject_id: str,
+    content_version: str,
+    facts_stamp: FactsRows,
+) -> list[StoredArtifactLocation]:
+    """The version's linked locations (`_LOCATIONS_SQL`), each with the move facts rows of its
+    file (`_move_facts_rows` under `facts_stamp`), read in `tx`."""
+    rows = tx.fetch_all(_LOCATIONS_SQL, (subject_id, content_version))
+    if not rows:
+        return []
+    facts: dict[str, list[Mapping[str, object]]] = {}
+    for row in _move_facts_rows(
+        tx, subject_id=subject_id, content_version=content_version, stamp=facts_stamp
+    ):
+        stored = row["move_facts"]
+        if isinstance(stored, Mapping):
+            facts.setdefault(cast(str, row["artifact_digest"]), []).append(
+                cast("Mapping[str, object]", stored)
+            )
+    return [
+        _stored_location(row, move_facts=facts.get(cast(str, row["artifact_digest"]), ()))
+        for row in rows
+    ]
+
+
 _VERSION_SQL = (
     "SELECT subject_kind, schema_version, base_content_version, frame_sha256, frame_summed, "
     f"{', '.join(VERSION_FACT_COLUMNS)} "
@@ -414,7 +523,9 @@ def _stored_version(
     )
 
 
-def _stored_location(row: Mapping[str, object]) -> StoredArtifactLocation:
+def _stored_location(
+    row: Mapping[str, object], *, move_facts: Sequence[Mapping[str, object]] = ()
+) -> StoredArtifactLocation:
     return StoredArtifactLocation(
         artifact_digest=cast(str, row["artifact_digest"]),
         rendering_key=cast(str, row["rendering_key"]),
@@ -426,14 +537,35 @@ def _stored_location(row: Mapping[str, object]) -> StoredArtifactLocation:
         tier=cast(str, row["tier"]),
         bucket=cast(str, row["bucket"]),
         object_name=cast(str, row["object_name"]),
+        move_facts=tuple(move_facts),
     )
 
 
 class LiveSnapshotReader:
-    """`SnapshotReader` backed by one read-only store transaction per public call."""
+    """`SnapshotReader` backed by one read-only store transaction per public call.
 
-    def __init__(self, *, store: DatasetStore) -> None:
+    `facts_stamp` names the move facts rows a location carries, and every construction states
+    it: a facts stamp its caller serves (`datasets_api.move_facts.facts_stamp`), whose rows and
+    those of the derived stamps built on it are the rows a serve can state; `EVERY_FACTS_ROW`,
+    for `datasets-maintenance` tasks, the reference gate, and the surface's and the worker's
+    bundles before they are stamped for a request or a run (`stamped_reader`); or `NO_FACTS`,
+    for a caller that reads no move facts."""
+
+    def __init__(self, *, store: DatasetStore, facts_stamp: FactsRows) -> None:
         self._store = store
+        self._facts_stamp = facts_stamp
+
+    @property
+    def facts_stamp(self) -> FactsRows:
+        """The move facts rows a location carries."""
+        return self._facts_stamp
+
+    def with_facts_stamp(self, facts_stamp: str) -> LiveSnapshotReader:
+        """This reader over the same store, reading the move facts rows of `facts_stamp`. A
+        reader of `NO_FACTS` stays one."""
+        if isinstance(self._facts_stamp, _NoFacts):
+            return self
+        return LiveSnapshotReader(store=self._store, facts_stamp=facts_stamp)
 
     def read_version(self, subject_id: str, content_version: str) -> StoredVersion | None:
         with self._store.transaction() as tx:
@@ -445,9 +577,11 @@ class LiveSnapshotReader:
     def read_artifact_locations(
         self, subject_id: str, content_version: str
     ) -> list[StoredArtifactLocation]:
+        stamp = self._facts_stamp
         with self._store.transaction() as tx:
-            rows = tx.fetch_all(_LOCATIONS_SQL, (subject_id, content_version))
-        return [_stored_location(row) for row in rows]
+            return _stored_locations(
+                tx, subject_id=subject_id, content_version=content_version, facts_stamp=stamp
+            )
 
     def read_revocation(self, subject_id: str, content_version: str) -> Revocation | None:
         with self._store.transaction() as tx:
@@ -495,21 +629,38 @@ class LiveSnapshotReader:
     def read_version_state(
         self, subject_id: str, content_version: str, *, revoked_under: Sequence[str] = ()
     ) -> VersionState | None:
+        stamp = self._facts_stamp
         with self._store.transaction() as tx:
             return version_state_in(
                 tx,
                 subject_id=subject_id,
                 content_version=content_version,
                 revoked_under=revoked_under,
+                facts_stamp=stamp,
             )
 
 
+def stamped_reader(reader: SnapshotReader, facts_stamp: str) -> SnapshotReader:
+    """`reader` reading the move facts rows of `facts_stamp` alone, where it is a
+    `LiveSnapshotReader`; any other reader as it is."""
+    if isinstance(reader, LiveSnapshotReader):
+        return reader.with_facts_stamp(facts_stamp)
+    return reader
+
+
 def version_state_in(
-    tx: Transaction, *, subject_id: str, content_version: str, revoked_under: Sequence[str] = ()
+    tx: Transaction,
+    *,
+    subject_id: str,
+    content_version: str,
+    revoked_under: Sequence[str] = (),
+    facts_stamp: FactsRows,
 ) -> VersionState | None:
     """`SnapshotReader.read_version_state`, read inside the caller's transaction `tx`. The
     version's own revocation wins over its base version's, and a revocation under
-    `subject_id` over one under another id."""
+    `subject_id` over one under another id. The locations carry the move facts rows of
+    `facts_stamp` (`LiveSnapshotReader`), every row for `EVERY_FACTS_ROW`, none for
+    `NO_FACTS`."""
     row = tx.fetch_one(_VERSION_SQL, (subject_id, content_version))
     if row is None:
         return None
@@ -520,7 +671,9 @@ def version_state_in(
         "AND content_version IN (%s, %s)",
         (*subjects, content_version, row["base_content_version"]),
     )
-    rows = tx.fetch_all(_LOCATIONS_SQL, (subject_id, content_version))
+    locations = _stored_locations(
+        tx, subject_id=subject_id, content_version=content_version, facts_stamp=facts_stamp
+    )
     revoked = min(
         revocations,
         key=lambda r: (r["content_version"] != content_version, r["subject_id"] != subject_id),
@@ -537,7 +690,7 @@ def version_state_in(
     return VersionState(
         version=_stored_version(row, subject_id=subject_id, content_version=content_version),
         revocation=revocation,
-        locations=[_stored_location(location) for location in rows],
+        locations=locations,
     )
 
 

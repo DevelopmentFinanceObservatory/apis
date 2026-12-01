@@ -54,6 +54,8 @@ from dfo_analysis_engine.engine.aggregate import (
     NonFiniteAggregateResultError,
     UnknownGroupByColumnError,
     UnsupportedAggregationError,
+    UntypedCodeGroupError,
+    UntypedCodeMatchError,
 )
 from dfo_analysis_engine.engine.aggregate import (
     StatVarUnresolvedError as AggregateStatVarUnresolvedError,
@@ -380,6 +382,53 @@ class Refusal:
         )
 
     @classmethod
+    def untyped_code_group(
+        cls, *, parameter: str, column: str, role: str, places: list[str]
+    ) -> Self:
+        """`role_ambiguous` for a verb keyed by `parameter` on `column`, an ISO code column of
+        `role`, whose places with no code read `untyped` and number more than one: the column
+        has no grain that keeps them apart, and keying by `role` beside it, or in its place, is
+        the fix. `places` are the places the `untyped` key holds, sorted."""
+        return cls(
+            code=RefusalCode.ROLE_AMBIGUOUS,
+            message=(
+                f"{parameter} {column!r} reads 'untyped' for {len(places)} places with no code "
+                f"({places[:5]}), so its key would merge places it cannot tell apart. "
+                f"Key by {role!r} beside it, or in its place."
+            ),
+            fix={
+                "parameter": parameter,
+                "columns": [column],
+                "available": [role],
+                "places": places,
+            },
+        )
+
+    @classmethod
+    def untyped_code_match(
+        cls, *, parameter: str, column: str, role: str, places: list[str]
+    ) -> Self:
+        """`role_ambiguous` for a two-input verb keyed by `parameter` on `column`, an ISO code
+        column of `role`, where a key both inputs hold reads `untyped`, the code of a place with
+        none, and the key pairs no `role` column of the two: the match cannot tell which places
+        it equates, even one place with itself, and keying by `role` beside it on both inputs
+        is the fix. `places` are the places the matched key holds on either input, sorted."""
+        return cls(
+            code=RefusalCode.ROLE_AMBIGUOUS,
+            message=(
+                f"{parameter} {column!r} reads 'untyped' on both inputs for places with no code "
+                f"({places[:5]}), so its key would match places it cannot tell apart. "
+                f"Key by {role!r} beside it on both inputs."
+            ),
+            fix={
+                "parameter": parameter,
+                "columns": [column],
+                "available": [role],
+                "places": places,
+            },
+        )
+
+    @classmethod
     def rank_rows_unreduced(cls, *, rank_by: list[str], available: list[str]) -> Self:
         """`role_ambiguous` for a `rank` left without `aggregation` whose entities hold
         more than one row in the window. The rows need reducing, which `aggregation` (the
@@ -698,6 +747,7 @@ class Refusal:
         left_ref: str,
         right_ref: str,
         stat_vars: Sequence[str],
+        stat_var_count: int | None = None,
     ) -> Self:
         """Two independently-resolved sides (`compare`'s left/right,
         `share_of`'s numerator/denominator) hold the same `stat_vars` and
@@ -706,14 +756,21 @@ class Refusal:
         slice carries more than one declared value. Here each side is
         internally uniform, and it's the pairing across sides that's unsafe.
         Sides holding different StatVars never raise it.
+
+        `stat_var_count`, when above `len(stat_vars)`, is the number of shared
+        StatVars of which `stat_vars` names the first; the message then names
+        those and counts the rest.
         """
+        named = ", ".join(stat_vars)
+        if stat_var_count is not None and stat_var_count > len(stat_vars):
+            named = f"{named} and {stat_var_count - len(stat_vars)} more StatVars"
         return cls(
             code=RefusalCode.CROSS_FRAME_FACET_MISMATCH,
             message=(
-                f"{left_label} and {right_label} both hold {', '.join(stat_vars)}, but "
+                f"{left_label} and {right_label} both hold {named}, but "
                 f"{left_label} resolved facet {axis!r} to {left_ref!r} and {right_label} to "
                 f"{right_ref!r} -- one measure from two different {axis!r} selections, whose "
-                f"values do not combine. Retry with {', '.join(stat_vars)} read under one "
+                f"values do not combine. Retry with {named} read under one "
                 f"{axis!r} on both sides, {left_ref!r} or {right_ref!r}: with get_data, bind "
                 f"scope.facets {axis!r} to that one ref for both sides' frames."
             ),
@@ -1496,6 +1553,8 @@ _SLICE_PAIR_ERRORS: tuple[type[Exception], ...] = (
     UnitHeterogeneousError,
     UnknownEntityColumnError,
     FacetHeterogeneousError,
+    UntypedCodeGroupError,
+    UntypedCodeMatchError,
 )
 _SLICE_PAIR = _Vocabulary(
     errors=_SLICE_PAIR_ERRORS, unit=_LEFT_OR_RIGHT_UNIT, entity="left_entity or right_entity"
@@ -1527,6 +1586,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             GrowthAmbiguousEntityError,
             GrowthEndpointsMissingError,
             GrowthNonFiniteResultError,
+            UntypedCodeGroupError,
         ),
         entity="entity_by",
     ),
@@ -1578,6 +1638,8 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
             ComposedUnitSumError,
+            UntypedCodeGroupError,
+            UntypedCodeMatchError,
         ),
         unit=_NUMERATOR_OR_DENOMINATOR_UNIT,
         entity=_NUMERATOR_OR_DENOMINATOR_ENTITY,
@@ -1596,6 +1658,8 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnknownEntityColumnError,
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
+            UntypedCodeGroupError,
+            UntypedCodeMatchError,
         ),
         unit=_NUMERATOR_OR_DENOMINATOR_UNIT,
         entity=_NUMERATOR_OR_DENOMINATOR_ENTITY,
@@ -1611,6 +1675,8 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnitNotPresentError,
             UnitHeterogeneousError,
             FacetHeterogeneousError,
+            UntypedCodeGroupError,
+            UntypedCodeMatchError,
         ),
         unit=_LEFT_OR_RIGHT_UNIT,
     ),
@@ -1641,6 +1707,14 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
         case UnknownGroupByColumnError():
             return Refusal.role_ambiguous(
                 parameter="group_by", columns=list(exc.columns), available=list(exc.available)
+            )
+        case UntypedCodeGroupError():
+            return Refusal.untyped_code_group(
+                parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
+            )
+        case UntypedCodeMatchError():
+            return Refusal.untyped_code_match(
+                parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
             )
         case UnknownEntityColumnError():
             return Refusal.role_ambiguous(
@@ -1784,6 +1858,7 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 left_ref=exc.left_ref,
                 right_ref=exc.right_ref,
                 stat_vars=exc.stat_vars,
+                stat_var_count=exc.stat_var_count,
             )
         case CompareNonFiniteResultError():
             return Refusal.non_finite_result(

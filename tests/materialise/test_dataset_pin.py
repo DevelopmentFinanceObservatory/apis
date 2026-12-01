@@ -12,7 +12,7 @@ import dataclasses
 
 import pytest
 
-from materialise import EnrichmentLookup, materialise_group
+from materialise import materialise_group
 from materialise.errors import DatasetDisagreementError
 from materialise.facets import (
     CoverageAdmission,
@@ -144,7 +144,6 @@ def test_the_same_group_without_an_election_serves_the_broader_source_and_names_
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

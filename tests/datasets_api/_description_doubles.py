@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from artifact_store import ArtifactStore, LiveArtifactInventory
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.version_store import LiveVersionRecordWriter
 from dc_sdmx import SdmxClient
@@ -153,7 +153,7 @@ def datasets_client(
     return make_client(
         registry=LiveSpecRegistry(store=registry_store),
         spec_reader=LiveSpecReader(store=registry_store),
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         graph=graph_reader if graph_reader is not None else graph(),
         sdmx=SdmxClient(base_url=definition_fixture._BASE_URL, transport=sdmx_transport()),
         artifact_store=artifact_store

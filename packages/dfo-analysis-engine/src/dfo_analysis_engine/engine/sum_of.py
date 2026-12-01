@@ -20,10 +20,13 @@ other axis unbound, since neither side's value describes the sum.
 `stat_var` on every result row is the caller-supplied `stat_var`, the
 operation's own ref (`dcid:<op_spec_hash>`, which `calls.call_verb` passes in),
 since the sum of two variables is a third. `left_stat_vars` and
-`right_stat_vars` keep what each side measured, for the digest's label.
+`right_stat_vars` keep what each side measured, `same_stat_var_cell_count`
+how many intersected periods carry one StatVar on both sides, and
+`left_entities` and `right_entities` the entities each side holds
+(`dfo_analysis_engine.engine.compare.held_entities`), for the digest's label.
 
 Each period's value is one IEEE-754 addition, which is already correctly
-rounded for two operands, so `math.fsum` would return the same double. Two
+rounded for two operands, so `sums.summed_total` would return the same double. Two
 finite doubles of large magnitude can still add to an infinite result, so
 `run_sum_of` checks each sum the way `compare` checks its delta.
 """
@@ -51,6 +54,7 @@ from dfo_analysis_engine.engine.columnar import (
     attribute_column,
     cells_of,
     distinct,
+    equal_rows,
     frame_from_columns,
     no_sets,
     repeated,
@@ -61,7 +65,6 @@ from dfo_analysis_engine.engine.columnar import (
     summed_sets_of,
 )
 from dfo_analysis_engine.engine.common import (
-    FACT_WHEN_SET,
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
@@ -72,6 +75,7 @@ from dfo_analysis_engine.engine.compare import (
     CompareNonFiniteResultError,
     SideSlice,
     align_periods,
+    held_entities,
     slice_pair,
 )
 
@@ -112,6 +116,9 @@ class SumOfResult:
     stat_var: str
     left_stat_vars: tuple[str, ...]
     right_stat_vars: tuple[str, ...]
+    same_stat_var_cell_count: int
+    left_entities: Mapping[str, str]
+    right_entities: Mapping[str, str]
     unit: UnitCell | None
     facet_selections: tuple[FacetSelection, ...]
     left_facet_selections: tuple[FacetSelection, ...]
@@ -125,7 +132,7 @@ class SumOfResult:
     period_sums: tuple[PeriodSum, ...]
     left_out: tuple[PeriodLeftOut, ...] = ()
     exclusions: Exclusions = field(default_factory=Exclusions)
-    reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
+    reporters_summed: int = field(default=0, metadata={NOT_A_FACT: True})
     summed_reporters: pa.Array = field(
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
@@ -219,6 +226,9 @@ def run_sum_of(
         stat_var=stat_var,
         left_stat_vars=tuple(distinct(left_matched, STAT_VAR_COLUMN)),
         right_stat_vars=tuple(distinct(right_matched, STAT_VAR_COLUMN)),
+        same_stat_var_cell_count=equal_rows(left_matched, right_matched, STAT_VAR_COLUMN),
+        left_entities=held_entities(left_frame, left.table, entity=left_entity),
+        right_entities=held_entities(right_frame, right.table, entity=right_entity),
         unit=left.unit,
         facet_selections=shared_facets,
         left_facet_selections=left.facet_selections,

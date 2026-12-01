@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
+import json
+
+import jsonschema
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.calls import admit, build_op_spec, call_verb
+from dfo_analysis_engine.engine.move_facts import MoveFacts
 from dfo_analysis_engine.op_spec import Verb
 from dfo_analysis_engine.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA, observed_shape
 
@@ -25,6 +31,7 @@ def test_the_output_schema_declares_every_verb_result_field() -> None:
         "ranked_before_limit",
         "exclusions",
         "time",
+        "move_facts",
     }
     assert set(VERB_OUTPUT_SCHEMA["required"]) >= {
         "spec_id",
@@ -92,3 +99,36 @@ def test_observed_shape_of_an_empty_frame_reports_zero_measures() -> None:
 
     assert role_keys == ("reporter",)
     assert stat_var_count == 0
+
+
+def test_a_call_summary_conforms_to_the_output_schema_with_its_move_facts() -> None:
+    """The summary's `VerbResult` fields validate against the declared schema, and its
+    `move_facts` name every `MoveFacts` field, nulls kept, but `checked`, which is true."""
+    frame = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            _row(stat_var="dcid:x", reporter=reporter, time_period=year, value=1.0)
+            for reporter in ("dcid:USA", "dcid:GBR")
+            for year in ("2022", "2023")
+        ],
+    )
+    call = call_verb(
+        build_op_spec(
+            {
+                "verb": "aggregate",
+                "group_by": ["reporter", "time_period"],
+                "aggregation": "sum",
+                "frame_ref": {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32},
+            }
+        ),
+        {"frame_ref": admit(frame, content_version="cv_" + "1" * 32)},
+    )
+    summary = json.loads(json.dumps(call.summary()))
+    declared = {name: summary[name] for name in VERB_OUTPUT_SCHEMA["properties"] if name in summary}
+
+    jsonschema.validate(declared, VERB_OUTPUT_SCHEMA)
+    facts = summary["move_facts"]
+    # `checked` is on the wire only when false, for facts no check read.
+    assert set(facts) == {field.name for field in dataclasses.fields(MoveFacts)} - {"checked"}
+    assert facts["additive_across_entities"] is None
+    assert facts["summed_read"] is None

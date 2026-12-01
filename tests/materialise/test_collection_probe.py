@@ -12,7 +12,6 @@ import pytest
 
 from dc_sdmx import SdmxClient
 from materialise import (
-    EnrichmentLookup,
     MaterialisationRequest,
     materialise_group,
     place_scope,
@@ -686,7 +685,6 @@ def test_materialise_group_single_member_precomputed_probe_skips_the_network_cal
         [request],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -741,7 +739,6 @@ def test_materialise_group_multi_member_precomputed_probe_skips_every_probe_call
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

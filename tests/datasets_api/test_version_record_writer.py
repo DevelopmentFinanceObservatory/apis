@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     FrameLineage,
     LiveSnapshotReader,
     ManifestFacts,
@@ -105,6 +107,9 @@ class RecordingVersionRecordWriter:
     ) -> str:
         return artifact.artifact_digest
 
+    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
+        pass
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         self.record_version(write.record, trace_id=trace_id)
         return NullVersionRecordWriter().write_version(write, trace_id=trace_id)
@@ -124,6 +129,9 @@ class RaisingVersionRecordWriter:
         artifact: ArtifactRecord,
         trace_id: str | None = None,
     ) -> None:
+        raise DatasetsStoreUnavailable("exemplar diagnostics")
+
+    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
@@ -375,7 +383,9 @@ def test_live_writer_round_trips_base_content_version_and_frame_sha256_off_their
     assert record_row["frame_sha256"] == "a" * 64
     assert "frame_sha256" not in record_row["immutable_body"]
 
-    stored = LiveSnapshotReader(store=version_store).read_version("spec_a", "cv_collapsed")
+    stored = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW).read_version(
+        "spec_a", "cv_collapsed"
+    )
     assert stored is not None
     assert stored.base_content_version == "cv_base"
     assert stored.frame_sha256 == "a" * 64
@@ -429,7 +439,7 @@ def test_live_writer_stores_facts_as_columns_and_the_body_they_encode(version_st
         )
     body = {key: value for key, value in case["body"].items() if key != "series_conversions"}
     assert record_row == {"immutable_body": body}
-    stored = LiveSnapshotReader(store=version_store).read_version(
+    stored = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW).read_version(
         case["subject_id"], case["content_version"]
     )
     assert stored is not None
@@ -448,7 +458,9 @@ def test_a_version_row_holding_no_facts_refuses_to_read(version_store):
         )
 
     with pytest.raises(VersionFactsMissing) as refused:
-        LiveSnapshotReader(store=version_store).read_version("spec_a", "cv1")
+        LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW).read_version(
+            "spec_a", "cv1"
+        )
     assert (refused.value.subject_id, refused.value.content_version) == ("spec_a", "cv1")
 
 
@@ -532,6 +544,284 @@ def test_live_writer_does_not_rewrite_an_already_recorded_versions_facts(version
     assert record_row["input_content_versions"] == ["cv_first"]
     assert [row["artifact_digest"] for row in artifact_rows] == ["sha256:aaa", "sha256:ccc"]
     assert describer.described == [FrameLineage(input_content_versions=["cv_first"])]
+
+
+def _without_resolved_stat_vars(facts: ManifestFacts) -> ManifestFacts:
+    return replace(
+        facts,
+        trace={key: value for key, value in facts.trace.items() if key != "resolved_stat_vars"},
+    )
+
+
+def _misstating_rows(facts: ManifestFacts) -> ManifestFacts:
+    return replace(facts, coverage={**facts.coverage, "rows": 1_048_576})
+
+
+@pytest.mark.parametrize(
+    "stored_as", [_without_resolved_stat_vars, _misstating_rows], ids=["no_members", "rows"]
+)
+def test_a_rebuild_written_over_its_version_stores_the_reads_it_made_again(
+    version_store, stored_as: Callable[[ManifestFacts], ManifestFacts]
+):
+    """A version on record whose trace states no `resolved_stat_vars`, or whose coverage
+    misstates its rows, takes both from a rebuild of the same frame that judged its own record
+    written over it, in its columns and in `immutable_body`, so it reads back as the rebuild
+    wrote it."""
+    case = golden_cases()["definition"]
+    rebuilt = facts_from_body(case["body"])
+    assert isinstance(rebuilt, ManifestFacts)
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(stored_as(rebuilt)))
+    written = writer.write_version(
+        VersionWrite(record=record(rebuilt), judged_built_at=datetime(2026, 11, 2, tzinfo=UTC))
+    )
+
+    with version_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT immutable_body FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (case["subject_id"], case["content_version"]),
+        )
+    assert written.created is False
+    assert written.state.version.facts == rebuilt
+    assert row is not None
+    assert (row["immutable_body"]["trace"], row["immutable_body"]["coverage"]) == (
+        case["body"]["trace"],
+        case["body"]["coverage"],
+    )
+
+
+@pytest.mark.parametrize("rebuilt_word", [False, None], ids=["outside", "unsaid"])
+def test_a_rebuild_that_stores_its_members_stores_its_word_on_them(
+    version_store, rebuilt_word: bool | None
+):
+    """A version on record whose profile said every StatVar of the frame was among members its
+    trace no longer states takes, with a rebuild's members, the rebuild's word on them in its
+    stored profile, column and `immutable_body` alike, and no word where the rebuild says none,
+    so a groupby's groups are bound by members the word was said of
+    (`groupby.recorded_fold_groups`)."""
+    case = golden_cases()["definition"]
+    rebuilt = facts_from_body(case["body"])
+    assert isinstance(rebuilt, ManifestFacts) and rebuilt.output_profile is not None
+    profile = {
+        key: value
+        for key, value in rebuilt.output_profile.items()
+        if key != "stat_vars_within_trace"
+    }
+    if rebuilt_word is not None:
+        profile["stat_vars_within_trace"] = rebuilt_word
+    rebuilt = replace(rebuilt, output_profile=profile)
+    stored = replace(
+        _without_resolved_stat_vars(rebuilt),
+        output_profile={**profile, "stat_vars_within_trace": True},
+    )
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(stored))
+    writer.write_version(
+        VersionWrite(record=record(rebuilt), judged_built_at=datetime(2026, 11, 2, tzinfo=UTC))
+    )
+
+    with version_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT output_profile, immutable_body FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (case["subject_id"], case["content_version"]),
+        )
+    assert row is not None
+    assert row["output_profile"] == row["immutable_body"]["output_profile"] == profile
+
+
+def test_a_rebuild_judged_by_an_older_build_leaves_the_stored_reads(version_store):
+    """An instance still bound to the previous catalogue build during a rollout writes a row
+    count over a version a newer build judged. The stored rows stand, as the stored judgement
+    does (`version_store._refresh_rebuilt_reads`), so renders keep the price the newer build's
+    count sets."""
+    case = golden_cases()["definition"]
+    facts = facts_from_body(case["body"])
+    assert isinstance(facts, ManifestFacts)
+    judged = facts.incomplete_after if facts.incomplete_after is not None else ()
+    newer = replace(
+        facts,
+        incomplete_after=judged,
+        incomplete_after_built_at=datetime(2026, 11, 2, tzinfo=UTC),
+    )
+    older = replace(
+        _misstating_rows(facts),
+        incomplete_after=judged,
+        incomplete_after_built_at=datetime(2026, 11, 1, tzinfo=UTC),
+    )
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(newer))
+    written = writer.write_version(
+        VersionWrite(record=record(older), judged_built_at=older.incomplete_after_built_at)
+    )
+
+    assert written.created is False
+    stored = written.state.version.facts
+    assert isinstance(stored, ManifestFacts)
+    assert (stored.trace, stored.coverage) == (newer.trace, newer.coverage)
+
+
+def test_a_rebuild_that_judged_nothing_leaves_the_stored_reads(version_store):
+    """An instance bound to a stale catalogue judges nothing, so its write carries the stored
+    judgement and its build (`serve._judged_facts`). Its row count does not move the stored
+    one, which a known build judged: only the build that judged this write's own record
+    orders the reads (`VersionWrite.judged_built_at`), and this write's is `None`."""
+    case = golden_cases()["definition"]
+    facts = facts_from_body(case["body"])
+    assert isinstance(facts, ManifestFacts)
+    judged = facts.incomplete_after if facts.incomplete_after is not None else ()
+    stored_at = datetime(2026, 11, 2, tzinfo=UTC)
+    stored = replace(facts, incomplete_after=judged, incomplete_after_built_at=stored_at)
+    stale = replace(_misstating_rows(stored), incomplete_after_built_at=stored_at)
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(stored))
+    written = writer.write_version(VersionWrite(record=record(stale), judged_built_at=None))
+
+    assert written.created is False
+    read = written.state.version.facts
+    assert isinstance(read, ManifestFacts)
+    assert (read.trace, read.coverage) == (stored.trace, stored.coverage)
+
+
+def _with_label_coverage(facts: ManifestFacts, *, covered: int) -> ManifestFacts:
+    """`facts` with a profile whose one recipient's label is covered `covered` times."""
+    assert facts.output_profile is not None
+    entry = {
+        "column": "recipient",
+        "field": "label",
+        "entities": 1,
+        "covered": covered,
+        "missing": [] if covered else [["country/KEN", ""]],
+        "truncated": False,
+    }
+    return replace(facts, output_profile={**facts.output_profile, "enrichments": [entry]})
+
+
+def _profile_row(version_store, case: Mapping) -> Mapping:
+    with version_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT output_profile, labels_incomplete, immutable_body "
+            "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s",
+            (case["subject_id"], case["content_version"]),
+        )
+    assert row is not None
+    return row
+
+
+def test_a_version_whose_labels_were_not_read_takes_a_later_write_s_read_profile(version_store):
+    """A version recorded with a profile its label read could not give stays marked through a
+    later write whose read failed too, and takes the profile of a later write whose labels were
+    read, in its column and in `immutable_body`, and drops the marker
+    (`version_store._refresh_labelled_profile`)."""
+    case = golden_cases()["definition"]
+    facts = facts_from_body(case["body"])
+    assert isinstance(facts, ManifestFacts)
+    unread = replace(_with_label_coverage(facts, covered=0), labels_incomplete="deadline")
+    read = _with_label_coverage(facts, covered=1)
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(unread))
+    writer.write_version(
+        VersionWrite(
+            record=record(replace(unread, labels_incomplete="graph_error")), judged_built_at=None
+        )
+    )
+    assert _profile_row(version_store, case)["labels_incomplete"] == "deadline"
+    written = writer.write_version(VersionWrite(record=record(read), judged_built_at=None))
+
+    assert written.created is False
+    stored = written.state.version.facts
+    assert isinstance(stored, ManifestFacts)
+    assert (stored.output_profile, stored.labels_incomplete) == (read.output_profile, None)
+    row = _profile_row(version_store, case)
+    assert row["immutable_body"]["output_profile"] == read.output_profile
+
+
+@pytest.mark.parametrize(
+    ("later_covered", "later_marker"),
+    [(0, "graph_error"), (0, None)],
+    ids=["unread", "read_differently"],
+)
+def test_a_profile_whose_labels_were_read_is_never_replaced(
+    version_store, later_covered: int, later_marker: str | None
+):
+    """A version whose profile's labels were read keeps that profile whatever a later write of
+    it carries, a profile whose read failed or another read one."""
+    case = golden_cases()["definition"]
+    facts = facts_from_body(case["body"])
+    assert isinstance(facts, ManifestFacts)
+    read = _with_label_coverage(facts, covered=1)
+    later = replace(
+        _with_label_coverage(facts, covered=later_covered), labels_incomplete=later_marker
+    )
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(read))
+    before = _profile_row(version_store, case)
+    writer.write_version(VersionWrite(record=record(later), judged_built_at=None))
+
+    row = _profile_row(version_store, case)
+    assert row == before
+    assert (row["output_profile"], row["labels_incomplete"]) == (read.output_profile, None)
 
 
 def test_live_writer_defaults_its_clock_to_the_real_utc_now(version_store):

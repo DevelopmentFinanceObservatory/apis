@@ -1,10 +1,11 @@
 """The `aggregate` engine: group-by reduction over a frame's Arrow table.
 
 Rows are grouped with `dfo_analysis_engine.engine.columnar.group_rows`, and each
-group's values are reduced in Python. `math.fsum` is used
-for every additive reduction -- a plain running `+=` accumulates IEEE-754
-rounding error across a group's rows, and `fsum` is exact (correctly-rounded
-to the nearest representable double) regardless of accumulation order, which
+group's values are reduced in Python. Every additive reduction is
+`sums.summed_total`, the rule `materialise`'s groupby folds total by -- a plain
+running `+=` accumulates IEEE-754 rounding error across a group's rows, and the
+rule's sum is correctly rounded to the nearest representable double whatever
+the accumulation order, which
 is what makes the input-order-perturbation test in dfo-ai's `test_aggregate_tool.py`
 meaningful: shuffle the input rows before `Frame.build` and the result must
 still be bit-identical.
@@ -46,11 +47,12 @@ them to a `Refusal` once, at the top.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import cast
 
 import pyarrow as pa
+import pyarrow.compute as pc
 from dfo_frame_grammar import Frame, array_kernel
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
@@ -65,6 +67,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.engine.columnar import (
+    Groups,
     attribute_column,
     cells_of,
     distinct,
@@ -80,12 +83,12 @@ from dfo_analysis_engine.engine.columnar import (
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
-    FACT_WHEN_SET,
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
     FloorGrid,
     PooledParties,
+    ResolvedUnitAndFacets,
     combine_exclusions,
     entity_roles,
     facet_columns,
@@ -100,6 +103,8 @@ from dfo_analysis_engine.engine.common import (
     table_before_unitless_exclusion,
     without_party_totals,
 )
+from dfo_analysis_engine.place_type import UNTYPED
+from dfo_analysis_engine.sums import summed_total
 from dfo_analysis_engine.time_grain import span_label
 
 # The closed aggregation vocabulary. `AggregateOpSpec.aggregation` is
@@ -174,6 +179,166 @@ class UnknownGroupByColumnError(Exception):
         super().__init__(f"group_by names unknown/disallowed column(s): {self.columns!r}")
 
 
+class UntypedCodeGroupError(Exception):
+    """A key column of a keyed verb, named by its `parameter`, is an ISO code column of a role
+    the frame holds (`<role>_iso2` or `<role>_iso3`) whose `untyped` cells, the places with no
+    code, belong to more than one place, so the key would merge places the column cannot tell
+    apart."""
+
+    def __init__(self, column: str, *, parameter: str, role: str, places: Sequence[str]) -> None:
+        self.column = column
+        self.parameter = parameter
+        self.role = role
+        self.places = tuple(places)
+        super().__init__(
+            f"{parameter} column {column!r} reads {UNTYPED!r} for {len(self.places)} places"
+        )
+
+
+_ISO_SUFFIXES = ("_iso2", "_iso3")
+
+type KeyedColumn = tuple[str, str]
+"""A column a verb keys an input on, and the parameter naming it."""
+
+
+def _iso_role(frame: Frame, column: str) -> str | None:
+    """The role `frame` holds whose ISO code column `column` is, else `None`."""
+    return next(
+        (
+            column.removesuffix(suffix)
+            for suffix in _ISO_SUFFIXES
+            if column.endswith(suffix) and column.removesuffix(suffix) in frame.columns
+        ),
+        None,
+    )
+
+
+def _untyped(table: pa.Table, column: str) -> pa.Table:
+    """The rows of `table` whose `column` reads `untyped`."""
+    return table.filter(
+        pc.equal(table.column(column).cast(pa.string()), pa.scalar(UNTYPED, pa.string()))
+    )
+
+
+def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str], *, table: pa.Table) -> None:
+    """Raise `UntypedCodeGroupError` for the first of `keys`, the columns a verb keys `frame`
+    on, each mapped to the parameter naming it, that is an ISO code column of a role `frame`
+    holds and whose `untyped` cells in `table` name more than one place of that role. `table`
+    is the rows of `frame` the verb keeps once it has narrowed them, so places whose rows it
+    leaves out merge nothing. Keyed with the role column too, the places stay apart, so such
+    keys pass. A key `table` lacks is the verb's own check to refuse. Every keyed verb runs
+    this on each input it keys: `aggregate`'s `group_by` and `rank`'s `rank_by` and
+    `partition_by` (`calls.refuse_untyped_keys`), `growth`'s `entity_by` over its window's rows
+    (`engine.growth.run_growth`), and the keys of every two-input verb on each input, the
+    numerator's alone for a pooled denominator."""
+    for column, parameter in keys.items():
+        role = _iso_role(frame, column)
+        if role is None or role in keys or column not in table.column_names:
+            continue
+        places = distinct(_untyped(table, column), role)
+        if len(places) > 1:
+            raise UntypedCodeGroupError(column, parameter=parameter, role=role, places=places)
+
+
+class UntypedCodeMatchError(Exception):
+    """A key of a two-input verb, named by its `parameter`, pairs an ISO code column of a role
+    (`<role>_iso2` or `<role>_iso3`) with a column of the other input, and some key tuple both
+    inputs hold in one period reads `untyped` there, the code of a place with none. The key pairs no
+    place-identifier column of the two, so the match cannot tell which places it equates, and
+    `places` are the places the matched tuples hold on either side, sorted."""
+
+    def __init__(self, column: str, *, parameter: str, role: str, places: Sequence[str]) -> None:
+        self.column = column
+        self.parameter = parameter
+        self.role = role
+        self.places = tuple(places)
+        super().__init__(
+            f"{parameter} column {column!r} matches {UNTYPED!r} across inputs "
+            f"for places {list(self.places)!r}"
+        )
+
+
+def _untyped_key_tuples(
+    table: pa.Table, columns: Sequence[str], *, position: int, role: str | None
+) -> pa.Table:
+    """The distinct key tuples over `columns` of `table`'s rows reading `untyped` at
+    `position`, as string columns `key_<i>`, each beside its row's `role` value as `place`."""
+    rows = _untyped(table, columns[position])
+    tuples = pa.table(
+        {
+            **{f"key_{i}": rows.column(c).cast(pa.string()) for i, c in enumerate(columns)},
+            "place": rows.column(role).cast(pa.string())
+            if role is not None
+            else pa.nulls(rows.num_rows, pa.string()),
+        }
+    )
+    return tuples.group_by(tuples.column_names).aggregate([])
+
+
+def refuse_untyped_code_matches(
+    left: Frame,
+    right: Frame,
+    pairs: Sequence[tuple[KeyedColumn, KeyedColumn]],
+    *,
+    left_table: pa.Table,
+    right_table: pa.Table,
+) -> None:
+    """Raise `UntypedCodeMatchError` for the first of `pairs`, a two-input verb's key
+    position by position as the left input's column beside the right input's, at which an ISO
+    code column of either side reads `untyped` in a key tuple both inputs hold. `left_table`
+    and `right_table` are the rows of `left` and `right` the verb matches once it has narrowed
+    them, and a key tuple is the `pairs` columns with `time_period`, which every two-input verb
+    matches beside its key. A match there equates places with no code, so it stands only when
+    the key pairs the left ISO column's role with the right one's at another position: the
+    tuples then also match on the place identifier. A column a table lacks is the verb's own
+    check to refuse. Each side's tuples are deduplicated and kept by a semi-join on the other
+    side's, so the check holds at most one row per distinct tuple, however many rows match.
+    `join`, the paired `compare` and `sum_of`, and `share_of` and `quotient_of` over a keyed
+    denominator run this before they match, once each input's own kept rows pass
+    `refuse_untyped_code_groups`."""
+    left_columns = [*(column for (column, _), _ in pairs), TIME_PERIOD_COLUMN]
+    right_columns = [*(column for _, (column, _) in pairs), TIME_PERIOD_COLUMN]
+    if not set(left_columns) <= set(left_table.column_names) or not set(right_columns) <= set(
+        right_table.column_names
+    ):
+        return
+    paired = {(left_column, right_column) for (left_column, _), (right_column, _) in pairs}
+    keys = [f"key_{i}" for i in range(len(left_columns))]
+    for position, ((left_column, left_parameter), (right_column, right_parameter)) in enumerate(
+        pairs
+    ):
+        left_role = _iso_role(left, left_column)
+        right_role = _iso_role(right, right_column)
+        if (left_role is None and right_role is None) or (left_role, right_role) in paired:
+            continue
+        left_tuples = _untyped_key_tuples(
+            left_table, left_columns, position=position, role=left_role
+        )
+        right_tuples = _untyped_key_tuples(
+            right_table, right_columns, position=position, role=right_role
+        )
+        if left_tuples.num_rows == 0 or right_tuples.num_rows == 0:
+            continue
+        left_matched = left_tuples.join(right_tuples.select(keys), keys=keys, join_type="left semi")
+        if left_matched.num_rows == 0:
+            continue
+        right_matched = right_tuples.join(
+            left_tuples.select(keys), keys=keys, join_type="left semi"
+        )
+        places = {
+            place
+            for matched in (left_matched, right_matched)
+            for place in matched.column("place").to_pylist()
+            if place is not None
+        }
+        column, parameter, role = (
+            (left_column, left_parameter, left_role)
+            if left_role is not None
+            else (right_column, right_parameter, cast("str", right_role))
+        )
+        raise UntypedCodeMatchError(column, parameter=parameter, role=role, places=sorted(places))
+
+
 class StatVarUnresolvedError(Exception):
     """The input frame carries no rows, or carries more than one distinct
     `stat_var` with no way to tell them apart in the result.
@@ -199,8 +364,8 @@ class NonFiniteAggregateResultError(Exception):
 def _reduce[Period: (str, int)](
     values: Sequence[float], periods: Sequence[Period], *, aggregation: str
 ) -> tuple[float, Period | None]:
-    """The reduction `run_aggregate` and `run_rank` both apply: `sum` (via
-    `math.fsum`), `mean` (that same sum divided by the member count), or the
+    """The reduction `run_aggregate` and `run_rank` both apply: `sum`
+    (`sums.summed_total`), `mean` (that same sum divided by the member count), or the
     `max`/`min` member's own value, each value paired by position with
     `periods`. Returns the reduced value paired with a period. For
     `max`/`min` that period is the member that supplied the value, the
@@ -211,18 +376,20 @@ def _reduce[Period: (str, int)](
     `periods` holds either the periods themselves or their `GroupMembers`
     codes, which order as the periods do. `values` and `periods` are the
     same length and never empty. Both
-    callers build them from one group's own member rows. This function may
-    raise `OverflowError`, the same as a bare `math.fsum` call, for a sum
-    whose exact value exceeds the finite double range. The caller converts
-    that, and any non-finite result, to its own typed refusal carrying its
-    own group or entity context.
+    callers build them from one group's own member rows. A sum whose exact
+    value exceeds the finite double range is `inf` or `-inf`, a `max` or `min`
+    over a NaN member is NaN, and the caller converts any non-finite result to
+    its own typed refusal carrying its own group or entity context.
     """
     if aggregation in ("sum", "mean"):
-        result = math.fsum(values)
+        result = summed_total(values)
         if aggregation == "mean":
             result = result / len(values)
         return result, None
 
+    # NaN compares false with every value, so `max` and `min` would pick by row order.
+    if any(map(math.isnan, values)):
+        return math.nan, None
     picker = max if aggregation == "max" else min
     winning_value = picker(values)
     winning_period = min(
@@ -311,7 +478,7 @@ class AggregateResult:
     exclusions: Exclusions = field(default_factory=Exclusions)
     pooled_parties: tuple[PooledParties, ...] = ()
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
-    reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
+    reporters_summed: int = field(default=0, metadata={NOT_A_FACT: True})
     summed_reporters: pa.Array = field(
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
@@ -323,21 +490,37 @@ def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
     return math.prod(len(array_kernel("unique", table.column(column))) for column in columns)
 
 
-def run_aggregate(
+@dataclass(frozen=True, kw_only=True)
+class CheckedAggregateInput:
+    """What `checked_aggregate_input` leaves for `run_aggregate` to reduce.
+
+    `frame` is the input less the party totals `without_party_totals` left out,
+    `pooled` the roles the call pools (`pooled_roles`), `stat_vars` the distinct
+    StatVars of `frame`, and `table`, `resolved` and `exclusions` what
+    `narrow_and_resolve` gave over `frame`, with the party exclusions first.
+    """
+
+    frame: Frame
+    pooled: tuple[str, ...]
+    stat_vars: list[str]
+    table: pa.Table
+    resolved: ResolvedUnitAndFacets
+    exclusions: Exclusions
+
+
+def checked_aggregate_input(
     frame: Frame,
     *,
     group_by: Sequence[str],
     aggregation: str,
     pinned_unit: UnitCell | None = None,
-    allow_sparse_breakdowns: bool = False,
-    overlapping_reporters: frozenset[str] = frozenset(),
-) -> AggregateResult:
-    """Group `frame`'s rows by `group_by` and reduce each group's `value` with
-    `aggregation`. See the module docstring for the coverage and unit/facet
-    resolution rules. `overlapping_reporters` names the member provenances whose
-    accounts overlap, which `AggregateResult.reporters_summed` counts. See each
-    raised exception's own docstring for its refusal condition. Never raises a
-    bare exception type. Every refusal condition below has its own named class.
+) -> CheckedAggregateInput:
+    """Every refusal `run_aggregate` makes before it reduces a group, in the
+    order it makes them, and the rows it reduces. `run_aggregate` calls this
+    first, and `calls.checked_call` calls it, for `calls.call_verb` and
+    `calls.move_facts` alike. Raises the exceptions `run_aggregate` documents for
+    the aggregation, `group_by`, StatVar, place-level, party-kind, unit, facet
+    and composed-unit checks.
     """
     if aggregation not in AGGREGATIONS:
         raise UnsupportedAggregationError(aggregation)
@@ -377,21 +560,150 @@ def run_aggregate(
     table, resolved, exclusions = narrow_and_resolve(
         frame, pinned_unit=pinned_unit, exclude_unitless=True
     )
-    exclusions = combine_exclusions(party_exclusions, exclusions)
     refuse_sum_over_composed_unit(aggregation, resolved.unit)
-    # Only a sum's digest reports the parties it pooled.
-    summed_parties = pooled_parties(table, pooled) if aggregation == "sum" else ()
+    return CheckedAggregateInput(
+        frame=frame,
+        pooled=pooled,
+        stat_vars=distinct_stat_vars,
+        table=table,
+        resolved=resolved,
+        exclusions=combine_exclusions(party_exclusions, exclusions),
+    )
 
+
+@dataclass(frozen=True, kw_only=True)
+class AggregateGrid:
+    """The groups `aggregate_grid` finds in a checked input, and their coverage grid.
+
+    `groups` groups the checked rows by the `group_by` columns, each once.
+    `expected_cell_count`, `present_cell_count`, `skipped_cell_count` and
+    `realised_coverage_fraction` are the grid `AggregateResult` reports, and `floor_grid`
+    the one the floor reads under `allow_sparse_breakdowns`, `None` when it reads that one.
+    """
+
+    groups: Groups
+    expected_cell_count: int
+    present_cell_count: int
+    skipped_cell_count: int
+    realised_coverage_fraction: float
+    floor_grid: FloorGrid | None
+
+
+def aggregate_grid(
+    checked: CheckedAggregateInput,
+    *,
+    group_by: Sequence[str],
+    pinned_unit: UnitCell | None = None,
+    allow_sparse_breakdowns: bool = False,
+) -> AggregateGrid:
+    """The groups of `checked` by `group_by` and their coverage grid: what `run_aggregate`
+    reads after its checks and before it reduces a group. Raises nothing."""
+    group_by = tuple(group_by)
+    table = checked.table
     # Every `group_by` column left after `_DISALLOWED_GROUP_BY_COLUMNS` is
     # stat_var, time_period, or a role, always a plain, non-null string by
     # the frame grammar's own normalisation. A column named twice groups
     # once.
+    groups = group_rows(table, tuple(dict.fromkeys(group_by)))
+
+    # `expected_cell_count`'s cartesian product is computed over the rows
+    # before `exclude_unitless` drops any, and `table` above has already had
+    # them removed. A row `exclude_unitless` excludes still names a real
+    # group_by cell this grid expected to see. If excluding it empties that
+    # cell's only row, the cell counts as skipped and stays in the grid's
+    # denominator (coverage accounting is this module's honesty mechanism,
+    # see the module docstring). The grid reads
+    # `table_before_unitless_exclusion` because on the pinned path
+    # `pinned_unit`'s comparison drops an unbound row before
+    # `exclude_unitless` runs, so a second unpinned `narrow_and_resolve`
+    # would miss that undercount.
+    pre_exclusion_table = table_before_unitless_exclusion(checked.frame, pinned_unit=pinned_unit)
+    expected_cell_count = _grid_size(pre_exclusion_table, group_by)
+    present_cell_count = groups.count
+    # With `allow_sparse_breakdowns` the floor reads the grid without the
+    # breakdown columns, and the counts above still describe the groups held.
+    counted = grid_columns(group_by, allow_sparse_breakdowns=allow_sparse_breakdowns)
+    return AggregateGrid(
+        groups=groups,
+        expected_cell_count=expected_cell_count,
+        present_cell_count=present_cell_count,
+        skipped_cell_count=max(expected_cell_count - present_cell_count, 0),
+        realised_coverage_fraction=(
+            present_cell_count / expected_cell_count if expected_cell_count else 1.0
+        ),
+        floor_grid=(
+            None
+            if counted == group_by
+            else floor_grid(
+                present=group_rows(table, tuple(dict.fromkeys(counted))).count,
+                expected=_grid_size(pre_exclusion_table, counted),
+            )
+        ),
+    )
+
+
+def _group_keys(
+    keys: pa.Table, columns: Sequence[str], *, count: int
+) -> list[tuple[tuple[str, str], ...]]:
+    """Each group's key as `(column, value)` pairs in `columns` order, one pair built per
+    distinct value of a column, a null among them, and shared by the groups holding it."""
+    if not columns:
+        return [()] * count
+    per_column = []
+    for column in columns:
+        encoded = array_kernel(
+            "dictionary_encode", keys.column(column).combine_chunks(), null_encoding="encode"
+        )
+        assert isinstance(encoded, pa.DictionaryArray)
+        pairs = [(column, value) for value in encoded.dictionary.to_pylist()]  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        codes = cast("list[int]", encoded.indices.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        per_column.append([pairs[code] for code in codes])
+    return list(zip(*per_column, strict=True))
+
+
+def _key_order(
+    keys: pa.Table, columns: Sequence[str], group_keys: Sequence[tuple[tuple[str, str], ...]]
+) -> list[int]:
+    """The groups in order of their keys, as `sorted` orders the `group_keys` tuples. Arrow
+    sorts string columns by UTF-8 bytes, which order as Python orders the code points, so
+    the sort runs in Arrow unless a key column is not a string column or holds a null."""
+    if (
+        all(
+            pa.types.is_string(keys.schema.field(column).type)
+            and keys.column(column).null_count == 0
+            for column in columns
+        )
+        and columns
+    ):
+        order = array_kernel(
+            "sort_indices", keys, sort_keys=[(column, "ascending") for column in columns]
+        )
+        return cast("list[int]", order.to_pylist())
+    return sorted(range(len(group_keys)), key=group_keys.__getitem__)
+
+
+def reduce_aggregate(
+    checked: CheckedAggregateInput,
+    grid: AggregateGrid,
+    *,
+    group_by: Sequence[str],
+    aggregation: str,
+    overlapping_reporters: frozenset[str] = frozenset(),
+) -> AggregateResult:
+    """Each group of `grid`, the groups `aggregate_grid` found in `checked`, reduced with
+    `aggregation`, counting `overlapping_reporters` as `run_aggregate` does. Raises `NonFiniteAggregateResultError` as `run_aggregate` documents."""
+    group_by = tuple(group_by)
+    frame, pooled, table = checked.frame, checked.pooled, checked.table
+    resolved, exclusions = checked.resolved, checked.exclusions
+    distinct_stat_vars = checked.stat_vars
+    # Only a sum's digest reports the parties it pooled.
+    summed_parties = pooled_parties(table, pooled) if aggregation == "sum" else ()
+
     key_columns = tuple(dict.fromkeys(group_by))
-    groups = group_rows(table, key_columns)
+    groups = grid.groups
     members = group_members(table, groups)
-    keys = {
-        column: cast("list[str]", groups.keys.column(column).to_pylist()) for column in key_columns
-    }
+    periods, values, codes = members.periods, members.values, members.period_codes
+    group_keys = _group_keys(groups.keys, key_columns, count=groups.count)
 
     # Under sum or mean with `time_period` outside `group_by`, every output
     # row carries the one label covering every period the call collapsed,
@@ -400,35 +712,44 @@ def run_aggregate(
     # period its value came from. A grouped `time_period` is overwritten by
     # the group's own key below.
     period_label = (
-        span_label(members.periods)
+        span_label(periods)
         if aggregation in ("sum", "mean") and TIME_PERIOD_COLUMN not in key_columns
         else None
     )
+    picks = aggregation in ("max", "min")
     output_periods: list[str] = []
     output_values: list[float] = []
     summaries: list[GroupSummary] = []
+    offsets = groups.offsets
     for group in range(groups.count):
-        group_key_map = {column: values[group] for column, values in keys.items()}
-        values, period_codes = members.of(group)
-        try:
-            result_value, value_code = _reduce(values, period_codes, aggregation=aggregation)
-        except OverflowError as exc:
-            raise NonFiniteAggregateResultError(
-                group_key=group_key_map, aggregation=aggregation
-            ) from exc
+        start, end = offsets[group], offsets[group + 1]
+        if end - start == 1 and math.isfinite(values[start]):
+            # One finite member reduces to itself, as `_reduce` reduces it. Its sum is
+            # `summed_total([value])`, Python's `sum` from `0`, which is `0.0 + value`: the
+            # same double, `-0.0` turning to `0.0`. A member that is not finite goes through
+            # `_reduce`, so it meets the same refusals.
+            result_value = values[start] if picks else values[start] + 0.0
+            first_code = last_code = codes[start]
+            value_code = first_code if picks else None
+        else:
+            group_values, period_codes = values[start:end], codes[start:end]
+            result_value, value_code = _reduce(group_values, period_codes, aggregation=aggregation)
+            first_code, last_code = min(period_codes), max(period_codes)
         if not math.isfinite(result_value):
-            raise NonFiniteAggregateResultError(group_key=group_key_map, aggregation=aggregation)
+            raise NonFiniteAggregateResultError(
+                group_key=dict(group_keys[group]), aggregation=aggregation
+            )
 
-        time_period_max = members.periods[max(period_codes)]
-        value_period = None if value_code is None else members.periods[value_code]
+        time_period_max = periods[last_code]
+        value_period = None if value_code is None else periods[value_code]
         output_periods.append(value_period or period_label or time_period_max)
         output_values.append(result_value)
         summaries.append(
             GroupSummary(
-                group_key=tuple(group_key_map.items()),
+                group_key=group_keys[group],
                 value=result_value,
-                row_count=len(values),
-                time_period_min=members.periods[min(period_codes)],
+                row_count=end - start,
+                time_period_min=periods[first_code],
                 time_period_max=time_period_max,
                 value_period=value_period,
             )
@@ -451,39 +772,6 @@ def run_aggregate(
         frame_keeping_role_types(columns, role_keys=role_in_group_by, source=frame)
     )
 
-    # `expected_cell_count`'s own cartesian product is computed over the
-    # rows before `exclude_unitless` drops any, not `table` above, which
-    # has already had them removed. A row `exclude_unitless` excludes still
-    # names a real group_by cell this grid expected to see. If excluding it
-    # empties that cell's only row, the cell must count as skipped rather
-    # than vanish from the grid's own denominator along with the row that
-    # would have populated it (coverage accounting is this module's honesty
-    # mechanism, see the module docstring). This uses
-    # `table_before_unitless_exclusion` rather than a second
-    # `narrow_and_resolve` call, because on the pinned path,
-    # `pinned_unit`'s own comparison already drops an unbound row before
-    # `exclude_unitless` gets the chance to, so a plain unpinned re-narrow
-    # would silently agree with the very undercount this fix exists to close
-    # on that path.
-    pre_exclusion_table = table_before_unitless_exclusion(frame, pinned_unit=pinned_unit)
-    expected_cell_count = _grid_size(pre_exclusion_table, group_by)
-    present_cell_count = groups.count
-    skipped_cell_count = max(expected_cell_count - present_cell_count, 0)
-    realised_coverage_fraction = (
-        present_cell_count / expected_cell_count if expected_cell_count else 1.0
-    )
-    # With `allow_sparse_breakdowns` the floor reads the grid without the
-    # breakdown columns, and the counts above still describe the groups held.
-    counted = grid_columns(group_by, allow_sparse_breakdowns=allow_sparse_breakdowns)
-    relaxed = (
-        None
-        if counted == group_by
-        else floor_grid(
-            present=group_rows(table, tuple(dict.fromkeys(counted))).count,
-            expected=_grid_size(pre_exclusion_table, counted),
-        )
-    )
-
     roles = entity_roles(frame)
     grouped = tuple(column for column in roles if column in key_columns)
     pooled = tuple(column for column in roles if column not in key_columns)
@@ -493,21 +781,60 @@ def run_aggregate(
         resolved_unit=resolved.unit,
         facet_selections=resolved.facet_selections,
         warnings=resolved.warnings,
-        realised_coverage_fraction=realised_coverage_fraction,
-        skipped_cell_count=skipped_cell_count,
-        expected_cell_count=expected_cell_count,
-        present_cell_count=present_cell_count,
-        group_summaries=tuple(sorted(summaries, key=lambda summary: summary.group_key)),
-        collapsed_periods=tuple(members.periods),
+        realised_coverage_fraction=grid.realised_coverage_fraction,
+        skipped_cell_count=grid.skipped_cell_count,
+        expected_cell_count=grid.expected_cell_count,
+        present_cell_count=grid.present_cell_count,
+        group_summaries=tuple(
+            summaries[group] for group in _key_order(groups.keys, key_columns, group_keys)
+        ),
+        collapsed_periods=tuple(periods),
         period_label=period_label,
         entity_count=(
             entity_counts(table, keys=(), entity_columns=grouped).get((), 0) if grouped else None
         ),
-        period_entities=tuple((period, per_period[(period,)]) for period in members.periods),
+        period_entities=tuple((period, per_period[(period,)]) for period in periods),
         exclusions=exclusions,
         pooled_parties=summed_parties,
-        floor_grid=relaxed,
+        floor_grid=grid.floor_grid,
         reporters_summed=reporters_of(cells),
         summed_reporters=summed_sets_of(cells),
         reporter_cells=reporter_cells,
+    )
+
+
+def run_aggregate(
+    frame: Frame,
+    *,
+    group_by: Sequence[str],
+    aggregation: str,
+    pinned_unit: UnitCell | None = None,
+    allow_sparse_breakdowns: bool = False,
+    overlapping_reporters: frozenset[str] = frozenset(),
+) -> AggregateResult:
+    """Group `frame`'s rows by `group_by` and reduce each group's `value` with
+    `aggregation`. See the module docstring for the coverage and unit/facet
+    resolution rules. `overlapping_reporters` names the member provenances whose
+    accounts overlap, which `AggregateResult.reporters_summed` counts. See each
+    raised exception's own docstring for its refusal condition. Never raises a
+    bare exception type. Every refusal condition below has its own named class.
+
+    The three stages are `checked_aggregate_input`, `aggregate_grid` and
+    `reduce_aggregate`.
+    """
+    checked = checked_aggregate_input(
+        frame, group_by=group_by, aggregation=aggregation, pinned_unit=pinned_unit
+    )
+    grid = aggregate_grid(
+        checked,
+        group_by=group_by,
+        pinned_unit=pinned_unit,
+        allow_sparse_breakdowns=allow_sparse_breakdowns,
+    )
+    return reduce_aggregate(
+        checked,
+        grid,
+        group_by=group_by,
+        aggregation=aggregation,
+        overlapping_reporters=overlapping_reporters,
     )

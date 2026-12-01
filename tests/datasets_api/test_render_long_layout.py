@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import time
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -24,10 +25,12 @@ from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.declarations import DAC2A, DAC2A_BILATERAL
 from code_index.types import PartyRow, RoleAxis, StatVarRow, WholeMarker
 from datasets_api import render as render_module
+from datasets_api.default_enrichment import with_default_enrichment
 from datasets_api.manifest_models import CitationSource
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.output_options import movable_totals_roles
-from datasets_api.render import RenderedDefinition, render_and_store
+from datasets_api.render import RenderedDefinition, reads_graph_names, render_and_store
 from dc_graph import GraphDeadlineExceededError, GraphReadError
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import ParquetFrameChunks
@@ -209,6 +212,7 @@ def _render(
     rows = [row for chunk in chunks for row in chunk]
     store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_with_parties(index, parties)),
         frame_chunks=_frame_chunks(chunks, source=source),
         options=options,
         spec=spec or {"spec_id": "family"},
@@ -230,6 +234,8 @@ def _render(
             else tuple(str(row[0]) for row in rows)
         ),
         deadline=deadline,
+        # Priced as a render from a stored frame whose price holds the facts' summed read.
+        facts_sum_priced=True,
     )
     return rendered, store.fetch(rendered.artifact.url)
 
@@ -785,7 +791,26 @@ def test_a_frame_layout_file_holds_the_frame_columns_and_cells(extra, rows, head
     assert rendered.artifact.rendering == options
 
 
+class _OrderedGraph(_FailingGraph):
+    """A `_FailingGraph` that writes `read` to `events` at each batched read."""
+
+    def __init__(self, error: GraphReadError, *, events: list[str], answers: int) -> None:
+        super().__init__(error, answers=answers)
+        self._events = events
+
+    def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
+        self._events.append("read")
+        return super().node_arcs_many(
+            dcids,
+            properties=properties,
+            individual_probe_budget=individual_probe_budget,
+            deadline=deadline,
+        )
+
+
 def test_a_frame_layout_render_reads_no_names():
+    """A frame-layout file of no enrichment column reads no name, so its move facts, which
+    would read its roles' types, read none either and the file states none."""
     graph = _FailingGraph(GraphReadError("graph unavailable"))
 
     rendered, _body = _render(
@@ -795,6 +820,173 @@ def test_a_frame_layout_render_reads_no_names():
     assert graph.deadlines == []
     assert rendered.labels_complete
     assert _unavailable(rendered) == []
+    # The refill reads the same flag from the rendering (`file_move_facts`).
+    assert not reads_graph_names(None, entity_columns=_ENTITY_COLUMNS)
+    # A read that found none: its row is stored under the key, for good.
+    assert rendered.artifact.move_facts is None
+    assert (rendered.artifact.stored_move_facts() or {}).get("facts", "absent") is None
+
+
+def test_a_failed_type_read_leaves_the_move_facts_unread():
+    """A type read that fails before the facts' deadline leaves the file's facts unread: the
+    render stores no row for them, and carries the judged digest the refill reads under. The
+    file's columns name a graph field, so the render read names, as the refill reads from its
+    rendering."""
+    graph = _FailingGraph(GraphReadError("graph unavailable"), answers=1)
+
+    rendered, _body = _render(
+        MintOptions(
+            format="parquet", bundle=False, layout="frame", columns=["financingRecipient_type"]
+        ),
+        graph=graph,
+        deadline=time.monotonic() + 60.0,
+    )
+
+    assert len(graph.deadlines) == 2
+    assert reads_graph_names(["financingRecipient_type"], entity_columns=_ENTITY_COLUMNS)
+    assert rendered.artifact.move_facts is None
+    assert rendered.artifact.move_facts_stamp is None
+    assert rendered.artifact.move_facts_judged is not None
+    assert rendered.artifact.stored_move_facts() is None
+
+
+class _CountingGraph(FakeMintGraphReader):
+    """A graph that answers every batched arc read and counts them."""
+
+    def __init__(self) -> None:
+        super().__init__(arcs=_ARCS)
+        self.reads = 0
+
+    def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
+        self.reads += 1
+        return super().node_arcs_many(
+            dcids,
+            properties=properties,
+            individual_probe_budget=individual_probe_budget,
+            deadline=deadline,
+        )
+
+
+@pytest.mark.parametrize(
+    "columns", [None, ["financingRecipient_type"]], ids=["no-enrichment", "a-graph-field"]
+)
+def test_the_refill_reads_the_graph_for_the_facts_as_the_render_did(
+    columns: list[str] | None,
+) -> None:
+    """Whether a file's move facts read the graph comes from its rendering: a file whose
+    columns name a graph field reads it, one whose columns name none reads none
+    (`render.reads_graph_names`). The refill's read of the rendered file
+    (`render.file_move_facts`) takes the flag from the same columns, whichever read queued it,
+    so it states the facts the render stated and reads the graph exactly when the render
+    did."""
+    options = MintOptions(format="parquet", bundle=False, layout="frame", columns=columns)
+    rendered, body = _render(options, graph=_CountingGraph())
+    graph = _CountingGraph()
+
+    refilled = render_module.file_move_facts(
+        body,
+        frame=next(iter(_frame_chunks((_ROWS,), source="arrow")())),
+        frame_mode=render_module.FrameMode.RAW,
+        options=options,
+        code_index=_with_parties(_INDEX, _PARTIES),
+        enrichment=EnrichmentLookup(graph),
+        resolved_stat_var_refs=tuple(str(row[0]) for row in _ROWS),
+        provenance_refs=["p1"],
+        partial_years=None,
+        subject_id="family",
+        identity=None,
+        stated_five_tuples={},
+        version_roles=_ENTITY_COLUMNS,
+        groupby_fold_max_rows=2_000_000,
+        deadline=time.monotonic() + 60.0,
+    )
+
+    reads_graph = reads_graph_names(columns, entity_columns=_ENTITY_COLUMNS)
+    assert reads_graph is (columns is not None)
+    assert not refilled.deferred
+    assert refilled.facts == rendered.artifact.move_facts
+    assert (refilled.facts is not None) is reads_graph
+    assert (graph.reads > 0) is reads_graph
+
+
+def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_its_cells(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A file minted with the default enrichment holds every column its move facts read, so
+    the render's own read, before the file is written, is the only one."""
+    events: list[str] = []
+    commit = render_module._commit_stored
+
+    def committed(*args, **kwargs):
+        events.append("written")
+        return commit(*args, **kwargs)
+
+    monkeypatch.setattr(render_module, "_commit_stored", committed)
+    graph = _OrderedGraph(GraphReadError("graph unavailable"), events=events, answers=1)
+    columns = with_default_enrichment(None, roles=_ENTITY_COLUMNS)
+
+    rendered, _body = _render(
+        MintOptions(format="parquet", bundle=False, layout="frame", columns=columns), graph=graph
+    )
+
+    assert events == ["read", "written"]
+    assert rendered.artifact.move_facts is not None
+
+
+@pytest.mark.parametrize(
+    ("left", "read_for"),
+    [
+        pytest.param(
+            render_module._MOVE_FACTS_MARGIN_S + render_module._MOVE_FACTS_BUDGET_S + 10.0,
+            render_module._MOVE_FACTS_BUDGET_S,
+            id="budget",
+        ),
+        pytest.param(
+            render_module._MOVE_FACTS_MARGIN_S + render_module._MOVE_FACTS_BUDGET_S / 2,
+            render_module._MOVE_FACTS_BUDGET_S / 2,
+            id="margin",
+        ),
+        pytest.param(render_module._MOVE_FACTS_MARGIN_S / 2, None, id="skipped"),
+    ],
+)
+def test_the_move_facts_type_read_leaves_the_mint_its_margin_before_the_deadline(
+    clock: _Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    left: float,
+    read_for: float | None,
+):
+    """In a graph outage that starts after the render's own name read and whose reads hold
+    until their deadline, the move facts' type read waits at most the facts' budget and stops
+    their margin before the render's deadline, so the render returns in time for the mint's
+    own work after it. With less than the margin left the facts are skipped. Either way the
+    file states no facts."""
+    monkeypatch.setattr(render_module, "_monotonic", lambda: clock.now)
+    caplog.set_level(logging.INFO, logger=render_module.__name__)
+    graph = _FailingGraph(GraphReadError("graph unavailable"), clock=clock, answers=1)
+    started = clock.now
+    deadline = started + left
+
+    rendered, _body = _render(
+        # The recipient's type is read by the render, the provider's by the facts.
+        MintOptions(
+            format="parquet", bundle=False, layout="frame", columns=["financingRecipient_type"]
+        ),
+        graph=graph,
+        deadline=deadline,
+    )
+
+    if read_for is None:
+        assert graph.deadlines == [deadline]
+        assert [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == render_module.__name__
+        ] == [f"datasets_move_facts_skipped subject_id=family left_s={left:.2f}"]
+    else:
+        assert graph.deadlines == [deadline, started + read_for]
+    assert clock.now == started + (read_for or 0.0) < deadline
+    assert rendered.artifact.move_facts is None
 
 
 _RECIPIENT_ROWS = (
@@ -1219,12 +1411,15 @@ _PIVOT_BY_YEAR = {"index": "financingRecipient", "columns": "time_period"}
         ),
     ],
 )
-def test_a_party_kind_token_outside_the_long_layout_reads_the_index_alone(
-    options, rows, kinds, reads
+def test_a_party_kind_token_outside_the_long_layout_reads_its_cells_from_the_index_alone(
+    monkeypatch: pytest.MonkeyPatch, options, rows, kinds, reads
 ):
     """The reshape enrichment reads a party's kind from the code index, as the long layout
     does, and never reads the graph for it. A party the index does not list has an empty
-    cell with a warning, and the render completes."""
+    cell with a warning, and the render completes. The move facts are switched off: once the
+    file is written, those of a render that read a name read its roles' types
+    (`render.with_root_enrichment`)."""
+    monkeypatch.setattr(render_module, "states_move_facts", lambda _options: False)
     graph = _FailingGraph(GraphReadError("graph unavailable"))
 
     rendered, body = _render(

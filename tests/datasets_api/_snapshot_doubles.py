@@ -37,6 +37,8 @@ from datasets_api.versions import (
 )
 from dfo_platform.app import Surface, create_app
 from dfo_platform.doors import DoorContribution, endpoint_exemplars
+from graph_release.context import bound_served_release
+from graph_release.service import get_release_service
 from spec_registry.reader import StoredDefinition
 
 from ._artifact_doubles import FakeArtifactStore
@@ -206,6 +208,55 @@ class RecordingVersionWriter:
                 media_type=artifact.media_type,
             )
         )
+        rows = [
+            row
+            for location in linked
+            if location.artifact_digest == artifact.artifact_digest
+            for row in location.move_facts
+        ]
+        self._set_rows(subject_id, content_version, artifact.artifact_digest, rows)
+        if artifact.move_facts is not None:
+            self.record_move_facts(
+                subject_id=subject_id,
+                content_version=content_version,
+                move_facts=artifact.move_facts,
+            )
+
+    def _set_rows(
+        self,
+        subject_id: str,
+        content_version: str,
+        digest: str,
+        rows: Sequence[Mapping[str, object]],
+    ) -> None:
+        linked = self.reader.locations.setdefault((subject_id, content_version), [])
+        unique: dict[tuple[object, object], Mapping[str, object]] = {}
+        for row in rows:
+            unique.setdefault((row.get("stamp"), row.get("judged")), row)
+        linked[:] = [
+            replace(location, move_facts=tuple(unique.values()))
+            if location.artifact_digest == digest
+            else location
+            for location in linked
+        ]
+
+    def record_move_facts(
+        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
+    ) -> None:
+        """Insert the row as the live store does, keeping a row of the same key."""
+        digest = str(move_facts["artifact_digest"])
+        held = next(
+            (
+                location.move_facts
+                for location in self.reader.locations.get((subject_id, content_version), [])
+                if location.artifact_digest == digest
+            ),
+            (),
+        )
+        self._set_rows(subject_id, content_version, digest, [*held, dict(move_facts)])
+        self.inner.record_move_facts(
+            subject_id=subject_id, content_version=content_version, move_facts=move_facts
+        )
 
     def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
         self._record(record)
@@ -227,12 +278,11 @@ class RecordingVersionWriter:
             trace_id=trace_id,
         )
 
+    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
+        self.inner.write_inventory(entries, subject_id=subject_id, content_version=content_version)
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         self._record(write.record)
-        for artifact in write.rendered:
-            self._link(write.record.subject_id, write.record.content_version, artifact)
-        if write.collapsed is not None:
-            self._record(write.collapsed)
         return self.inner.write_version(write, trace_id=trace_id)
 
 
@@ -291,6 +341,7 @@ def _location(
     rendering_key: str | None = None,
     rendering: Mapping[str, object] | None = None,
     media_type: str = "text/csv",
+    move_facts: Sequence[Mapping[str, object]] = (),
 ) -> StoredArtifactLocation:
     rendering = dict(rendering) if rendering is not None else {"format": "csv", "bundle": False}
     return StoredArtifactLocation(
@@ -311,6 +362,7 @@ def _location(
         tier=tier,
         bucket="fake-bucket",
         object_name=digest,
+        move_facts=tuple(move_facts),
     )
 
 
@@ -341,7 +393,8 @@ def _store_and_locate(
 def make_client_for_door(door: DoorContribution) -> TestClient:
     """Mount one door on a bare platform app and preserve its middleware and exception handlers.
 
-    Use this when the full datasets surface is unnecessary.
+    Use this when the full datasets surface is unnecessary. Its request scope binds the release
+    the process's release service serves, as the Datasets surface's does.
     """
     surface = Surface(
         name="datasets",
@@ -353,5 +406,6 @@ def make_client_for_door(door: DoorContribution) -> TestClient:
         exception_types=door.exception_types,
         exception_exemplars=endpoint_exemplars((door,)),
         middleware=door.middleware,
+        request_scope=lambda: bound_served_release(get_release_service()),
     )
     return TestClient(create_app([surface]), raise_server_exceptions=False)

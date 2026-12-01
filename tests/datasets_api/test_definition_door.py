@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import datasets_api.doors.definition as definition_module
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dc_sdmx import SdmxClient
@@ -212,7 +212,7 @@ def _client(
     code_index=None,
     coverage=None,
     settings: DatasetsBuildSettings | None = None,
-    materialise_max_concurrency: int | None = None,
+    materialise_builds: int | None = None,
     sdmx_hedge_after: float | None = None,
     recipe_store=None,
     version_lister=None,
@@ -235,7 +235,7 @@ def _client(
         if version_writer is None:
             version_writer = LiveVersionRecordWriter(store=version_store)
         if snapshot_reader is None:
-            snapshot_reader = LiveSnapshotReader(store=version_store)
+            snapshot_reader = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW)
         if artifact_store is None:
             artifact_store = _InventoryRecordingArtifactStore(
                 inventory=LiveArtifactInventory(store=version_store)
@@ -257,7 +257,7 @@ def _client(
         code_index=code_index,
         coverage=coverage if coverage is not None else _coverage_service(),
         settings=settings,
-        materialise_max_concurrency=materialise_max_concurrency,
+        materialise_builds=materialise_builds,
         recipe_store=recipe_store,
         version_lister=version_lister,
         operation_store=operation_store,
@@ -285,6 +285,9 @@ class _RaisingVersionRecordWriter:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
     def record_artifact(self, *, subject_id, content_version, artifact, trace_id=None) -> None:
+        raise DatasetsStoreUnavailable("exemplar diagnostics")
+
+    def write_inventory(self, entries, *, subject_id, content_version) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
     def write_version(self, write, *, trace_id: str | None = None) -> None:

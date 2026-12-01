@@ -18,7 +18,7 @@ from assembler.frame_view import (
     frame_continuation,
 )
 from assembler.testing import build_frame_doc
-from dataset_store.snapshot import FrameLineage, LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
 from datasets_api.maintenance import run_backfill_descriptions
 from datasets_api.manifest import version_document
 from materialise.continued_series import ContinuedSeries
@@ -127,21 +127,21 @@ def _published_chain(
 
 
 def _stored(store: FakeVersionRecordDatasetStore, version: tuple[str, str]) -> FrameLineage:
-    stored = LiveSnapshotReader(store=store).read_version(*version)
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
     assert stored is not None
     assert isinstance(stored.facts, FrameLineage)
     return stored.facts
 
 
 def _document(store: FakeVersionRecordDatasetStore, version: tuple[str, str]) -> dict[str, object]:
-    stored = LiveSnapshotReader(store=store).read_version(*version)
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
     assert stored is not None
     return version_document(stored)
 
 
 def _presentation_series(store: FakeVersionRecordDatasetStore, version: tuple[str, str]) -> int:
     """The series Presentation groups the version's rows into, from its stored manifest."""
-    stored = LiveSnapshotReader(store=store).read_version(*version)
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
     assert stored is not None
     doc = build_frame_doc(role_keys=("recipient",), rows=_rows("dcid:ops_growth_twice"))
     continuation = frame_continuation(manifest=version_document(stored))
@@ -237,3 +237,40 @@ def test_late_steps_replace_the_continuations_a_stepless_publish_stored() -> Non
     assert after.steps is not None
     assert after.series.series == 1
     assert _presentation_series(store, _FIRST) == 1
+
+
+def test_a_republish_counts_series_under_the_stored_continuations_over_the_ones_it_derives() -> (
+    None
+):
+    """A republish of a version recorded with its root's continuation, after the root's trace
+    stopped recording it, derives no continuation, yet writes the record the stored row's
+    continuations count: the one series, as the publish door wrote it while it kept the frame
+    through the version write."""
+    store = FakeVersionRecordDatasetStore()
+    _record_root(store, continuations=[_ROOT_CONTINUATION])
+    client = datasets_client(store)
+    body = _body(_FIRST, inputs=_ROOT, stat_var="dcid:ops_growth")
+    assert publish(client, body).status_code == 200
+    forget_record(store, subject_id=_FIRST[0], content_version=_FIRST[1])
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.version_record WHERE subject_id = %s", (_ROOT[0],))
+    _record_root(store, continuations=[])
+
+    response = publish(client, body)
+
+    assert response.status_code == 200, response.text
+    assert _stored(store, _FIRST).continuations == [_CONTINUED.as_entry()]
+    record = read_record(store, subject_id=_FIRST[0], content_version=_FIRST[1])
+    assert record is not None
+    assert record.series.model_dump(mode="json") == {
+        "by_source_unit": [{"series": 1, "source": _SOURCE, "unit": None}],
+        "entities_by_role": [{"entities": 1, "role": "recipient"}],
+        "grain": "year",
+        "latest_period": "2026",
+        "periods": 11,
+        "rows": 11,
+        "series": 1,
+        "series_reaching_latest": 1,
+        "span": {"end": "2026", "start": "2016"},
+        "status": {"estimated": 2, "provisional": 0},
+    }

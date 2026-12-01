@@ -2,15 +2,18 @@
 
 A record holds a version's facts and evidence, fixed when the version is made. Three builders
 cover the four version-writing sites. Each is pure but for one side effect: `publish_record`
-and `backfill_record` can log the `FIGURES_UNORDERED_EVENT` warning through `frame_figures`.
+and `backfill_record` can log the `FIGURES_UNORDERED_EVENT` warning through `frame_figures`, and
+`published_frame_facts` through `frame_summary`.
 
 - `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
   `SeriesFigures` of its series statistics, and the code index.
 - `collapsed_record` derives a multi-contributor collapse's record, at mint or from a collapsed
   head, from its base version's record and the collapse's own figures, adding one step that
   names what was summed.
-- `publish_record` builds an `ops_` version's record from its lineage (`FrameLineage`), the
-  posted step records and the published frame, since publish stores no statistics artifact.
+- `publish_record_of` builds an `ops_` version's record from its lineage (`FrameLineage`), the
+  posted step records and the facts read from the published frame before it was freed
+  (`published_frame_facts`), since publish stores no statistics artifact. `publish_record`
+  builds the same record from the frame itself.
 - `backfill_record` builds the record of a version made before records existed, from its
   stored facts, what its artifacts still hold, and today's code index.
 
@@ -35,6 +38,7 @@ import hashlib
 import importlib.resources
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from functools import cache
 from typing import Literal, NamedTuple, cast
 
@@ -42,10 +46,12 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import (
+    STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
     DeflationBasis,
     Frame,
     collation_sort_keys,
+    frame_sha256,
 )
 from pydantic.experimental.missing_sentinel import MISSING
 
@@ -98,13 +104,17 @@ from description.steps_text import bound_entities
 from description.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
 from description.vocabulary import Vocabulary
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.roles import FlowFamily, axis_for_role, declared_role_for
 from materialise.continued_series import continued_series_of_entries
 from materialise.statistics import (
     RoleFigure,
+    SeriesCounts,
     SeriesFigures,
+    SeriesSummary,
     compute_series_statistics_table,
     fold_series_figures,
+    summarise_series,
 )
 
 logger = logging.getLogger(__name__)
@@ -544,6 +554,55 @@ def selected_summed_refs(
     )
 
 
+@dataclass(frozen=True)
+class PublishedFrameFacts:
+    """What a publish's checks and record read of its frame, taken while the frame is held so
+    the frame can be freed before any record is read (`published_frame_facts`).
+
+    Every field is a count, a digest, or a set the records written from it hold: `cells` is
+    one entry per distinct `(provenance, stat_var)` cell, as the version's `incomplete_after`
+    record lists them (`lineage_incomplete.derived_incomplete_after`), and `summary` one entry
+    per distinct provenance, unit and method sequence, as its record's `by_source_unit` list
+    does (`materialise.statistics.SeriesSummary`)."""
+
+    frame_sha256: str
+    rows: int
+    periods: int
+    cells: frozenset[tuple[str | None, str]]
+    summary: SeriesSummary
+
+
+def published_frame_facts(frame: Frame) -> PublishedFrameFacts:
+    """The `PublishedFrameFacts` of the published `frame`: its hash (`frame_sha256`), its row
+    and period counts, its cells and its series summary (`frame_summary`)."""
+    table = frame.table
+    return PublishedFrameFacts(
+        frame_sha256=frame_sha256(frame),
+        rows=table.num_rows,
+        periods=_period_count(table),
+        cells=_frame_cells(table),
+        summary=frame_summary(frame),
+    )
+
+
+def _frame_cells(table: pa.Table) -> frozenset[tuple[str | None, str]]:
+    """The distinct `(provenance, stat_var)` cells of `table`'s rows, `None` for a frame with no
+    `provenance` column."""
+    if STAT_VAR_COLUMN not in table.column_names:
+        return frozenset()
+    stat_vars = table.column(STAT_VAR_COLUMN).to_pylist()
+    provenances = (
+        table.column(PROVENANCE_COLUMN).to_pylist()
+        if PROVENANCE_COLUMN in table.column_names
+        else [None] * len(stat_vars)
+    )
+    return frozenset(
+        (provenance, stat_var)
+        for stat_var, provenance in zip(stat_vars, provenances, strict=True)
+        if isinstance(stat_var, str)
+    )
+
+
 def publish_record(
     version: VersionRecord,
     *,
@@ -551,24 +610,43 @@ def publish_record(
     frame: Frame,
     computed_at: datetime.datetime,
 ) -> DescriptionRecord:
+    """The record of a published `ops_` version (`publish_record_of`), from the published
+    `frame` itself.
+
+    Raises:
+        ValueError: `version` holds a dataset version's facts.
+    """
+    return publish_record_of(
+        version, steps=steps, facts=published_frame_facts(frame), computed_at=computed_at
+    )
+
+
+def publish_record_of(
+    version: VersionRecord,
+    *,
+    steps: Sequence[Step] | None,
+    facts: PublishedFrameFacts,
+    computed_at: datetime.datetime,
+) -> DescriptionRecord:
     """The record of a published `ops_` version.
 
     Its inputs are the root versions its `retrieve` steps name, each with its id. Series facts
-    come from the frame's rows. Each step that left data out gets a `coverage_gap` caveat
-    pointing at it. Without steps, each input is a posted content version, the frame's
-    immediate lineage, with an unknown id, and the caveats and label evidence are unknown until
-    a later publish fills the steps (`version_descriptions.PublishDescriber.settle`).
+    come from the frame's rows, counted from `facts` under the continuations `version`'s
+    lineage stores (`SeriesSummary.counted`), as `frame_figures` counts them from the frame.
+    Each step that left data out gets a `coverage_gap` caveat pointing at it. Without steps,
+    each input is a posted content version, the frame's immediate lineage, with an unknown id,
+    and the caveats and label evidence are unknown until a later publish fills the steps
+    (`version_descriptions.PublishDescriber.settle`).
 
     Args:
         version: the version as recorded, with its frame lineage.
         steps: the posted step records, or `None` when the publish carried none.
-        frame: the published frame.
+        facts: what the publish read of its frame (`published_frame_facts`).
         computed_at: when the version was computed, which its citation gives as its date.
 
     Raises:
         ValueError: `version` holds a dataset version's facts.
     """
-    table = frame.table
     lineage = version.facts
     if not isinstance(lineage, FrameLineage):
         raise ValueError(f"{version.subject_id} holds no published frame's lineage")
@@ -577,9 +655,9 @@ def publish_record(
         basis="publish",
         steps=steps,
         series=series_facts(
-            frame_figures(frame, lineage=lineage),
-            rows=table.num_rows,
-            periods=_period_count(table),
+            facts.summary.counted(continued_series_of_entries(lineage.continuations)),
+            rows=facts.rows,
+            periods=facts.periods,
         ),
         computed_at=computed_at,
     )
@@ -1324,8 +1402,11 @@ def _resolved(trace: Mapping[str, object]) -> list[tuple[str, int | None]]:
 # Series facts
 
 
-def series_facts(figures: SeriesFigures, *, rows: int | None, periods: int | None) -> SeriesFacts:
-    """A version's series facts, from its series figures and its row and period counts. Role
+def series_facts(
+    figures: SeriesFigures | SeriesCounts, *, rows: int | None, periods: int | None
+) -> SeriesFacts:
+    """A version's series facts, from its series figures, or the counts of its series summary
+    under its continuations (`SeriesSummary.counted`), and its row and period counts. Role
     names and source refs pass through `bounded_text`, since a published frame's cells hold
     longer text than a record does."""
     return SeriesFacts(
@@ -1382,6 +1463,16 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
             for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS)
         ),
         continuing=continued_series_of_entries(lineage.continuations),
+    )
+
+
+def frame_summary(frame: Frame) -> SeriesSummary:
+    """The series summary of an `ops_` version's frame (`materialise.statistics.SeriesSummary`),
+    computed over the slices `frame_figures` folds, so `frame_summary(frame).counted(continuing)`
+    gives the figures `frame_figures` gives under the lineage storing those continuations."""
+    return summarise_series(
+        compute_series_statistics_table(part)
+        for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS)
     )
 
 

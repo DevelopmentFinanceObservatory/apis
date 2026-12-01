@@ -6,7 +6,9 @@ dataset version the runner's Spec root of it reads."""
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,7 +18,15 @@ import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
 from datasets_api import analysis_roots
 from datasets_api.admission import within_sync_budget
-from datasets_api.analysis import AnalysisPending, AnalysisRequest, DerivedRoot, SpecRoot
+from datasets_api.analysis import (
+    AnalysisBounds,
+    AnalysisPending,
+    AnalysisRequest,
+    DerivedRoot,
+    RecipeFrozen,
+    RecipeNotMigrated,
+    SpecRoot,
+)
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors import definition as definition_door
@@ -30,8 +40,17 @@ from datasets_api.doors.refresh import (
 )
 from datasets_api.operations import renewal
 from datasets_api.recorded_rendering import MintingOptions
-from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
+from datasets_api.replay_verdict import Frozen, FrozenReason
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from presentation_api import share_slots
+from presentation_api.newest_frames import (
+    DatasetsNewestFrames,
+    NewestPending,
+    NewestUnreplayable,
+)
 from series_coverage.index import Estimate
+from tests.datasets_api._analysis_doubles import Stores, source
+from tests.datasets_api._verdict_cases import CASES, VerdictCase, hold, routed, stored_code
 
 _DATASET = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 _DATASET_NOW = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "c" * 32)
@@ -95,7 +114,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
         if (during := seen.during_run) is not None:
             seen.during_run = None
             during()
-        return SimpleNamespace(body=lambda: _answer_body(seen.answers["run"]))
+        return _answer_body(seen.answers["run"])
 
     def inline(current: object, *, seconds: float):
         seen.inline_seconds.append(seconds)
@@ -106,16 +125,25 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     monkeypatch.setattr(newest_frames, "answer_frame_refresh", refresh)
     monkeypatch.setattr(newest_frames, "prepare_analysis", prepare)
     monkeypatch.setattr(newest_frames, "stored_answer", stored)
-    monkeypatch.setattr(newest_frames, "run_prepared", run)
+    monkeypatch.setattr(newest_frames, "answer_prepared", run)
     monkeypatch.setattr(newest_frames, "LiveRootSource", lambda **_: None)
     for helper in ("analysis_stores", "analysis_bounds", "analysis_permit"):
         monkeypatch.setattr(newest_frames, helper, lambda *_: None)
     return seen
 
 
+def _deps(**fields: Any) -> Any:
+    """A stand-in for the Datasets `Deps` holding `fields`, which serves as itself
+    (`Deps.serving`)."""
+    deps = SimpleNamespace(**fields)
+    deps.serving = lambda: deps
+    return deps
+
+
 def _newest() -> DatasetsNewestFrames:
-    deps = SimpleNamespace(recipe_store=None)
-    return DatasetsNewestFrames(DepsCell(deps), running=RunningAnalyses(), budget_seconds=5)
+    return DatasetsNewestFrames(
+        DepsCell(_deps(recipe_store=None)), running=RunningAnalyses(), budget_seconds=5
+    )
 
 
 _CUT = StoredRendering(
@@ -220,6 +248,33 @@ def test_a_rebuild_over_budget_is_pending_with_its_retry_time_on_either_path(cal
     assert newest.newest(_DERIVED, rendering=None) == NewestPending(retry_after_s=3.5)
 
 
+@pytest.mark.parametrize(
+    ("refused", "code"),
+    [
+        (
+            RecipeNotMigrated(spec_id="ops_a", content_version="ocv_a", schema_version=1),
+            "recipe_not_migrated",
+        ),
+        (
+            RecipeFrozen(
+                spec_id="ops_a",
+                content_version="ocv_a",
+                verdict=Frozen(FrozenReason.ACCEPTED, accepted="unreproducible"),
+            ),
+            "recipe_frozen",
+        ),
+    ],
+    ids=["unmigrated", "frozen"],
+)
+def test_a_derived_frame_whose_recipe_no_run_replays_answers_its_code(
+    calls: _Calls, refused: Exception, code: str
+):
+    calls.answers["prepare"] = refused
+
+    assert _newest().newest(_DERIVED, rendering=None) == NewestUnreplayable(code=code)
+    assert calls.run == 0
+
+
 class _SpecRoots:
     """`LiveRootSource` resolving every root to `answer`'s dataset, or raising `answer`."""
 
@@ -298,3 +353,68 @@ def test_a_rebuild_too_large_for_the_callers_wait_goes_to_an_operation(
         )
         is inline
     )
+
+
+@pytest.mark.parametrize(
+    ("case", "refuse"),
+    [
+        (case, refuse)
+        for refuse in (True, False)
+        for case in CASES
+        # A body whose recipe diverges is no refusal: the run fails storing (`diverges`).
+        if stored_code(case, refuse=refuse) not in (None, "internal_error")
+    ],
+    ids=lambda value: (
+        value.id if isinstance(value, VerdictCase) else ("strict", "lenient")[not value]
+    ),
+)
+def test_a_live_check_of_a_card_whose_recipe_no_run_replays_keeps_its_frame_quietly(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    case: VerdictCase,
+    refuse: bool,
+):
+    """The live share check runs a derived card's recipe as the analysis route runs it, so each
+    recipe of the shared verdict table that the route refuses, with
+    `analysis_refuse_unmigrated_recipes` on or off, keeps the slot `stale` on its last frame. A
+    `Settleable` row is checked again after the slot's wait, once an operator may have settled
+    it, and a `Frozen` row after the longest, `FRESHNESS_WINDOW`, which is that wait too.
+    Neither logs a traceback, only the code the analysis route refuses it with."""
+    stores = Stores()
+    roots = source(stores)
+    frame, body = routed(stores, roots, case.tree)
+    hold(stores, frame, case.change(body))
+    monkeypatch.setattr(newest_frames, "definition_deps", lambda current, deadline: current)
+    monkeypatch.setattr(newest_frames, "LiveRootSource", lambda **_: roots)
+    monkeypatch.setattr(newest_frames, "analysis_stores", lambda current: stores.analysis())
+    monkeypatch.setattr(
+        newest_frames,
+        "analysis_bounds",
+        lambda current: AnalysisBounds(refuse_unmigrated_recipes=refuse),
+    )
+    newest = DatasetsNewestFrames(
+        DepsCell(_deps(recipe_store=stores.recipe_store)),
+        running=RunningAnalyses(),
+        budget_seconds=5,
+    )
+    card = FrameRef(spec_id=frame.spec_id, content_version=frame.content_version)
+    now = datetime(2026, 11, 29, tzinfo=UTC)
+
+    with caplog.at_level(logging.INFO, logger="presentation_api.share_slots"):
+        check = share_slots._check(
+            card,
+            rendering=None,
+            last=card,
+            now=now,
+            deps=SimpleNamespace(newest=newest),
+            label="share slot 1",
+        )
+
+    assert (check.frame, check.freshness, check.next_check_at) == (
+        card,
+        "stale",
+        now + newest_frames.FRESHNESS_WINDOW,
+    )
+    records = [one for one in caplog.records if one.name == "presentation_api.share_slots"]
+    assert [(one.levelno, one.exc_info) for one in records] == [(logging.INFO, None)]
+    assert getattr(records[0], JSON_FIELDS_ATTR) == {"code": stored_code(case, refuse=refuse)}

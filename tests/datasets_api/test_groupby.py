@@ -16,11 +16,14 @@ from datasets_api.groupby import (
     collapse_axes,
     contributing_dcids,
     kept_axes,
+    recorded_fold_groups,
     refuse_decode_gaps,
+    refuse_frameless_sum,
     refuse_stat_var_collision,
     refuse_unknown_by_axes,
     yields_grammar_frame,
 )
+from materialise.profile import ColumnProfile, OutputProfile
 from materialise.reshape import RollupNotSummableError, Table
 from materialise.roles import KNOWN_ROLE_NAMES
 from series_coverage.index import CoverageIndex
@@ -387,6 +390,67 @@ class TestYieldsGrammarFrame:
         )
 
 
+_ONE_VALUE = {
+    "dcid:SV_A": {"crsPurpose": "Health", "futureCodeSystem": "One"},
+    "dcid:SV_B": {"crsPurpose": "Education", "futureCodeSystem": "One"},
+}
+_TWO_VALUES = {
+    "dcid:SV_A": {"crsPurpose": "Health", "futureCodeSystem": "One"},
+    "dcid:SV_B": {"crsPurpose": "Health", "futureCodeSystem": "Two"},
+}
+
+
+@pytest.mark.parametrize(
+    ("decoded", "lookup", "components", "refusal"),
+    [
+        pytest.param(("crsPurpose", "futureCodeSystem"), _ONE_VALUE, False, None, id="frame"),
+        pytest.param(
+            ("crsPurpose", "futureCodeSystem"),
+            _TWO_VALUES,
+            False,
+            "unsummed_axis_values",
+            id="unsummed_axis_values",
+        ),
+        pytest.param(("futureCodeSystem",), _ONE_VALUE, False, "no_summable_axis", id="no_axis"),
+        pytest.param(("futureCodeSystem",), _ONE_VALUE, True, None, id="components"),
+        pytest.param(
+            ("futureCodeSystem",),
+            _TWO_VALUES,
+            True,
+            "unsummed_axis_values",
+            id="components_unsummed_axis_values",
+        ),
+    ],
+)
+def test_a_frame_layout_sum_refuses_exactly_when_it_yields_no_grammar_frame(
+    decoded: tuple[str, ...],
+    lookup: dict[str, dict[str, str]],
+    components: bool,
+    refusal: str | None,
+) -> None:
+    declarations = {d.code_system: d for d in _DECLARATIONS}
+
+    def refused() -> str | None:
+        try:
+            refuse_frameless_sum(
+                decoded_code_systems=decoded,
+                declarations=declarations,
+                lookup=lookup,
+                components=components,
+            )
+        except RollupNotSummableError as exc:
+            return exc.precondition
+        return None
+
+    assert refused() == refusal
+    assert (refusal is None) is yields_grammar_frame(
+        decoded_code_systems=decoded,
+        declarations=declarations,
+        lookup=lookup,
+        components=components,
+    )
+
+
 class TestContributingDcids:
     def test_zero_row_members_are_absent_even_when_the_column_has_other_rows(self):
         table = _table(
@@ -404,6 +468,148 @@ class TestContributingDcids:
 
     def test_no_rows_at_all_is_empty(self):
         assert contributing_dcids(_table(())) == frozenset()
+
+
+_HEALTH_GRANT = _statvar(
+    "HealthGrant",
+    constraint_properties={
+        "crsPurpose": _PURPOSE_HEALTH.dcid,
+        "crsTypeOfFinance": _FINANCE_GRANT.dcid,
+    },
+)
+_MALARIA_GRANT = _statvar(
+    "MalariaGrant",
+    constraint_properties={
+        "crsPurpose": _PURPOSE_MALARIA.dcid,
+        "crsTypeOfFinance": _FINANCE_GRANT.dcid,
+    },
+)
+_RESOLVED = ("dcid:HealthGrant", "dcid:MalariaGrant")
+
+
+def _profile(
+    *, stat_vars: int = 2, periods: int | None = 5, within: bool | None = True
+) -> OutputProfile:
+    """A stored profile of a frame of `stat_vars` StatVars, 3 providers, 4 recipients and
+    `periods` periods, its StatVars all within the trace when `within`."""
+    return OutputProfile(
+        schema_version=1,
+        rows=1_000,
+        columns=(
+            ColumnProfile(name="stat_var", kind="grain", droppable=False, distinct=stat_vars),
+            ColumnProfile(name="financingProvider", kind="role", droppable=False, distinct=3),
+            ColumnProfile(name="financingRecipient", kind="role", droppable=False, distinct=4),
+            ColumnProfile(name="time_period", kind="grain", droppable=False, distinct=periods),
+            ColumnProfile(name="value", kind="value", droppable=False, distinct=None),
+            ColumnProfile(name="unit", kind="unit", droppable=False, distinct=7),
+        ),
+        pivots=(),
+        enrichments=(),
+        stat_vars_within_trace=within,
+    )
+
+
+class TestRecordedFoldGroups:
+    """`recorded_fold_groups` bounds a sum's groups by the frame's recorded distinct counts,
+    times the code tuples the kept axes hold, at most the frame's rows."""
+
+    @pytest.mark.parametrize(
+        ("by", "rows", "profile", "resolved", "groups"),
+        [
+            # One finance code kept, or an undecoded StatVar's empty cell: 2 tuples, times 3
+            # providers, 4 recipients and 5 periods. The unit passes through.
+            pytest.param(["crsTypeOfFinance"], 10_000, _profile(), _RESOLVED, 120, id="few-groups"),
+            # Two purposes and an empty cell are 3 tuples, held to the frame's 2 StatVars.
+            pytest.param(
+                ["crsPurpose"],
+                10_000,
+                _profile(),
+                _RESOLVED,
+                120,
+                id="tuples-at-most-the-stat-vars",
+            ),
+            pytest.param(
+                ["crsPurpose"], 50, _profile(), _RESOLVED, 50, id="many-groups-at-most-the-rows"
+            ),
+            # The traced StatVar decodes no code system, so the frame's one StatVar bounds the
+            # tuples: 1, times 3 providers, 4 recipients and 5 periods.
+            pytest.param(
+                ["crsPurpose"],
+                10_000,
+                _profile(stat_vars=1),
+                ("dcid:Unindexed",),
+                60,
+                id="nothing-decoded-at-the-frame-s-stat-vars",
+            ),
+        ],
+    )
+    def test_the_recorded_counts_bound_the_groups(self, by, rows, profile, resolved, groups):
+        index = _index(statvars=(_HEALTH_GRANT, _MALARIA_GRANT))
+
+        bounded = recorded_fold_groups(
+            by=by,
+            levels=None,
+            rows=rows,
+            profile=profile,
+            resolved_stat_var_refs=resolved,
+            index=index,
+        )
+
+        assert bounded == groups
+
+    @pytest.mark.parametrize(
+        ("by", "profile", "resolved"),
+        [
+            pytest.param(["crsPurpose"], _profile(periods=None), _RESOLVED, id="no-period-count"),
+            pytest.param(["stat_var"], _profile(), _RESOLVED, id="by-keeps-stat-var"),
+        ],
+    )
+    def test_records_that_bound_no_count_give_the_rows(self, by, profile, resolved):
+        index = _index(statvars=(_HEALTH_GRANT, _MALARIA_GRANT))
+
+        bounded = recorded_fold_groups(
+            by=by,
+            levels=None,
+            rows=10_000,
+            profile=profile,
+            resolved_stat_var_refs=resolved,
+            index=index,
+        )
+
+        assert bounded == 10_000
+
+    @pytest.mark.parametrize(
+        ("within", "groups"),
+        [
+            # The three traced StatVars decode to one purpose, or to an empty cell: 2 tuples.
+            pytest.param(True, 120, id="within-the-trace-at-the-traced-tuples"),
+            # The frame's 3 StatVars, some outside the trace, may decode to 3 purposes.
+            pytest.param(False, 180, id="outside-the-trace-at-the-frame-s-stat-vars"),
+            pytest.param(None, 180, id="recorded-before-the-flag-at-the-frame-s-stat-vars"),
+        ],
+    )
+    def test_a_frame_whose_stat_vars_leave_the_trace_is_bounded_by_its_stat_vars(
+        self, within, groups
+    ):
+        """A trace of three health StatVars decodes to fewer tuples than the frame's three
+        StatVars, which, outside the trace, can each name another purpose. Only a profile that
+        records its StatVars within the trace takes the trace's tuples."""
+        traced = tuple(
+            _statvar(f"Health{i}", constraint_properties={"crsPurpose": _PURPOSE_HEALTH.dcid})
+            for i in range(3)
+        )
+        index = _index(statvars=(*traced, _MALARIA_GRANT))
+
+        bounded = recorded_fold_groups(
+            by=["crsPurpose"],
+            levels=None,
+            rows=10_000,
+            profile=_profile(stat_vars=3, within=within),
+            resolved_stat_var_refs=tuple(f"dcid:{row.dcid}" for row in traced),
+            index=index,
+        )
+
+        assert bounded == groups
 
 
 _NORTH = "provenance/LedgerNorth"

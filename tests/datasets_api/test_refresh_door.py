@@ -8,6 +8,7 @@ import contextvars
 import functools
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,6 +17,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import datasets_api.admission as admission_module
 import datasets_api.current as current_module
 import datasets_api.doors.refresh as refresh_module
 import datasets_api.serve as serve_module
@@ -23,6 +25,7 @@ from artifact_store import LiveArtifactInventory, Tier
 from code_index import CodeIndex, DatasetDeclaration
 from code_index.shared import get_index
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     LiveSnapshotReader,
 )
@@ -106,9 +109,9 @@ class _Rig:
 
     def frame_servable(self, *, spec_id: str, content_version: str) -> bool:
         """Whether the version links a servable canonical frame, the one Presentation loads."""
-        locations = LiveSnapshotReader(store=self.version_store).read_artifact_locations(
-            spec_id, content_version
-        )
+        locations = LiveSnapshotReader(
+            store=self.version_store, facts_stamp=EVERY_FACTS_ROW
+        ).read_artifact_locations(spec_id, content_version)
         return servable_frame_location(locations, now=datetime.now(UTC)) is not None
 
     def expire_frame(self, *, spec_id: str, content_version: str) -> None:
@@ -147,7 +150,7 @@ def _rig(
     body: str,
     code_index=None,
     live_refresh_principal: str = _LIVE_PRINCIPAL,
-    materialise_max_concurrency: int | None = None,
+    materialise_builds: int | None = None,
     work_max_concurrency: int | None = None,
     stores_of: _Rig | None = None,
     **settings: object,
@@ -191,7 +194,7 @@ def _rig(
         sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler)),
         artifact_store=artifact_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         head_writer=head_store,
         reference_writer=reference_writer,
         recipe_store=LiveRecipeStore(store=version_store),
@@ -200,7 +203,7 @@ def _rig(
         coverage=coverage,
         operation_store=operation_store,
         task_client=task_client,
-        materialise_max_concurrency=materialise_max_concurrency,
+        materialise_builds=materialise_builds,
         work_max_concurrency=work_max_concurrency,
         settings=DatasetsBuildSettings(
             live_refresh_principal=live_refresh_principal,
@@ -342,9 +345,9 @@ def test_a_moved_source_date_rebuilds_and_answers_moved_then_and_on_later_calls(
     assert plain.rig.head_store.head_for(plain.spec_id).content_version == moved_to
     assert len(plain.rig.sdmx_requests) == sdmx_requests + 1
     # The rebuilt version holds the canonical frame Presentation reads.
-    locations = LiveSnapshotReader(store=plain.rig.version_store).read_artifact_locations(
-        plain.spec_id, moved_to
-    )
+    locations = LiveSnapshotReader(
+        store=plain.rig.version_store, facts_stamp=EVERY_FACTS_ROW
+    ).read_artifact_locations(plain.spec_id, moved_to)
     assert CANONICAL_FRAME_RENDERING in [location.rendering for location in locations]
 
     # The old frame is still moved on a call that rebuilds nothing.
@@ -494,9 +497,9 @@ class _CollapseRig:
         return {row["content_version"]: row["base_content_version"] for row in rows}
 
     def recorded_groupby(self, content_version: str) -> list[object]:
-        locations = LiveSnapshotReader(store=self.rig.version_store).read_artifact_locations(
-            self.spec_id, content_version
-        )
+        locations = LiveSnapshotReader(
+            store=self.rig.version_store, facts_stamp=EVERY_FACTS_ROW
+        ).read_artifact_locations(self.spec_id, content_version)
         return [
             location.rendering["groupby"]
             for location in locations
@@ -745,7 +748,7 @@ def test_a_rebuild_moves_a_cut_frame_to_the_cut_of_the_new_head():
     moved_to = moved.json()["frame"]["content_version"]
     new_head = rig.head_store.head_for(spec_id).content_version
     assert new_head != base
-    reader = LiveSnapshotReader(store=rig.version_store)
+    reader = LiveSnapshotReader(store=rig.version_store, facts_stamp=EVERY_FACTS_ROW)
     version = reader.read_version(spec_id, moved_to)
     assert version is not None and version.base_content_version == new_head
     assert recorded_mintings(
@@ -926,7 +929,7 @@ _CUT_SUMMED_MINT = {**_CUT_MINT, "groupby": _GROUPBY}
 def _draws_on(rig: _Rig, *, spec_id: str, stored: str, target: str) -> bool:
     """Whether the render routes draw a card made on `stored`, recording its rendering as a
     card revision does, on `target` (`refresh_can_answer`)."""
-    reader = LiveSnapshotReader(store=rig.version_store)
+    reader = LiveSnapshotReader(store=rig.version_store, facts_stamp=EVERY_FACTS_ROW)
     recorded = refresh_module.stored_rendering(
         spec_id=spec_id, content_version=stored, snapshot_reader=reader
     )
@@ -1266,7 +1269,7 @@ def test_a_derived_version_recorded_under_two_renderings_refreshes_until_they_di
     assert one_frame.status_code == 200, one_frame.text
     assert one_frame.json()["status"] == "moved"
     moved_to = one_frame.json()["frame"]["content_version"]
-    reader = LiveSnapshotReader(store=minting.version_store)
+    reader = LiveSnapshotReader(store=minting.version_store, facts_stamp=EVERY_FACTS_ROW)
     version = reader.read_version(spec_id, moved_to)
     assert version is not None
     assert version.base_content_version == minting.head_store.head_for(spec_id).content_version
@@ -1368,7 +1371,9 @@ def test_a_rebuild_checks_the_renderings_again_at_the_version_it_materialised(
     assert resp.json()["code"] == "rendering_not_recorded"
     # The rebuild materialised new data and served the version the head read agreed on.
     assert rig.head_store.head_for(spec_id).content_version != agreed_head
-    agreed_on = LiveSnapshotReader(store=rig.version_store).read_version(spec_id, served[0])
+    agreed_on = LiveSnapshotReader(
+        store=rig.version_store, facts_stamp=EVERY_FACTS_ROW
+    ).read_version(spec_id, served[0])
     assert agreed_on is not None
     assert agreed_on.base_content_version == agreed_head
 
@@ -2046,7 +2051,7 @@ def test_a_frame_of_two_renderings_at_a_fresh_head_that_made_it_answers_with_no_
     assert refresh_module.stored_rendering(
         spec_id=spec_id,
         content_version=made[0],
-        snapshot_reader=LiveSnapshotReader(store=rig.version_store),
+        snapshot_reader=LiveSnapshotReader(store=rig.version_store, facts_stamp=EVERY_FACTS_ROW),
     ).ambiguous
     renders = _counted_renders(monkeypatch)
 
@@ -2222,7 +2227,7 @@ def test_a_rebuild_is_checked_against_the_head_it_wrote():
         "status": "moved",
         "frame": {"spec_id": relinked.spec_id, "content_version": relinked.relinked},
     }
-    reader = LiveSnapshotReader(store=relinked.rig.version_store)
+    reader = LiveSnapshotReader(store=relinked.rig.version_store, facts_stamp=EVERY_FACTS_ROW)
     version = reader.read_version(relinked.spec_id, relinked.relinked)
     assert version is not None and version.base_content_version == relinked.relinked_base
     assert relinked.rig.head_store.head_for(relinked.spec_id).content_version != (
@@ -2470,7 +2475,7 @@ def test_a_refresh_under_the_recorded_rendering_ignores_a_file_linked_later(
     differ a refresh from the records refuses, and one under the recorded rendering moves to the
     sum of the new data."""
     shared = _one_contributor_rig(_SUMMED_MINT)
-    reader = LiveSnapshotReader(store=shared.rig.version_store)
+    reader = LiveSnapshotReader(store=shared.rig.version_store, facts_stamp=EVERY_FACTS_ROW)
     recorded = refresh_module.stored_rendering(
         spec_id=shared.spec_id,
         content_version=shared.base_content_version,
@@ -2542,7 +2547,7 @@ def _worker_deps(plain: _PlainRig) -> DefinitionDeps:
         rate_cache=RateTableCache(),
         coverage=plain.coverage,
         version_writer=LiveVersionRecordWriter(store=rig.version_store),
-        snapshot_reader=LiveSnapshotReader(store=rig.version_store),
+        snapshot_reader=LiveSnapshotReader(store=rig.version_store, facts_stamp=EVERY_FACTS_ROW),
         head_store=rig.head_store,
         head_recheck_interval=timedelta(seconds=settings.head_recheck_seconds),
         head_max_age=timedelta(seconds=settings.head_max_age_seconds),
@@ -2769,12 +2774,17 @@ class _HeldRebuild:
 
 
 def _held_rebuild(
-    monkeypatch: pytest.MonkeyPatch, *, first_rebuild_raises: Exception | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    first_rebuild_raises: Exception | None = None,
+    **rig_kwargs: object,
 ) -> _HeldRebuild:
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     # A slot for every caller, so only the shared rebuild keeps them out of materialisation.
-    plain = _plain_rig(materialise_max_concurrency=4, materialise_wait_seconds=_SHORT_WAIT_SECONDS)
+    plain = _plain_rig(
+        materialise_builds=4, materialise_wait_seconds=_SHORT_WAIT_SECONDS, **rig_kwargs
+    )
     plain.rig.head_store.age_head(plain.spec_id, age=_PAST_INTERVAL)
     plain.move_data()
     held = _HeldRebuild(
@@ -2826,6 +2836,148 @@ def test_concurrent_refreshes_and_a_definition_read_enter_materialisation_once(
     assert manifest["content_version"] == new_head
 
 
+def test_callers_waiting_on_a_rebuild_find_the_rendering_it_made_linked(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Five callers ask one stale subject for a rendering its head lacks. The one that rebuilds
+    renders it inside its rebuild turn, after the build's reservation, so the four that waited
+    on the rebuild read the new head with the rendering linked: one render reservation in all,
+    and every caller lists the same file."""
+    # Two work threads past the callers, which Studio keeps, so every outside caller is seated.
+    held = _held_rebuild(monkeypatch, work_max_concurrency=7)
+    plain, rig = held.plain, held.plain.rig
+    renders = _count_materialise_slots(monkeypatch)
+    waiting: list[int] = []
+    woke = threading.Event()
+    real_wait = admission_module._sliced_wait
+
+    def counted_wait(*args, **kwargs):
+        waiting.append(1)
+        try:
+            return real_wait(*args, **kwargs)
+        finally:
+            woke.set()
+
+    monkeypatch.setattr(admission_module, "_sliced_wait", counted_wait)
+    real_render = current_module.render_and_store
+
+    def slow_first_render(*args, **kwargs):
+        # A waiter woken while the rebuild's rendering is still being made would make its own.
+        # Half a second gives it the time to.
+        if len(renders) == 1:
+            woke.wait(timeout=0.5)
+        return real_render(*args, **kwargs)
+
+    monkeypatch.setattr(current_module, "render_and_store", slow_first_render)
+
+    def read_parquet() -> None:
+        held.responses.append(
+            rig.client.get(f"/api/datasets/{plain.spec_id}?format=parquet&bundle=false")
+        )
+
+    # The client context keeps every request on one portal loop.
+    callers = [
+        threading.Thread(target=contextvars.copy_context().run, args=(read_parquet,))
+        for _ in range(5)
+    ]
+    for caller in callers:
+        caller.start()
+    assert held.entered.wait(timeout=5.0), "no caller reached materialisation"
+    waited_until = time.monotonic() + 5.0
+    while len(waiting) < 4 and time.monotonic() < waited_until:
+        time.sleep(0.01)
+    assert len(waiting) == 4
+    held.release.set()
+    for caller in callers:
+        caller.join(timeout=10.0)
+
+    assert [resp.status_code for resp in held.responses] == [200] * 5, [
+        resp.text for resp in held.responses
+    ]
+    assert len(held.entries) == 1
+    assert len(renders) == 1
+    new_head = rig.head_store.head_for(plain.spec_id).content_version
+    answers = [resp.json() for resp in held.responses]
+    assert {answer["content_version"] for answer in answers} == {new_head}
+    files = {
+        artifact["artifact_digest"]
+        for answer in answers
+        for artifact in answer["artifacts"]
+        if artifact["rendering"].get("format") == "parquet"
+    }
+    assert len(files) == 1
+
+
+def test_a_caller_needing_no_rendering_answers_once_the_head_advances(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A caller asks a stale subject for a rendering its head lacks and rebuilds it, and a
+    second caller asks for the manifest alone (`/options`) and waits on that rebuild. The
+    rebuild's turn ends when the head advances, so the second caller answers from the new head
+    while the first caller's render still waits for ledger bytes."""
+    held = _held_rebuild(monkeypatch, work_max_concurrency=7)
+    plain, rig = held.plain, held.plain.rig
+    waiting: list[int] = []
+    real_wait = admission_module._sliced_wait
+
+    def counted_wait(*args, **kwargs):
+        waiting.append(1)
+        return real_wait(*args, **kwargs)
+
+    monkeypatch.setattr(admission_module, "_sliced_wait", counted_wait)
+    render_queued, ledger_freed = threading.Event(), threading.Event()
+    real_slot = current_module.bounded_materialise_slot
+
+    @contextmanager
+    def full_ledger(*args, **kwargs):
+        # Every render waits for ledger bytes until the test frees them.
+        render_queued.set()
+        assert ledger_freed.wait(timeout=10.0)
+        with real_slot(*args, **kwargs) as reservation:
+            yield reservation
+
+    monkeypatch.setattr(current_module, "bounded_materialise_slot", full_ledger)
+    rendering: list[httpx.Response] = []
+    manifest: list[httpx.Response] = []
+
+    def read_parquet() -> None:
+        rendering.append(rig.client.get(f"/api/datasets/{plain.spec_id}?format=parquet"))
+
+    def read_manifest() -> None:
+        manifest.append(rig.client.get(f"/api/datasets/{plain.spec_id}/options"))
+
+    # The client context keeps every request on one portal loop.
+    leader, waiter = (
+        threading.Thread(target=contextvars.copy_context().run, args=(read,))
+        for read in (read_parquet, read_manifest)
+    )
+    leader.start()
+    try:
+        assert held.entered.wait(timeout=5.0), "no caller reached materialisation"
+        waiter.start()
+        waited_until = time.monotonic() + 5.0
+        while not waiting and time.monotonic() < waited_until:
+            time.sleep(0.01)
+        assert waiting, "the manifest caller never waited on the rebuild"
+        held.release.set()
+        assert render_queued.wait(timeout=5.0), "the rebuilding caller never asked to render"
+        waiter.join(timeout=5.0)
+
+        assert not ledger_freed.is_set()
+        assert [resp.status_code for resp in manifest] == [200], [r.text for r in manifest]
+    finally:
+        held.release.set()
+        ledger_freed.set()
+        leader.join(timeout=10.0)
+        waiter.join(timeout=10.0)
+    new_head = rig.head_store.head_for(plain.spec_id).content_version
+    assert new_head != plain.content_version
+    assert [resp.status_code for resp in rendering] == [200], [r.text for r in rendering]
+    assert manifest[0].json()["content_version"] == new_head
+    assert rendering[0].json()["content_version"] == new_head
+    assert len(held.entries) == 1
+
+
 def test_a_failed_shared_rebuild_leaves_each_waiter_to_rebuild_and_answer_for_itself(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -2849,9 +3001,9 @@ def test_a_saturated_work_executor_refuses_a_refresh_and_still_serves_a_head_hit
 ):
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
-    # One work thread, so one held refresh fills the work executor. The definition read is a
-    # head hit on the read executor.
-    plain = _plain_rig(work_max_concurrency=1)
+    # Two work threads seat one outside caller, so one held refresh fills the outside seats.
+    # The definition read is a head hit on the read executor.
+    plain = _plain_rig(work_max_concurrency=2)
     rig = plain.rig
     entered = threading.Event()
     release = threading.Event()

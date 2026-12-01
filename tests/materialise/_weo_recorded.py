@@ -18,7 +18,6 @@ import httpx
 
 from dc_sdmx import SdmxClient
 from materialise import (
-    EnrichmentLookup,
     MaterialisationRequest,
     materialise_group,
     materialise_preview,
@@ -277,7 +276,6 @@ def mint(
         _request(places, window=window, facet_bindings=facet_bindings),
         sdmx=sdmx(facets_by_place, recorded_values() if values is None else values, rates=rates),
         graph=reader,
-        enrichment=EnrichmentLookup(reader),
         parties={},
         materialiser_build="build-test",
         capability_version="cap-test",
@@ -316,7 +314,6 @@ def mint_group(
             rates=rates,
         ),
         graph=reader,
-        enrichment=EnrichmentLookup(reader),
         parties={},
         materialiser_build="build-test",
         capability_version="cap-test",

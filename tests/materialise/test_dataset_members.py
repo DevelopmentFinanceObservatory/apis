@@ -22,7 +22,7 @@ import pytest
 from code_index.members import absent_reads_zero_in
 from dc_sdmx import observation_schema
 from graph_release.context import bound_release
-from materialise import EnrichmentLookup, materialise_group
+from materialise import materialise_group
 from materialise.columnar import dataset_cells, held_back_mask, held_back_through
 from materialise.facets import (
     ElectedDataset,
@@ -332,7 +332,6 @@ def test_a_reporters_member_out_of_the_window_is_marked_where_its_absence_is_unk
         ],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -392,7 +391,6 @@ def _mint(provenances: tuple[str, str], dataset: ElectedDataset | None):
         [_member(_STAT_VAR_A, dataset), _member(_STAT_VAR_B, dataset)],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

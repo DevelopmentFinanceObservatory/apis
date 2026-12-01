@@ -412,6 +412,14 @@ def test_apply_pending_applies_every_real_migration_in_order():
         "0050_version_artifact_head_read_at.sql",
         "0051_operation_submission_attempts.sql",
         "0052_frame_run_warning.sql",
+        "0053_frame_recipe_preimage.sql",
+        "0054_reference_gate_reader.sql",
+        "0055_version_artifact_move_facts.sql",
+        "0056_analysis_answer_facts_basis.sql",
+        "0057_version_root_reads.sql",
+        "0058_version_record_labels_incomplete.sql",
+        "0059_move_facts.sql",
+        "0060_frame_run_warning_reporter_count.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
     assert any("CREATE TABLE datasets.version_record" in sql for sql in statements)
@@ -419,6 +427,9 @@ def test_apply_pending_applies_every_real_migration_in_order():
     assert any("DROP TABLE IF EXISTS datasets.version_member" in sql for sql in statements)
     assert any("CREATE TABLE datasets.version_artifact" in sql for sql in statements)
     assert any("CREATE TABLE datasets.frame_recipe" in sql for sql in statements)
+    assert any(
+        "CREATE TABLE IF NOT EXISTS datasets.frame_recipe_preimage" in sql for sql in statements
+    )
     assert any("CREATE TABLE datasets.materialisation" in sql for sql in statements)
     assert any("CREATE TABLE datasets.spec_alias" in sql for sql in statements)
     assert any("CREATE TABLE datasets.description_record" in sql for sql in statements)

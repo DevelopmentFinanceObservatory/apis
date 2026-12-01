@@ -13,18 +13,18 @@ from typing import Any
 
 import pytest
 
+from artifact_store.errors import ArtifactWriteError
 from dataset_store.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import analysis as analysis_door
 from datasets_api.doors import files
-from datasets_api.doors.mint_errors import MintBackgroundDeclined
 from datasets_api.operation_store import LiveOperationStore
-from datasets_api.operations import renewal
 from datasets_api.operations.renewal import RENEW_MARKER, renew_if_expiring
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.store_errors import DatasetsStoreUnavailable
 
+from ._deps_doubles import settings_with
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _post, _rig
 from .test_render_ahead import _captured_deps
@@ -202,7 +202,7 @@ def test_a_failing_operation_store_or_task_client_never_fails_the_read(
 
 
 def test_the_worker_renewal_restarts_the_location_and_its_object() -> None:
-    """The worker uploads the bytes again under `<digest>#r1` with a fresh `stored_at`, so the
+    """The worker copies the object under `<digest>#r1` with a fresh `stored_at`, so the
     file's `held_until` moves a retention on, and completes the row naming the version. A read
     of the renewed file queues nothing more."""
     client, store, tree, _, deps, operations, tasks = _renewing_rig()
@@ -231,6 +231,33 @@ def test_the_worker_renewal_restarts_the_location_and_its_object() -> None:
     assert len(tasks.enqueued) == queued
 
 
+class _Untouched:
+    """A ledger that fails when anything asks it for bytes or reads what it holds."""
+
+    def __getattr__(self, name: str) -> object:
+        pytest.fail(f"the worker renewal touched the ledger: {name}")
+
+
+def test_the_worker_renewal_copies_the_object_unread_and_reserves_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The worker renews by a server-side copy: the store never reads the object, and the
+    ledger is never asked for bytes."""
+    client, store, tree, _, deps, operations, tasks = _renewing_rig()
+    _age(store, _INSIDE_THE_MARGIN)
+    assert _post(client, tree).status_code == 200
+    claimed = _claimed_renewal(operations, tasks, final=False)
+
+    def unread(**kwargs: Any) -> bytes:
+        pytest.fail("the worker renewal read the object")
+
+    monkeypatch.setattr(deps.artifact_store, "get", unread)
+    worker = dataclasses.replace(deps, materialise_ledger=_Untouched())
+    run_operation(operation=claimed, deps=worker, operation_store=operations)
+
+    assert _location(store, claimed.request_identity[RENEW_MARKER])[2] == 1
+
+
 def test_a_worker_whose_margin_is_smaller_than_the_readers_still_renews() -> None:
     """The worker renews the generation its read queued whatever its own margin."""
     client, store, tree, _, deps, operations, tasks = _renewing_rig()
@@ -239,7 +266,7 @@ def test_a_worker_whose_margin_is_smaller_than_the_readers_still_renews() -> Non
     claimed = _claimed_renewal(operations, tasks, final=False)
     digest = claimed.request_identity[RENEW_MARKER]
     worker = dataclasses.replace(
-        deps, settings=deps.settings.model_copy(update={"renew_margin_seconds": 60})
+        deps, settings=settings_with(deps.settings, update={"renew_margin_seconds": 60})
     )
 
     run_operation(operation=claimed, deps=worker, operation_store=operations)
@@ -247,13 +274,13 @@ def test_a_worker_whose_margin_is_smaller_than_the_readers_still_renews() -> Non
     assert _location(store, digest)[0] == f"{digest}#r1"
 
 
-@pytest.mark.parametrize("failure", ["store", "permit"])
+@pytest.mark.parametrize("failure", ["store", "copy"])
 @pytest.mark.parametrize("final", [False, True], ids=["retried", "last_attempt"])
 def test_a_store_failure_in_the_worker_renewal_retries_or_fails_retryable(
     monkeypatch: pytest.MonkeyPatch, final: bool, failure: str
 ) -> None:
-    """A store failure, or no materialise permit in time (`MintBackpressure`), releases the row
-    for a retry before the last attempt and fails it retryable on the last."""
+    """A store failure, or a failed copy (`ArtifactWriteError`), releases the row for a retry
+    before the last attempt and fails it retryable on the last."""
     client, store, tree, _, deps, operations, tasks = _renewing_rig()
     _age(store, _INSIDE_THE_MARGIN)
     assert _post(client, tree).status_code == 200
@@ -262,13 +289,13 @@ def test_a_store_failure_in_the_worker_renewal_retries_or_fails_retryable(
     def down(*args: Any, **kwargs: Any) -> Any:
         raise DatasetsStoreUnavailable("down")
 
-    def full(*args: Any, **kwargs: Any) -> Any:
-        raise MintBackgroundDeclined()
+    def failed(digest: str, **kwargs: Any) -> Any:
+        raise ArtifactWriteError(object_name=digest, digest=digest)
 
     if failure == "store":
         monkeypatch.setattr(deps.snapshot_reader, "read_artifact_locations", down)
     else:
-        monkeypatch.setattr(renewal, "bounded_materialise_slot", full)
+        monkeypatch.setattr(deps.artifact_store, "renew", failed)
     if final:
         run_operation(
             operation=claimed, deps=deps, operation_store=operations, is_final_attempt=True

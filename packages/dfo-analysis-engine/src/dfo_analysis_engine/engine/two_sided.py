@@ -3,7 +3,9 @@ pairing rules: sum one side per (key, period), map `denominator_by` onto the
 denominator's own columns, split the numerator keys holding a denominator
 group from those holding none and record the latter, match each paired key's
 periods with its group's and record the periods left out, and divide one
-matched cell.
+matched cell. A side's sums and the pairing are held a column at a time
+(`Cells`, `CellCodes`, `PeriodPairing`), so a side of a million cells holds no Python
+object per cell.
 
 Which units, facets and keys may pair across the two sides is each verb's
 own rule and stays in its own engine module
@@ -16,22 +18,35 @@ from __future__ import annotations
 
 import heapq
 import math
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from itertools import accumulate, pairwise
-from typing import Literal, Protocol, cast
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Literal, Self, cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, ComposedUnit, UnitCell
+from dfo_frame_grammar import Frame, array_kernel, scalar_kernel, unit_codes
+from dfo_frame_grammar.grammar import (
+    REPORTING_ORGANISATION_COLUMN,
+    TIME_PERIOD_COLUMN,
+    VALUE_COLUMN,
+    ComposedUnit,
+    UnitCell,
+)
 
-from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
+from dfo_analysis_engine.engine.aggregate import (
+    ComposedUnitSumError,
+    refuse_untyped_code_groups,
+    refuse_untyped_code_matches,
+)
 from dfo_analysis_engine.engine.columnar import (
     GroupCells,
+    GroupCodes,
     Groups,
-    entity_counts,
+    code_counts,
+    code_sums,
+    distinct,
     group_cells,
-    group_rows,
+    group_codes,
+    positions,
 )
 from dfo_analysis_engine.engine.common import (
     DATA_GAP_REASONS,
@@ -51,6 +66,7 @@ from dfo_analysis_engine.engine.common import (
     validate_entity_columns,
     without_party_totals,
 )
+from dfo_analysis_engine.sums import summed_total
 
 type Side = Literal["numerator", "denominator"]
 # One key's own `by` values, in `numerator_by`'s order; `()` for an un-keyed
@@ -64,14 +80,6 @@ type KeyPeriods = tuple[KeyPairs, tuple[str, ...]]
 
 # The number of keys per side that the refusal for a call with no paired key samples.
 KEY_SAMPLE_CAP = 20
-
-
-class KeyedValues(Protocol):
-    """One side's values by key and period, as `SideSums.by_key` holds them,
-    which is all `split_keys` and `pair_periods` read of a side."""
-
-    @property
-    def by_key(self) -> Mapping[Key, Mapping[str, float]]: ...
 
 
 class NonFiniteCellError(Exception):
@@ -106,56 +114,153 @@ class DenominatorByPartialError(Exception):
 
 
 @dataclass(frozen=True, kw_only=True)
+class CellCodes:
+    """One side's (key, period) cells as codes, a column per field, so a
+    million cells hold no Python object each.
+
+    `keys` lists each key once, by its own `by` values, and `periods` each
+    period a cell holds once, sorted. Cell `i` is key `keys[key[i]]` in
+    period `periods[period[i]]`; `key` and `period` are `int64` codes. A
+    cell appears once, and a key's cells appear in the order its periods
+    were first read. `keys` may hold a key with no cell, which a verb reads
+    as a key holding no period. `pair_periods` reads only these codes, so a
+    verb holding its values elsewhere pairs through `CellCodes` alone.
+    """
+
+    keys: tuple[Key, ...]
+    periods: tuple[str, ...]
+    key: pa.Array
+    period: pa.Array
+
+    def __len__(self) -> int:
+        return len(self.key)
+
+    @staticmethod
+    def from_mapping(by_key: Mapping[Key, Collection[str]]) -> CellCodes:
+        """The cells of `by_key`, each key's periods, in its order."""
+        periods = sorted({period for series in by_key.values() for period in series})
+        period_codes = {period: code for code, period in enumerate(periods)}
+        return CellCodes(
+            keys=tuple(by_key),
+            periods=tuple(periods),
+            key=pa.array(
+                [code for code, series in enumerate(by_key.values()) for _ in series],
+                type=pa.int64(),
+            ),
+            period=pa.array(
+                [period_codes[period] for series in by_key.values() for period in series],
+                type=pa.int64(),
+            ),
+        )
+
+    def with_key(self, key: Key) -> Self:
+        """These cells, with `key` among `keys` if it is not already."""
+        return self if key in self.keys else replace(self, keys=(*self.keys, key))
+
+    def codes(self, keys: Iterable[Key]) -> list[int]:
+        """The code of each of `keys` that `keys` holds, in order."""
+        codes = {key: code for code, key in enumerate(self.keys)}
+        return [code for key in keys if (code := codes.get(key)) is not None]
+
+    def pairs(self, cells: pa.Array) -> list[tuple[Key, str]]:
+        """The (key, period) of each of `cells`, cell positions, in order."""
+        keys = cast("list[int]", self.key.take(cells).to_pylist())
+        periods = cast("list[int]", self.period.take(cells).to_pylist())
+        return [
+            (self.keys[key], self.periods[period])
+            for key, period in zip(keys, periods, strict=True)
+        ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Cells(CellCodes):
+    """One side's (key, period) cells and their sums: `CellCodes` and
+    `value`, cell `i`'s sum as `float64`."""
+
+    value: pa.Array
+
+    def series(self) -> dict[Key, dict[str, float]]:
+        """Each key's `{period: value}` series, a key with no cell absent."""
+        series: dict[Key, dict[str, float]] = {}
+        for (key, period), value in zip(
+            self.pairs(positions(len(self))), self.value.to_pylist(), strict=True
+        ):
+            series.setdefault(key, {})[period] = cast("float", value)
+        return series
+
+
+@dataclass(frozen=True, kw_only=True)
 class SideSums:
     """One side's own summed values and what its slice resolved to.
 
-    `by_key` maps `by`'s own key tuple to that key's own
-    `{time_period: summed_value}` series -- a key with no rows at all is
-    simply absent, never present with an empty series; the caller decides
-    what an absent key means for its own side. `row_counts` has the same
-    shape and holds how many rows each sum read, and `entity_counts` how
-    many entities those rows hold: distinct value combinations across the
-    entity roles (`engine.common.entity_roles`) outside `by`. `stat_var` is the whole frame's sole
-    `stat_var`. `table` is the side's narrowed rows, `cell_rows` the positions in
-    `table` of each (key, period) sum's rows, and `pooled_roles` the flow party
-    roles outside `entity` and `by`, which `pooled_over` reads.
+    `cells` holds one sum per (key, period) the side's rows hold, keyed by
+    `by`'s own key tuple. A key with no rows has no entry in `cells.keys`;
+    the caller decides what such a key means for its own side. `rows` holds how many rows each cell's sum read, and
+    `entities` how many entities those rows hold: distinct value
+    combinations across the entity roles (`engine.common.entity_roles`)
+    outside `by`. Both are `int64`, a value per cell. `stat_var` is the
+    whole frame's sole `stat_var`. `table` is the side's narrowed rows,
+    `row_cells` the cell (`int64`) each row of `table` sums into, and
+    `pooled_roles` the flow party roles outside `entity` and `by`, which
+    `pooled_over` reads.
     """
 
     stat_var: str
-    by_key: dict[tuple[str, ...], dict[str, float]]
-    row_counts: dict[tuple[str, ...], dict[str, int]]
-    entity_counts: dict[tuple[str, ...], dict[str, int]]
+    cells: Cells
+    rows: pa.Array
+    entities: pa.Array
     unit: UnitCell | None
     facet_selections: tuple[FacetSelection, ...]
     warnings: tuple[str, ...]
     exclusions: Exclusions
     table: pa.Table
-    cell_rows: dict[tuple[Key, str], pa.Array]
+    row_cells: pa.Array
     pooled_roles: tuple[str, ...]
 
-    def pooled_over(self, cells: Iterable[tuple[Key, str]]) -> tuple[PooledParties, ...]:
-        """What the sums of `cells`, the (key, period) cells a result divides,
+    def pooled_over(self, cells: pa.Array) -> tuple[PooledParties, ...]:
+        """What the sums of `cells`, the cell positions a result divides,
         pooled in each of `pooled_roles` (`engine.common.PooledParties`). A cell the
         verb leaves out, such as a period the other side lacks, adds nothing."""
-        rows = [self.cell_rows[cell] for cell in dict.fromkeys(cells)]
-        contributing = self.table.take(pa.concat_arrays(rows)) if rows else self.table.slice(0, 0)
-        return pooled_parties(contributing, self.pooled_roles)
+        chosen = array_kernel("is_in", self.row_cells, value_set=cells)
+        return pooled_parties(self.table.filter(chosen), self.pooled_roles)
 
-    def members(
-        self, cells: Sequence[tuple[Key, str]], *, overlapping: frozenset[str]
-    ) -> GroupCells | None:
-        """The reporter cell of each of `cells`, (key, period) cells of `by_key`, read off the
-        rows its sum reads, with how many of `overlapping` its sum adds together where it adds
-        two or more rows (`columnar.group_cells`). None when the side's rows carry no
+    def members(self, cells: pa.Array, *, overlapping: frozenset[str]) -> GroupCells | None:
+        """The reporter cell of each of `cells`, the cell positions a result divides, read
+        off the rows its sum reads, with how many of `overlapping` its sum adds together where
+        it adds two or more rows (`columnar.group_cells`). None when the side's rows carry no
         `reporting_organisation` column."""
-        rows = [self.cell_rows[cell] for cell in cells]
-        sizes = [len(positions) for positions in rows]
+        if REPORTING_ORGANISATION_COLUMN not in self.table.column_names:
+            return None
+        # `table`'s rows in cell order, each cell's rows ascending, since the sort is stable.
+        ordered = array_kernel("sort_indices", self.row_cells)
+        ends = array_kernel("cumulative_sum", self.rows)
+        starts = array_kernel("subtract", ends, self.rows).take(cells)
+        sizes = self.rows.take(cells)
+        offsets = array_kernel("cumulative_sum", sizes)
+        count = cast("int", offsets[-1].as_py()) if len(offsets) else 0
+        # Output row `i` belongs to chosen cell `owner[i]`, at `i - (offsets[owner] - size)`
+        # among its rows.
+        owner = (
+            array_kernel(
+                "run_end_decode",
+                pa.RunEndEncodedArray.from_arrays(
+                    cast("pa.Int64Array", offsets), positions(len(cells))
+                ),
+            )
+            if count
+            else pa.array([], type=pa.int64())
+        )
+        within = array_kernel(
+            "subtract",
+            positions(count),
+            array_kernel("subtract", offsets, sizes).take(owner),
+        )
         return group_cells(
             self.table,
             Groups(
                 keys=pa.table({}),
-                indices=pa.concat_arrays(rows) if rows else pa.array([], type=pa.int64()),
-                offsets=(0, *accumulate(sizes)),
+                indices=ordered.take(array_kernel("add", starts.take(owner), within)),
+                offsets=(0, *cast("list[int]", offsets.to_pylist())),
             ),
             overlapping=overlapping,
             adds=True,
@@ -172,7 +277,7 @@ def sum_side(
     numerator_by: Sequence[str] = (),
 ) -> SideSums:
     """Narrow `frame` to `entity`'s own rows, resolve unit/facets over
-    exactly that slice, then sum (`math.fsum`) every remaining row sharing
+    exactly that slice, then sum (`sums.summed_total`) every remaining row sharing
     both `by`'s own key values and a `time_period` -- one summed value per
     (key, period), never a per-row value, so more than one matching row in
     one cell is a deliberate total, not an ambiguity. `by=()` computes one
@@ -192,6 +297,11 @@ def sum_side(
     any other. A denominator passes its numerator's `numerator_by`, so a role
     the numerator keys by keeps the same rows on both sides even where the
     denominator sums across it.
+
+    Cells are summed a column at a time (`_cell_sums`), and a sum that
+    overflows refuses (`NonFiniteCellError`) for the first such cell, keys
+    taken in order of their first row and each key's periods in order of
+    theirs.
     """
     stat_var = require_single_stat_var(frame)
     validate_entity_columns(frame, (*entity, *by))
@@ -209,64 +319,176 @@ def sum_side(
     )
     exclusions = combine_exclusions(party_exclusions, exclusions)
 
-    # Groups come in order of their first row, so keys land in this dict in
-    # order of their first row and each key's periods in order of theirs:
-    # the order an overflowing sum below is found in.
-    groups = group_rows(table, (*by, TIME_PERIOD_COLUMN))
-    values = cast("list[float]", table.column(VALUE_COLUMN).take(groups.indices).to_pylist())
-    key_columns = [cast("list[str]", groups.keys.column(column).to_pylist()) for column in by]
-    periods = cast("list[str]", groups.keys.column(TIME_PERIOD_COLUMN).to_pylist())
-    by_key_and_period: dict[tuple[str, ...], dict[str, list[float]]] = {}
-    cell_rows: dict[tuple[Key, str], pa.Array] = {}
-    for group, (start, end) in enumerate(pairwise(groups.offsets)):
-        key = tuple(column[group] for column in key_columns)
-        by_key_and_period.setdefault(key, {})[periods[group]] = values[start:end]
-        cell_rows[key, periods[group]] = groups.indices[start:end]
-
-    summed: dict[tuple[str, ...], dict[str, float]] = {}
-    row_counts = {
-        key: {period: len(values) for period, values in by_period.items()}
-        for key, by_period in by_key_and_period.items()
-    }
-    if isinstance(resolved.unit, ComposedUnit) and any(
-        count > 1 for by_period in row_counts.values() for count in by_period.values()
+    # Groups come in order of their first row, so keys are numbered in order
+    # of their first row and each key's periods follow in order of theirs.
+    groups = group_codes(table, (*by, TIME_PERIOD_COLUMN))
+    rows = groups.sizes()
+    if (
+        isinstance(resolved.unit, ComposedUnit)
+        and groups.count
+        and cast("int", scalar_kernel("max", rows).as_py()) > 1
     ):
         raise ComposedUnitSumError(resolved.unit, side=side)
-    for key, by_period in by_key_and_period.items():
-        summed_periods: dict[str, float] = {}
-        for period, values in by_period.items():
-            try:
-                # `math.fsum` raises `OverflowError` for a sum whose exact
-                # value exceeds the finite double range, rather than
-                # returning `inf` the way naive `+` accumulation would --
-                # the same guard `aggregate.run_aggregate` and
-                # `rank.run_rank` already apply to their own `math.fsum`
-                # reduction.
-                summed_periods[period] = math.fsum(values)
-            except OverflowError as exc:
-                raise NonFiniteCellError(time_period=period, reason="overflow") from exc
-        summed[key] = summed_periods
-
-    entities: dict[tuple[str, ...], dict[str, int]] = {}
-    for (*key, period), count in entity_counts(
-        table, keys=(*by, TIME_PERIOD_COLUMN), entity_columns=entity_roles(frame)
-    ).items():
-        entities.setdefault(tuple(key), {})[period] = count
-
+    cells = _cells(groups, by=by, values=_cell_sums(table, groups, rows))
+    _refuse_overflow(cells)
     return SideSums(
         stat_var=stat_var,
-        by_key=summed,
-        row_counts=row_counts,
-        entity_counts=entities,
+        cells=cells,
+        rows=rows,
+        entities=_cell_entities(table, groups, entity_columns=entity_roles(frame)),
         unit=resolved.unit,
         facet_selections=resolved.facet_selections,
         warnings=tuple(resolved.warnings),
         exclusions=exclusions,
         table=table,
-        cell_rows=cell_rows,
+        row_cells=groups.codes,
         pooled_roles=tuple(
             column for column in role_columns(frame) if column not in (*entity, *by)
         ),
+    )
+
+
+def _cell_sums(table: pa.Table, groups: GroupCodes, rows: pa.Array) -> pa.Array:
+    """Each group's total (`sums.summed_total`), `float64`. A group of one or two
+    rows is summed a column at a time as Python's `sum` from `0` adds them,
+    each addition correctly rounded; a group of three or more is read into
+    Python and summed by `summed_total`, which no column kernel matches."""
+    if not groups.count:
+        return pa.array([], type=pa.float64())
+    values = table.column(VALUE_COLUMN).combine_chunks()
+    starts = array_kernel("subtract", groups.ends, rows)
+    one_row = array_kernel("add", pa.scalar(0.0), values.take(groups.indices.take(starts)))
+    second = array_kernel(
+        "if_else",
+        array_kernel("greater", rows, 1),
+        array_kernel("add", starts, 1),
+        starts,
+    )
+    sums = array_kernel(
+        "if_else",
+        array_kernel("equal", rows, 1),
+        one_row,
+        array_kernel("add", one_row, values.take(groups.indices.take(second))),
+    )
+    many = array_kernel("greater_equal", rows, 3)
+    if not scalar_kernel("any", many).as_py():
+        return sums
+    # The rows of every group of three or more, in group order, then each
+    # group's own run of them.
+    held = groups.indices.filter(many.take(groups.codes.take(groups.indices)))
+    addends = cast("list[float]", values.take(held).to_pylist())
+    totals: list[float] = []
+    start = 0
+    for count in cast("list[int]", rows.filter(many).to_pylist()):
+        totals.append(summed_total(addends[start : start + count]))
+        start += count
+    del addends
+    return array_kernel("replace_with_mask", sums, many, pa.array(totals, type=pa.float64()))
+
+
+def _cells(groups: GroupCodes, *, by: Sequence[str], values: pa.Array) -> Cells:
+    """The `Cells` of `groups`, a side's rows grouped by `by` and period,
+    summed to `values`. Keys are numbered in order of their first group, so
+    in order of their first row."""
+    if by:
+        codes = unit_codes(
+            pa.StructArray.from_arrays(
+                [groups.keys.column(column).combine_chunks() for column in by],
+                names=list(by),
+            )
+        )
+        firsts = groups.keys.select(list(by)).take(codes.first_rows)
+        keys = tuple(
+            zip(
+                *(cast("list[str]", firsts.column(column).to_pylist()) for column in by),
+                strict=True,
+            )
+        )
+        key = array_kernel("cast", codes.codes, pa.int64())
+    else:
+        keys = ((),) if groups.count else ()
+        key = pa.repeat(pa.scalar(0, type=pa.int64()), groups.count)
+    periods = distinct(groups.keys, TIME_PERIOD_COLUMN)
+    period = array_kernel(
+        "index_in",
+        groups.keys.column(TIME_PERIOD_COLUMN).combine_chunks(),
+        value_set=pa.array(periods, type=pa.string()),
+    )
+    return Cells(
+        keys=keys,
+        periods=tuple(periods),
+        key=key,
+        period=array_kernel("cast", period, pa.int64()),
+        value=values,
+    )
+
+
+def _refuse_overflow(cells: Cells) -> None:
+    """Refuse (`NonFiniteCellError`) the first of `cells` whose sum is not
+    finite, keys taken in order of their code and each key's cells in order.
+    A sum whose exact value exceeds the finite double range is `inf` or
+    `-inf` (`sums.summed_total`), refused as `aggregate.run_aggregate` and
+    `rank.run_rank` refuse their own."""
+    overflowing = array_kernel("invert", array_kernel("is_finite", cells.value))
+    if not scalar_kernel("any", overflowing).as_py():
+        return
+    found = positions(len(cells)).filter(overflowing)
+    keys = cast("list[int]", cells.key.take(found).to_pylist())
+    first = cast("int", found[min(range(len(keys)), key=lambda at: (keys[at], at))].as_py())
+    period = cast("int", cells.period[first].as_py())
+    raise NonFiniteCellError(time_period=cells.periods[period], reason="overflow")
+
+
+def _cell_entities(
+    table: pa.Table, groups: GroupCodes, *, entity_columns: Sequence[str]
+) -> pa.Array:
+    """`int64`, how many entities each group of `groups` holds: the distinct
+    value combinations across `entity_columns` among its rows, one when
+    `entity_columns` names no column outside the groups' keys."""
+    if set(entity_columns) <= set(groups.keys.column_names):
+        return pa.repeat(pa.scalar(1, type=pa.int64()), groups.count)
+    combinations = group_codes(
+        table, tuple(dict.fromkeys((*groups.keys.column_names, *entity_columns)))
+    )
+    # Each combination lies in one group, the group of its first row, and
+    # every group holds one at least.
+    return code_counts(groups.codes.take(combinations.firsts))
+
+
+def refuse_untyped_key_matches(
+    numerator_frame: Frame,
+    denominator_frame: Frame,
+    *,
+    numerator: SideSums,
+    denominator: SideSums,
+    numerator_by: Sequence[str],
+    denominator_columns: Sequence[str],
+) -> None:
+    """Refuse a side's key that merges places with no ISO code within the rows the side sums
+    (`engine.aggregate.refuse_untyped_code_groups`), or a keyed denominator whose key matches
+    such places across the two (`engine.aggregate.refuse_untyped_code_matches`), each
+    `numerator_by` column beside its `denominator_columns` column. A pooled denominator is one
+    total every numerator key divides by and keys nothing, so only the numerator's key is
+    checked."""
+    refuse_untyped_code_groups(
+        numerator_frame, dict.fromkeys(numerator_by, "numerator_by"), table=numerator.table
+    )
+    if not denominator_columns:
+        return
+    refuse_untyped_code_groups(
+        denominator_frame,
+        dict.fromkeys(denominator_columns, "denominator_by"),
+        table=denominator.table,
+    )
+    refuse_untyped_code_matches(
+        numerator_frame,
+        denominator_frame,
+        [
+            ((column, "numerator_by"), (other, "denominator_by"))
+            for column, other in zip(numerator_by, denominator_columns, strict=True)
+        ],
+        left_table=numerator.table,
+        right_table=denominator.table,
     )
 
 
@@ -311,25 +533,26 @@ def divide_cell(*, numerator_value: float, denominator_value: float, time_period
 
 
 def split_keys(
-    numerator_keys: Iterable[Key], denominator: KeyedValues, *, pooled: bool
+    numerator_keys: Iterable[Key], denominator_keys: Iterable[Key], *, pooled: bool
 ) -> tuple[list[Key], list[Key]]:
     """`numerator_keys`, in the order given, split into the keys holding a
-    denominator group (every key when `pooled`) and the keys holding none,
-    which a verb leaves out and records as `unmatched_key`
-    (`record_unmatched_keys`)."""
+    denominator group, one of `denominator_keys` (every key when `pooled`),
+    and the keys holding none, which a verb leaves out and records as
+    `unmatched_key` (`record_unmatched_keys`). `denominator_keys` is read
+    once into a set, so the split takes time linear in both sides' keys."""
+    held = frozenset(denominator_keys)
     paired: list[Key] = []
     unmatched: list[Key] = []
     for key in numerator_keys:
-        (paired if pooled or key in denominator.by_key else unmatched).append(key)
+        (paired if pooled or key in held else unmatched).append(key)
     return paired, unmatched
 
 
-def key_sample(sums: KeyedValues, columns: Sequence[str]) -> tuple[KeyPairs, ...]:
-    """The `KEY_SAMPLE_CAP` smallest of `sums`' keys, as `(column, value)`
-    pairs under `columns`."""
+def key_sample(keys: Iterable[Key], columns: Sequence[str]) -> tuple[KeyPairs, ...]:
+    """The `KEY_SAMPLE_CAP` smallest of `keys`, as `(column, value)` pairs
+    under `columns`."""
     return tuple(
-        tuple(zip(columns, key, strict=True))
-        for key in heapq.nsmallest(KEY_SAMPLE_CAP, sums.by_key)
+        tuple(zip(columns, key, strict=True)) for key in heapq.nsmallest(KEY_SAMPLE_CAP, keys)
     )
 
 
@@ -338,12 +561,13 @@ class PeriodPairing:
     """How each numerator key that pairs with a denominator group meets it
     in time.
 
-    `shared` maps each paired key, in the order given, to the sorted
-    periods it shares with its group, empty when it shares none.
-    `keys_without_shared_period` are those keys sharing none, in the same
-    order and as `(column, value)` pairs: a verb leaves each out of its
-    result and names it, and refuses only when no key shares a period
-    (`matched_periods` is empty).
+    `matched` holds the numerator cells (positions in the numerator's
+    `CellCodes`) a key shares with its group, ordered by key in the order given
+    and then by period, and `matched_denominator` the group's cell each one
+    divides by. `keys_without_shared_period` are the paired keys sharing no
+    period with their group, in the same order and as `(column, value)`
+    pairs: a verb leaves each out of its result and names it, and refuses
+    only when no key shares a period (`matched_periods` is empty).
     `numerator_periods` and `denominator_periods` are every period the
     paired keys and their groups hold, and `matched_periods` every period
     some key shares with its group, all sorted. A side's coverage fraction
@@ -351,31 +575,33 @@ class PeriodPairing:
     those the side holds for the paired keys. A pooled group counts each of
     its periods once, and an un-keyed call has one cell per period.
 
-    `numerator_unmatched` and `denominator_unmatched` are the (key or group,
-    period) cells a side holds outside every shared period, which a verb
-    records as `period_unmatched` (`record_unmatched_periods`).
+    `numerator_unmatched` and `denominator_unmatched` are the cells a side
+    holds for the paired keys and groups outside every shared period, which
+    a verb records as `period_unmatched` (`record_unmatched_periods`), each
+    ordered by key, or group, and then as the side's cells are.
     `numerator_only_periods` and `denominator_only_periods` are, for each
     paired key of a keyed call sharing at least one period, the periods it
     holds on that side alone; a key holding none is absent, and a pooled
     denominator has no periods of one key's own.
     """
 
-    shared: dict[Key, tuple[str, ...]]
+    matched: pa.Array
+    matched_denominator: pa.Array
     keys_without_shared_period: tuple[KeyPairs, ...]
     numerator_periods: tuple[str, ...]
     denominator_periods: tuple[str, ...]
     matched_periods: tuple[str, ...]
     numerator_coverage_fraction: float
     denominator_coverage_fraction: float
-    numerator_unmatched: tuple[tuple[Key, str], ...]
-    denominator_unmatched: tuple[tuple[Key, str], ...]
+    numerator_unmatched: pa.Array
+    denominator_unmatched: pa.Array
     numerator_only_periods: tuple[KeyPeriods, ...]
     denominator_only_periods: tuple[KeyPeriods, ...]
 
 
 def pair_periods(
-    numerator: KeyedValues,
-    denominator: KeyedValues,
+    numerator: CellCodes,
+    denominator: CellCodes,
     *,
     numerator_by: Sequence[str],
     paired_keys: Sequence[Key],
@@ -383,64 +609,170 @@ def pair_periods(
 ) -> PeriodPairing:
     """Match each of `paired_keys` (numerator keys holding a denominator
     group, or every key when `pooled`) with its group over the periods both
-    report. A key absent from a side's sums holds no period there.
+    report. A key absent from a side's cells holds no period there.
     """
-    paired_groups: list[Key] = [()] if pooled else list(paired_keys)
-    shared: dict[Key, tuple[str, ...]] = {}
-    denominator_shared: set[tuple[Key, str]] = set()
-    numerator_unmatched: list[tuple[Key, str]] = []
-    numerator_only: list[KeyPeriods] = []
-    denominator_only: list[KeyPeriods] = []
-    for key in paired_keys:
-        group = () if pooled else key
-        own = numerator.by_key.get(key, {})
-        other = denominator.by_key.get(group, {})
-        periods = tuple(sorted(own.keys() & other.keys()))
-        shared[key] = periods
-        denominator_shared.update((group, period) for period in periods)
-        numerator_unmatched.extend((key, period) for period in own if period not in other)
-        if periods and numerator_by:
-            key_pairs = tuple(zip(numerator_by, key, strict=True))
-            one_sided = [(numerator_only, own, other)]
-            if not pooled:
-                one_sided.append((denominator_only, other, own))
-            for collected, held, against in one_sided:
-                alone = tuple(sorted(held.keys() - against.keys()))
-                if alone:
-                    collected.append((key_pairs, alone))
+    periods = tuple(sorted({*numerator.periods, *denominator.periods}))
+    numerator_period = _recoded(numerator, periods)
+    denominator_period = _recoded(denominator, periods)
+    numerator_codes = {key: code for code, key in enumerate(numerator.keys)}
+    denominator_codes = {key: code for code, key in enumerate(denominator.keys)}
+    # Each numerator key's place among `paired_keys` and the code of its
+    # group, and each denominator group's place among the paired groups;
+    # -1 for a key or group outside them.
+    key_rank = [-1] * len(numerator.keys)
+    key_group = [-1] * len(numerator.keys)
+    for rank, key in enumerate(paired_keys):
+        if (code := numerator_codes.get(key)) is not None:
+            key_rank[code] = rank
+            key_group[code] = denominator_codes.get(() if pooled else key, -1)
+    group_rank = [-1] * len(denominator.keys)
+    for rank, group in enumerate([()] if pooled else paired_keys):
+        if (code := denominator_codes.get(group)) is not None:
+            group_rank[code] = rank
 
-    numerator_cells = sum(len(numerator.by_key.get(key, {})) for key in paired_keys)
-    denominator_cells = sum(len(denominator.by_key.get(group, {})) for group in paired_groups)
-    matched_cells = sum(len(periods) for periods in shared.values())
+    rank = pa.array(key_rank, type=pa.int64()).take(numerator.key)
+    paired = array_kernel("greater_equal", rank, 0)
+    # A cell's group and period as one number, unique per denominator cell;
+    # a key with no group reads below every denominator cell's.
+    width = pa.scalar(len(periods), type=pa.int64())
+    wanted = array_kernel(
+        "add",
+        array_kernel("multiply", pa.array(key_group, type=pa.int64()).take(numerator.key), width),
+        numerator_period,
+    )
+    held = array_kernel("add", array_kernel("multiply", denominator.key, width), denominator_period)
+    found = array_kernel("index_in", wanted, value_set=held)
+    shared = array_kernel("and", paired, array_kernel("is_valid", found))
+    matched = _ordered(
+        positions(len(numerator)).filter(shared),
+        rank.filter(shared),
+        numerator_period.filter(shared),
+    )
+    matched_denominator = array_kernel("cast", found.take(matched), pa.int64())
+
+    numerator_left = array_kernel("and", paired, array_kernel("invert", shared))
+    numerator_unmatched = _ordered(
+        positions(len(numerator)).filter(numerator_left), rank.filter(numerator_left)
+    )
+    denominator_rank = pa.array(group_rank, type=pa.int64()).take(denominator.key)
+    grouped = array_kernel("greater_equal", denominator_rank, 0)
+    denominator_left = array_kernel(
+        "and",
+        grouped,
+        array_kernel(
+            "invert",
+            array_kernel("is_in", positions(len(denominator)), value_set=matched_denominator),
+        ),
+    )
+    denominator_unmatched = _ordered(
+        positions(len(denominator)).filter(denominator_left),
+        denominator_rank.filter(denominator_left),
+    )
+
+    sharing = set(cast("list[int]", array_kernel("unique", rank.filter(shared)).to_pylist()))
+    numerator_cells = _true_count(paired)
+    denominator_cells = _true_count(grouped)
+    denominator_shared = len(array_kernel("unique", matched_denominator))
+    numerator_only: tuple[KeyPeriods, ...] = ()
+    denominator_only: tuple[KeyPeriods, ...] = ()
+    if numerator_by:
+        numerator_only = _only_periods(
+            rank.take(numerator_unmatched),
+            numerator_period.take(numerator_unmatched),
+            sharing=sharing,
+            keys=paired_keys,
+            columns=numerator_by,
+            periods=periods,
+        )
+        if not pooled:
+            denominator_only = _only_periods(
+                denominator_rank.take(denominator_unmatched),
+                denominator_period.take(denominator_unmatched),
+                sharing=sharing,
+                keys=paired_keys,
+                columns=numerator_by,
+                periods=periods,
+            )
     return PeriodPairing(
-        shared=shared,
+        matched=matched,
+        matched_denominator=matched_denominator,
         keys_without_shared_period=tuple(
             tuple(zip(numerator_by, key, strict=True))
-            for key, periods in shared.items()
-            if not periods
+            for at, key in enumerate(paired_keys)
+            if at not in sharing
         ),
-        numerator_periods=tuple(
-            sorted({period for key in paired_keys for period in numerator.by_key.get(key, {})})
-        ),
-        denominator_periods=tuple(
-            sorted(
-                {period for group in paired_groups for period in denominator.by_key.get(group, {})}
-            )
-        ),
-        matched_periods=tuple(sorted({period for _, period in denominator_shared})),
-        numerator_coverage_fraction=matched_cells / numerator_cells if numerator_cells else 0.0,
+        numerator_periods=period_names(numerator_period.filter(paired), periods),
+        denominator_periods=period_names(denominator_period.filter(grouped), periods),
+        matched_periods=period_names(numerator_period.filter(shared), periods),
+        numerator_coverage_fraction=len(matched) / numerator_cells if numerator_cells else 0.0,
         denominator_coverage_fraction=(
-            len(denominator_shared) / denominator_cells if denominator_cells else 0.0
+            denominator_shared / denominator_cells if denominator_cells else 0.0
         ),
-        numerator_unmatched=tuple(numerator_unmatched),
-        denominator_unmatched=tuple(
-            (group, period)
-            for group in paired_groups
-            for period in denominator.by_key.get(group, {})
-            if (group, period) not in denominator_shared
-        ),
-        numerator_only_periods=tuple(numerator_only),
-        denominator_only_periods=tuple(denominator_only),
+        numerator_unmatched=numerator_unmatched,
+        denominator_unmatched=denominator_unmatched,
+        numerator_only_periods=numerator_only,
+        denominator_only_periods=denominator_only,
+    )
+
+
+def _recoded(cells: CellCodes, periods: Sequence[str]) -> pa.Array:
+    """`cells`' period codes as positions in `periods`, which holds each of
+    `cells.periods`."""
+    places = array_kernel(
+        "index_in",
+        pa.array(cells.periods, type=pa.string()),
+        value_set=pa.array(periods, type=pa.string()),
+    )
+    return array_kernel("cast", places.take(cells.period), pa.int64())
+
+
+def _ordered(cells: pa.Array, *orders: pa.Array) -> pa.Array:
+    """`cells` sorted by each of `orders` in turn, aligned with it, and
+    otherwise kept in their order."""
+    table = pa.table({**{f"order_{at}": order for at, order in enumerate(orders)}, "cell": cells})
+    indices = array_kernel(
+        "sort_indices",
+        table,
+        sort_keys=[(f"order_{at}", "ascending") for at in range(len(orders))],
+    )
+    return array_kernel("cast", cells.take(indices), pa.int64())
+
+
+def _true_count(mask: pa.Array) -> int:
+    return cast("int", scalar_kernel("sum", mask, min_count=0).as_py())
+
+
+def period_names(codes: pa.Array, periods: Sequence[str]) -> tuple[str, ...]:
+    """The distinct periods `codes` names, codes into `periods`, sorted."""
+    return tuple(
+        periods[code]
+        for code in sorted(cast("list[int]", array_kernel("unique", codes).to_pylist()))
+    )
+
+
+def _only_periods(
+    ranks: pa.Array,
+    period_codes: pa.Array,
+    *,
+    sharing: Collection[int],
+    keys: Sequence[Key],
+    columns: Sequence[str],
+    periods: Sequence[str],
+) -> tuple[KeyPeriods, ...]:
+    """The cells of one side outside every shared period, each the rank of
+    its key in `keys` and its period's code in `periods`, as each key's
+    sorted periods, for the keys whose rank `sharing` holds, in rank order."""
+    alone: dict[int, list[str]] = {}
+    for rank, code in zip(
+        cast("list[int]", ranks.to_pylist()),
+        cast("list[int]", period_codes.to_pylist()),
+        strict=True,
+    ):
+        if rank in sharing:
+            alone.setdefault(rank, []).append(periods[code])
+    return tuple(
+        (tuple(zip(columns, keys[rank], strict=True)), tuple(sorted(alone[rank])))
+        for rank in sorted(alone)
     )
 
 
@@ -451,21 +783,21 @@ def record_cells(
     side: Side,
     sums: SideSums,
     columns: Sequence[str],
-    cells: Iterable[tuple[Key, str]],
+    cells: pa.Array,
 ) -> Exclusions:
-    """`exclusions`, plus one record for `side`'s (key, period) `cells` under
-    `reason`: the rows `sums` read for them, each of `columns`' values
-    across their keys, and for a data gap each key as a series. Unchanged
-    when `cells` is empty."""
-    cells = list(cells)
-    rows = [sums.row_counts[key][period] for key, period in cells]
+    """`exclusions`, plus one record for `side`'s `cells` (positions in
+    `sums.cells`) under `reason`: the rows `sums` read for them, each of
+    `columns`' values across their keys, and for a data gap each key as a
+    series. Unchanged when `cells` is empty."""
+    codes, rows = code_sums(sums.cells.key.take(cells), sums.rows.take(cells))
+    keys = [sums.cells.keys[code] for code in codes]
     return record_counted_exclusion(
         exclusions,
         reason=reason,
         row_count=sum(rows),
-        entities={column: [key[index] for key, _ in cells] for index, column in enumerate(columns)},
+        entities={column: [key[index] for key in keys] for index, column in enumerate(columns)},
         side=side,
-        series=series_rows(columns, zip((key for key, _ in cells), rows, strict=True))
+        series=series_rows(columns, zip(keys, rows, strict=True))
         if reason in DATA_GAP_REASONS
         else None,
     )
@@ -480,13 +812,18 @@ def record_unmatched_keys(
 ) -> Exclusions:
     """`exclusions`, plus an `unmatched_key` record for every numerator cell
     of `keys`, the keys holding no denominator group (`split_keys`)."""
+    held = array_kernel(
+        "is_in",
+        numerator.cells.key,
+        value_set=pa.array(numerator.cells.codes(keys), type=pa.int64()),
+    )
     return record_cells(
         exclusions,
         reason="unmatched_key",
         side="numerator",
         sums=numerator,
         columns=numerator_by,
-        cells=((key, period) for key in keys for period in numerator.by_key[key]),
+        cells=positions(len(numerator.cells)).filter(held),
     )
 
 
@@ -539,25 +876,31 @@ class ResultCoverage:
 
 
 def result_coverage(
-    cells: Iterable[tuple[Key, str]], *, keyed: bool, denominator: SideSums, pooled: bool
+    numerator: Cells,
+    denominator: SideSums,
+    *,
+    cells: pa.Array,
+    groups: pa.Array,
+    keyed: bool,
 ) -> ResultCoverage:
-    """The `ResultCoverage` of a result holding the numerator (key, period)
-    `cells`, each divided by `denominator`'s group for its key, or its one
-    pooled group when `pooled`."""
-    periods_by_key: dict[Key, set[str]] = {}
-    groups: set[tuple[Key, str]] = set()
-    for key, period in cells:
-        periods_by_key.setdefault(key, set()).add(period)
-        groups.add(((() if pooled else key), period))
-    periods = {period for held in periods_by_key.values() for period in held}
-    period_entities: dict[str, int] = dict.fromkeys(sorted(periods), 0)
-    for group, period in groups:
-        period_entities[period] += denominator.entity_counts[group][period]
+    """The `ResultCoverage` of a result holding the numerator `cells`
+    (positions in `numerator`), each divided by the `denominator` cell at
+    the same place in `groups`."""
+    period_count = len(array_kernel("unique", numerator.period.take(cells)))
+    held = numerator.key.take(cells)
+    _, per_key = code_sums(held, pa.repeat(pa.scalar(1, type=pa.int64()), len(held)))
+    divided = array_kernel("unique", groups)
+    period_codes, entities = code_sums(
+        denominator.cells.period.take(divided), denominator.entities.take(divided)
+    )
+    period_entities = sorted(
+        zip((denominator.cells.periods[code] for code in period_codes), entities, strict=True)
+    )
     return ResultCoverage(
-        entities=len(periods_by_key) if keyed else None,
+        entities=len(per_key) if keyed else None,
         entities_with_fewer_periods=(
-            sum(len(held) < len(periods) for held in periods_by_key.values()) if keyed else None
+            sum(count < period_count for count in per_key) if keyed else None
         ),
-        periods=len(periods),
-        period_entities=tuple(period_entities.items()),
+        periods=period_count,
+        period_entities=tuple(period_entities),
     )

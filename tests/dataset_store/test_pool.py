@@ -22,6 +22,7 @@ class FakeConn:
         self.id = FakeConn._next_id
         self.closed = False
         self.ping_calls = 0
+        self.rollbacks = 0
         self._fail_ping = fail_ping
 
     def cursor(self) -> _FakeCursor:
@@ -31,7 +32,7 @@ class FakeConn:
         pass
 
     def rollback(self) -> None:
-        pass
+        self.rollbacks += 1
 
     def close(self) -> None:
         self.closed = True
@@ -232,6 +233,22 @@ def test_validate_on_borrow_pings_and_discards_a_failed_stale_connection():
     with pool.borrow() as conn:
         assert conn is fresh
     assert stale.closed
+
+
+def test_a_ping_ends_the_transaction_it_opened_before_the_borrower_gets_the_connection():
+    only = FakeConn()
+    pool = ConnectionPool(
+        connect=make_factory(only),
+        size=1,
+        validate_after_idle_seconds=0.02,
+        max_idle_seconds=10.0,
+    )
+    with pool.borrow():
+        pass
+    time.sleep(0.05)
+
+    with pool.borrow():
+        assert (only.ping_calls, only.rollbacks) == (1, 1)
 
 
 def test_validate_on_borrow_skips_the_ping_when_idle_is_short():

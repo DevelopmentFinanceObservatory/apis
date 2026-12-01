@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import gzip
 import hashlib
 import io
 import json
+import logging
+import random
 import threading
 import time
+import tracemalloc
 import zipfile
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -22,11 +26,13 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import anyio
 import httpx
 import openpyxl
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from fastapi.testclient import TestClient
 
 import datasets_api.analysis_roots as analysis_roots
 import datasets_api.current as current_module
@@ -38,7 +44,7 @@ from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, Tier
 from artifact_store.errors import ArtifactInventoryError, ArtifactWriteError
 from code_index import CodeIndex, IndexStamp
 from code_index.types import PartyRow, StatVarRow
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import (
     BUDGET_KEY,
     SWEEP_INTERVAL_SECONDS,
@@ -63,6 +69,7 @@ from datasets_api.doors.recipe import RecipeNotFound
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.export_store import LiveExportStore
 from datasets_api.exports import BareExportFrame
+from datasets_api.ledger import CallerClass
 from datasets_api.reconciliation import sweep_tier
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.retention_admission import PinUnitHeld, PreparingCopy
@@ -70,6 +77,7 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from dc_sdmx import SdmxClient
 from dfo_platform.caller import CallerUnresolved, address_key
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise.formats import (
     ExcelIllegalCharacterError,
     ExcelLimitError,
@@ -379,7 +387,7 @@ class _Rig:
         self.client = make_client(
             registry=LiveSpecRegistry(store=spec_store),
             spec_reader=LiveSpecReader(store=spec_store),
-            snapshot_reader=LiveSnapshotReader(store=self.store),
+            snapshot_reader=LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW),
             version_writer=LiveVersionRecordWriter(store=self.store),
             head_writer=_FakeHeadStore(),
             artifact_store=self.artifact_store,
@@ -670,7 +678,8 @@ def test_an_invalid_request_writes_no_claim_and_a_second_does_not_wait_for_it(
 
 def test_a_first_prepare_sheds_at_a_full_pool_at_once(monkeypatch: pytest.MonkeyPatch):
     """Only a call that waited on a prepare queues for a permit, so overload still sheds."""
-    monkeypatch.setenv("DATASETS_WORK_MAX_CONCURRENCY", "1")
+    # Two threads seat one outside caller (`DatasetsBuildSettings.work_outside_seats`).
+    monkeypatch.setenv("DATASETS_WORK_MAX_CONCURRENCY", "2")
     rig = _Rig("derived", monkeypatch)
     render = _HeldRender("derived", monkeypatch, results=[None])
 
@@ -1320,8 +1329,9 @@ def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.Mo
 
 
 def test_waiters_on_one_export_hold_no_work_permit(monkeypatch: pytest.MonkeyPatch):
-    """Three waiters and a pool of two: the other door's work still runs."""
-    monkeypatch.setenv("DATASETS_WORK_MAX_CONCURRENCY", "2")
+    """Three waiters share two outside work seats of a pool of four, and the other door's work
+    runs."""
+    monkeypatch.setenv("DATASETS_WORK_MAX_CONCURRENCY", "4")
     rig = _Rig("fetched", monkeypatch)
     # Listed and pinned by now, so its second prepare takes a permit and renders nothing.
     assert rig.prepare("csv").status_code == 200
@@ -1385,7 +1395,8 @@ def test_a_prepare_answers_a_record_written_since_the_door_read_it(
 def test_a_derived_file_is_rendered_and_stored_inside_one_slot_and_stays_there(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Each step sees a slot held, and the bytes are gone by the time the slot releases."""
+    """Each step sees a slot held, and the bytes are gone by the time the slot releases. The
+    store goes through a deferred view, so it records no inventory row under the slot."""
     rig = _Rig("derived", monkeypatch)
     slots = 0
     inside = False
@@ -1399,7 +1410,8 @@ def test_a_derived_file_is_rendered_and_stored_inside_one_slot_and_stays_there(
 
     slot = exports_module.bounded_materialise_slot
     render = derived_door.render_derived_file
-    put = rig.artifact_store.put
+    store_type = type(rig.artifact_store)
+    put = store_type.put
 
     @contextmanager
     def watched(*args: Any, **kwargs: Any) -> Iterator[None]:
@@ -1418,20 +1430,342 @@ def test_a_derived_file_is_rendered_and_stored_inside_one_slot_and_stays_there(
         held.add(id(tracked))
         return replace(file, data=tracked)
 
-    def stored(data: bytes, *, tier: Tier) -> Any:
+    deferred: list[bool] = []
+
+    def stored(store: Any, data: bytes, *, tier: Tier) -> Any:
         steps.append(("store", inside))
-        return put(data, tier=tier)
+        deferred.append(store._batch is not None)
+        return put(store, data, tier=tier)
 
     monkeypatch.setattr(derived_door, "bounded_materialise_slot", watched)
     monkeypatch.setattr(derived_door, "render_derived_file", rendered)
     monkeypatch.setattr(exports_module, "file_shape", _forbidden)
-    monkeypatch.setattr(rig.artifact_store, "put", stored)
+    monkeypatch.setattr(store_type, "put", stored)
 
     assert rig.prepare("csv").status_code == 200
 
     assert steps == [("render", True), ("store", True)]
+    assert deferred == [True]
     assert slots == 1
     assert held_at_release == [0]
+
+
+@pytest.mark.parametrize("encoding", ["identity", "gzip"])
+def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
+    monkeypatch: pytest.MonkeyPatch, encoding: str
+):
+    """The file route sends the file in slices, gzip-encoded as one stream for a client that
+    accepts gzip, and at every slice the server sends, the ledger holds the reservation its
+    render took, shrunk at hand-over to the file, what its chunks hold beside it and one slice.
+    The response gives it back once the send ends (`_HeldFileResponse`), so the ledger is empty
+    when the response has been received. The layers that re-emit a response as a stream carry
+    one slice past the send's end, which may leave after the reservation is given back."""
+    rig = _Rig("derived", monkeypatch)
+    ledgers: list[Any] = []
+    at_send: list[int] = []
+    sent: list[bytes] = []
+    files: list[bytes] = []
+    slot = derived_door.bounded_materialise_slot
+    render = derived_door.render_derived_file
+
+    def watched(ledger: Any, **kwargs: Any) -> Any:
+        ledgers.append(ledger)
+        return slot(ledger, **kwargs)
+
+    def rendered(*args: Any, **kwargs: Any) -> Any:
+        file = render(*args, **kwargs)
+        files.append(bytes(file.data))
+        return file
+
+    def recording(app: Any) -> Any:
+        async def recorded(scope: Any, receive: Any, send: Any) -> None:
+            async def sending(message: Any) -> None:
+                if message["type"] == "http.response.body" and message["body"]:
+                    at_send.append(sum(ledgers[0].held_by_class().values()))
+                    sent.append(bytes(message["body"]))
+                await send(message)
+
+            await app(scope, receive, sending)
+
+        return recorded
+
+    monkeypatch.setattr(derived_door, "bounded_materialise_slot", watched)
+    monkeypatch.setattr(derived_door, "render_derived_file", rendered)
+    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    monkeypatch.setattr(derived_door, "_GZIP_MINIMUM_BYTES", 0, raising=False)
+    client = TestClient(recording(rig.client.app), raise_server_exceptions=False)
+    client.app_state.update(rig.client.app_state)
+    frame = rig.frame
+
+    response = client.get(
+        f"/api/datasets/derived/{frame['spec_id']}/{frame['content_version']}/file"
+        "?format=csv&bundle=false",
+        headers={"accept-encoding": encoding},
+    )
+
+    assert response.status_code == 200, response.text
+    assert at_send
+    (file,) = files
+    kept = len(file) + 16 + derived_door._stream_bytes(gzip=encoding == "gzip")
+    assert at_send[:-1] == [kept] * (len(at_send) - 1)
+    assert at_send[-1] in {kept, 0}
+    assert response.content == file
+    assert response.headers["vary"] == "Accept-Encoding"
+    if encoding == "gzip":
+        assert response.headers["content-encoding"] == "gzip"
+        assert "content-length" not in response.headers
+        assert gzip.decompress(b"".join(sent)) == file
+    else:
+        assert "content-encoding" not in response.headers
+        assert response.headers["content-length"] == str(len(file))
+        assert b"".join(sent) == file
+        assert len(at_send) == -(-len(file) // 16)
+    assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
+
+
+@pytest.mark.parametrize("gzip_send", [False, True], ids=["identity", "gzip"])
+def test_a_derived_send_s_chunks_hold_no_more_beside_the_file_than_its_hand_over_keeps(
+    gzip_send: bool,
+):
+    """The chunks of a send of an incompressible file, whose consumer keeps each chunk until
+    the next arrives as the server does, allocate beside the file no more than the hand-over
+    keeps for them (`_stream_bytes`): two slices for an identity send, and for a gzip send the
+    zlib state, a compressed slice and the output the next compress call builds."""
+    file = SimpleNamespace(data=random.randbytes(3 * derived_door._SEND_CHUNK_BYTES + 7))
+
+    async def drain() -> int:
+        tracemalloc.start()
+        try:
+            base, _ = tracemalloc.get_traced_memory()
+            held: object = None
+            async for chunk in derived_door._chunks(file, gzip=gzip_send):
+                held = chunk
+            del held
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        return peak - base
+
+    peak = anyio.run(drain)
+
+    assert peak <= derived_door._stream_bytes(gzip=gzip_send)
+    # Two slices, or a gzip send's compressed slices, so the measure sees what the chunks hold.
+    assert peak > 2 * derived_door._SEND_CHUNK_BYTES
+
+
+def _watched_ledger(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The ledgers the derived file route reserves on, as it reserves."""
+    ledgers: list[Any] = []
+    slot = derived_door.bounded_materialise_slot
+
+    def watched(ledger: Any, **kwargs: Any) -> Any:
+        ledgers.append(ledger)
+        return slot(ledger, **kwargs)
+
+    monkeypatch.setattr(derived_door, "bounded_materialise_slot", watched)
+    return ledgers
+
+
+def _derived_file_path(rig: _Rig) -> str:
+    frame = rig.frame
+    return (
+        f"/api/datasets/derived/{frame['spec_id']}/{frame['content_version']}/file"
+        "?format=csv&bundle=false"
+    )
+
+
+def test_stalled_derived_downloads_hold_their_file_alone_and_admit_an_outside_render(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A derived file's reservation shrinks at hand-over to the file and one slice and leaves
+    the ledger's holders. So on default settings, whose outside class holds two flat charges
+    and three holders, three downloads whose clients read nothing hold their files' bytes and
+    no holder, and an outside render beside them answers. Each download then completes."""
+    rig = _Rig("derived", monkeypatch)
+    ledgers = _watched_ledger(monkeypatch)
+    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    stalls = threading.Semaphore(0)
+    reading = threading.Event()
+
+    def stalling(app: Any) -> Any:
+        async def stalled(scope: Any, receive: Any, send: Any) -> None:
+            first = True
+
+            async def sending(message: Any) -> None:
+                nonlocal first
+                if first and message["type"] == "http.response.body" and message["body"]:
+                    first = False
+                    stalls.release()
+                    await anyio.to_thread.run_sync(reading.wait, 10)
+                await send(message)
+
+            await app(scope, receive, sending)
+
+        return stalled
+
+    client = TestClient(stalling(rig.client.app), raise_server_exceptions=False)
+    client.app_state.update(rig.client.app_state)
+    path = _derived_file_path(rig)
+    # FastAPI builds an included router's route table on the first request that reaches it,
+    # unlocked, so concurrent first requests can find it half built and answer 404. One
+    # download first builds it, and gives every byte back before the stalled ones start.
+    assert rig.client.get(path).status_code == 200
+    assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
+
+    with ThreadPoolExecutor(3) as pool:
+        downloads = [pool.submit(client.get, path) for _ in range(3)]
+        try:
+            assert all(stalls.acquire(timeout=10) for _ in downloads)
+            held = ledgers[0].held_by_class()
+            rendered = rig.client.get(path)
+        finally:
+            reading.set()
+        responses = [download.result(10) for download in downloads]
+
+    assert rendered.status_code == 200, rendered.text
+    gzip_send = rendered.headers.get("content-encoding") == "gzip"
+    kept = len(rendered.content) + 16 + derived_door._stream_bytes(gzip=gzip_send)
+    assert held == {**dict.fromkeys(CallerClass, 0), CallerClass.outside: 3 * kept}
+    assert [response.status_code for response in responses] == [200] * 3
+    assert all(response.content == rendered.content for response in responses)
+    assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
+
+
+def test_a_derived_download_whose_client_reads_nothing_gives_its_bytes_back_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """A derived file's send waits at most `DATASETS_DERIVED_SEND_STALL_SECONDS` for the server
+    to accept a slice. A client that accepts none is cut off at that deadline, holding the file
+    and one slice until then: the send logs `datasets_derived_send_stalled`, ends short of the
+    file, and gives its bytes back."""
+    monkeypatch.setenv("DATASETS_DERIVED_SEND_STALL_SECONDS", "0.001")
+    rig = _Rig("derived", monkeypatch)
+    ledgers = _watched_ledger(monkeypatch)
+    # Slices small enough that the file passes what the layers re-emitting the stream carry.
+    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    held_at_stall: list[dict[CallerClass, int]] = []
+    cut_off = threading.Event()
+
+    class _CutOff(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            fields = getattr(record, JSON_FIELDS_ATTR, None) or {}
+            if fields.get("event") == derived_door.SEND_STALLED:
+                cut_off.set()
+
+    def stalling(app: Any) -> Any:
+        async def stalled(scope: Any, receive: Any, send: Any) -> None:
+            first = True
+
+            async def sending(message: Any) -> None:
+                nonlocal first
+                if first and message["type"] == "http.response.body" and message["body"]:
+                    first = False
+                    held_at_stall.append(ledgers[0].held_by_class())
+                    # Accepts nothing until the send is cut off, or for good without a deadline.
+                    await anyio.to_thread.run_sync(cut_off.wait, 10)
+                await send(message)
+
+            await app(scope, receive, sending)
+
+        return stalled
+
+    client = TestClient(stalling(rig.client.app), raise_server_exceptions=False)
+    client.app_state.update(rig.client.app_state)
+    handler = _CutOff()
+    logging.getLogger(derived_door.__name__).addHandler(handler)
+    try:
+        with caplog.at_level(logging.WARNING, logger=derived_door.__name__):
+            response = client.get(_derived_file_path(rig))
+    finally:
+        logging.getLogger(derived_door.__name__).removeHandler(handler)
+
+    stalled_lines = [
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, None))
+        and fields.get("event") == derived_door.SEND_STALLED
+    ]
+    [(file_bytes, stall_seconds)] = [
+        (line["file_bytes"], line["stall_seconds"]) for line in stalled_lines
+    ]
+    assert response.status_code == 200
+    assert len(response.content) < file_bytes
+    (at_stall,) = held_at_stall
+    gzip_send = response.headers.get("content-encoding") == "gzip"
+    stream = derived_door._stream_bytes(gzip=gzip_send)
+    assert at_stall[CallerClass.outside] == file_bytes + 16 + stream
+    assert stall_seconds == 0.001
+    assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
+
+
+def test_a_release_swap_cuts_off_a_derived_download_whose_client_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """A release swap never waits on a client. A derived download whose client reads nothing
+    holds its file's bytes past its render, and a swap that queues cuts its send off at once,
+    long before its 30-second stall deadline: the send logs `datasets_derived_send_cut_off`,
+    ends short of the file and gives its bytes back, and the swap holds the ledger empty."""
+    monkeypatch.setenv("DATASETS_DERIVED_SEND_STALL_SECONDS", "30")
+    rig = _Rig("derived", monkeypatch)
+    ledgers = _watched_ledger(monkeypatch)
+    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    stalled = threading.Event()
+    cut_off = threading.Event()
+
+    class _CutOff(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            fields = getattr(record, JSON_FIELDS_ATTR, None) or {}
+            if fields.get("event") == derived_door.SEND_CUT_OFF:
+                cut_off.set()
+
+    def stalling(app: Any) -> Any:
+        async def reads_nothing(scope: Any, receive: Any, send: Any) -> None:
+            first = True
+
+            async def sending(message: Any) -> None:
+                nonlocal first
+                if first and message["type"] == "http.response.body" and message["body"]:
+                    first = False
+                    stalled.set()
+                    # The layers that re-emit the stream keep this wait going past the cut.
+                    await anyio.to_thread.run_sync(cut_off.wait, 60)
+                await send(message)
+
+            await app(scope, receive, sending)
+
+        return reads_nothing
+
+    client = TestClient(stalling(rig.client.app), raise_server_exceptions=False)
+    client.app_state.update(rig.client.app_state)
+    handler = _CutOff()
+    logging.getLogger(derived_door.__name__).addHandler(handler)
+    with (
+        caplog.at_level(logging.WARNING, logger=derived_door.__name__),
+        ThreadPoolExecutor(1) as pool,
+    ):
+        download = pool.submit(client.get, _derived_file_path(rig))
+        assert stalled.wait(10)
+        (ledger,) = set(ledgers)
+        assert ledger.held_by_class()[CallerClass.outside] > 0
+        started = time.monotonic()
+        with ledger.exclusive():
+            waited = time.monotonic() - started
+            in_swap = ledger.held_by_class()
+        response = download.result(10)
+    logging.getLogger(derived_door.__name__).removeHandler(handler)
+
+    cut = [
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, None))
+        and fields.get("event") == derived_door.SEND_CUT_OFF
+    ]
+    assert waited < 5
+    assert in_swap == {**dict.fromkeys(CallerClass, 0), CallerClass.studio: ledger.budget}
+    (line,) = cut
+    assert response.status_code == 200
+    assert len(response.content) < line["file_bytes"]
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
 def test_both_doors_bound_the_derived_files_permit_wait_by_a_deadline(

@@ -9,9 +9,9 @@ instance.
 
 The lifespan builds the dependencies every run shares once per process: one artifact store, one
 graph client, one SDMX client, the whole-variable breadth reader over the process's facet profile
-cache (`datasets_api.profile_breadth`), and one materialise semaphore with a single permit, which
-every operation's materialisation takes. Each run's `DefinitionDeps` pairs them with the code index
-read under the run's bindings. Materialisation runs in a worker thread.
+cache (`datasets_api.profile_breadth`), and one byte ledger that admits one build at a time
+(`ledger.ByteLedger.single`), which every operation's materialisation reserves from. Each run's
+`DefinitionDeps` pairs them with the code index read under the run's bindings. Materialisation runs in a worker thread.
 
 The route verifies the OIDC token and claims the row (`OperationStore.claim`) for the task's
 submission, with a static lease of `LEASE_SECONDS`, under Cloud Tasks' 1,800-second dispatch
@@ -73,11 +73,18 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
 from code_index.shared import get_index
 from dataset_store import DatasetStore, LiveDatasetStore, close_shared_pool, shared_pool
-from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api.admission import MaterialisePermits, RebuildFlights
-from datasets_api.config import DatasetsBuildSettings, DatasetsConfigError, DatasetsSettings
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from datasets_api.admission import RebuildFlights
+from datasets_api.config import (
+    DatasetsBuildSettings,
+    DatasetsConfigError,
+    DatasetsSettings,
+    check_pool_covers_holders,
+    refuse_ledger_past_memory,
+)
 from datasets_api.current import DefinitionDeps
 from datasets_api.generation import enter_shared_generation, register_place_scope_memo
+from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import (
     Clock,
     LiveOperationStore,
@@ -109,6 +116,7 @@ from datasets_api.version_store import (
 )
 from dc_sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
 from dfo_platform.build import build_commit
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_served_release
 from graph_release.service import ReleaseService, get_release_service
 from materialise import EnrichmentLookup
@@ -138,7 +146,7 @@ def _live_deps_factory(
     sdmx: SdmxClient,
     artifact_store: ArtifactStore,
     coverage: ServedCoverage,
-    materialise_semaphore: MaterialisePermits,
+    materialise_ledger: ByteLedger,
     variable_breadth: VariableBreadthReader | None = None,
     settings: DatasetsBuildSettings | None = None,
 ) -> partial[DefinitionDeps]:
@@ -160,8 +168,20 @@ def _live_deps_factory(
     The factory holds no code index, so a run reads the one its bindings give
     (`build_worker_app`), party kinds included.
     It holds the process's `RebuildFlights`, so every run shares one.
+
+    Its runs fold up to `worker_groupby_fold_max_rows`, the ceiling of a process that holds
+    one frame at a time (`ByteLedger.single`), the worker's and a maintenance run's, in place
+    of the serving surface's `groupby_fold_max_rows`, which the settings keep within a ledger
+    class cap. The copy skips that check, which bounds a shared ledger alone.
+
+    Raises:
+        DatasetsConfigError: `worker_groupby_fold_max_rows` is set below `async_max_rows`
+            (`DatasetsBuildSettings.one_holder_fold_max_rows`).
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
+    _settings = _settings.model_copy(
+        update={"groupby_fold_max_rows": _settings.one_holder_fold_max_rows()}
+    )
     return partial(
         DefinitionDeps,
         registry=LiveSpecRegistry(store=store),
@@ -179,9 +199,9 @@ def _live_deps_factory(
         coverage=coverage,
         version_writer=LiveVersionRecordWriter(store=store),
         head_store=LiveHeadStore(store=store),
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         version_lister=LiveVersionLister(store=store),
-        materialise_semaphore=materialise_semaphore,
+        materialise_ledger=materialise_ledger,
         rebuilds=RebuildFlights(),
         head_recheck_interval=timedelta(seconds=_settings.head_recheck_seconds),
         head_max_age=timedelta(seconds=_settings.head_max_age_seconds),
@@ -296,9 +316,14 @@ def build_worker_app(
     `DFO_TASKS_QUEUE` if it is set, and otherwise transient failures answer 503. Injected `deps` serve every run as given. Deps the lifespan builds
     take the code index each run reads under its bindings, since it can change between runs.
     The lifespan reads it once under the served release, so a missing or malformed index fails
-    startup, and keeps none.
+    startup, and keeps none. A `worker_groupby_fold_max_rows` set below `async_max_rows` fails
+    construction (`DatasetsBuildSettings.one_holder_fold_max_rows`). A lifespan that builds live
+    dependencies first refuses a one-holder ledger that, beside the idle process, passes the
+    container's memory limit (`config.refuse_ledger_past_memory`), and logs one
+    `datasets_memory_limit_unknown` line where the limit is unknown.
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
+    _settings.one_holder_fold_max_rows()
     _max_attempts = max_attempts if max_attempts is not None else _settings.operation_max_attempts
     _retry_delay_seconds = (
         retry_delay_seconds
@@ -356,6 +381,19 @@ def build_worker_app(
                         )
 
                 if _deps is None and _deps_for_index is None:
+                    # Refuse a ledger the container cannot hold before any pool or client opens.
+                    if refuse_ledger_past_memory(_settings) is None:
+                        logger.warning(
+                            "Datasets worker: the container memory limit is unknown, so the "
+                            "one-holder ledger is not checked against it",
+                            extra={
+                                JSON_FIELDS_ATTR: {
+                                    "event": "datasets_memory_limit_unknown",
+                                    "ledger_bytes": _settings.single_holder_bytes,
+                                    "idle_bytes": _settings.process_idle_bytes,
+                                }
+                            },
+                        )
                     if _retry_client is None:
                         # With the URL and invoker injected, only the optional queue is read
                         # from the environment, so the required pair is never demanded.
@@ -410,16 +448,21 @@ def build_worker_app(
                         inventory=LiveArtifactInventory(store=store),
                     )
                     coverage = get_coverage_service()
-                    materialise_semaphore = MaterialisePermits(1)
-                    # A release swap holds the run's permit, as on the API surface. The run
+                    # One run holds a frame at a time, sized to the largest charge a run prices.
+                    materialise_ledger = ByteLedger.single(_settings.single_holder_bytes)
+                    check_pool_covers_holders(
+                        holders=materialise_ledger.most_holders,
+                        pool_size=_settings.store_pool_size,
+                    )
+                    # A release swap holds the run's ledger, as on the API surface. The run
                     # confirms that the service still serves its bound release before and
-                    # while it waits for the permit and once it holds it, so it builds its
+                    # while it waits for its bytes and once it holds them, so it builds its
                     # frame beside the one release the service serves and refuses within one
                     # wait slice of the swap (`admission.STALE_CHECK_SECONDS`), as it does
                     # while it waits its turn at a shared rebuild. Before it waits, a run can
                     # hold a replaced release for as long as its head checks, its graph reads,
                     # member resolution, the estimate and the budget decision take.
-                    stack.callback(_release.register_swap_guard(materialise_semaphore.every_permit))
+                    stack.callback(_release.register_swap_guard(materialise_ledger.exclusive))
                     # Run state uses the top-level store. This worker only runs tasks.
                     # Dependency defaults stay inert.
                     # Parsed now, so a missing or malformed index fails startup.
@@ -431,7 +474,7 @@ def build_worker_app(
                         sdmx=sdmx,
                         artifact_store=artifact_store,
                         coverage=coverage,
-                        materialise_semaphore=materialise_semaphore,
+                        materialise_ledger=materialise_ledger,
                         variable_breadth=open_profile_breadth(
                             stack,
                             settings=_settings,

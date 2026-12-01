@@ -17,7 +17,8 @@ from artifact_store import LiveArtifactInventory
 from assembler.mint.provenance import _partial_period
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
-from dataset_store.snapshot import FrameLineage, LiveSnapshotReader, SnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader, SnapshotReader
+from datasets_api.description_record import published_frame_facts
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.manifest import version_document
 from tests.materialise._ledger import LEDGER
@@ -125,7 +126,7 @@ def _publish(
         },
     )
     assert response.status_code == 200, response.text
-    stored = LiveSnapshotReader(store=store).read_version(*version)
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
     assert stored is not None and isinstance(stored.facts, FrameLineage)
     frame = build_resolved_frame(
         frame_ref=FrameRef(spec_id=version[0], content_version=version[1]),
@@ -313,9 +314,9 @@ def test_a_frame_with_no_provenance_column_matches_kept_cells_by_variable(
 
 def test_a_computation_over_no_inputs_records_nothing() -> None:
     """With no input to take a judgement from, the record is unknown, and nothing is read."""
-    frame = Frame.build(role_keys=("recipient",), rows=_rows(_RATIO))
+    cells = published_frame_facts(Frame.build(role_keys=("recipient",), rows=_rows(_RATIO))).cells
 
-    assert derived_incomplete_after([], reader=cast("SnapshotReader", None), frame=frame) is None
+    assert derived_incomplete_after([], reader=cast("SnapshotReader", None), cells=cells) is None
 
 
 def test_a_republished_computed_version_takes_the_record_derived_then() -> None:

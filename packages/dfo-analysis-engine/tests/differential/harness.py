@@ -13,8 +13,8 @@ An outcome is one of:
   marked `engine.common.NOT_A_FACT` (an exclusion record's `series`) and those
   marked `FACT_WHEN_SET` that hold their empty default, the output
   frame as its `frame_sha256`, columns and canonical rows, a `UnitRequest`
-  as `{"unit_request": {...}}`, and join's `MatchedKeys` as the list of its
-  `MatchedKey` rows.
+  as `{"unit_request": {...}}`, join's `MatchedKeys` as the list of its
+  `MatchedKey` rows, and rank's `Ranking` as the list of its `EntityRank`s.
 - `{"refusal": {"code", "message", "fix"}}`: an engine exception the verb
   refuses, mapped by `dfo_analysis_engine.refusal.refusal_for_engine_error`
   and read back from the JSON of `Refusal.as_json`. The mapping is tried
@@ -52,7 +52,7 @@ from dfo_analysis_engine.engine.compare import run_compare
 from dfo_analysis_engine.engine.filter import run_filter
 from dfo_analysis_engine.engine.growth import run_growth
 from dfo_analysis_engine.engine.join import MatchedKeys, run_join
-from dfo_analysis_engine.engine.rank import run_rank
+from dfo_analysis_engine.engine.rank import Ranking, run_rank
 from dfo_analysis_engine.engine.share_of import run_share_of
 from dfo_analysis_engine.op_spec import Predicate
 from dfo_analysis_engine.refusal import refusal_for_engine_error
@@ -110,6 +110,8 @@ def to_json(value: object) -> object:
     """`value` as JSON: see the module docstring for the shapes."""
     if isinstance(value, MatchedKeys):
         value = value.rows()
+    if isinstance(value, Ranking):
+        value = tuple(value)
     if isinstance(value, Frame):
         document = json.loads(canonical_frame_bytes(value))
         return {

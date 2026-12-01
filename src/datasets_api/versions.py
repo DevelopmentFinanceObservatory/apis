@@ -25,6 +25,7 @@ from artifact_store.inventory import InventoryEntry
 from dataset_store.snapshot import StoredVersion, VersionFacts, VersionState
 from description.facts import Basis, DescriptionRecord
 from description.stored import FieldPath
+from dfo_platform import roles
 from materialise.enrichment import PARTY_FIELDS, is_party_role
 from materialise.trace import RecordedFamily, StatedFamily
 from spec_registry.reader import StoredDefinition
@@ -68,7 +69,18 @@ def carries_party_kind(rendering: Mapping[str, object]) -> bool:
 NO_PARTY_ROLE = "no_party_role"
 """The salt in place of a digest of a file whose rendering `carries_party_kind` and whose frame
 holds no party role. It holds no party-kind cell, so its bytes are the same under every code
-index and its key is the same under every digest. No digest, a hex SHA-256, equals it."""
+index and its key is the same under every digest. No digest, a hex SHA-256, equals it. Its key
+also carries the party roles it was judged against (`party_role_names`)."""
+
+
+def party_role_names() -> tuple[str, ...]:
+    """The graph role names `is_party_role` places on a flow axis (`dfo_platform.roles.ROLE_AXES`),
+    sorted. A file linked under `NO_PARTY_ROLE` holds none of them, so its key carries them
+    (`version_store.rendering_key_under`): a role the set gains leaves the link matching no
+    request, and the frame renders again with its kind cells. A key salted with a code index digest needs no such salt,
+    since its frame's party roles were judged parties then too."""
+    return tuple(sorted(roles.ROLE_AXES))
+
 
 RENDER_FORMAT = "axis_dcid_party_kind_series_filer"
 """The cells a render writes into a frame-layout file and a derived version's frame for unchanged
@@ -82,7 +94,55 @@ a frame-layout file (`version_store.rendering_key`) and joins the stamp a derive
 (`rendering_stamp`), so a file or version rendered under another format matches no request and
 the next request renders it again. It also names an analysis root read from a frame-layout file
 (`analysis_roots.frame_ref_for`), so an analysis over such a root after a change is a new output
-pair. Change it with any change to those cells."""
+pair. Change it with any change to those cells, and add the format it replaces to
+`KNOWN_RENDER_FORMATS`."""
+
+KNOWN_RENDER_FORMATS: tuple[str, ...] = (RENDER_FORMAT, "axis_dcid_party_kind", "axis_dcid")
+"""Every render format a frame-layout file has been written in, newest first. A stored recipe's
+root names the format of the file it read (`analysis_roots.frame_ref_under`), and the recipe
+checker reads the file linked under that format's key (`recipe_replay.StoredRootSource`)."""
+
+SUM_RULE = "fsum"
+"""The rule a summing rendering adds its cells by: the correctly rounded sum of each cell's
+values (`dfo_analysis_engine.sums.summed_total`). It salts the link key of every rendering whose
+options sum (`sums`), in any layout (`version_store.rendering_key`), and joins the stamp a
+derived version's summing links record (`link_stamp`), so a file or recorded sum added under
+another rule matches no request and the next request renders it again. It also names an
+analysis root read summed (`analysis_roots.frame_ref_for`), so an analysis over such a root
+after a change is a new output pair. A rendering that sums nothing keeps its key and name.
+Change it with any change to `summed_total`, and add the rule it replaces to
+`KNOWN_SUM_RULES`."""
+
+KNOWN_SUM_RULES: tuple[str | None, ...] = (SUM_RULE, None)
+"""Every sum rule a summing rendering's key has carried, newest first, `None` for a key written
+before keys carried one. A stored recipe's summed root names the rule of the file it read
+(`analysis_roots.frame_ref_under`), and the recipe checker reads the file linked under that
+rule's key (`recipe_replay.StoredRootSource`)."""
+
+
+def sums(rendering: Mapping[str, object]) -> bool:
+    """Whether a file of `rendering` holds sums: its options state a `groupby`."""
+    return rendering.get("groupby") is not None
+
+
+def link_stamp(stamp: str, rendering: Mapping[str, object]) -> str:
+    """The stamp a link of `rendering` records for `stamp` (`rendering_stamp`): with `+` and
+    `SUM_RULE` for a rendering that `sums`, so a recorded sum added under another rule is
+    rendered again."""
+    return f"{stamp}+{SUM_RULE}" if sums(rendering) else stamp
+
+
+EARLIER_RENDER_FORMATS: tuple[str | None, ...] = (
+    None,
+    "axis_label",
+    "axis_dcid",
+    "axis_dcid_party_kind",
+)
+"""Every format frame-layout files were written in before `RENDER_FORMAT`, oldest first: `None`
+for a key written before keys carried a format, then each value `RENDER_FORMAT` has held. A file
+linked under a key of one of them was written in an earlier format
+(`analysis_roots._holds_earlier_format`). Enter the old value here whenever `RENDER_FORMAT`
+changes."""
 
 
 def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
@@ -94,8 +154,9 @@ def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
 def rendering_stamp(code_index_hash: str) -> str:
     """The stamp a derived version's links record beside the head they were rendered from
     (`HeadLink.rendered_under`): `code_index_hash`, the content hash of the code index the render
-    read, then `+` and `RENDER_FORMAT`. A recorded sum is reused only under the stamp the serving
-    build computes (`recorded_rendering.mintings_rendered_under`)."""
+    read, then `+` and `RENDER_FORMAT`, which a summing link records with the sum rule
+    (`link_stamp`). A recorded sum is reused only under the stamp the serving build computes
+    (`recorded_rendering.mintings_rendered_under`)."""
     return f"{code_index_hash}+{RENDER_FORMAT}"
 
 
@@ -136,12 +197,17 @@ class ArtifactRecord:
     `CodeIndex.enrichment_digest` the artifact holds the party kinds of, or
     `NO_PARTY_ROLE` for a frame with no party role (`link_digest`).
     `None` links under the unsalted key.
+    `move_facts` is the row of the file's move facts its render read, facts or none, with the
+    digest and key they were read under (`manifest_models.ArtifactEntryModel.stored_move_facts`),
+    inserted beside the link unless a row of that key is stored (`datasets.move_facts`), `None`
+    for a file whose facts are unread or that states none for want of a frame-layout rendering.
     """
 
     artifact_digest: str
     rendering: Mapping[str, object]
     media_type: str
     enrichment_digest: str | None = None
+    move_facts: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -247,46 +313,46 @@ class VersionDescriber(Protocol):
         ...
 
 
-# The facts a rendered artifact carries. An artifact links to a version only when the stored
-# record holds the same values, so every linked artifact dates and cites as its record.
-RENDERED_FACT_FIELDS = ("prepared_at", "citation")
-# The facts a collapsed version takes from its base record beyond those (`render._render_pass`,
-# `manifest.collapsed_head_manifest`). A collapse is written only when the stored base holds the
-# same values, so a collapsed version warns and traces as the base on record does.
-COLLAPSED_FACT_FIELDS = (*RENDERED_FACT_FIELDS, "warnings", "trace")
-
-
 @dataclass(frozen=True)
 class VersionWrite:
     """Everything one serve writes for a version, for `VersionRecordWriter.write_version`.
 
     `record` is inserted once, and its `artifacts` (the canonical frame and series statistics, which
-    depend on no option and carry no fact a render reads) are linked whoever inserted it. `rendered`
-    are artifacts rendered from `record`'s `RENDERED_FACT_FIELDS`, and `collapsed` the full-collapse
-    version recorded from that render with its own artifacts. Both are written only when the stored
-    record holds those fields, and `COLLAPSED_FACT_FIELDS` with a collapse. That is so when this call inserts it, or when `record` carries the
-    stored facts it was read from. `inventory` holds the inventory row each written artifact owes.
+    depend on no option and carry no fact a render reads) are linked whoever inserted it. Their
+    inventory rows are written before it (`VersionRecordWriter.write_inventory`).
+
+    `judged_built_at` is the `built_at` of the catalogue build that judged this call's own
+    record (`manifest.JudgedIncompleteAfter.built_at`), `None` when this call judged none. It is
+    kept apart from `record`'s `incomplete_after_built_at`, which a version on record keeps from
+    its stored judgement when this call judged none. On a version already on record whose
+    stored judgement names a build, only a write judged by that build or a later one stores the
+    reads its build made of the frame again (`version_store._refresh_rebuilt_reads`).
     """
 
     record: VersionRecord
-    inventory: tuple[InventoryEntry, ...] = ()
-    rendered: tuple[ArtifactRecord, ...] = ()
-    collapsed: VersionRecord | None = None
+    judged_built_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class WrittenVersion:
     """What a `write_version` call stored.
 
-    `rendered` says whether the rendered artifacts and the collapsed version were written.
-    `state` is the version the response serves, read in the same transaction. It is the collapsed
-    version when written, else the record. `created` says this call inserted that version, so
-    `state` holds this call's body. Otherwise it holds the stored one.
+    `state` is the version the response serves, read in the same transaction. `created` says
+    this call inserted it, so `state` holds this call's body. Otherwise it holds the stored one.
     """
 
     created: bool
-    rendered: bool
     state: VersionState
+
+
+@dataclass(frozen=True, kw_only=True)
+class DerivedRecordWrite:
+    """What `VersionRecordWriter.store_derived_facts` did: `updated`, the links of the frame
+    file the version holds, 0 when it links no such file and nothing was written, and
+    `stored`, the record stored under the write's stamp after the call, `None` when none is."""
+
+    updated: int
+    stored: Mapping[str, object] | None
 
 
 class VersionRecordWriter(Protocol):
@@ -309,10 +375,63 @@ class VersionRecordWriter(Protocol):
         `artifact`'s, or the one a link kept."""
         ...
 
+    def record_move_facts(
+        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
+    ) -> None:
+        """Insert `move_facts`, a row of the move facts of a file of `{subject_id,
+        content_version}` (`manifest_models.facts_row`), under the file's digest and the key it
+        names, unless a row of them is stored, which it keeps: a row is final for its key.
+
+        Raises:
+            DatasetsStoreUnavailable: The store failed."""
+        ...
+
+    def store_derived_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        artifact_digest: str,
+        move_facts: Mapping[str, object],
+    ) -> DerivedRecordWrite:
+        """Store `move_facts`, the record the run that computed the derived version
+        `{subject_id, content_version}` wrote of its frame (`analysis.derived_facts_stamp`),
+        for `artifact_digest`, its frame file, as the row of the stamp `move_facts` names
+        (`datasets.move_facts`, `manifest_models.DERIVED_JUDGED`), in place of the record
+        stored under that stamp, a record of none included, so the last run to write under a
+        stamp wins. Each derived stamp keeps its own record, so a write under one stamp
+        replaces no record under another. Return how many links of the file the version holds,
+        none when it links no such file and nothing is written, and the record stored after
+        the call (`DerivedRecordWrite`)."""
+
+    def read_derived_facts(
+        self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
+    ) -> Mapping[str, object] | None:
+        """The record `store_derived_facts` last wrote for the frame file `artifact_digest` of
+        `{subject_id, content_version}` under `stamp`, the derived stamp the caller serves
+        (`analysis.derived_facts_stamp`), or `None` when none stands under it.
+
+        Raises:
+            DatasetsStoreUnavailable: The store could not be read."""
+
+    def write_inventory(
+        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
+    ) -> None:
+        """Write `entries`, the inventory rows the artifacts a serve of `subject_id` at
+        `content_version` stored owe, in one transaction (`inventory.write_entry`), before the
+        version write links them. A row no link names yet is harmless: the reconciliation sweep
+        counts its object as neither orphaned nor missing.
+
+        Raises:
+            ArtifactRecordConflictError: A recorded row differs in bucket or size. It carries
+                `subject_id` and `content_version`, and nothing is written.
+            DatasetsStoreUnavailable: The store failed. Nothing is written.
+        """
+        ...
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
-        """Store `write` in one transaction. It writes the inventory rows, the record and its
-        links, then the rendered links and collapsed version when the stored record holds the
-        rendered body fields, and reads back the version the response serves."""
+        """Store `write` in one transaction. It writes the record and its links, and reads back
+        the version the response serves."""
         ...
 
 
@@ -336,10 +455,36 @@ class NullVersionRecordWriter:
     ) -> str:
         return artifact.artifact_digest
 
+    def record_move_facts(
+        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
+    ) -> None:
+        pass
+
+    def store_derived_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        artifact_digest: str,
+        move_facts: Mapping[str, object],
+    ) -> DerivedRecordWrite:
+        # Nothing is linked, so no link stores the record.
+        return DerivedRecordWrite(updated=0, stored=None)
+
+    def read_derived_facts(
+        self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
+    ) -> Mapping[str, object] | None:
+        # Nothing is linked, so no record is stored.
+        return None
+
+    def write_inventory(
+        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
+    ) -> None:
+        pass
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.
-        served = write.collapsed if write.collapsed is not None else write.record
-        return WrittenVersion(created=True, rendered=True, state=unlinked_state(served))
+        return WrittenVersion(created=True, state=unlinked_state(write.record))
 
 
 def unlinked_state(record: VersionRecord) -> VersionState:
@@ -417,11 +562,14 @@ class ReadRendering:
 class HeadVersion:
     """A version a listing by head names (`VersionLister.list_head_versions`), with every file
     linked under it (`links`), whichever heads each names. `base_content_version` is the base its
-    record keeps, the one it was first recorded from."""
+    record keeps, the one it was first recorded from. `labels_incomplete` says its output
+    profile's labels were not read (`ManifestFacts.labels_incomplete`), so a later write of it
+    reads them (`version_store._refresh_labelled_profile`)."""
 
     content_version: str
     base_content_version: str | None
     links: tuple[HeadLink, ...] = ()
+    labels_incomplete: bool = False
 
 
 @dataclass(frozen=True)
@@ -480,6 +628,59 @@ class VersionLister(Protocol):
         or after `unless_read_since`. A link holding no row for that head records nothing."""
         ...
 
+    def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
+        """Return the StatVars with rows in the version's stored frame, as bare dcids, as an
+        analysis read recorded them (`record_frame_stat_vars`), or `None` when none did."""
+        ...
+
+    def record_frame_stat_vars(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        stat_vars: Sequence[str],
+        recorded_at: datetime,
+    ) -> None:
+        """Record `stat_vars`, the StatVars with rows in the version's stored frame, unless a
+        read recorded them already."""
+        ...
+
+    def read_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
+        method_status: str,
+    ) -> dict[str, str] | None:
+        """Return the `{axis, precondition}` of the `rollup_not_summable` a read of the version
+        with the mint options whose RFC 8785 JSON hashes to `options_sha256` met under
+        `rendered_under` (`rendering_stamp`), the fold `fold_version`
+        (`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification
+        `method_status` (`materialise.method_status.method_status_classes_digest`), or `None`
+        when none is recorded."""
+        ...
+
+    def record_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
+        method_status: str,
+        refused: Mapping[str, str],
+        recorded_at: datetime,
+    ) -> None:
+        """Record `refused`, the `{axis, precondition}` a read of the version with the mint
+        options hashing to `options_sha256` met under `rendered_under`, the fold
+        `fold_version` and the classification `method_status`, unless it is recorded
+        already."""
+        ...
+
 
 @dataclass(frozen=True)
 class MaterialisationRecord:
@@ -530,6 +731,10 @@ class SubjectHead:
     the head without stating a family leaves it behind, and a moved basis resolves families
     afresh.
     `None` on a head no write has reached since the column was added.
+
+    `labels_incomplete` says whether the head's version record holds an output profile whose
+    labels were not read (`ManifestFacts.labels_incomplete`). A head a write returns is read
+    back in the write's transaction, so it states what a later head read states.
     """
 
     subject_id: str
@@ -539,6 +744,7 @@ class SubjectHead:
     materialisation_id: int | None
     dependencies: Mapping[str, object] | None
     family: RecordedFamily | None = None
+    labels_incomplete: bool | None = None
 
 
 @dataclass(frozen=True)

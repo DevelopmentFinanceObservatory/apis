@@ -12,6 +12,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+import pyarrow as pa
+import pyarrow.compute as pc
+
 from code_index.query import CodeIndex
 from code_index.types import StatVarRow
 from dfo_platform.columns import PROVENANCE_COLUMN
@@ -39,6 +42,27 @@ def _bare_dcid(ref: str) -> str:
     return ref.removeprefix(_STAT_VAR_REF_PREFIX)
 
 
+def distinct_string_cells(table: TableLike, column: str) -> list[str]:
+    """The distinct `str` cells of `table`'s `column` in first-seen order, nulls left out.
+
+    A table carrying its Arrow `table` (the grammar `Frame`, `render._FrameSlice`) answers from a
+    string column's `pyarrow.compute.unique`, which keeps first-seen order across chunks; building
+    `Frame.rows` for this costs about 3 s at 2M rows. Any other table or column type reads `rows`.
+    """
+    arrow = getattr(table, "table", None)
+    if isinstance(arrow, pa.Table) and column in arrow.column_names:
+        values = arrow.column(column)
+        if pa.types.is_string(values.type) or pa.types.is_large_string(values.type):
+            return pc.unique(values).drop_null().to_pylist()
+    position = table.columns.index(column)
+    seen: dict[str, None] = {}
+    for row in table.rows:
+        cell = row[position]
+        if isinstance(cell, str):
+            seen[cell] = None
+    return list(seen)
+
+
 def build_decode_plan(
     table: TableLike, *, index: CodeIndex, extra_refs: Iterable[str] = ()
 ) -> DecodePlan | None:
@@ -60,11 +84,7 @@ def build_decode_plan(
     """
     refs: set[str] = set(extra_refs)
     if _STAT_VAR_COLUMN in table.columns:
-        stat_var_pos = table.columns.index(_STAT_VAR_COLUMN)
-        for row in table.rows:
-            cell = row[stat_var_pos]
-            if isinstance(cell, str):
-                refs.add(cell)
+        refs.update(distinct_string_cells(table, _STAT_VAR_COLUMN))
     if not refs:
         return None
     marked = _component_marker_axes(table, index=index)
@@ -133,8 +153,7 @@ def _component_marker_axes(table: TableLike, *, index: CodeIndex) -> frozenset[s
     provenance bind (`build_decode_plan`)."""
     if PROVENANCE_COLUMN not in table.columns:
         return frozenset()
-    position = table.columns.index(PROVENANCE_COLUMN)
-    provenances = {cell for row in table.rows if isinstance(cell := row[position], str)}
+    provenances = distinct_string_cells(table, PROVENANCE_COLUMN)
     return frozenset(
         code_system
         for provenance in provenances
