@@ -1853,11 +1853,9 @@ def test_a_stored_answer_whose_roots_move_its_complete_through_is_a_miss_without
 
 
 def _frame_record(stores: Stores) -> dict[str, Any]:
-    """The one derived frame's move facts record row (`datasets.derived_move_facts`)."""
+    """The one derived frame's move facts record row (`datasets.move_facts`)."""
     with stores.store.transaction() as tx:
-        (row,) = tx.fetch_all(
-            "SELECT * FROM datasets.derived_move_facts WHERE subject_id LIKE 'ops_%'", ()
-        )
+        (row,) = tx.fetch_all("SELECT * FROM datasets.move_facts WHERE subject_id LIKE 'ops_%'", ())
     return dict(row)
 
 
@@ -1880,7 +1878,7 @@ def test_a_stored_answer_whose_record_lost_a_member_since_is_a_miss_once(
         facts = {k: v for k, v in record["facts"].items() if k != "sum_all"}
         with stores.store.transaction() as tx:
             tx.execute(
-                "UPDATE datasets.derived_move_facts SET move_facts = %s "
+                "UPDATE datasets.move_facts SET move_facts = %s "
                 "WHERE subject_id = %s AND content_version = %s AND stamp = %s",
                 (
                     {**record, "facts": facts},

@@ -102,11 +102,7 @@ from datasets_api.description_store import (
     read_description,
 )
 from datasets_api.manifest import version_body, with_held_back, with_stat_vars_within_trace
-from datasets_api.manifest_models import (
-    move_facts_deferral,
-    move_facts_read,
-    year_coverage_counted,
-)
+from datasets_api.manifest_models import DERIVED_JUDGED, year_coverage_counted
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.versions import (
     NO_PARTY_ROLE,
@@ -257,30 +253,32 @@ def lock_version_links(tx: Transaction, *, subject_id: str, content_version: str
     )
 
 
-def _keeps_stored_facts(
-    stored: Mapping[str, object], incoming: Mapping[str, object], *, artifact_digest: str
-) -> bool:
-    """Whether a link keeps `stored`, its move facts, over `incoming`, which states no facts:
-    a null read or a deferred one (`manifest_models.deferred_move_facts`). Only facts of the
-    same bytes under the same stamp are kept: a read with facts over either, a null read over
-    a deferred one, a deferred one over a null read, so a render that states none never
-    erases a deferral the worker's refill reads, and a deferred one that made as many refill
-    attempts or more over a deferred one, so a render that defers again restarts no count."""
-    stamp = cast("str | None", incoming.get("stamp"))
-    if stored.get("artifact_digest") != artifact_digest or stored.get("stamp") != stamp:
-        return False
-    if move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
-        return stored.get("facts") is not None or "deferred" in incoming
-    held = move_facts_deferral(stored, artifact_digest=artifact_digest, stamp=stamp)
-    if held is None:
-        return False
-    asked = move_facts_deferral(incoming, artifact_digest=artifact_digest, stamp=stamp)
-    return asked is None or _attempts(held) >= _attempts(asked)
-
-
-def _attempts(deferral: Mapping[str, object]) -> int:
-    attempts = deferral.get("attempts")
-    return attempts if isinstance(attempts, int) else 0
+def insert_move_facts(
+    tx: Transaction,
+    *,
+    subject_id: str,
+    content_version: str,
+    move_facts: Mapping[str, object],
+    now: datetime,
+) -> None:
+    """Insert `move_facts`, a row of the move facts of a file of `{subject_id,
+    content_version}` (`manifest_models.facts_row`), under the digest and key it names, unless
+    a row of them is stored, which it keeps (`datasets.move_facts`)."""
+    tx.execute(
+        "INSERT INTO datasets.move_facts "
+        "(subject_id, content_version, artifact_digest, stamp, judged, move_facts, written_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT (subject_id, content_version, artifact_digest, stamp, judged) DO NOTHING",
+        (
+            subject_id,
+            content_version,
+            str(move_facts["artifact_digest"]),
+            str(move_facts["stamp"]),
+            str(move_facts["judged"]),
+            dict(move_facts),
+            now,
+        ),
+    )
 
 
 def _insert_artifact(
@@ -318,49 +316,24 @@ def _insert_artifact(
     sum rule for a summing rendering (`versions.link_stamp`), in place of the one an earlier
     write left; a write with none leaves the row's as it is.
 
-    The link stores `artifact.move_facts` with it: the facts, the digest they describe and the
-    stamp of the code index they were read under (`ArtifactEntryModel.stored_move_facts`). A
-    kept link of the same digest takes them in place of what it stores, since the same bytes
-    of one rendering of a version hold the same frame. Two kinds of link are refilled this
-    way: one whose bytes were replaced by a writer that stored no facts, and one whose facts
-    were read under an older code index. The worker's refill of a deferred read stores its
-    read with `LiveVersionRecordWriter.settle_move_facts` instead, only over the deferral it
-    read (`operations.move_facts_refill`). A replacing link of the same digest
-    that read no facts keeps the stored ones, so a read that failed erases none, and so does a
-    null or deferred read under the stored facts' stamp; a null read keeps a deferred one, and
-    a deferred read keeps a deferred one that counts as many refill attempts or more
-    (`_keeps_stored_facts`). A reader states
-    stored facts only for the digest and stamp they name (`manifest_models.linked_move_facts`).
+    `artifact.move_facts`, the row of the facts its render read, is inserted beside the link
+    under the digest and key it names (`insert_move_facts`), keeping a row already stored: a
+    row is final for its key, so whichever render or refill wrote it first, the same bytes
+    under the same key hold the same facts. The link's own `move_facts` column is left as it
+    is.
     """
     lock_version_links(tx, subject_id=subject_id, content_version=content_version)
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
     if code_index_stamp is not None:
         code_index_stamp = link_stamp(code_index_stamp, artifact.rendering)
-    move_facts = dict(artifact.move_facts) if artifact.move_facts is not None else None
-    if move_facts is not None and move_facts.get("facts") is None:
-        row = tx.fetch_one(
-            "SELECT move_facts FROM datasets.version_artifact "
-            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-            (subject_id, content_version, key),
-        )
-        stored = None if row is None else row["move_facts"]
-        if isinstance(stored, Mapping) and _keeps_stored_facts(
-            cast("Mapping[str, object]", stored),
-            move_facts,
-            artifact_digest=artifact.artifact_digest,
-        ):
-            move_facts = None
     tx.execute(
         "INSERT INTO datasets.version_artifact "
         "(subject_id, content_version, artifact_digest, rendering_key, "
-        "rendering, media_type, move_facts) VALUES (%s, %s, %s, %s, %s, %s, %s) "
+        "rendering, media_type) VALUES (%s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (subject_id, content_version, rendering_key) DO UPDATE SET "
         "artifact_digest = EXCLUDED.artifact_digest, "
         "rendering = EXCLUDED.rendering, "
-        "media_type = EXCLUDED.media_type, "
-        "move_facts = CASE WHEN EXCLUDED.move_facts IS NULL "
-        "AND datasets.version_artifact.artifact_digest = EXCLUDED.artifact_digest "
-        "THEN datasets.version_artifact.move_facts ELSE EXCLUDED.move_facts END "
+        "media_type = EXCLUDED.media_type "
         "WHERE NOT EXISTS (SELECT 1 FROM datasets.artifact_location al "
         "WHERE al.artifact_digest = datasets.version_artifact.artifact_digest "
         "AND (al.tier = 'pinned' OR (al.tier = 'working' AND al.stored_at >= %s)))",
@@ -371,16 +344,16 @@ def _insert_artifact(
             key,
             dict(artifact.rendering),
             artifact.media_type,
-            move_facts,
             now - WORKING_TIER_RETENTION,
         ),
     )
-    if move_facts is not None:
-        tx.execute(
-            "UPDATE datasets.version_artifact SET move_facts = %s "
-            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s "
-            "AND artifact_digest = %s",
-            (move_facts, subject_id, content_version, key, artifact.artifact_digest),
+    if artifact.move_facts is not None:
+        insert_move_facts(
+            tx,
+            subject_id=subject_id,
+            content_version=content_version,
+            move_facts=artifact.move_facts,
+            now=now,
         )
     if head_content_version is None:
         return
@@ -918,50 +891,29 @@ class LiveVersionRecordWriter:
         assert linked is not None, "artifact link missing inside the transaction that wrote it"
         return cast(str, linked["artifact_digest"])
 
-    def settle_move_facts(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        rendering_key: str,
-        artifact_digest: str,
-        expected: Mapping[str, object] | None,
-        move_facts: Mapping[str, object],
-    ) -> bool:
-        """See `VersionRecordWriter.settle_move_facts`. The link is read and written under
-        `lock_version_links`, which every link write takes (`_insert_artifact`), so no write
-        lands between the comparison and the update."""
+    def record_move_facts(
+        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
+    ) -> None:
+        """See `VersionRecordWriter.record_move_facts`."""
         failure: str | None = None
         sqlstate: str | None = None
-        settled = False
         try:
             with self._store.transaction() as tx:
-                lock_version_links(tx, subject_id=subject_id, content_version=content_version)
-                row = tx.fetch_one(
-                    "SELECT artifact_digest, move_facts FROM datasets.version_artifact "
-                    "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-                    (subject_id, content_version, rendering_key),
+                insert_move_facts(
+                    tx,
+                    subject_id=subject_id,
+                    content_version=content_version,
+                    move_facts=move_facts,
+                    now=self._now(),
                 )
-                if (
-                    row is not None
-                    and row["artifact_digest"] == artifact_digest
-                    and row["move_facts"] == expected
-                ):
-                    tx.execute(
-                        "UPDATE datasets.version_artifact SET move_facts = %s "
-                        "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-                        (dict(move_facts), subject_id, content_version, rendering_key),
-                    )
-                    settled = True
         except Exception as exc:
             failure = (
-                f"settling move facts subject_id {subject_id!r} content_version "
+                f"recording move facts subject_id {subject_id!r} content_version "
                 f"{content_version!r} failed: {safe_diagnostics(exc)}"
             )
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        return settled
 
     def store_derived_facts(
         self,
@@ -971,12 +923,10 @@ class LiveVersionRecordWriter:
         artifact_digest: str,
         move_facts: Mapping[str, object],
     ) -> DerivedRecordWrite:
-        """See `VersionRecordWriter.store_derived_facts`. The record is upserted under the stamp
-        it names in `datasets.derived_move_facts`, while the version links the file, read under
-        `lock_version_links`, which every link write takes (`_insert_artifact`), and returned
-        as the row holds it after this write. The same write deletes every other row of the
-        version but the newest one, so a version holds at most two, one for each stamp a
-        graph-index reload serves at once."""
+        """See `VersionRecordWriter.store_derived_facts`. The record is upserted as the row of
+        the stamp it names in `datasets.move_facts`, with `manifest_models.DERIVED_JUDGED`,
+        while the version links the file, read under `lock_version_links`, which every link
+        write takes (`_insert_artifact`), and returned as the row holds it after this write."""
         stamp = str(move_facts["stamp"])
         failure: str | None = None
         sqlstate: str | None = None
@@ -993,11 +943,11 @@ class LiveVersionRecordWriter:
                 links = cast(int, linked["links"]) if linked is not None else 0
                 if links:
                     row = tx.fetch_one(
-                        "INSERT INTO datasets.derived_move_facts "
-                        "(subject_id, content_version, artifact_digest, stamp, move_facts, "
-                        "written_at) VALUES (%s, %s, %s, %s, %s, %s) "
-                        "ON CONFLICT (subject_id, content_version, artifact_digest, stamp) "
-                        "DO UPDATE SET move_facts = EXCLUDED.move_facts, "
+                        "INSERT INTO datasets.move_facts "
+                        "(subject_id, content_version, artifact_digest, stamp, judged, "
+                        "move_facts, written_at) VALUES (%s, %s, %s, %s, %s, %s, %s) "
+                        "ON CONFLICT (subject_id, content_version, artifact_digest, stamp, "
+                        "judged) DO UPDATE SET move_facts = EXCLUDED.move_facts, "
                         "written_at = EXCLUDED.written_at "
                         "RETURNING move_facts",
                         (
@@ -1005,31 +955,12 @@ class LiveVersionRecordWriter:
                             content_version,
                             artifact_digest,
                             stamp,
+                            DERIVED_JUDGED,
                             dict(move_facts),
                             self._now(),
                         ),
                     )
                     stored = None if row is None else row["move_facts"]
-                    tx.execute(
-                        "DELETE FROM datasets.derived_move_facts "
-                        "WHERE subject_id = %s AND content_version = %s "
-                        "AND NOT (artifact_digest = %s AND stamp = %s) "
-                        "AND (artifact_digest, stamp) NOT IN ("
-                        "SELECT artifact_digest, stamp FROM datasets.derived_move_facts "
-                        "WHERE subject_id = %s AND content_version = %s "
-                        "AND NOT (artifact_digest = %s AND stamp = %s) "
-                        "ORDER BY written_at DESC, stamp LIMIT 1)",
-                        (
-                            subject_id,
-                            content_version,
-                            artifact_digest,
-                            stamp,
-                            subject_id,
-                            content_version,
-                            artifact_digest,
-                            stamp,
-                        ),
-                    )
         except Exception as exc:
             failure = (
                 f"storing derived move facts subject_id {subject_id!r} content_version "
@@ -1053,10 +984,10 @@ class LiveVersionRecordWriter:
         try:
             with self._store.transaction() as tx:
                 row = tx.fetch_one(
-                    "SELECT move_facts FROM datasets.derived_move_facts "
+                    "SELECT move_facts FROM datasets.move_facts "
                     "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
-                    "AND stamp = %s",
-                    (subject_id, content_version, artifact_digest, stamp),
+                    "AND stamp = %s AND judged = %s",
+                    (subject_id, content_version, artifact_digest, stamp, DERIVED_JUDGED),
                 )
         except Exception as exc:
             failure = (

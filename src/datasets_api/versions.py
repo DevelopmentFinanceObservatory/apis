@@ -191,9 +191,10 @@ class ArtifactRecord:
     `CodeIndex.enrichment_digest` the artifact holds the party kinds of, or
     `NO_PARTY_ROLE` for a frame with no party role (`link_digest`).
     `None` links under the unsalted key.
-    `move_facts` is the file's facts with the digest and code-index stamp they were read
-    under (`manifest_models.ArtifactEntryModel.stored_move_facts`), stored with the link
-    (`datasets.version_artifact.move_facts`), `None` for a file that states none.
+    `move_facts` is the row of the file's move facts its render read, facts or none, with the
+    digest and key they were read under (`manifest_models.ArtifactEntryModel.stored_move_facts`),
+    inserted beside the link unless a row of that key is stored (`datasets.move_facts`), `None`
+    for a file whose facts are unread or that states none for want of a frame-layout rendering.
     """
 
     artifact_digest: str
@@ -368,22 +369,15 @@ class VersionRecordWriter(Protocol):
         `artifact`'s, or the one a link kept."""
         ...
 
-    def settle_move_facts(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        rendering_key: str,
-        artifact_digest: str,
-        expected: Mapping[str, object] | None,
-        move_facts: Mapping[str, object],
-    ) -> bool:
-        """Store `move_facts` with the link `rendering_key` of `{subject_id, content_version}`
-        when it links `artifact_digest` and stores `expected`, the move facts a refill read of
-        it (`operations.move_facts_refill`), `None` for a link that stored none: the same
-        digest, stamp and deferral, or the stale read it served. `True` when
-        it stored them; a link written since, by a render or another refill, is left as it
-        is."""
+    def record_move_facts(
+        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
+    ) -> None:
+        """Insert `move_facts`, a row of the move facts of a file of `{subject_id,
+        content_version}` (`manifest_models.facts_row`), under the file's digest and the key it
+        names, unless a row of them is stored, which it keeps: a row is final for its key.
+
+        Raises:
+            DatasetsStoreUnavailable: The store failed."""
         ...
 
     def store_derived_facts(
@@ -396,13 +390,13 @@ class VersionRecordWriter(Protocol):
     ) -> DerivedRecordWrite:
         """Store `move_facts`, the record the run that computed the derived version
         `{subject_id, content_version}` wrote of its frame (`analysis.derived_facts_stamp`),
-        for `artifact_digest`, its frame file, under the stamp `move_facts` names, in place of
-        the record stored under that stamp, a record of none included, so the last run to
-        write under a stamp wins. Each derived stamp keeps its own record, so a write under
-        one stamp replaces no record under another, and a version keeps the records of its
-        two newest stamps. Return how many links of the file the version holds, none when it
-        links no such file and nothing is written, and the record stored after the call
-        (`DerivedRecordWrite`)."""
+        for `artifact_digest`, its frame file, as the row of the stamp `move_facts` names
+        (`datasets.move_facts`, `manifest_models.DERIVED_JUDGED`), in place of the record
+        stored under that stamp, a record of none included, so the last run to write under a
+        stamp wins. Each derived stamp keeps its own record, so a write under one stamp
+        replaces no record under another. Return how many links of the file the version holds,
+        none when it links no such file and nothing is written, and the record stored after
+        the call (`DerivedRecordWrite`)."""
 
     def read_derived_facts(
         self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
@@ -455,18 +449,10 @@ class NullVersionRecordWriter:
     ) -> str:
         return artifact.artifact_digest
 
-    def settle_move_facts(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        rendering_key: str,
-        artifact_digest: str,
-        expected: Mapping[str, object] | None,
-        move_facts: Mapping[str, object],
-    ) -> bool:
-        # Nothing is linked, so no link stores what the refill read.
-        return False
+    def record_move_facts(
+        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
+    ) -> None:
+        pass
 
     def store_derived_facts(
         self,

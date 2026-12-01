@@ -34,9 +34,11 @@ from datasets_api.manifest_models import (
     CitationModel,
     CoverageModel,
     DefinitionModel,
+    FactsKey,
     Manifest,
+    facts_row,
 )
-from datasets_api.move_facts import facts_stamp
+from datasets_api.move_facts import facts_stamp, stored_judged
 from datasets_api.render import (
     DATA_LAYOUT_VERSION,
     FRAME_LAYOUT,
@@ -1078,7 +1080,7 @@ def test_a_file_linked_before_the_digest_is_hidden_only_by_a_twin_linked_under_i
 
 
 def _file_facts(rows: int) -> dict[str, object]:
-    """Move facts of a frame of `rows` rows, nulls kept, as a link stores them."""
+    """Move facts of a frame of `rows` rows, nulls kept, as a row stores them."""
     return {
         "version": 2,
         "rows": rows,
@@ -1113,6 +1115,8 @@ def test_a_version_whose_files_state_different_facts_lists_each_files_own(
     store = FakeArtifactStore()
     frame = {"format": "parquet", "bundle": False, LAYOUT_KEY: FRAME_LAYOUT}
     stamp = facts_stamp(get_index())
+    judged = stored_judged(_version())
+    assert judged is not None
     renderings = {
         "whole": frame,
         "cut": {**frame, "columns": ["recipient"]},
@@ -1134,9 +1138,15 @@ def test_a_version_whose_files_state_different_facts_lists_each_files_own(
             digest=stored.digest,
             rendering=rendering,
             media_type="text/csv" if name == "csv" else "application/vnd.apache.parquet",
-            move_facts=None
+            move_facts=()
             if name not in facts
-            else {"artifact_digest": stored.digest, "stamp": stamp, "facts": facts[name]},
+            else (
+                facts_row(
+                    artifact_digest=stored.digest,
+                    key=FactsKey(stamp=stamp, judged=judged),
+                    facts=facts[name],
+                ),
+            ),
         )
     reader = FakeSnapshotReader(
         versions={("spec_a", "cv1"): _version()},

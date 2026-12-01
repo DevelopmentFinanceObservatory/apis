@@ -176,13 +176,14 @@ from datasets_api.manifest import stored_output_profile
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CoverageModel,
+    FactsKey,
     Manifest,
     MoveFactsModel,
+    facts_row_under,
     linked_move_facts,
-    move_facts_read,
 )
 from datasets_api.mint_models import MintOptions
-from datasets_api.move_facts import facts_stamp
+from datasets_api.move_facts import facts_stamp, stored_judged
 from datasets_api.operations.move_facts_refill import queue_served_refills, refill_due
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
@@ -1832,7 +1833,7 @@ class LiveRootSource:
         which `refill_due` names, to `deps.task_creates`, so its links read, operation row and
         task create run beside the request on the surface's pool, which no door joins. A
         create Cloud Run freezes once the response leaves, or one the full pool refuses,
-        leaves the link as it was, and the next read of the root queues it again. The queue
+        queues nothing, and the next read of the root queues it again. The queue
         runs under the request's origin catalogue, whose build id its row records."""
         deps = self._deps
         code_index = deps.code_index
@@ -1867,37 +1868,32 @@ class LiveRootSource:
         rendering_keys: Sequence[str],
         options: Mapping[str, Any],
     ) -> tuple[MoveFactsModel | None, bool]:
-        """The move facts the link of `rendering_keys` of `{spec_id, content_version}` stores
-        under the serving index (`manifest_models.linked_move_facts`), whether or not its file
-        is still stored, else `None`, and whether the link stores no read of its file under
-        that index, a deferred read or one under another stamp, which a refill may yet make a
-        read of facts (`ResolvedRoot.facts_unread`). A rendering of `options` that states no
-        move facts (`render.states_move_facts`) reads no link."""
+        """The move facts stored for the file the link of `rendering_keys` of `{spec_id,
+        content_version}` links, whether or not it is still stored, under the serving key: the
+        serving index's facts stamp and the version's judged digest
+        (`move_facts.stored_judged`, `manifest_models.facts_row_under`), else `None`, and
+        whether no row is stored under that key, which a refill may yet make a read of facts
+        (`ResolvedRoot.facts_unread`). The version and its links are read in one transaction.
+        A rendering of `options` that states no move facts (`render.states_move_facts`) reads
+        no link."""
         if not rendering_keys or not states_move_facts(MintOptions.model_validate(options)):
             return None, False
+        state = self._deps.snapshot_reader.read_version_state(spec_id, content_version)
+        if state is None:
+            return None, False
         location = next(
-            (
-                location
-                for location in self._deps.snapshot_reader.read_artifact_locations(
-                    spec_id, content_version
-                )
-                if location.rendering_key in rendering_keys
-            ),
+            (location for location in state.locations if location.rendering_key in rendering_keys),
             None,
         )
-        if location is None:
+        judged = stored_judged(state.version)
+        if location is None or judged is None:
             return None, False
-        stamp = facts_stamp(self._deps.code_index)
-        facts = linked_move_facts(
+        row = facts_row_under(
             location.move_facts,
-            subject_id=spec_id,
-            artifact_digest=location.artifact_digest,
-            stamp=stamp,
+            FactsKey(stamp=facts_stamp(self._deps.code_index), judged=judged),
         )
-        unread = not move_facts_read(
-            location.move_facts, artifact_digest=location.artifact_digest, stamp=stamp
-        )
-        return facts, unread
+        facts = linked_move_facts(row, subject_id=spec_id, artifact_digest=location.artifact_digest)
+        return facts, row is None
 
     def _recorded_rendering(
         self,
@@ -2095,13 +2091,13 @@ class LiveRootSource:
         version names `base`, the dataset version it was made from, else its record's base,
         and counts what it summed over `stat_vars`, the StatVars with data in the dataset
         version it renders (`_Resolution.stat_vars`). `stamp` names a file `manifest` does not
-        list (`_root`), whose link stores `linked`, its facts and whether they are unread
+        list (`_root`), whose file holds `linked`, its facts and whether they are unread
         (`_linked_facts`), else the root carries the facts `manifest` states, unread when a
-        listed file may yet be refilled. A file `manifest` lists from a link
-        that stores a deferred read of its move facts, or facts read under another stamp or
-        none, queues their refill (`operations.move_facts_refill.queue_served_refills`), so a
-        refill whose first queue failed, and a link written before the serving index's facts
-        format, are queued by the next read of the root; a verification (`render` false)
+        listed file may yet be refilled. A file `manifest` lists with no move facts row under
+        the serving key queues their refill
+        (`operations.move_facts_refill.queue_served_refills`), so a render that left them
+        unread, a refill whose first queue failed, and a file read under another code index or
+        judged record are queued by the next read of the root; a verification (`render` false)
         queues nothing. The queue runs off the request (`_offer_refills`)."""
         if self._render and any(refill_due(entry) for entry in manifest.artifacts):
             self._offer_refills(spec_id, content_version, manifest.artifacts)

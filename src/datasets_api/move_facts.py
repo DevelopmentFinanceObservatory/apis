@@ -18,16 +18,16 @@ the facts describe are known, so at most `MOVE_FACTS_MAX_CELLS` of them. A file 
 `columns` name anything else states no facts, since the frame-layout reader reads every column
 outside the grammar's as a role, and so does a file of a sum that is no grammar frame
 (`groupby.yields_grammar_frame`), which holds no `stat_var` column. A file states none either
-when its enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when the rest holds a
-graph field and its render read no name (`RootViewUnread`), so its mint reads no graph, or
-when its summed read's fold is not priced into the render's reservation
-(`pricing.render_with_facts`, `RenderAsk.sums_facts` false) or its deadline passed at one of its checks (`render.move_facts_deadline`), which
-log `MOVE_FACTS_SKIPPED_MARKER`. A failed enrichment read, an unpriced summed read and a passed
-deadline are deferred (`MoveFactsTap.deferred`): the link stores a deferred read
-(`manifest_models.deferred_move_facts`) and the render's caller queues the worker's refill,
-which reads the facts from the stored frame and the file with no render
-(`operations.move_facts_refill`). A serve renders nothing to read them. Every other outcome
-is a read, facts or none, stored with the index's stamp.
+when the rest holds a graph field and the file's columns name no graph field, so its render
+reads no name (`RootViewUnread`, `render.reads_graph_names`), which logs
+`MOVE_FACTS_SKIPPED_MARKER`. A render leaves the facts unread (`MoveFactsTap.deferred`) when its
+enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its summed read's fold is not
+priced into the render's reservation (`pricing.render_with_facts`, `RenderAsk.sums_facts`
+false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`), or
+when its deadline passed at one of its checks (`render.move_facts_deadline`), which log
+`MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing, and the worker's refill reads its
+facts from the stored frame and the file with no render (`operations.move_facts_refill`).
+Every other outcome is a read, facts or none, stored under its key (`FactsKey`).
 
 A read of more than `MOVE_FACTS_MAX_CELLS` cells states the facts each column's distinct values
 give, with no check over its rows (`MoveFactsModel.checked` false, `calls.unchecked_move_facts`):
@@ -65,15 +65,19 @@ definition's own ref, so its StatVars are those the definition resolved. `period
 the first period the frame serves partly reported or projected (`served_partial_years`), and
 is null when the version states none of them.
 
-The facts read the code index, so a link stores them with the stamp of the index they were
-read under (`facts_stamp`) and the digest of the file they describe
-(`ArtifactEntryModel.stored_move_facts`), and a read under another index or of other bytes
-states none (`manifest_models.linked_move_facts`).
+The facts read the code index and the version's judged record, so they are stored under a
+`FactsKey` (`datasets.move_facts`): the stamp of the index they were read under (`facts_stamp`)
+and the digest of the judged inputs they read (`judged_digest` of `served_partial_years`),
+beside the digest of the file they describe. A stored row is final for its key, and a read
+under another index, another judged record or of other bytes finds no row and states none
+(`manifest_models.linked_move_facts`).
 """
 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import json
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 
@@ -91,8 +95,9 @@ from dfo_frame_grammar.grammar import (
 from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
 from code_index.query import CodeIndex
 from code_index.types import summable_axes
+from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.frame_layout import frame_from_frame_layout_table, frame_layout_units
-from datasets_api.manifest_models import CoverageModel, MoveFactsModel
+from datasets_api.manifest_models import CoverageModel, FactsKey, MoveFactsModel
 from dfo_analysis_engine import calls
 from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.engine.common import Units, entity_roles
@@ -106,10 +111,14 @@ from statvar_members import FiveTuple
 __all__ = [
     "MOVE_FACTS_MAX_CELLS",
     "MOVE_FACTS_MAX_DISTINCT",
+    "FactsKey",
     "MoveFactsTap",
     "RootViewUnread",
     "facts_stamp",
+    "judged_digest",
     "served_partial_years",
+    "stored_judged",
+    "version_judged",
 ]
 
 logger = logging.getLogger(__name__)
@@ -146,13 +155,44 @@ _METHOD_COLUMN = "measurementMethod"
 # Moves when the facts a build reads from the same file under the same index change. Format 3
 # reads the cells' values and states the checked calls (`MoveFactsModel.version` 2). Format 4
 # states a read past `MOVE_FACTS_MAX_CELLS` cells, unchecked, where format 3 stated none.
-_FACTS_FORMAT = "4"
+# Format 5 counts a file's StatVars against `MOVE_FACTS_MAX_DISTINCT`, states a summing rank
+# only for an additive measure and refuses growth keyed on an untyped ISO group of several
+# places.
+_FACTS_FORMAT = "5"
 
 
 def facts_stamp(index: CodeIndex) -> str:
     """The stamp of the facts a render under `index` reads: the index's content hash and the
-    facts' format, which a link stores beside them."""
+    facts' format, which a row of the facts is keyed by (`FactsKey`)."""
     return f"{index.stamp.content_hash}+move_facts.{_FACTS_FORMAT}"
+
+
+def judged_digest(partial_years: Collection[int] | None) -> str:
+    """The digest of `partial_years`, the years a version serves partly reported or projected
+    (`served_partial_years`), `None` when they are unknown: the only input of the move facts
+    the version's judged record gives, where `periods.complete_through` stops. A re-judged
+    version whose served runs move gets a new digest, so its files' facts are read again."""
+    years = None if partial_years is None else sorted(partial_years)
+    return hashlib.sha256(json.dumps(years).encode("utf-8")).hexdigest()[:32]
+
+
+def version_judged(
+    coverage: CoverageModel, *, incomplete_after: Sequence[Mapping[str, object]] | None
+) -> str:
+    """The judged digest of the version of `coverage` and the judged record `incomplete_after`
+    (`judged_digest` of `served_partial_years`)."""
+    return judged_digest(served_partial_years(coverage, incomplete_after=incomplete_after))
+
+
+def stored_judged(stored: StoredVersion) -> str | None:
+    """The judged digest of the stored version `stored` (`version_judged`), `None` for a
+    version whose record holds no manifest facts, as a published frame's lineage."""
+    facts = stored.facts
+    if not isinstance(facts, ManifestFacts):
+        return None
+    return version_judged(
+        CoverageModel.model_validate(facts.coverage), incomplete_after=facts.incomplete_after
+    )
 
 
 def served_partial_years(
@@ -343,7 +383,8 @@ class MoveFactsTap:
     group handed once it has passed is not read and the facts are deferred. A render passes
     its own deadline less `render._MOVE_FACTS_MARGIN_S`, so facts no read needs never hold the
     write past it. `None` for both leaves the bound to a caller that checks its own deadline
-    between row groups."""
+    between row groups. `past_fold_ceiling` says the summed read's fold passed
+    `render.check_summed_read`'s row ceiling, which defers the facts too."""
 
     def __init__(
         self,
@@ -397,6 +438,7 @@ class MoveFactsTap:
         self._reading_deadline = reading_deadline
         self.reading_s = 0.0
         self.deferred = False
+        self.past_fold_ceiling = False
 
     def add(self, group: pa.Table) -> None:
         """Add the cells of `group`, one row group of the file. A group whose cells cannot be
@@ -513,10 +555,10 @@ class MoveFactsTap:
         """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the
         one the summed read's fold and the type read stop at. `None` when the file holds
         no row or states none (see the module docstring), or reading them failed, which is
-        logged. `deferred` is then set when they were skipped for want of a priced summed read
-        (`sum_deferred`), of time or of an enrichment read that failed, which a later render of
-        the file or the worker's refill may have, so its link stores no
-        settled none (`ArtifactEntryModel.stored_move_facts`)."""
+        logged. `deferred` is then set when they were left unread for want of a priced summed
+        read (`sum_deferred`), of time, of a fold within the process's ceiling
+        (`past_fold_ceiling`) or of an enrichment read that failed, which the worker's refill
+        may have, so nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
         if not self._rows or not self._read_by_roots or self.deferred:
             return None
         try:
@@ -553,7 +595,9 @@ class MoveFactsTap:
                 )
             except OverCeilingError:
                 # Past the fold ceiling the process runs under, which the worker's refill
-                # reads under its own larger one (`worker_groupby_fold_max_rows`).
+                # reads under its own larger one (`worker_groupby_fold_max_rows`); past the
+                # worker's, no read of these bytes ends (`past_fold_ceiling`).
+                self.past_fold_ceiling = True
                 return self._deferred()
             except TimeoutError:
                 # Past the facts' deadline during the fold (`FoldDeadlinePassed`).

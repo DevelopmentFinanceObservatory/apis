@@ -6,8 +6,8 @@ and `ocv_` content version, as a format 2 ref's member names it.
   accepted as never computed again, its roots with their renderings and the group totals
   each root's read left out (`party_totals_left_out`, absent when none), the citation of their
   sources, the periods its rolling steps resolved to, `left_out`, every series a step of
-  the recipe dropped for a data gap, and `move_facts`, the record of the frame's move facts its
-  frame file's link stores, written by the last analysis run that computed the frame
+  the recipe dropped for a data gap, and `move_facts`, the record of the frame's move facts
+  stored for its frame file, written by the last analysis run that computed the frame
   (`derived.read_derived_manifest`), or null.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/files/{digest}` serves the file a format 2 ref's
   derived member names by its `artifact.digest`, as the dataset link

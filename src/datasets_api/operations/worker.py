@@ -47,8 +47,9 @@ thread queues (`operations.render_ahead_queue`), runs that render ahead from the
 and completes naming that head, with no family; it serves nothing. A renewal operation, which a
 read of a working-tier file near the end of its retention queues (`operations.renewal`), renews
 that file and completes naming the version that links it. A move facts refill, which a render
-that deferred a file's move facts queues (`operations.move_facts_refill`), reads and stores
-those facts with no render and completes naming the version that links the file.
+that left a file's move facts unread or an analysis root read that found them unread queues
+(`operations.move_facts_refill`), reads and stores those facts with no render and completes
+naming the version that links the file.
 """
 
 from __future__ import annotations
@@ -78,6 +79,7 @@ from datasets_api.operation_store import Operation, OperationStore
 from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
+    FactsUnreadable,
     RefillOutcome,
     RefillTarget,
     refill_move_facts,
@@ -573,22 +575,18 @@ def _run_move_facts_refill(
     store: OperationStore,
     is_final_attempt: bool,
 ) -> None:
-    """Run a move facts refill a render queued (`operations.move_facts_refill`): read and
-    store the facts of the link it names, then complete the row naming the version that links
-    it, with no family. A read deferred again hands the row back to Cloud Tasks
-    (`_release_for_retry`), which delivers it after its backoff; on the last delivery the read
-    settles a stamped null and the row completes. A store failure or a full materialise slot
-    before the last delivery releases the row the same way; on the last delivery, and for any
-    other failure, it fails the row retryable, which a later deferred render queues again. A
-    worker serving another code index than the row's stamp names (`RefillOutcome.OTHER_INDEX`)
-    fails it retryable too, leaving the link's deferred read in place: a completed row would
-    keep a later read from queueing the refill, while a failed one is reset by the next
-    analysis root read that lists the file unread (`move_facts_refill.queue_served_refills`).
-    No other serve of the file queues it. A refill priced past the worker's one-holder ledger
-    (`RefillOutcome.OVER_LEDGER`, logged with its price), which no worker of these settings
-    holds, reads nothing, settles a stamped null and completes the row as a settled read does;
-    a refill the ledger declines for contention raises `MintBackgroundDeclined`, which releases
-    the row as above."""
+    """Run a move facts refill (`operations.move_facts_refill`): read and store the facts of
+    the link it names, then complete the row naming the version that links it, with no
+    family. A read that no later delivery makes (`FactsUnreadable`) is logged with its reason
+    and completes the row with nothing stored. Any other failure, a read that ended unread
+    (`FactsUnread`), a store failure and a ledger reservation declined for contention
+    (`MintBackgroundDeclined`) among them, hands the row back to Cloud Tasks
+    (`_release_for_retry`), which delivers it after its backoff; on the last delivery the row
+    completes with nothing stored. A completed row is terminal for its id, which the next
+    catalogue build moves, so the next analysis root read under that build queues the refill
+    once more. A worker serving another code index than the row's stamp names
+    (`RefillOutcome.OTHER_INDEX`) fails it retryable, which the next analysis root read that
+    lists the file unread resets (`move_facts_refill.ensure_refill`)."""
     identity = operation.request_identity
     subject_id = request_identity_subject_id(identity)
     content_version = str(identity["content_version"])
@@ -598,9 +596,16 @@ def _run_move_facts_refill(
             content_version=content_version,
             target=target,
             deps=deps,
-            final=is_final_attempt,
         )
-        basis = family_basis(deps)
+    except FactsUnreadable as unreadable:
+        logger.warning(
+            "Datasets operation %r (subject_id=%r): move facts unreadable (%s): %s",
+            operation.id,
+            subject_id,
+            unreadable.reason,
+            unreadable,
+        )
+        outcome = None
     except Exception as exc:
         logger.warning(
             "Datasets operation %r (subject_id=%r): refilling move facts failed",
@@ -608,16 +613,11 @@ def _run_move_facts_refill(
             subject_id,
             exc_info=True,
         )
-        if isinstance(exc, (DatasetsStoreUnavailable, MintBackpressure)) and not is_final_attempt:
+        if not is_final_attempt:
             _release_for_retry(operation, store=store, exc=exc)
-        store.fail(
-            operation.id,
-            attempt=operation.attempt_count,
-            refusal_code="internal_error",
-            retryable=True,
-        )
-        return
-    logger.info("Datasets operation %r: move facts refill %s", operation.id, outcome.value)
+        outcome = None
+    if outcome is not None:
+        logger.info("Datasets operation %r: move facts refill %s", operation.id, outcome.value)
     if outcome is RefillOutcome.OTHER_INDEX:
         store.fail(
             operation.id,
@@ -626,10 +626,6 @@ def _run_move_facts_refill(
             retryable=True,
         )
         return
-    if outcome is RefillOutcome.DEFERRED:
-        _release_for_retry(
-            operation, store=store, exc=RuntimeError("the move facts were deferred again")
-        )
     store.complete(
         operation.id,
         attempt=operation.attempt_count,
@@ -637,7 +633,7 @@ def _run_move_facts_refill(
         content_version=content_version,
         confirmed_at=deps.now(),
         family=UNKNOWN_FAMILY,
-        basis=basis,
+        basis=family_basis(deps),
     )
 
 

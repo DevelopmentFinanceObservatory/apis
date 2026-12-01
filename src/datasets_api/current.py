@@ -147,7 +147,7 @@ from datasets_api.manifest_models import (
     year_coverage_counted,
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
-from datasets_api.move_facts import facts_stamp, served_partial_years
+from datasets_api.move_facts import facts_stamp, served_partial_years, stored_judged
 from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
@@ -697,6 +697,7 @@ def _record_head_hit_derived(
             ),
             move_facts=pending.artifact.stored_move_facts(),
         ),
+        judged=pending.artifact.move_facts_judged,
     )
     if created and not is_incomplete_rendering(pending.artifact.rendering):
         return manifest
@@ -712,6 +713,7 @@ def _record_head_hit_derived(
             now=deps.now(),
             enrichment_digest=deps.code_index.enrichment_digest,
             move_facts_stamp=facts_stamp(deps.code_index),
+            judged=stored_judged(state.version),
         )
     served = manifest.model_copy(
         update={
@@ -1192,7 +1194,11 @@ def _link_head_hit_artifact(
         trace_id=trace_id,
     )
     queue_move_facts_refill(
-        deps, subject_id=pending.subject_id, content_version=pending.content_version, artifact=link
+        deps,
+        subject_id=pending.subject_id,
+        content_version=pending.content_version,
+        artifact=link,
+        judged=artifact.move_facts_judged,
     )
     # Keep any stored series-statistics artifact. This rendering shares its content version.
     rendered_manifest = manifest.model_copy(

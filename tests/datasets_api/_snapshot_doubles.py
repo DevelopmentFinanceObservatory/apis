@@ -204,8 +204,56 @@ class RecordingVersionWriter:
                 rendering_key=key,
                 rendering=artifact.rendering,
                 media_type=artifact.media_type,
+            )
+        )
+        rows = [
+            row
+            for location in linked
+            if location.artifact_digest == artifact.artifact_digest
+            for row in location.move_facts
+        ]
+        self._set_rows(subject_id, content_version, artifact.artifact_digest, rows)
+        if artifact.move_facts is not None:
+            self.record_move_facts(
+                subject_id=subject_id,
+                content_version=content_version,
                 move_facts=artifact.move_facts,
             )
+
+    def _set_rows(
+        self,
+        subject_id: str,
+        content_version: str,
+        digest: str,
+        rows: Sequence[Mapping[str, object]],
+    ) -> None:
+        linked = self.reader.locations.setdefault((subject_id, content_version), [])
+        unique: dict[tuple[object, object], Mapping[str, object]] = {}
+        for row in rows:
+            unique.setdefault((row.get("stamp"), row.get("judged")), row)
+        linked[:] = [
+            replace(location, move_facts=tuple(unique.values()))
+            if location.artifact_digest == digest
+            else location
+            for location in linked
+        ]
+
+    def record_move_facts(
+        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
+    ) -> None:
+        """Insert the row as the live store does, keeping a row of the same key."""
+        digest = str(move_facts["artifact_digest"])
+        held = next(
+            (
+                location.move_facts
+                for location in self.reader.locations.get((subject_id, content_version), [])
+                if location.artifact_digest == digest
+            ),
+            (),
+        )
+        self._set_rows(subject_id, content_version, digest, [*held, dict(move_facts)])
+        self.inner.record_move_facts(
+            subject_id=subject_id, content_version=content_version, move_facts=move_facts
         )
 
     def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
@@ -291,7 +339,7 @@ def _location(
     rendering_key: str | None = None,
     rendering: Mapping[str, object] | None = None,
     media_type: str = "text/csv",
-    move_facts: Mapping[str, object] | None = None,
+    move_facts: Sequence[Mapping[str, object]] = (),
 ) -> StoredArtifactLocation:
     rendering = dict(rendering) if rendering is not None else {"format": "csv", "bundle": False}
     return StoredArtifactLocation(
@@ -312,7 +360,7 @@ def _location(
         tier=tier,
         bucket="fake-bucket",
         object_name=digest,
-        move_facts=move_facts,
+        move_facts=tuple(move_facts),
     )
 
 

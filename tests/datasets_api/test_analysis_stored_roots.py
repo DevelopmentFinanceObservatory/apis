@@ -32,13 +32,14 @@ import datasets_api.manifest_models as manifest_models
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.manifest_models import deferred_move_facts
+from datasets_api.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
 from datasets_api.move_facts import facts_stamp
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.move_facts_refill import (
     RefillOutcome,
     RefillTarget,
     queue_served_refills,
+    refill_due,
     refill_move_facts,
 )
 from datasets_api.operations.renewal import RENEW_MARKER
@@ -749,7 +750,9 @@ def _derived(rig: _Rig, member: dict[str, Any]) -> httpx.Response:
 
 
 def _frame_link(rig: _Rig, subject_id: str, content_version: str) -> dict[str, Any]:
-    """The link row of the frame-layout Parquet file of `{subject_id, content_version}`."""
+    """The link row of the frame-layout Parquet file of `{subject_id, content_version}`, its
+    `move_facts` the newest move facts row stored for that file (`datasets.move_facts`),
+    `None` when none is stored."""
     with rig.store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT * FROM datasets.version_artifact "
@@ -762,22 +765,20 @@ def _frame_link(rig: _Rig, subject_id: str, content_version: str) -> dict[str, A
         if cast("dict[str, Any]", row["rendering"]).get("layout") == "frame"
         and cast("dict[str, Any]", row["rendering"]).get("format") == "parquet"
     ]
-    return dict(row)
+    with rig.store.transaction() as tx:
+        record = tx.fetch_one(
+            "SELECT move_facts FROM datasets.move_facts "
+            "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
+            "ORDER BY written_at DESC LIMIT 1",
+            (subject_id, content_version, row["artifact_digest"]),
+        )
+    return {**row, "move_facts": None if record is None else record["move_facts"]}
 
 
 def _pair_link(rig: _Rig, member: dict[str, Any]) -> dict[str, Any]:
     """The link row of the frame file of the derived pair `member` names, its `move_facts`
-    the record the pair stores for that file (`datasets.derived_move_facts`), the newest when
-    it stores several, `None` when it stores none."""
-    row = _frame_link(rig, member["spec"]["spec_id"], member["content_version"])
-    with rig.store.transaction() as tx:
-        record = tx.fetch_one(
-            "SELECT move_facts FROM datasets.derived_move_facts "
-            "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
-            "ORDER BY written_at DESC LIMIT 1",
-            (row["subject_id"], row["content_version"], row["artifact_digest"]),
-        )
-    return {**row, "move_facts": None if record is None else record["move_facts"]}
+    the record the pair stores for that file (`_frame_link`)."""
+    return _frame_link(rig, member["spec"]["spec_id"], member["content_version"])
 
 
 def _plant(rig: _Rig, row: dict[str, Any], facts: dict[str, Any]) -> None:
@@ -785,7 +786,13 @@ def _plant(rig: _Rig, row: dict[str, Any], facts: dict[str, Any]) -> None:
     serving stamp, in place of every record the pair stores."""
     stamp = analysis.derived_facts_stamp(_code_index())
     _store_link(
-        rig, row, {"artifact_digest": row["artifact_digest"], "stamp": stamp, "facts": facts}
+        rig,
+        row,
+        facts_row(
+            artifact_digest=row["artifact_digest"],
+            key=FactsKey(stamp=stamp, judged=DERIVED_JUDGED),
+            facts=facts,
+        ),
     )
 
 
@@ -881,8 +888,9 @@ def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.Monk
         subject_id=pair[0],
         content_version=pair[1],
         enrichment_digest=index.enrichment_digest,
-        move_facts_stamp=facts_stamp(index),
+        facts_key=FactsKey(stamp=facts_stamp(index), judged=DERIVED_JUDGED),
     )
+    assert refill_due(entry)
     queued = len(rig.tasks.enqueued)
     deps = SimpleNamespace(
         settings=DatasetsBuildSettings.from_env(),
@@ -910,7 +918,6 @@ def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.Monk
             stamp=facts_stamp(index),
         ),
         deps=cast("Any", deps),
-        final=True,
     )
 
     assert len(rig.tasks.enqueued) == queued
@@ -965,35 +972,31 @@ def _root_link(rig: _Rig) -> dict[str, Any]:
     return _frame_link(rig, rig.spec_id, rig.cut)
 
 
-def _store_link(rig: _Rig, row: dict[str, Any], move_facts: dict[str, Any]) -> None:
-    """Store `move_facts` on the link `row`: on a derived pair's link (`ops_`), as the one
-    record the pair stores for its file, under the stamp it names."""
-    if str(row["subject_id"]).startswith("ops_"):
-        with rig.store.transaction() as tx:
-            tx.execute(
-                "DELETE FROM datasets.derived_move_facts "
-                "WHERE subject_id = %s AND content_version = %s",
-                (row["subject_id"], row["content_version"]),
-            )
-            tx.execute(
-                "INSERT INTO datasets.derived_move_facts (subject_id, content_version, "
-                "artifact_digest, stamp, move_facts, written_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
-                (
-                    row["subject_id"],
-                    row["content_version"],
-                    row["artifact_digest"],
-                    move_facts["stamp"],
-                    move_facts,
-                    datetime.now(UTC),
-                ),
-            )
-        return
+def _store_link(rig: _Rig, row: dict[str, Any], move_facts: dict[str, Any] | None) -> None:
+    """Make `move_facts` the one move facts row stored for the file of the link `row`, under
+    the key it names (`datasets.move_facts`); `None` stores none, as for a file a render left
+    unread."""
     with rig.store.transaction() as tx:
         tx.execute(
-            "UPDATE datasets.version_artifact SET move_facts = %s "
-            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-            (move_facts, row["subject_id"], row["content_version"], row["rendering_key"]),
+            "DELETE FROM datasets.move_facts "
+            "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+            (row["subject_id"], row["content_version"], row["artifact_digest"]),
+        )
+        if move_facts is None:
+            return
+        tx.execute(
+            "INSERT INTO datasets.move_facts (subject_id, content_version, "
+            "artifact_digest, stamp, judged, move_facts, written_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (
+                row["subject_id"],
+                row["content_version"],
+                row["artifact_digest"],
+                move_facts["stamp"],
+                move_facts.get("judged", DERIVED_JUDGED),
+                move_facts,
+                datetime.now(UTC),
+            ),
         )
 
 
@@ -1002,7 +1005,7 @@ def _store_link(rig: _Rig, row: dict[str, Any], move_facts: dict[str, Any]) -> N
     [
         "fresh",
         "repeat",
-        "deferred-then-refilled",
+        "unread-then-refilled",
         "stamp-moved",
         "file-restored",
         "minimal",
@@ -1036,17 +1039,8 @@ def test_every_door_states_the_record_the_last_computing_run_stored(
     if case == "unchecked":
         monkeypatch.setattr(engine_calls, "RESULT_FACTS_MAX_CELLS", 0)
     root = _root_link(rig)
-    if case == "deferred-then-refilled":
-        _store_link(
-            rig,
-            root,
-            deferred_move_facts(
-                artifact_digest=root["artifact_digest"],
-                stamp=facts_stamp(_code_index()),
-                attempts=0,
-                graph=False,
-            ),
-        )
+    if case == "unread-then-refilled":
+        _store_link(rig, root, None)
 
     first = _post(rig)
     facts = _states_one_record(rig, first)
@@ -1058,7 +1052,7 @@ def test_every_door_states_the_record_the_last_computing_run_stored(
         evaluations = _evaluations(monkeypatch)
         assert _states_one_record(rig, _post(rig)) == facts
         assert evaluations == []
-    elif case == "deferred-then-refilled":
+    elif case == "unread-then-refilled":
         assert facts is not None and facts["dimensionless"] is None
         _store_link(rig, root, root["move_facts"])
         assert _derived(rig, member).json()["move_facts"] == facts
@@ -1148,8 +1142,9 @@ def test_a_record_that_no_longer_stands_is_recomputed_and_rewritten(
     ("root", "outcome", "unread"),
     [
         ("read", "full", 0),
-        ("deferred", "weak", 1),
+        ("unread", "weak", 1),
         ("other-stamp", "weak", 1),
+        ("other-judged", "weak", 1),
         ("stamped-null", "full", 0),
         ("unlinked", "unwritten", 0),
     ],
@@ -1162,27 +1157,22 @@ def test_each_record_write_logs_whether_a_root_may_yet_be_read(
     unread: int,
 ) -> None:
     """A run that writes its record logs one `datasets_analysis_facts_record` line: `weak`,
-    with the count of roots whose link stores a deferred read or one under another stamp,
-    facts a later run may read; `full` when every root's link stores a read under the serving
-    stamp, a read stating none among them; and `unwritten` when the write finds no link of the
+    with the count of roots whose file has no move facts row under the serving key, as one
+    whose row is under another stamp or judged record, facts a later run may read; `full`
+    when every root's file has a row under the serving key, one stating none among them; and `unwritten` when the write finds no link of the
     frame file to update."""
     rig = _Rig(monkeypatch)
     link = _root_link(rig)
     stamp = facts_stamp(_code_index())
-    if root == "deferred":
-        _store_link(
-            rig,
-            link,
-            deferred_move_facts(
-                artifact_digest=link["artifact_digest"], stamp=stamp, attempts=0, graph=False
-            ),
-        )
+    assert link["move_facts"] is not None and link["move_facts"]["stamp"] == stamp
+    if root == "unread":
+        _store_link(rig, link, None)
     elif root == "other-stamp":
         _store_link(rig, link, {**link["move_facts"], "stamp": "an-earlier-stamp"})
+    elif root == "other-judged":
+        _store_link(rig, link, {**link["move_facts"], "judged": "an-earlier-judgement"})
     elif root == "stamped-null":
-        _store_link(
-            rig, link, {"artifact_digest": link["artifact_digest"], "stamp": stamp, "facts": None}
-        )
+        _store_link(rig, link, {**link["move_facts"], "facts": None})
     elif root == "unlinked":
         write = LiveVersionRecordWriter.store_derived_facts
 
@@ -1281,7 +1271,7 @@ def test_a_record_the_run_read_back_unreadable_stands_while_its_roots_do(
     gains facts under the same stamp, the repeat computes again."""
     _unreadable_derived_records(monkeypatch)
     rig = _Rig(monkeypatch)
-    root = _deferred_root_link(rig)
+    root = _unread_root_link(rig)
     caplog.set_level(logging.DEBUG, logger="datasets_api.manifest_models")
 
     first = _post(rig)
@@ -1350,7 +1340,10 @@ def test_a_frame_file_linked_under_two_keys_has_one_record_whichever_link_is_lis
     facts = _states_one_record(rig, first)
     member = first.json()["ref"]["members"][0]
     link = _pair_link(rig, member)
-    sibling = {**link, "rendering_key": f"{link['rendering_key']}-sibling", "move_facts": None}
+    sibling = {
+        **{key: value for key, value in link.items() if key != "move_facts"},
+        "rendering_key": f"{link['rendering_key']}-sibling",
+    }
     with rig.store.transaction() as tx:
         tx.execute(
             f"INSERT INTO datasets.version_artifact ({', '.join(sibling)}) "
@@ -1365,7 +1358,7 @@ def test_a_frame_file_linked_under_two_keys_has_one_record_whichever_link_is_lis
     assert again.json()["summary"]["move_facts"] == facts
     with rig.store.transaction() as tx:
         rows = tx.fetch_all(
-            "SELECT move_facts FROM datasets.derived_move_facts WHERE artifact_digest = %s",
+            "SELECT move_facts FROM datasets.move_facts WHERE artifact_digest = %s",
             (link["artifact_digest"],),
         )
     assert [row["move_facts"]["facts"] for row in rows] == [facts]
@@ -1400,27 +1393,18 @@ def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_i
     assert _pair_link(rig, first.json()["ref"]["members"][0])["move_facts"]["facts"] == stated
 
 
-def _deferred_root_link(rig: _Rig) -> dict[str, Any]:
-    """Store a deferred read of the cut file's facts on its link, and return the link as it
-    was."""
+def _unread_root_link(rig: _Rig) -> dict[str, Any]:
+    """Remove the move facts row of the cut file, as a render that left them unread stores
+    none, and return the link as it was."""
     root = _root_link(rig)
-    _store_link(
-        rig,
-        root,
-        deferred_move_facts(
-            artifact_digest=root["artifact_digest"],
-            stamp=facts_stamp(_code_index()),
-            attempts=0,
-            graph=False,
-        ),
-    )
+    _store_link(rig, root, None)
     return root
 
 
-def _null_beside_a_sibling(rig: _Rig) -> None:
-    """Link the cut file under a sibling rendering key storing its facts, and leave the root's
-    own key storing a stamped null read of the same bytes."""
-    root = _root_link(rig)
+def _beside_a_sibling(rig: _Rig) -> None:
+    """Link the cut file under a sibling rendering key too: both links share the one move
+    facts row of its bytes."""
+    root = {key: value for key, value in _root_link(rig).items() if key != "move_facts"}
     sibling = {**root, "rendering_key": f"{root['rendering_key']}-sibling"}
     with rig.store.transaction() as tx:
         tx.execute(
@@ -1428,15 +1412,6 @@ def _null_beside_a_sibling(rig: _Rig) -> None:
             f"VALUES ({', '.join(['%s'] * len(sibling))})",
             tuple(sibling.values()),
         )
-    _store_link(
-        rig,
-        root,
-        {
-            "artifact_digest": root["artifact_digest"],
-            "stamp": facts_stamp(_code_index()),
-            "facts": None,
-        },
-    )
 
 
 @pytest.mark.parametrize(
@@ -1454,8 +1429,8 @@ def _null_beside_a_sibling(rig: _Rig) -> None:
         "summed",
         "deferred-at-keying",
         "summed-deferred-at-keying",
-        "null-beside-sibling",
-        "null-beside-sibling-deferred-at-keying",
+        "beside-sibling",
+        "beside-sibling-deferred-at-keying",
     ],
 )
 def test_a_repeat_computes_nothing(
@@ -1468,11 +1443,10 @@ def test_a_repeat_computes_nothing(
     """Keying resolves roots with renders deferred and the run resolves them as it reads them,
     so the record a run writes must stand against the roots a repeat keys, or every repeat
     computes again: for a pinned root, a summed root, a root whose file aged out, kept
-    deferred at keying, and a root whose own key stores a stamped null read while a sibling
-    key of the same bytes stores their facts."""
+    deferred at keying, and a root whose file is linked under a sibling key too."""
     rig = _Rig(monkeypatch)
     if sibling:
-        _null_beside_a_sibling(rig)
+        _beside_a_sibling(rig)
     if aged:
         rig.age_rendered_files()
     first = rig.stored(step) if stored else rig.pinned(step)

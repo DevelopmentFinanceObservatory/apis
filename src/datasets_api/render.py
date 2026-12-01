@@ -141,12 +141,12 @@ from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CitationModel,
     CitationSource,
+    FactsKey,
     Manifest,
     MoveFactsModel,
     PartyTotalsLeftOutModel,
+    facts_row_under,
     linked_move_facts,
-    move_facts_deferral,
-    move_facts_read,
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import (
@@ -155,6 +155,7 @@ from datasets_api.move_facts import (
     MoveFactsTap,
     RootViewUnread,
     facts_stamp,
+    judged_digest,
 )
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.party_totals import (
@@ -1554,7 +1555,7 @@ def stored_artifact_entry(
     subject_id: str,
     content_version: str,
     enrichment_digest: str | None,
-    move_facts_stamp: str | None = None,
+    facts_key: FactsKey | None = None,
 ) -> ArtifactEntryModel:
     """The manifest entry of one linked artifact location, carrying its stable download link.
     Building it signs nothing.
@@ -1565,21 +1566,20 @@ def stored_artifact_entry(
     under it is (`versions.link_digest`). A file linked under any other key states no
     stamp: the key does not say which index an older file was rendered under.
 
-    `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`). The
-    entry carries the move facts the link stores when they were read under it from these bytes
-    (`manifest_models.linked_move_facts`), else none, as with no stamp, and carries the stamp
-    when the link stores a read of these bytes under it, facts or none
-    (`manifest_models.move_facts_read`). It carries `move_facts_deferred` when the link stores
-    a deferred read of these bytes under it (`manifest_models.move_facts_deferral`), whose
-    refill an analysis root's read of the entry queues (`operations.move_facts_refill`)."""
-    deferral = move_facts_deferral(
-        location.move_facts, artifact_digest=location.artifact_digest, stamp=move_facts_stamp
-    )
+    `facts_key` is the serving key of the version's move facts: the serving code index's facts
+    stamp and the digest of the version's judged inputs (`move_facts.stored_judged`). The
+    entry of a file that states move facts (`states_rendered_move_facts`) carries the facts of
+    the row stored for its bytes under that key (`manifest_models.facts_row_under`), with the
+    key's stamp when a row is stored, facts or none, and the key's `judged` whether or not, so
+    an analysis root's read of an entry with no row queues its refill
+    (`operations.move_facts_refill`). With no key it carries none."""
     stamped = (
         enrichment_digest is not None
         and carries_party_kind(location.rendering)
         and location.rendering_key == enriched_rendering_key(location.rendering, enrichment_digest)
     )
+    states = facts_key is not None and states_rendered_move_facts(location.rendering)
+    row = facts_row_under(location.move_facts, facts_key) if states else None
     return ArtifactEntryModel(
         artifact_digest=location.artifact_digest,
         rendering=dict(location.rendering),
@@ -1596,22 +1596,20 @@ def stored_artifact_entry(
         ),
         enrichment_stamp=enrichment_digest if stamped else None,
         move_facts=linked_move_facts(
-            location.move_facts,
-            subject_id=subject_id,
-            artifact_digest=location.artifact_digest,
-            stamp=move_facts_stamp,
+            row, subject_id=subject_id, artifact_digest=location.artifact_digest
         ),
-        move_facts_stamp=(
-            move_facts_stamp
-            if move_facts_read(
-                location.move_facts,
-                artifact_digest=location.artifact_digest,
-                stamp=move_facts_stamp,
-            )
-            else None
-        ),
-        move_facts_deferred=deferral is not None,
-        move_facts_graph=deferral is not None and deferral.get("graph") is True,
+        move_facts_stamp=facts_key.stamp if facts_key is not None and row is not None else None,
+        move_facts_judged=facts_key.judged if facts_key is not None and states else None,
+    )
+
+
+def states_rendered_move_facts(rendering: Mapping[str, object]) -> bool:
+    """Whether a file of `rendering`, a linked file's, states move facts: a bare frame-layout
+    Parquet file, as `states_move_facts` reads a rendering's options."""
+    return (
+        rendering.get(LAYOUT_KEY) == FRAME_LAYOUT
+        and rendering.get("format") == "parquet"
+        and not rendering.get("bundle")
     )
 
 
@@ -3823,17 +3821,17 @@ def render_and_store(
                 # The budget counts the tap's reading of the row groups the writer handed it.
                 facts_deadline -= tap.reading_s
             facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
-            # Facts skipped for want of time, of a price that holds the summed read
-            # (`pricing.RenderAsk.sums_facts`) or of a graph read are a deferred read,
-            # which the link stores for the refill (`operations.move_facts_refill`). A file
-            # that cannot state facts stores a settled none.
+            # Facts left unread for want of time, of a price that holds the summed read
+            # (`pricing.RenderAsk.sums_facts`), of a fold within the process's ceiling or
+            # of a graph read carry no stamp, so nothing is stored and the render's caller
+            # queues the refill (`operations.move_facts_refill`). A file that cannot state
+            # facts is a read of none.
+            unread = tap.states_facts and (facts_deadline is None or tap.deferred)
             artifact = artifact.model_copy(
                 update={
-                    "move_facts": facts,
-                    "move_facts_stamp": facts_stamp(code_index),
-                    "move_facts_deferred": tap.states_facts
-                    and (facts_deadline is None or tap.deferred),
-                    "move_facts_graph": name_reads.read,
+                    "move_facts": None if unread else facts,
+                    "move_facts_stamp": None if unread else facts_stamp(code_index),
+                    "move_facts_judged": judged_digest(partial_years),
                 }
             )
     stamp = enrichment_stamp(
@@ -3945,11 +3943,13 @@ def move_facts_tap(
 
 @dataclass(frozen=True)
 class FileMoveFacts:
-    """The move facts `file_move_facts` read of a file, and whether they were skipped for want
-    of time or of a graph read (`MoveFactsTap.deferred`)."""
+    """The move facts `file_move_facts` read of a file, whether they were left unread for want
+    of time, of a fold within the ceiling or of a graph read (`MoveFactsTap.deferred`), and
+    whether the summed read's fold passed the ceiling (`MoveFactsTap.past_fold_ceiling`)."""
 
     facts: MoveFactsModel | None
     deferred: bool
+    past_fold_ceiling: bool = False
 
 
 def file_move_facts(
@@ -3967,7 +3967,6 @@ def file_move_facts(
     identity: object,
     stated_five_tuples: Mapping[str, FiveTuple],
     version_roles: Sequence[str],
-    graph: bool,
     groupby_fold_max_rows: int,
     deadline: float,
 ) -> FileMoveFacts:
@@ -3979,8 +3978,8 @@ def file_move_facts(
     base version's, as `render_and_store` cuts them. The caller's reservation prices the
     summed read's fold (`pricing.facts_refill`), so it runs whenever the file needs it
     (`check_summed_read`). The default enrichment
-    the cells lack reads the graph only when `graph`, as the render that wrote the file read a
-    name (`ArtifactEntryModel.move_facts_graph`). The
+    the cells lack reads the graph only when the file's columns name a graph field
+    (`reads_graph_names`), as the render that wrote the file then read a name. The
     facts end by `deadline`: the row groups are read with the columns the facts keep, every
     one but those in `move_facts.UNCELLED`, and a deadline passed before a row group defers
     them."""
@@ -3994,7 +3993,7 @@ def file_move_facts(
         deadline=deadline,
         code_index=code_index,
     )
-    name_reads.read = graph
+    name_reads.read = reads_graph_names(options.columns, entity_columns=entity_columns)
     parquet = pq.ParquetFile(pa.BufferReader(data))
     schema = parquet.schema_arrow
 
@@ -4043,7 +4042,31 @@ def file_move_facts(
             return FileMoveFacts(facts=None, deferred=True)
         tap.add(parquet.read_row_group(index, columns=columns))
     facts = tap.facts(deadline=deadline)
-    return FileMoveFacts(facts=facts, deferred=tap.deferred)
+    return FileMoveFacts(
+        facts=facts, deferred=tap.deferred, past_fold_ceiling=tap.past_fold_ceiling
+    )
+
+
+def reads_graph_names(columns: Sequence[str] | None, *, entity_columns: Sequence[str]) -> bool:
+    """Whether a frame-layout file of the roles `entity_columns` requested with `columns`
+    reads names from the graph: its columns, parsed as the render parses them
+    (`parse_column_tokens`), request an enrichment field outside the code index's party fields
+    (`PARTY_FIELDS`). A render of such a file with rows reads a name of its own
+    (`_RenderReads.read`), so its move facts may read the graph fields of the default
+    enrichment its cells lack (`with_root_enrichment`); the refill reads the same flag from the
+    link's rendering (`file_move_facts`)."""
+    if not columns:
+        return False
+    try:
+        parsed = parse_column_tokens(
+            columns,
+            table_columns=derive_columns(tuple(entity_columns)),
+            entity_columns=entity_columns,
+            supported_fields=SUPPORTED_ENRICHMENTS,
+        )
+    except ColumnUnknownError:
+        return False
+    return any(field not in PARTY_FIELDS for _, field in parsed.enrichments)
 
 
 def states_move_facts(options: MintOptions) -> bool:

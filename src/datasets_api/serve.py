@@ -121,11 +121,13 @@ from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CitationModel,
     CitationSource,
+    FactsKey,
     Manifest,
     WarningModel,
     year_coverage_counted,
 )
 from datasets_api.mint_models import MintOptions
+from datasets_api.move_facts import stored_judged
 from datasets_api.operation_store import NullOperationStore, OperationStore
 from datasets_api.operations.task_client import NullTaskClient, TaskClient
 from datasets_api.origin import (
@@ -307,7 +309,7 @@ class ServeDeps:
     # Supplies queue-wait and pivot-cell caps plus capability limits embedded in manifests. The
     # application passes it explicitly. The default serves direct construction.
     settings: DatasetsBuildSettings = field(default_factory=DatasetsBuildSettings.from_env)
-    # Where a render whose move facts were deferred queues their refill
+    # Where a render that left a file's move facts unread queues their refill
     # (`operations.move_facts_refill`). The defaults queue nothing.
     operation_store: OperationStore = field(default_factory=NullOperationStore)
     task_client: TaskClient = field(default_factory=NullTaskClient)
@@ -366,6 +368,7 @@ def persisted_response(
         now=now,
         enrichment_digest=enrichment_digest,
         move_facts_stamp=move_facts_stamp,
+        judged=stored_judged(persisted),
     )
 
 
@@ -377,6 +380,7 @@ def with_linked_artifacts(
     now: datetime,
     enrichment_digest: str | None,
     move_facts_stamp: str | None = None,
+    judged: str | None = None,
 ) -> Manifest:
     """`manifest` with each artifact replaced by the one linked under its rendering key in
     `locations`, the version's linked locations, when that one is servable
@@ -397,9 +401,11 @@ def with_linked_artifacts(
     a version lists the same bytes under one key, whatever this call's render read from the
     graph; once it is not, the next linked render replaces it (`version_store`). Every write
     renders from the stored record, so a linked artifact carries the record's `prepared_at` and
-    citation whichever writer linked it. A linked artifact carries the move facts its link
-    stores under `move_facts_stamp`, the serving code index's (`move_facts.facts_stamp`), or
-    this call's when the link stores none under it and holds the bytes this call rendered.
+    citation whichever writer linked it. A linked artifact carries the move facts stored for its
+    bytes under `move_facts_stamp`, the serving code index's (`move_facts.facts_stamp`), and
+    the judged digest this call's render read under, else `judged`, the version's
+    (`move_facts.stored_judged`), or this call's when none is stored under that key and it
+    holds the bytes this call rendered.
     """
     if not manifest.artifacts:
         return manifest
@@ -421,21 +427,29 @@ def with_linked_artifacts(
         if location is None:
             artifacts.append(artifact)
             continue
+        read_under = artifact.move_facts_judged or judged
         linked = stored_artifact_entry(
             location,
             subject_id=subject_id,
             content_version=manifest.content_version,
             enrichment_digest=enrichment_digest,
-            move_facts_stamp=move_facts_stamp,
+            facts_key=(
+                FactsKey(stamp=move_facts_stamp, judged=read_under)
+                if move_facts_stamp is not None and read_under is not None
+                else None
+            ),
         )
-        if linked.move_facts is None and linked.artifact_digest == artifact.artifact_digest:
+        if (
+            linked.move_facts_stamp is None
+            and artifact.move_facts_stamp is not None
+            and linked.artifact_digest == artifact.artifact_digest
+        ):
             # The same bytes hold the same frame, whose facts this call read.
             linked = linked.model_copy(
                 update={
                     "move_facts": artifact.move_facts,
                     "move_facts_stamp": artifact.move_facts_stamp,
-                    "move_facts_deferred": artifact.move_facts_deferred,
-                    "move_facts_graph": artifact.move_facts_graph,
+                    "move_facts_judged": artifact.move_facts_judged,
                 }
             )
         artifacts.append(linked)

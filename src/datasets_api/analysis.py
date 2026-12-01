@@ -135,7 +135,7 @@ key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basi
 (`stored_answer`) while the frame file it names is still served, reading no frame. The roots'
 move facts decide no number and key nothing. A derived frame's move facts are a record stored
 for its frame file under the derived stamp (`derived_facts_stamp`), one for each stamp, so the
-two stamps a graph-index reload serves at once each keep theirs (`datasets.derived_move_facts`),
+two stamps a graph-index reload serves at once each keep theirs (`datasets.move_facts`),
 written by the run that computes the frame, whether it published the frame or found it held, and every door states
 that record (`manifest_models.derived_frame_facts`): the run's own body states the record as
 the link holds it after its write, and a stored body states it in place of the facts it was
@@ -228,7 +228,13 @@ from datasets_api.doors.publish import (
     write_frame_recipe,
 )
 from datasets_api.ledger import ByteLedger, CapacityOverCeiling
-from datasets_api.manifest_models import RecordRead, derived_frame_facts
+from datasets_api.manifest_models import (
+    DERIVED_JUDGED,
+    FactsKey,
+    RecordRead,
+    derived_frame_facts,
+    facts_row,
+)
 from datasets_api.mint_models import (
     PARTY_TOTALS,
     GroupbyOptions,
@@ -1013,8 +1019,8 @@ class ResolvedRoot:
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
     carried: CarriedFacts | None = field(default=None, compare=False)
-    # Whether the link its facts are read from stores a deferred read, one under another
-    # stamp, or none, which a refill may yet make a read of facts (`analysis_roots._root`).
+    # Whether the file its facts are read from has no move facts row under the serving key,
+    # which a refill may yet make a read of facts (`analysis_roots._root`).
     facts_unread: bool = field(default=False, compare=False)
     # The most groups the root's version records: its roles' member counts multiplied, times
     # the StatVars its trace resolved (`recorded_groups`), `None` where it records none. A
@@ -3584,7 +3590,7 @@ def derived_facts_stamp(index: CodeIndex) -> str:
 def _record_stands(
     record: RecordRead, basis: Mapping[str, Any] | None, resolved: Sequence[ResolvedRoot]
 ) -> bool:
-    """Whether `record`, a derived frame's move facts as its link stores them, stands against
+    """Whether `record`, a derived frame's move facts as stored for its frame file, stands against
     `resolved`, the request's roots: a record of none stands where the answer's basis says its
     summary stated none, and facts stand where they state what the roots' facts give through
     the steps `basis` keeps (`dfo_analysis_engine.calls.facts_stand`), every fact unknown for a
@@ -3954,7 +3960,6 @@ def stored_answered(
             ),
             subject_id=stored.spec_id,
             artifact_digest=held.artifact_digest,
-            stamp=stores.facts_stamp,
         )
         if record is None or not _record_stands(record, stored.facts_basis, prepared.resolved):
             logger.info(
@@ -4194,16 +4199,14 @@ def _recorded_facts(
     (`manifest_models.derived_frame_facts`), `None` when none stands this build reads. The
     last run to write under a stamp wins. Logs one `datasets_analysis_facts_record` line: `weak`,
     with `unread`, the roots carrying no facts whose file a later run may yet read
-    (`ResolvedRoot.facts_unread`): a listed file stating no read under the serving index that
-    is a bare frame-layout Parquet file or whose link stores a deferred read
-    (`move_facts_refill.refill_due`), or a rendering's link storing no read of its file under
-    the serving index, whether none, a deferred read, a read under another stamp or a read of
-    another digest (`analysis_roots._linked_facts`); `full` when there is none; and
+    (`ResolvedRoot.facts_unread`): a listed bare frame-layout Parquet file with no move facts
+    row under the serving key (`move_facts_refill.refill_due`), or a rendering's file with
+    none (`analysis_roots._linked_facts`); `full` when there is none; and
     `unwritten` when the version links no such file, so the next request of the answer finds
     no record and may compute again.
 
     A failed write is logged and returns `None`: the frame stands and the answer states no
-    move facts. The link keeps what it held, which may be an older run's record under the same
+    move facts. The file keeps the record it held, which may be an older run's under the same
     stamp, which the derived manifest route then states; the next request of the answer checks
     that record against its roots (`_record_stands`) and computes again when it does not stand.
     """
@@ -4213,11 +4216,11 @@ def _recorded_facts(
             subject_id=ref.spec_id,
             content_version=ref.content_version,
             artifact_digest=stored.artifact_digest,
-            move_facts={
-                "artifact_digest": stored.artifact_digest,
-                "stamp": stores.facts_stamp,
-                "facts": computed.evaluation.summary.get("move_facts"),
-            },
+            move_facts=facts_row(
+                artifact_digest=stored.artifact_digest,
+                key=FactsKey(stamp=stores.facts_stamp, judged=DERIVED_JUDGED),
+                facts=computed.evaluation.summary.get("move_facts"),
+            ),
         )
     except DatasetsStoreUnavailable:
         logger.warning(
@@ -4249,7 +4252,6 @@ def _recorded_facts(
         write.stored,
         subject_id=ref.spec_id,
         artifact_digest=stored.artifact_digest,
-        stamp=stores.facts_stamp,
         written=True,
     )
 
