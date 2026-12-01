@@ -128,6 +128,21 @@ _DATASET_STORE = {
     "0051_operation_submission_attempts.sql": (
         "1ed11e731b38dcb53ea578b2140b2024d70a2040a8d06ced4170b3dea0decdaf"
     ),
+    "0052_frame_recipe_preimage.sql": (
+        "7cfd6b07d8179d6185c55be2ef0118e41fd1dd099a37bee628d8830149a93b78"
+    ),
+    "0053_reference_gate_reader.sql": (
+        "cad7432cfe4bab7864b4cf0d5dce7a100dd6548e632c1f221d51e00188a3e0aa"
+    ),
+    "0054_version_artifact_move_facts.sql": (
+        "1340c0bfcc556c8035734db5d1c0973547cb4351b9ab2c0a3f3a7158240d4fec"
+    ),
+    "0055_analysis_answer_facts_basis.sql": (
+        "e225777e7ce8f757e1bdc42ae72829b6992ae952ac9ab6a05d9fdc0e5e913197"
+    ),
+    "0056_version_root_reads.sql": (
+        "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
+    ),
 }
 
 _PRESENTATION_STORE = {
@@ -175,6 +190,9 @@ _PRESENTATION_STORE = {
     "0020_multi_card_share_to_canvas.sql": (
         "f227e140bf703911fe1ec9bee13a22f500039445a33057a29a82a0be6f376bdc"
     ),
+    "0021_reference_gate_reader.sql": (
+        "c9ac1352442432bdb8236d46ee69519dd9d650a0aac05d94cf7c7f81c2ab36e6"
+    ),
 }
 
 
@@ -194,3 +212,20 @@ def test_every_migration_file_matches_its_pinned_checksum(directory: Path, pinne
     }
 
     assert on_disk == pinned
+
+
+@pytest.mark.parametrize(
+    "directory",
+    [
+        pytest.param(dataset_migrate.MIGRATIONS_DIR, id="dataset_store"),
+        pytest.param(presentation_migrate.MIGRATIONS_DIR, id="presentation_store"),
+    ],
+)
+def test_no_two_migrations_share_a_number(directory: Path):
+    """Migrations apply in filename order, so two branches that each add the next number would
+    apply in an order neither was written against. Each number prefix names one file."""
+    by_number: dict[str, list[str]] = {}
+    for path in dataset_migrate.discover_migrations(directory):
+        by_number.setdefault(path.name.split("_", 1)[0], []).append(path.name)
+
+    assert {number: names for number, names in by_number.items() if len(names) > 1} == {}

@@ -312,7 +312,8 @@ _EXCLUDE_NONE_DATASETS_MODELS: tuple[type[BaseModel], ...] = (
 def test_no_datasets_response_field_is_required_and_admits_none():
     """An `exclude_none` dump drops the key of a None field, so a required field that admits
     None is a key the schema requires and the wire leaves out. Such a field defaults to None
-    and declares `exclude_if`, which keeps it optional in the schema."""
+    and declares `exclude_if`, which keeps it optional in the schema. A field excluded from
+    every dump (`exclude=True`) never reaches the wire, so the walk does not enter it."""
     pending = list(_EXCLUDE_NONE_DATASETS_MODELS)
     seen: set[type[BaseModel]] = set()
     offenders: list[str] = []
@@ -322,6 +323,8 @@ def test_no_datasets_response_field_is_required_and_admits_none():
             continue
         seen.add(model)
         for name, field in model.model_fields.items():
+            if field.exclude is True:
+                continue
             if field.is_required() and _admits_none(field.annotation):
                 offenders.append(f"{model.__name__}.{name}")
             pending.extend(_models_in(field.annotation))

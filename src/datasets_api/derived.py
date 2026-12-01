@@ -4,7 +4,8 @@ stored under an `ops_` id and an `ocv_` content version.
 `read_derived_manifest` gives the facts a client builds a Dataset from, in one read:
 
 - `retention`: the frame's own (`retention.version_retention`), `pinned` or `held_until`;
-- `recipe`: the stored recipe's hashes, execution identity, `tree` and `roots`;
+- `recipe`: the stored recipe's `schema_version` as stored, its hashes, execution identity,
+  `tree` and `roots`;
 - `roots`: each root dataset version once, with the rendering its frame was read with,
   `groupby` included, and `party_totals_left_out`, the entries of the root version's own
   `trace.party_totals_left_out` (`root_reads`), absent when that version's read left no group
@@ -17,7 +18,16 @@ stored under an `ops_` id and an `ocv_` content version.
   `left_out_complete`. Both are null for a recipe stored without them, as one a client
   published, and `recipe` is null, with no roots, for a frame published without a recipe;
 - `citation`: the sources of every root, the root versions' own citations merged, each source
-  once.
+  once;
+- `move_facts`: the record of the frame's move facts its frame file's link stores
+  (`datasets.version_artifact.move_facts`), written by the last analysis run that computed the
+  frame, read under the serving stamp (`manifest_models.derived_frame_facts`,
+  `analysis.derived_facts_stamp`). The read takes the link the version's servable listing
+  already holds, so it reads no answer, no recipe hash, no root and no frame. The record
+  describes the frame's bytes, so a recipe rewrite leaves it. Null for a link storing no record
+  under the serving stamp, as for a frame a client published, one no run has computed since
+  the stamp moved, or one whose servable listing holds no frame file, for a run whose result
+  stated none, and for a record this build cannot read.
 
 A version with no record refuses `snapshot_not_found`, a revoked one `snapshot_revoked`, and a
 frame past retention `artifact_expired`.
@@ -65,7 +75,14 @@ from dataset_store.snapshot import (
 )
 from datasets_api.analysis import resolved_periods
 from datasets_api.codes_snapshot import ArtifactExpired
-from datasets_api.manifest_models import CitationModel, CitationSource, RetentionModel
+from datasets_api.manifest_models import (
+    CitationModel,
+    CitationSource,
+    MoveFactsModel,
+    RecordRead,
+    RetentionModel,
+    derived_frame_facts,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import TRACE_KEY
 from datasets_api.publish_models import Recipe
@@ -121,11 +138,14 @@ class DerivedReads:
     version_writer: VersionRecordWriter
     artifact_store: ArtifactStore
     recipe_reader: RecipeReader
+    facts_stamp: str
+    """The stamp a derived frame's move facts record is read under
+    (`analysis.derived_facts_stamp`)."""
     enrichment: EnrichmentLookup
     now: Clock
-    fold_max_rows: int
-    """`DatasetsBuildSettings.groupby_fold_max_rows`, which bounds the frame1 document a read
-    decodes (`render.frame1_decode_max_bytes`)."""
+    frame1_max_bytes: int
+    """`DatasetsBuildSettings.frame1_decode_max_bytes`, the largest frame1 document a read
+    decodes."""
 
 
 def root_rendering(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -251,6 +271,7 @@ class DerivedManifestFacts:
     recipe: Recipe | None
     roots: list[dict[str, Any]]
     citation: CitationModel
+    move_facts: MoveFactsModel | None
 
 
 def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -> Recipe | None:
@@ -259,9 +280,10 @@ def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -
 
 
 def read_derived_manifest(
-    *, spec_id: str, content_version: str, reads: DerivedReads
+    *, spec_id: str, content_version: str, reads: DerivedReads, site: PublicSiteSettings
 ) -> DerivedManifestFacts:
-    """The facts of the derived frame `{spec_id, content_version}`. See the module docstring.
+    """The facts of the derived frame `{spec_id, content_version}`, its frame file named under
+    `site`. See the module docstring.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
@@ -288,7 +310,39 @@ def read_derived_manifest(
         recipe=recipe,
         roots=roots,
         citation=citation,
+        move_facts=_recorded_facts(stored.servable, spec_id=spec_id, reads=reads, site=site),
     )
+
+
+def _recorded_facts(
+    servable: Sequence[StoredArtifactLocation],
+    *,
+    spec_id: str,
+    reads: DerivedReads,
+    site: PublicSiteSettings,
+) -> MoveFactsModel | None:
+    """The facts the record on the frame file's link among `servable`, the version's servable
+    listing, states under the serving stamp (`manifest_models.derived_frame_facts`), `None` for
+    no frame file, a record unread or a record of none."""
+    location = frame_file_location(servable, site=site)
+    if location is None:
+        return None
+    return record_facts(
+        derived_frame_facts(
+            location.move_facts,
+            subject_id=spec_id,
+            artifact_digest=location.artifact_digest,
+            stamp=reads.facts_stamp,
+        )
+    )
+
+
+def record_facts(record: RecordRead | None) -> MoveFactsModel | None:
+    """The facts `record`, a derived frame's record read under the serving stamp, states:
+    `None` for a record unread, unreadable or of none."""
+    if record is None or record.facts is None:
+        return None
+    return MoveFactsModel.model_validate(record.facts)
 
 
 def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
@@ -304,6 +358,9 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
         "anchor": None,
         "left_out": None,
         "left_out_complete": None,
+        "move_facts": None
+        if facts.move_facts is None
+        else facts.move_facts.model_dump(mode="json"),
     }
     recipe = facts.recipe
     if recipe is None:
@@ -312,11 +369,15 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
     return {
         **body,
         "recipe": {
+            "schema_version": recipe.schema_version,
             "normal_form_hash": recipe.normal_form_hash,
             "replay_key": recipe.replay_key,
             "execution_identity": recipe.execution_identity,
             "tree": recipe.tree,
             "roots": recipe.roots,
+            # The owner's mark, which tells an accepted version 1 row from one the sweep may
+            # still settle (`replay_verdict.FrozenReason.ACCEPTED`).
+            **({} if recipe.frozen is None else {"frozen": recipe.frozen}),
         },
         "resolved_periods": list(
             resolved_periods(recipe.tree, rule=None if anchor is None else anchor.rule)
@@ -368,12 +429,12 @@ def locate_derived_frame(
     *, spec_id: str, content_version: str, reads: DerivedReads
 ) -> DerivedFrameSource:
     """The stored frame of the derived version, located from its record before any byte is
-    read, so a caller makes these refusals before it takes a materialise permit.
+    read, so a caller makes these refusals before it takes a ledger reservation.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
         ArtifactExpired: No servable stored frame is left.
-        OverCeilingError: `bytes`, for a frame1 document past `render.frame1_decode_max_bytes`.
+        OverCeilingError: `bytes`, for a frame1 document past `reads.frame1_max_bytes`.
     """
     stored = read_servable_version(
         reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=reads.now()
@@ -381,7 +442,7 @@ def locate_derived_frame(
     location = stored_frame_location(stored.servable)
     if location is None:
         raise ArtifactExpired(id=spec_id, content_version=content_version)
-    refuse_frame1_past_decode_bound(location, fold_max_rows=reads.fold_max_rows)
+    refuse_frame1_past_decode_bound(location, max_bytes=reads.frame1_max_bytes)
     return DerivedFrameSource(
         spec_id=spec_id,
         content_version=content_version,

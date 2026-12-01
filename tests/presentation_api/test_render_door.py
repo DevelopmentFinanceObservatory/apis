@@ -581,18 +581,44 @@ def test_a_dataset_card_renders_by_the_rendering_it_recorded_at_creation(
     assert record.frame_rendering == plain.to_record()
 
 
-def test_a_derived_card_renders_by_the_normal_form_it_recorded_at_creation(
+_RECORDED_HASH = "rnf_" + "a" * 32
+_SWEPT_HASH = "rnf_" + "c" * 32
+
+
+@pytest.mark.parametrize(
+    ("hashes", "status"),
+    [
+        # Before `normalise-recipes` runs, the stored frame's row holds the hash the revision
+        # recorded, and a target computed under the same normal form holds it too.
+        pytest.param(
+            {_OPS_STORED: _RECORDED_HASH, _OPS_TARGET: _RECORDED_HASH}, 200, id="unswept-row"
+        ),
+        # The sweep moves the stored row to the canonical hash the route writes for the
+        # target, and the revision still names the old one.
+        pytest.param({_OPS_STORED: _SWEPT_HASH, _OPS_TARGET: _SWEPT_HASH}, 200, id="swept-row"),
+        # A target holding the recorded hash where the stored row has moved names another
+        # recipe now, since the recorded copy is not read.
+        pytest.param(
+            {_OPS_STORED: _SWEPT_HASH, _OPS_TARGET: _RECORDED_HASH}, 409, id="recorded-hash-only"
+        ),
+    ],
+)
+def test_a_derived_card_whose_revision_recorded_a_hash_renders_by_its_recipe_rows(
     frame_store: FakeFrameStore,
     revision_store: FakeRevisionStore,
     release_registry: FakeReleaseRegistry,
     snapshots: FakeSnapshotReader,
     recipes: _Recipes,
+    hashes: dict[FrameRef, str],
+    status: int,
 ):
-    """The recipe store holds no recipe for the stored frame, so only the recorded normal form
-    can accept the target."""
-    recorded = {"normal_form_hash": "rnf_" + "a" * 32}
+    """A card made before derived frames' identity moved to the recipe rows recorded its
+    stored frame's `normal_form_hash` on the revision, read then from that frame's recipe row.
+    Recipe rows are never deleted, so the stored frame keeps a row, and the door compares the
+    two frames' rows: the card renders whether or not `normalise-recipes` has rewritten them."""
+    recorded = {"normal_form_hash": _RECORDED_HASH}
     frame_store.put(resolved_frame=dataclasses.replace(_frame(_OPS_STORED), rendering=recorded))
-    recipes.hashes = {_OPS_TARGET: "rnf_" + "a" * 32}
+    recipes.hashes = hashes
     _record(snapshots, _OPS_TARGET)
     app = _app(
         frame_store=frame_store,
@@ -604,9 +630,11 @@ def test_a_derived_card_renders_by_the_normal_form_it_recorded_at_creation(
     )
     with TestClient(app) as client:
         component_id = _create(client, frame=_OPS_STORED)
+        current = revision_store.read_current(component_id=component_id)
+        assert current is not None and current.frame_rendering == recorded
         response = _render(client, component_id, _OPS_TARGET)
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == status, response.text
 
 
 @pytest.mark.parametrize(

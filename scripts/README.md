@@ -195,6 +195,18 @@ No live credentials needed.
 
 By hand. `docs/datasets-sync-ceiling.md` cites this script as the method behind its writer-memory numbers; re-run it when the streaming writers change.
 
+## `probe_ledger_admission.py`
+
+Posts six outside mints of definitions a deployed Datasets API holds no head for, then a Studio mint as a vouched `conversation:` caller, and reports each mint's status, refusal constraint, `served_from`, latency and `Server-Timing` counts. With the byte ledger at its defaults, four outside mints are seated, two are refused, and the Studio mint builds with `permit_wait_ms` near 0. Run it against dev before a deploy as the control and after it.
+
+```bash
+DFO_CALLER_PRINCIPAL=... uv run --extra datasets python scripts/probe_ledger_admission.py --out probe-ledger.json
+```
+
+Needs `DFO_CALLER_PRINCIPAL` and a Cloud Run ID token (`DFO_APIS_ID_TOKEN`) or a local `gcloud run services proxy`. Refuses any host other than a `dfo-dev-` service or localhost. Every run mints seven new versions on the target.
+
+Run by hand only.
+
 ## `record_origin_catalogue_fixture.py`
 
 Writes `tests/fixtures/origin_catalogue/`, the sample origin catalogue build the docker job in `ci.yml` mounts into its read-only container. The directory holds a format root's contents: `current.json` and `versions/`.

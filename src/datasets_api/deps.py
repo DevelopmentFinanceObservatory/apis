@@ -4,7 +4,7 @@
 surface's `DepsCell`. Doors build no client and no store. The bundle holds one graph client, one
 SDMX client, one artifact store, the stores over one `dataset_store` pool borrow, the task client,
 the allowance ledger, the pool that creates head checks' tasks off the request path, the coverage service and rate cache, the source of the code index each request reads, the
-whole-variable breadth reader, one materialise semaphore, and four executors.
+whole-variable breadth reader, one byte ledger, and four executors.
 
 The analysis executor runs analysis trees (`datasets_api.doors.analysis`), so a long
 computation queues behind no mint and delays no read. The analysis key executor keys each run
@@ -37,17 +37,18 @@ from code_index.shared import get_index
 from dataset_store import LiveDatasetStore, close_shared_pool, shared_pool
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import ArtifactReferenceWriter, LiveSnapshotReader, SnapshotReader
-from datasets_api.admission import MaterialisePermits, RebuildFlights
+from datasets_api.admission import RebuildFlights
 from datasets_api.allowance import LiveAllowanceLedger, SharedAllowanceLedger, allowance_limits
-from datasets_api.config import DatasetsBuildSettings, DatasetsSettings
+from datasets_api.config import DatasetsBuildSettings, DatasetsSettings, check_pool_covers_holders
 from datasets_api.description_store import LiveDescriptionStore
-from datasets_api.door_executor import DoorExecutor, build_door_executor
+from datasets_api.door_executor import ClassSeats, DoorExecutor, build_door_executor
 from datasets_api.export_store import ExportStore, LiveExportStore
 from datasets_api.generation import (
     PLACE_SCOPE_MEMO_NAME,
     enter_shared_generation,
     register_place_scope_memo,
 )
+from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import LiveOperationStore, OperationStore
 from datasets_api.operations.task_client import (
     TaskClient,
@@ -120,12 +121,12 @@ class Deps:
     # on each facet's places across the whole variable (`datasets_api.profile_breadth`). None
     # with an injected graph, which leaves the tie to the unit's name.
     variable_breadth: VariableBreadthReader | None
-    # Bounds the frames alive at once across mints, rebuilds, head renders, file renewals and
-    # observation reads. Each holds one permit for as long as its frame's work runs
-    # (`admission.bounded_materialise_slot`), and a release swap holds every permit. An
-    # error's traceback can keep a frame until the door has answered the error. A publish
-    # builds its frame outside the permits.
-    materialise_semaphore: MaterialisePermits
+    # Bounds the bytes of the frames alive at once across mints, rebuilds, head renders, file
+    # renewals, observation reads, analysis runs and publishes. Each reserves its charge for as
+    # long as its frame's work runs (`admission.bounded_materialise_slot`), and a release swap
+    # holds the whole ledger. An error's traceback can keep a frame until the door has answered
+    # the error.
+    materialise_ledger: ByteLedger
     # One head-advancing rebuild per subject at a time, shared by definition and refresh.
     rebuilds: RebuildFlights
     read_executor: DoorExecutor
@@ -226,11 +227,36 @@ def _index_source(given: CodeIndex | None) -> Callable[[], CodeIndex]:
 
 def build_executors(settings: DatasetsBuildSettings) -> tuple[DoorExecutor, DoorExecutor]:
     """The read and work executors, sized by `read_max_concurrency` and
-    `work_max_concurrency`."""
+    `work_max_concurrency`, the work executor seated by caller class
+    (`DatasetsBuildSettings.work_outside_seats`, `work_background_seats`)."""
     return (
         build_door_executor(settings.read_max_concurrency, "read"),
-        build_door_executor(settings.work_max_concurrency, "work"),
+        build_door_executor(
+            settings.work_max_concurrency,
+            "work",
+            seats=ClassSeats(
+                outside=settings.work_outside_seats, background=settings.work_background_seats
+            ),
+        ),
     )
+
+
+def build_ledger(settings: DatasetsBuildSettings) -> ByteLedger:
+    """The process's byte ledger, sized by the `materialise_*_bytes` settings.
+
+    Raises:
+        DatasetsConfigError: The dataset store pool cannot serve every holder the ledger
+            admits (`config.check_pool_covers_holders`).
+    """
+    ledger = ByteLedger(
+        budget_bytes=settings.materialise_budget_bytes,
+        studio_reserve_bytes=settings.materialise_studio_reserve_bytes,
+        background_cap_bytes=settings.materialise_background_cap_bytes,
+        build_charge=settings.materialise_build_charge_bytes,
+        flat_charge=settings.materialise_flat_charge_bytes,
+    )
+    check_pool_covers_holders(holders=ledger.most_holders, pool_size=settings.store_pool_size)
+    return ledger
 
 
 def build_analysis_executor(settings: DatasetsBuildSettings) -> DoorExecutor:
@@ -332,17 +358,16 @@ async def open_deps(
                 inventory=LiveArtifactInventory(store=_store()),
             )
 
-        materialise_semaphore = MaterialisePermits(settings.materialise_max_concurrency)
-        # A release swap holds every permit, so it loads the new release's views beside no
-        # frame a permit covers. A request that holds a permit confirmed at admission that the
-        # service still serves its bound release (`admission.bounded_materialise_slot`), so it
-        # builds its frame beside the one release the service serves. A request waiting for a
-        # permit or a rebuild turn refuses within one wait slice of the swap
+        materialise_ledger = build_ledger(settings)
+        # A release swap holds the whole ledger, so it loads the new release's views beside no
+        # frame a reservation covers. A request that holds a reservation confirmed at admission
+        # that the service still serves its bound release (`admission.bounded_materialise_slot`),
+        # so it builds its frame beside the one release the service serves. A request waiting
+        # for bytes or a rebuild turn refuses within one wait slice of the swap
         # (`admission.STALE_CHECK_SECONDS`). Before it waits, a request can hold a replaced
         # release for as long as its head checks, its graph reads, member resolution, the
-        # estimate and the budget decision take, beside the frames other requests build. A
-        # publish holds no permit, so its frame can be resident during a swap.
-        stack.callback(overrides.release.register_swap_guard(materialise_semaphore.every_permit))
+        # estimate and the budget decision take, beside the frames other requests build.
+        stack.callback(overrides.release.register_swap_guard(materialise_ledger.exclusive))
 
         read_executor, work_executor = build_executors(settings)
         analysis_executor = build_analysis_executor(settings)
@@ -388,7 +413,10 @@ async def open_deps(
                 overrides.operation_store,
                 lambda: LiveOperationStore(store=_store(), settings=settings),
             ),
-            recipe_store=_given_or(overrides.recipe_store, lambda: LiveRecipeStore(store=_store())),
+            recipe_store=_given_or(
+                overrides.recipe_store,
+                lambda: LiveRecipeStore(store=_store(), write_fence=settings.recipe_write_fence),
+            ),
             export_store=_given_or(overrides.export_store, lambda: LiveExportStore(store=_store())),
             description_store=_given_or(
                 overrides.description_store,
@@ -413,7 +441,7 @@ async def open_deps(
             materialiser_build=build_commit(),
             now=overrides.now,
             variable_breadth=variable_breadth,
-            materialise_semaphore=materialise_semaphore,
+            materialise_ledger=materialise_ledger,
             rebuilds=RebuildFlights(),
             read_executor=read_executor,
             work_executor=work_executor,
@@ -430,5 +458,6 @@ __all__ = [
     "build_analysis_executor",
     "build_analysis_key_executor",
     "build_executors",
+    "build_ledger",
     "open_deps",
 ]

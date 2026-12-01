@@ -30,7 +30,7 @@ margin of 0, and a store with no operation store queue nothing. A full backlog, 
 or a failed create is logged and never fails the read.
 
 The worker renews the location (`renew_location`, `operations.worker.run_operation`): under its
-one materialise permit it reads the bytes and writes them through a renewing view of the
+one ledger reservation it reads the bytes and writes them through a renewing view of the
 artifact store (`artifact_store.RenewingArtifactStore.renewing`) shifted just past the end of the
 location's retention, so it renews whatever the worker's own margin or clock, which uploads
 them again under
@@ -53,6 +53,7 @@ from dataset_store.clock import Clock
 from dataset_store.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.ledger import Charge
 from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
@@ -219,7 +220,7 @@ def renew_location(
 ) -> bool:
     """Renew the working-tier location of `digest` linked under `{subject_id,
     content_version}` while its `stored_at` is still the `queued_stored_at` its read saw, under
-    one materialise permit, and return whether the renewal uploaded the bytes.
+    one ledger reservation, and return whether the renewal uploaded the bytes.
 
     The bytes are written through a renewing view of the artifact store shifted just past the
     end of that location's retention, so the write renews it whatever this worker's own margin
@@ -229,7 +230,7 @@ def renew_location(
 
     Raises:
         DatasetsStoreUnavailable: The location read failed.
-        MintBackpressure: No materialise permit came free in time.
+        MintBackpressure: The ledger granted no bytes in time.
         ArtifactWriteError, ArtifactInventoryError: The write failed.
     """
     store = deps.artifact_store
@@ -248,16 +249,26 @@ def renew_location(
     held_until = location.stored_at + WORKING_TIER_RETENTION
     within = max(held_until - deps.now(), timedelta(0)) + _PAST_RETENTION
     with bounded_materialise_slot(
-        deps.materialise_semaphore,
+        deps.materialise_ledger,
+        charge=Charge.flat,
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
-        try:
-            data = deps.artifact_store.get(artifact_digest=digest, tier=Tier.working)
-        except (ArtifactNotFoundError, ArtifactIntegrityError):
-            return False
-        stored = store.renewing(within=within).put(data, tier=Tier.working)
-    return not stored.deduplicated
+        return _uploaded_again(store, deps=deps, digest=digest, within=within)
+
+
+def _uploaded_again(
+    store: RenewingArtifactStore, *, deps: DefinitionDeps, digest: str, within: timedelta
+) -> bool:
+    """Read the working-tier bytes of `digest` and write them through `store`'s renewing view
+    shifted by `within`, returning whether the write uploaded them; `False` when the bytes
+    are gone. The caller holds the ledger reservation the bytes are priced under, and the
+    bytes live only in this call, so they are freed before it is given back."""
+    try:
+        data = deps.artifact_store.get(artifact_digest=digest, tier=Tier.working)
+    except (ArtifactNotFoundError, ArtifactIntegrityError):
+        return False
+    return not store.renewing(within=within).put(data, tier=Tier.working).deduplicated
 
 
 __all__ = [

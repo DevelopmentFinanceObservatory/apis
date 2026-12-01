@@ -22,11 +22,12 @@ from artifact_store import LiveArtifactInventory, Tier
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration
 from code_index.types import WholeMarker
 from dataset_store.snapshot import LiveSnapshotReader, Revocation
+from datasets_api import current, serve
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import files as files_module
 from datasets_api.doors.files import build_files_door
 from datasets_api.mint_models import MintOptions
-from datasets_api.render import artifact_rendering
+from datasets_api.render import FrameMode, artifact_rendering
 from datasets_api.retention import version_retention
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord
@@ -43,8 +44,13 @@ from tests.engine._fake_coverage import FakeCoverageService, build_coverage_inde
 
 from . import test_serve_party_totals as party_totals
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import closable_permits, fake_deps_cell
-from ._frame_doubles import canonical_frame_digest, link_frame1_only
+from ._deps_doubles import closable_ledgers, fake_deps_cell, settings_with
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    canonical_frame_digest,
+    link_frame1_only,
+    spy_on_requests,
+)
 from ._graph_doubles import FakeMintGraphReader
 from ._snapshot_doubles import (
     _NOW,
@@ -322,11 +328,11 @@ def test_an_xlsx_over_the_sheet_limit_refuses_excel_limit():
     assert resp.json()["detail"] == _writer_row_detail(EXCEL_MAX_ROWS + 1)
 
 
-def test_a_full_materialise_semaphore_refuses_a_render_retryable_503(monkeypatch):
-    permits = closable_permits(monkeypatch)
+def test_a_full_materialise_ledger_refuses_a_render_retryable_503(monkeypatch):
+    permits = closable_ledgers(monkeypatch)
     client, _, _ = _rig(
-        settings=DatasetsBuildSettings.from_env().model_copy(
-            update={"materialise_wait_seconds": 0.1}
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"materialise_wait_seconds": 0.1}
         )
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -343,14 +349,15 @@ def test_a_full_materialise_semaphore_refuses_a_render_retryable_503(monkeypatch
 
 @pytest.mark.parametrize("aged", [False, True], ids=["servable-frame", "aged-frame"])
 def test_a_frame1_render_past_the_decode_bound_refuses_with_every_permit_held(monkeypatch, aged):
-    """A frame1 document recorded at 250 MB is past the 216,600,000 bytes a render that decodes
-    it alone takes. Its record decides that, so a selector render refuses `over_ceiling`
-    (`bytes`) with every materialise permit held, from a servable frame and from an aged one
-    before it renews, where waiting for a permit would refuse a retryable 503."""
-    permits = closable_permits(monkeypatch)
+    """A frame1 document recorded one byte past `frame1_decode_max_bytes` is past the bound of
+    a render that decodes it. Its record decides that, so a selector render refuses
+    `over_ceiling` (`bytes`) with every materialise permit held, from a servable frame and from
+    an aged one before it renews, where waiting for a permit would refuse a retryable 503, and
+    never requests the document."""
+    permits = closable_ledgers(monkeypatch)
     client, version_store, artifact_store = _rig(
-        settings=DatasetsBuildSettings.from_env().model_copy(
-            update={"materialise_wait_seconds": 0.1}
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"materialise_wait_seconds": 0.1}
         )
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -361,13 +368,14 @@ def test_a_frame1_render_past_the_decode_bound_refuses_with_every_permit_held(mo
     with version_store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (250_000_000, digest),
+            (FRAME1_PAST_DECODE_CAP, digest),
         )
         if aged:
             tx.execute(
                 "UPDATE datasets.artifact_location SET stored_at = %s",
                 (datetime.now(UTC) - timedelta(days=31),),
             )
+    requested = spy_on_requests(monkeypatch, artifact_store, digest=digest)
     for held in permits:
         held.closed = True
 
@@ -376,6 +384,7 @@ def test_a_frame1_render_past_the_decode_bound_refuses_with_every_permit_held(mo
     assert resp.status_code == 422, resp.text
     assert (resp.json()["code"], resp.json()["ceiling_kind"]) == ("over_ceiling", "bytes")
     assert artifact_store.renewals == []
+    assert requested == []
 
 
 @pytest.mark.parametrize(
@@ -469,8 +478,8 @@ def test_a_full_read_executor_refuses_a_selector_retryable_503():
     blocking = BlockingFakeSpecReader(spec_ids=["spec_a"])
     door = build_files_door(
         deps=fake_deps_cell(
-            settings=DatasetsBuildSettings.from_env().model_copy(
-                update={"read_max_concurrency": 1}
+            settings=settings_with(
+                DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
             ),
             spec_reader=blocking,
             snapshot_reader=reader,
@@ -562,17 +571,15 @@ def _dac_total_read_as_a_party() -> CodeIndex:
 
 
 # The renderings a stored frame renders: each format, a bundle, and the frame layout.
-_OUTPUTS = pytest.mark.parametrize(
-    "output",
-    [
-        {"format": "csv", "bundle": False},
-        {"format": "csv", "bundle": True},
-        {"format": "xlsx", "bundle": False},
-        {"format": "parquet", "bundle": False},
-        {"format": "parquet", "bundle": False, "layout": "frame"},
-    ],
-    ids=["csv", "bundle", "xlsx", "parquet", "frame"],
+_OUTPUT_IDS = ("csv", "bundle", "xlsx", "parquet", "frame")
+_OUTPUT_VALUES = (
+    {"format": "csv", "bundle": False},
+    {"format": "csv", "bundle": True},
+    {"format": "xlsx", "bundle": False},
+    {"format": "parquet", "bundle": False},
+    {"format": "parquet", "bundle": False, "layout": "frame"},
 )
+_OUTPUTS = pytest.mark.parametrize("output", _OUTPUT_VALUES, ids=_OUTPUT_IDS)
 
 
 def _query(output: dict[str, Any]) -> str:
@@ -1051,22 +1058,68 @@ def _drop_base_frame(version_store, artifact_store, *, cut: dict[str, Any]) -> N
 
 
 # A cut minted with a groupby by `by`, and whether its stored frame is the collapse.
+_CUT_GROUPBY_CASES = {
+    "groupby-leaves-the-cut-unchanged": (["recipient", "testAxis"], False, False),
+    "groupby-keeps-an-unsummed-axis": (["recipient"], False, False),
+    "groupby-sums-and-keeps-a-code-axis": (["recipient", "testAxis"], True, True),
+}
+# Each output of each case. The first two keep the unsummed `flowAxis` apart, so their rows
+# hold no `stat_var` and are no frame, which the frame layout refuses
+# (`test_a_cut_whose_groupby_is_no_frame_refuses_the_frame_layout`).
 _CUT_GROUPBYS = pytest.mark.parametrize(
-    ("by", "flow_summable", "summed"),
+    ("by", "flow_summable", "summed", "output"),
     [
-        pytest.param(
-            ["recipient", "testAxis"], False, False, id="groupby-leaves-the-cut-unchanged"
-        ),
-        pytest.param(["recipient"], False, False, id="groupby-keeps-an-unsummed-axis"),
-        pytest.param(
-            ["recipient", "testAxis"], True, True, id="groupby-sums-and-keeps-a-code-axis"
-        ),
+        pytest.param(by, flow_summable, summed, output, id=f"{output_id}-{case}")
+        for case, (by, flow_summable, summed) in _CUT_GROUPBY_CASES.items()
+        for output_id, output in zip(_OUTPUT_IDS, _OUTPUT_VALUES, strict=True)
+        if summed or output.get("layout") != "frame"
     ],
 )
 
 
+@pytest.mark.parametrize(
+    "case", [case for case, (_, _, summed) in _CUT_GROUPBY_CASES.items() if not summed]
+)
+def test_a_cut_whose_groupby_is_no_frame_refuses_the_frame_layout(case: str) -> None:
+    """The groupby keeps both values of the unsummed `flowAxis` apart, so its rows hold no
+    `stat_var` and the frame-layout reader reads no frame from them. The mint refuses
+    `rollup_not_summable` on that axis (`groupby.refuse_frameless_sum`)."""
+    by, flow_summable, _summed = _CUT_GROUPBY_CASES[case]
+    version_store = FakeVersionRecordDatasetStore()
+    client = _cut_family_client(
+        version_store,
+        _RenewingArtifactStore(inventory=LiveArtifactInventory(store=version_store)),
+        flow_summable=flow_summable,
+    )
+    spec_id = recompute_identity(_CUT_FAMILY_IDENTITY).spec_id
+
+    response = client.post(
+        "/api/datasets",
+        json={
+            "schema_version": 1,
+            "input": {
+                "kind": "spec_id",
+                "spec_id": spec_id,
+                "definition": {
+                    "schema_version": 1,
+                    "spec_id": spec_id,
+                    "identity": _CUT_FAMILY_IDENTITY,
+                },
+            },
+            "options": {
+                **_OUTPUT_VALUES[-1],
+                "without_party_totals": True,
+                "groupby": {"by": by, "op": "sum"},
+            },
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "rollup_not_summable"
+    assert response.json()["issues"] == [{"pointer": "/options/groupby", "axis": "flowAxis"}]
+
+
 @pytest.mark.parametrize("aged", ["every-location", "the-minted-file"])
-@_OUTPUTS
 @_CUT_GROUPBYS
 def test_a_cut_minted_with_a_groupby_serves_the_file_its_mint_wrote(
     by: list[str], flow_summable: bool, summed: bool, output: dict[str, Any], aged: str
@@ -1100,7 +1153,6 @@ def test_a_cut_minted_with_a_groupby_serves_the_file_its_mint_wrote(
 
 
 @pytest.mark.parametrize("via", ["selector", "link"])
-@_OUTPUTS
 @_CUT_GROUPBYS
 def test_a_cut_minted_with_a_groupby_renders_from_its_own_frame_once_its_base_frame_is_gone(
     by: list[str], flow_summable: bool, summed: bool, output: dict[str, Any], via: str
@@ -1188,3 +1240,48 @@ def test_a_cut_frame_whose_groupby_now_collapses_falls_back_to_the_base_frame(vi
     derived = {row["content_version"]: row["base_content_version"] for row in rows}
     assert set(derived.values()) == {base}
     assert len(derived) == 2
+
+
+def test_a_cut_rendered_from_its_own_frame_states_the_facts_its_mint_stated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A frame-layout file of a cut of several StatVars states the summed read an analysis
+    root makes of it. Rendered again from the cut's own frame once its base frame is gone, the
+    same bytes state the same facts, so the link the render writes keeps the mint's."""
+    stated: list[tuple[FrameMode, object]] = []
+    for module in (current, serve):
+        made = module.render_and_store
+
+        def recording(*args: Any, made: Any = made, **kwargs: Any) -> Any:
+            rendered = made(*args, **kwargs)
+            stated.append((kwargs.get("frame_mode", FrameMode.RAW), rendered.artifact.move_facts))
+            return rendered
+
+        monkeypatch.setattr(module, "render_and_store", recording)
+    output = {"format": "parquet", "bundle": False, "layout": "frame"}
+    version_store = FakeVersionRecordDatasetStore()
+    artifact_store = _RenewingArtifactStore(inventory=LiveArtifactInventory(store=version_store))
+    client = _cut_family_client(version_store, artifact_store, flow_summable=True)
+    spec_id = recompute_identity(_CUT_FAMILY_IDENTITY).spec_id
+    options = {**output, "without_party_totals": True}
+    cut = _mint(
+        client,
+        spec_id=spec_id,
+        sidecar={"schema_version": 1, "spec_id": spec_id, "identity": _CUT_FAMILY_IDENTITY},
+        options=options,
+    )
+    rendering = artifact_rendering(MintOptions.model_validate(options), site=_SITE)
+    [minted] = [a for a in cut["artifacts"] if a["rendering"] == rendering]
+    _drop_base_frame(version_store, artifact_store, cut=cut)
+    del artifact_store._objects[(minted["artifact_digest"], Tier.working.value)]
+
+    resp = client.get(_selector(cut, _query(output)), follow_redirects=False)
+
+    assert resp.status_code == 302, resp.text
+    assert _signed_digest(resp.headers["location"]) == minted["artifact_digest"]
+    (mint_mode, at_mint), (render_mode, rendered) = [
+        (mode, facts) for mode, facts in stated if facts is not None
+    ]
+    assert (mint_mode, render_mode) == (FrameMode.RAW, FrameMode.CUT)
+    assert at_mint is not None and at_mint.summed_read is not None
+    assert rendered == at_mint

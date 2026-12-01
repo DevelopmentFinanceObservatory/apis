@@ -80,7 +80,50 @@ as a party-totals cut does. It salts the link key of a frame-layout file
 (`rendering_stamp`), so a file or version rendered under another format matches no request and
 the next request renders it again. It also names an analysis root read from a frame-layout file
 (`analysis_roots.frame_ref_for`), so an analysis over such a root after a change is a new output
-pair. Change it with any change to those cells."""
+pair. Change it with any change to those cells, and add the format it replaces to
+`KNOWN_RENDER_FORMATS`."""
+
+KNOWN_RENDER_FORMATS: tuple[str, ...] = (RENDER_FORMAT, "axis_dcid")
+"""Every render format a frame-layout file has been written in, newest first. A stored recipe's
+root names the format of the file it read (`analysis_roots.frame_ref_under`), and the recipe
+checker reads the file linked under that format's key (`recipe_replay.StoredRootSource`)."""
+
+SUM_RULE = "fsum"
+"""The rule a summing rendering adds its cells by: the correctly rounded sum of each cell's
+values (`dfo_analysis_engine.sums.summed_total`). It salts the link key of every rendering whose
+options sum (`sums`), in any layout (`version_store.rendering_key`), and joins the stamp a
+derived version's summing links record (`link_stamp`), so a file or recorded sum added under
+another rule matches no request and the next request renders it again. It also names an
+analysis root read summed (`analysis_roots.frame_ref_for`), so an analysis over such a root
+after a change is a new output pair. A rendering that sums nothing keeps its key and name.
+Change it with any change to `summed_total`, and add the rule it replaces to
+`KNOWN_SUM_RULES`."""
+
+KNOWN_SUM_RULES: tuple[str | None, ...] = (SUM_RULE, None)
+"""Every sum rule a summing rendering's key has carried, newest first, `None` for a key written
+before keys carried one. A stored recipe's summed root names the rule of the file it read
+(`analysis_roots.frame_ref_under`), and the recipe checker reads the file linked under that
+rule's key (`recipe_replay.StoredRootSource`)."""
+
+
+def sums(rendering: Mapping[str, object]) -> bool:
+    """Whether a file of `rendering` holds sums: its options state a `groupby`."""
+    return rendering.get("groupby") is not None
+
+
+def link_stamp(stamp: str, rendering: Mapping[str, object]) -> str:
+    """The stamp a link of `rendering` records for `stamp` (`rendering_stamp`): with `+` and
+    `SUM_RULE` for a rendering that `sums`, so a recorded sum added under another rule is
+    rendered again."""
+    return f"{stamp}+{SUM_RULE}" if sums(rendering) else stamp
+
+
+EARLIER_RENDER_FORMATS: tuple[str | None, ...] = (None, "axis_label", "axis_dcid")
+"""Every format frame-layout files were written in before `RENDER_FORMAT`, oldest first: `None`
+for a key written before keys carried a format, then each value `RENDER_FORMAT` has held. A file
+linked under a key of one of them was written in an earlier format
+(`analysis_roots._holds_earlier_format`). Enter the old value here whenever `RENDER_FORMAT`
+changes."""
 
 
 def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
@@ -92,8 +135,9 @@ def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
 def rendering_stamp(code_index_hash: str) -> str:
     """The stamp a derived version's links record beside the head they were rendered from
     (`HeadLink.rendered_under`): `code_index_hash`, the content hash of the code index the render
-    read, then `+` and `RENDER_FORMAT`. A recorded sum is reused only under the stamp the serving
-    build computes (`recorded_rendering.mintings_rendered_under`)."""
+    read, then `+` and `RENDER_FORMAT`, which a summing link records with the sum rule
+    (`link_stamp`). A recorded sum is reused only under the stamp the serving build computes
+    (`recorded_rendering.mintings_rendered_under`)."""
     return f"{code_index_hash}+{RENDER_FORMAT}"
 
 
@@ -134,12 +178,16 @@ class ArtifactRecord:
     `CodeIndex.enrichment_digest` the artifact holds the party kinds of, or
     `NO_PARTY_ROLE` for a frame with no party role (`link_digest`).
     `None` links under the unsalted key.
+    `move_facts` is the file's facts with the digest and code-index stamp they were read
+    under (`manifest_models.ArtifactEntryModel.stored_move_facts`), stored with the link
+    (`datasets.version_artifact.move_facts`), `None` for a file that states none.
     """
 
     artifact_digest: str
     rendering: Mapping[str, object]
     media_type: str
     enrichment_digest: str | None = None
+    move_facts: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -287,6 +335,16 @@ class WrittenVersion:
     state: VersionState
 
 
+@dataclass(frozen=True, kw_only=True)
+class DerivedRecordWrite:
+    """What `VersionRecordWriter.store_derived_facts` did: `updated`, the links of the frame
+    file it wrote, 0 when the version links no such file, and `stored`, what the link stores
+    after the call, `None` when none does or it stores nothing."""
+
+    updated: int
+    stored: Mapping[str, object] | None
+
+
 class VersionRecordWriter(Protocol):
     def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
         """Insert the immutable record once. Return `True` only when this call creates the
@@ -305,6 +363,40 @@ class VersionRecordWriter(Protocol):
         """Add one rendering, idempotent on `(subject_id, content_version, rendering_key)`.
         Return the digest linked under `artifact`'s rendering key after the call. That is
         `artifact`'s, or the one a link kept."""
+        ...
+
+    def settle_move_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        rendering_key: str,
+        artifact_digest: str,
+        expected: Mapping[str, object] | None,
+        move_facts: Mapping[str, object],
+    ) -> bool:
+        """Store `move_facts` with the link `rendering_key` of `{subject_id, content_version}`
+        when it links `artifact_digest` and stores `expected`, the move facts a refill read of
+        it (`operations.move_facts_refill`), `None` for a link that stored none: the same
+        digest, stamp and deferral, or the stale read it served. `True` when
+        it stored them; a link written since, by a render or another refill, is left as it
+        is."""
+        ...
+
+    def store_derived_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        artifact_digest: str,
+        move_facts: Mapping[str, object],
+    ) -> DerivedRecordWrite:
+        """Store `move_facts`, the record the run that computed the derived version
+        `{subject_id, content_version}` wrote of its frame (`analysis.derived_facts_stamp`),
+        with the version's link of `artifact_digest`, its frame file, in place of whatever the
+        link stores, a record of none included, so the last run to write wins. Return how many
+        links the write updated, none when the version links no such file, and what the link
+        stores after the call (`DerivedRecordWrite`)."""
         ...
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
@@ -333,6 +425,30 @@ class NullVersionRecordWriter:
         trace_id: str | None = None,
     ) -> str:
         return artifact.artifact_digest
+
+    def settle_move_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        rendering_key: str,
+        artifact_digest: str,
+        expected: Mapping[str, object] | None,
+        move_facts: Mapping[str, object],
+    ) -> bool:
+        # Nothing is linked, so no link stores what the refill read.
+        return False
+
+    def store_derived_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        artifact_digest: str,
+        move_facts: Mapping[str, object],
+    ) -> DerivedRecordWrite:
+        # Nothing is linked, so no link stores the record.
+        return DerivedRecordWrite(updated=0, stored=None)
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.
@@ -476,6 +592,59 @@ class VersionLister(Protocol):
         """Record `read_at` as the last read of the links under `content_version` keyed by any
         of `rendering_keys`, as made from `head_content_version`, unless they record a read at
         or after `unless_read_since`. A link holding no row for that head records nothing."""
+        ...
+
+    def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
+        """Return the StatVars with rows in the version's stored frame, as bare dcids, as an
+        analysis read recorded them (`record_frame_stat_vars`), or `None` when none did."""
+        ...
+
+    def record_frame_stat_vars(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        stat_vars: Sequence[str],
+        recorded_at: datetime,
+    ) -> None:
+        """Record `stat_vars`, the StatVars with rows in the version's stored frame, unless a
+        read recorded them already."""
+        ...
+
+    def read_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
+        method_status: str,
+    ) -> dict[str, str] | None:
+        """Return the `{axis, precondition}` of the `rollup_not_summable` a read of the version
+        with the mint options whose RFC 8785 JSON hashes to `options_sha256` met under
+        `rendered_under` (`rendering_stamp`), the fold `fold_version`
+        (`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification
+        `method_status` (`materialise.method_status.method_status_classes_digest`), or `None`
+        when none is recorded."""
+        ...
+
+    def record_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
+        method_status: str,
+        refused: Mapping[str, str],
+        recorded_at: datetime,
+    ) -> None:
+        """Record `refused`, the `{axis, precondition}` a read of the version with the mint
+        options hashing to `options_sha256` met under `rendered_under`, the fold
+        `fold_version` and the classification `method_status`, unless it is recorded
+        already."""
         ...
 
 

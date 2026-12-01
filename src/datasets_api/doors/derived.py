@@ -2,17 +2,20 @@
 and `ocv_` content version, as a format 2 ref's member names it.
 
 - `GET /api/datasets/derived/{ops_id}/{ocv}` answers `DerivedManifest` (`derived.read_derived_manifest`):
-  the frame's retention, its recipe, its roots with their renderings and the group totals
+  the frame's retention, its recipe, with the owner's `frozen` mark on a version 1 recipe
+  accepted as never computed again, its roots with their renderings and the group totals
   each root's read left out (`party_totals_left_out`, absent when none), the citation of their
-  sources, the periods its rolling steps resolved to, and `left_out`, every series a step of
-  the recipe dropped for a data gap.
+  sources, the periods its rolling steps resolved to, `left_out`, every series a step of
+  the recipe dropped for a data gap, and `move_facts`, the record of the frame's move facts its
+  frame file's link stores, written by the last analysis run that computed the frame
+  (`derived.read_derived_manifest`), or null.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/files/{digest}` serves the file a format 2 ref's
   derived member names by its `artifact.digest`, as the dataset link
   (`doors.files`) serves a dataset version's: 302 to a signed storage URL with
   `x-dfo-artifact-tier`, `snapshot_not_found` for an unknown pair, `snapshot_revoked` for one
   taken down, `artifact_not_found` for a digest the pair never linked, and `artifact_expired`
   for one a re-render replaced or whose bytes and stored frame are both gone. A location past
-  working retention renews on the work executor under a materialise permit: its object again
+  working retention renews on the work executor under a ledger reservation: its object again
   when it survives, else the frame file rendered again from the stored frame, the same bytes
   (`derived.restore_frame_file`). The digest names the bytes, so the 302 is cacheable:
   `Cache-Control: public, max-age=<n>`, `n` the whole seconds until the signed URL expires
@@ -21,7 +24,8 @@ and `ocv_` content version, as a format 2 ref's member names it.
   taken down thus stays reachable from a cache for at most `n` seconds.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/file?format=&bundle=&layout=` answers the frame's rows as
   a file (`derived.render_derived_file`), 200 with the bytes and a `Content-Disposition`
-  naming the download. The query is the dataset file selector's (`doors.files.selector_options`)
+  naming the download, gzip-encoded for a client that accepts gzip when it is a CSV file of
+  at least 1,024 bytes (`_HeldFileResponse`). The query is the dataset file selector's (`doors.files.selector_options`)
   with its defaults, a CSV bundle. A derived frame has one layout, the frame's, so `layout`
   takes only `frame`.
 
@@ -36,7 +40,7 @@ does, and answers its codes (`snapshot_not_found`, `snapshot_revoked`, `artifact
 file and the digest link bind `datasets.files`, whose writer refusals the file also answers
 (`excel_limit`, `parquet_size_bound`). All three admit every caller. The manifest and the
 link read and sign on the read executor, and a file renders on the work executor under a
-materialise permit. `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
+ledger reservation it holds until the file is sent (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
 manifest this door answers (`derived_manifest_model`).
 """
 
@@ -44,14 +48,16 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable
+import zlib
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from starlette.types import Receive, Scope, Send
 
 from artifact_store import ArtifactSigningError, Tier
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
@@ -67,6 +73,7 @@ from dataset_store.snapshot import (
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
 from datasets_api.admission import bounded_materialise_slot
+from datasets_api.analysis import derived_facts_stamp
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_snapshot import ArtifactExpired, SnapshotSigningFailed
@@ -96,7 +103,13 @@ from datasets_api.doors.files import (
 )
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
-from datasets_api.manifest_models import CitationModel, PartyTotalsLeftOutModel, RetentionModel
+from datasets_api.ledger import Charge, hand_over_held
+from datasets_api.manifest_models import (
+    CitationModel,
+    MoveFactsWire,
+    PartyTotalsLeftOutModel,
+    RetentionModel,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
 from datasets_api.query_options import QueryOptionsInvalid
@@ -104,7 +117,9 @@ from datasets_api.recipe_store import RecipeReader
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
+from dfo_platform.compression import COMPRESS_LEVEL, MINIMUM_SIZE
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
+from dfo_platform.static_response import accepts_gzip
 from materialise.bundle_naming import bare_file_name, sources_slug
 from materialise.errors import OverCeilingError
 from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
@@ -133,11 +148,26 @@ class DerivedBackpressure(Backpressure):
 class DerivedRecipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    schema_version: Literal[1, 2] = Field(
+        description=(
+            "the stored recipe's schema version: 2 for a recipe in the canonical form the "
+            "analysis route stores, 1 for one in the form its writer sent"
+        )
+    )
     normal_form_hash: str
     replay_key: str
     execution_identity: str
     tree: dict[str, JsonValue] = Field(description="the recipe's op-spec tree")
     roots: list[JsonValue] = Field(description="how the recipe read each root dataset")
+    frozen: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=(
+            "on a schema version 1 recipe its owner accepted as never computed again, the "
+            "reason the migration left it at that version; the analysis route then refuses to "
+            "compute it again with recipe_frozen. Absent on every other recipe"
+        ),
+    )
 
 
 class DerivedManifestRoot(BaseModel):
@@ -183,6 +213,14 @@ class DerivedManifest(BaseModel):
     left_out_complete: bool | None = Field(
         description="false when the steps dropped more series than `left_out` lists"
     )
+    move_facts: MoveFactsWire | None = Field(
+        description="the facts that guard analysis calls over this frame "
+        "(`manifest_models.MoveFactsModel`), stored with the frame's file by the last analysis "
+        "run that computed it. Null when no run computing it under the serving code index, "
+        "answer format and engine stored them, as for a frame a client published, when that "
+        "run's result stated none, when the stored record is one this build cannot read, and "
+        "when the pair serves no frame file"
+    )
 
 
 def derived_reads(current: Deps) -> DerivedReads:
@@ -191,10 +229,11 @@ def derived_reads(current: Deps) -> DerivedReads:
         snapshot_reader=current.snapshot_reader,
         artifact_store=current.artifact_store,
         recipe_reader=current.recipe_store,
+        facts_stamp=derived_facts_stamp(current.code_index),
         enrichment=current.enrichment,
         version_writer=current.version_writer,
         now=current.now,
-        fold_max_rows=current.settings.groupby_fold_max_rows,
+        frame1_max_bytes=current.settings.frame1_decode_max_bytes,
     )
 
 
@@ -206,7 +245,10 @@ def derived_manifest_model(*, id: str, content_version: str, current: Deps) -> D
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
     """
     facts = read_derived_manifest(
-        spec_id=id, content_version=content_version, reads=derived_reads(current)
+        spec_id=id,
+        content_version=content_version,
+        reads=derived_reads(current),
+        site=current.settings.site,
     )
     return DerivedManifest.model_validate(manifest_body(facts))
 
@@ -232,14 +274,16 @@ def derived_file[T](
     then: Callable[[DerivedFile], T],
 ) -> T:
     """What `then` makes of the derived frame's file in `options` (`derived.render_derived_file`),
-    rendered and handed over under one materialise permit, whose wait `deadline` bounds. The
-    frame is located first (`derived.locate_derived_frame`), so the refusals its record decides
-    come before the permit. Nothing here binds the file, so the permit releases with its bytes
-    freed once `then` keeps none."""
+    rendered and handed over under one ledger reservation of the flat charge, whose wait
+    `deadline` bounds. The frame is located first (`derived.locate_derived_frame`), so the
+    refusals its record decides come before the reservation. Nothing here binds the file, so the
+    reservation is given back with its bytes freed once `then` keeps none. A `then` that keeps
+    the file hands the reservation over with it (`ledger.hand_over_held`)."""
     reads = derived_reads(current)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
     with bounded_materialise_slot(
-        current.materialise_semaphore,
+        current.materialise_ledger,
+        charge=Charge.flat,
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deadline,
     ):
@@ -374,7 +418,7 @@ def renew_derived_link(
 ) -> tuple[ResolvedLink, str]:
     """Renew the digest's object, then resolve the link as `resolve_derived_link` does. The
     object renews when it survives (`files._renew`), else the frame file is rendered again from
-    the stored frame (`derived.restore_frame_file`) under a materialise permit, which links the
+    the stored frame (`derived.restore_frame_file`) under a ledger reservation, which links the
     same bytes. A digest still not servable refuses `ArtifactExpired`.
 
     Raises:
@@ -387,7 +431,8 @@ def renew_derived_link(
             reads = derived_reads(current)
             source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
             with bounded_materialise_slot(
-                deps.materialise_semaphore,
+                deps.materialise_ledger,
+                charge=Charge.flat,
                 wait_seconds=deps.settings.materialise_wait_seconds,
                 deadline=deps.deadline,
             ):
@@ -476,7 +521,7 @@ class _DerivedRoutes:
         options = selector_options(request.query_params.multi_items())
         current = self._cell.get()
         with door_call("derived_file", logger=logger, delivers=True) as call:
-            rendered = await current.work_executor.run(
+            rendered, release = await current.work_executor.run(
                 functools.partial(
                     run_with_timings,
                     derived_file,
@@ -486,21 +531,97 @@ class _DerivedRoutes:
                     options=options,
                     current=current,
                     deadline=_sdmx_deadline(current.settings.definition_timeout_seconds),
-                    then=lambda file: file,
+                    then=lambda file: (file, hand_over_held(file)),
                 ),
                 refuse=DerivedBackpressure,
             )
-            record_derived_file(spec_id=id, content_version=content_version, file=rendered)
+            try:
+                record_derived_file(spec_id=id, content_version=content_version, file=rendered)
+            except BaseException:
+                release()
+                raise
+        disposition = artifact_content_disposition(rendered.file_name)
         return call.delivered(
-            Response(
-                rendered.data,
-                media_type=rendered.media_type,
+            _HeldFileResponse(
+                rendered,
+                release=release,
                 headers={
                     **no_store_headers(server_timing=call.server_timing),
-                    "Content-Disposition": artifact_content_disposition(rendered.file_name),
+                    "Content-Disposition": disposition,
                 },
+                accept_encoding=", ".join(request.headers.getlist("accept-encoding")),
             )
         )
+
+
+# The bytes of a derived file handed to the server at once (`_HeldFileResponse`).
+_SEND_CHUNK_BYTES = 1 << 20
+# The smallest derived file sent gzip-encoded, as the platform's gzip layer judges a body.
+_GZIP_MINIMUM_BYTES = MINIMUM_SIZE
+
+
+def _gzips(file: DerivedFile, *, accept_encoding: str) -> bool | None:
+    """Whether `file` leaves gzip-encoded for a request that sent `accept_encoding`: `None`
+    for a file the platform's gzip layer would never encode, a zip bundle, an Excel or a
+    Parquet file, else whether the client accepts gzip and the file holds at least
+    `_GZIP_MINIMUM_BYTES`. A CSV file that could leave encoded names `Accept-Encoding` in
+    `Vary` either way."""
+    if file.media_type.split(";", 1)[0].strip().lower() != "text/csv":
+        return None
+    return accepts_gzip(accept_encoding) and len(file.data) >= _GZIP_MINIMUM_BYTES
+
+
+async def _chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
+    """`file`'s bytes in slices of `_SEND_CHUNK_BYTES`, each compressed by one gzip stream
+    (`COMPRESS_LEVEL`) when `gzip`. The generator holds `file` alone, so the file is freed
+    once it ends or is closed."""
+    data = file.data
+    stream = zlib.compressobj(COMPRESS_LEVEL, zlib.DEFLATED, 31) if gzip else None
+    for start in range(0, len(data), _SEND_CHUNK_BYTES):
+        piece = data[start : start + _SEND_CHUNK_BYTES]
+        if stream is None:
+            yield piece
+        elif compressed := stream.compress(piece):
+            yield compressed
+    if stream is not None:
+        yield stream.flush()
+
+
+class _HeldFileResponse(StreamingResponse):
+    """A derived file sent in slices of `_SEND_CHUNK_BYTES` under the ledger reservation its
+    render took (`ledger.Reservation.hand_over`), so the server holds one slice beside the
+    file at a time. A CSV file whose client accepts gzip leaves gzip-encoded slice by slice
+    (`_gzips`), with no `Content-Length`. Any other file leaves with its `Content-Length`. The
+    file lives in the body's generator alone, and the reservation is given back as the file
+    is freed: when the send ends, whether it completed, failed or the client left, and a
+    response never sent gives it back once it is freed."""
+
+    def __init__(
+        self,
+        file: DerivedFile,
+        *,
+        release: Callable[[], object],
+        headers: dict[str, str],
+        accept_encoding: str,
+    ) -> None:
+        gzip = _gzips(file, accept_encoding=accept_encoding)
+        encoding = {"content-encoding": "gzip"} if gzip else {"content-length": str(len(file.data))}
+        vary = {} if gzip is None else {"vary": "Accept-Encoding"}
+        super().__init__(
+            _chunks(file, gzip=bool(gzip)),
+            media_type=file.media_type,
+            headers={**headers, **encoding, **vary},
+        )
+        self._release = release
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            body = self.body_iterator
+            if isinstance(body, AsyncGenerator):
+                await body.aclose()
+            self._release()
 
 
 def build_derived_door(*, deps: DepsCell) -> DoorContribution:

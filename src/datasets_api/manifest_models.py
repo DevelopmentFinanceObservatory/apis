@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Annotated, Any, Literal, NotRequired
+import logging
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Annotated, Any, Literal, NotRequired, cast, get_args
 
 from pydantic import (
     AwareDatetime,
@@ -15,7 +17,11 @@ from pydantic import (
     Field,
     JsonValue,
     PlainSerializer,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    ValidationError,
     computed_field,
+    model_serializer,
     model_validator,
     with_config,
 )
@@ -25,6 +31,8 @@ from typing_extensions import TypedDict  # `extra_items` (PEP 728) reaches `typi
 from dfo_platform.roles import RoleAxis
 from dfo_platform.wire import optional_in_schema
 from materialise.roles import axis_for_role
+
+logger = logging.getLogger(__name__)
 
 
 def _is_none(value: object) -> bool:
@@ -615,6 +623,178 @@ class DiagnosticModel(BaseModel):
     message: str
 
 
+# The move facts models. A null states a fact, so every member is sent and the published
+# schema requires each one: a member that admits null defaults to None, as the datasets
+# response rule asks of a field that admits None, and the serialization schema still lists it
+# as required.
+_MOVE_FACTS_CONFIG = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+
+
+class PeriodFactsModel(BaseModel):
+    """`dfo_analysis_engine.engine.move_facts.PeriodFacts` on the wire."""
+
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsPeriodFacts")
+    count: int = Field(description="the distinct periods the frame holds")
+    first: str | None = Field(
+        default=None, description="the earliest period, null for a frame of no rows"
+    )
+    last: str | None = Field(
+        default=None, description="the latest period, null for a frame of no rows"
+    )
+    complete_through: str | None = Field(
+        default=None,
+        description="the last period before the first one the frame serves partly reported or "
+        "projected (`coverage.held_back` runs with `served` true), `last` when it serves none, "
+        "and null when its first period is partial, it holds no rows, or its version states "
+        "no partial periods (one minted before versions stated them)",
+    )
+
+
+class RoleMoveFactsModel(BaseModel):
+    """`dfo_analysis_engine.engine.move_facts.RoleMoveFacts` on the wire."""
+
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsRoleMoveFacts")
+    column: str = Field(description="the entity role column")
+    count: int = Field(description="the distinct values the column holds")
+    sum_over: str | None = Field(
+        default=None,
+        description="the refusal code of the analysis `aggregate` with `group_by` "
+        "[column, time_period] and `aggregation` sum over this frame, null when the call "
+        "passes every check made before a value is computed",
+    )
+
+
+class StatedCallModel(BaseModel):
+    """`dfo_analysis_engine.engine.move_facts.StatedCall` on the wire."""
+
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsStatedCall")
+    verb: Literal["rank", "growth"] = Field(description="the analysis verb")
+    arguments: dict[str, str | list[str]] = Field(
+        description="every argument of the call but `verb` and its frame slot, as the analysis "
+        "route's step nodes take them; the call sends exactly these"
+    )
+    code: str | None = Field(
+        default=None,
+        description="the refusal code the analysis route gives this exact call over this "
+        "frame, null when it runs: for a `rank`, every check made before a value is computed "
+        "and the coverage floor; for a `growth`, the verb's own run",
+    )
+
+
+class SummedReadModel(BaseModel):
+    """`dfo_analysis_engine.engine.move_facts.SummedRead` on the wire."""
+
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsSummedRead")
+    refusal: str | None = Field(
+        default=None,
+        description="the `rollup_not_summable` precondition the summed read of this "
+        'definition (`groupby` {"by": ["time_period"], "op": "sum"}), which an analysis root '
+        "of several StatVars reads, refuses with, before it sums a row "
+        "(`provenance_disagreement`, `index_gap`, `stat_var_ambiguous` or `no_summable_axis`) "
+        "or as it sums (such as `facet_homogeneity` or `missing_members`); null when it sums, "
+        "and the other facts then describe the summed frame",
+    )
+    stat_vars: int = Field(description="the StatVars the summed read adds")
+
+
+class MoveFactsModel(BaseModel):
+    """`dfo_analysis_engine.engine.move_facts.MoveFacts` on the wire, field by field, over
+    the frame an analysis root reads of a frame-layout file (`datasets_api.move_facts`): the
+    file's frame, or its summed read when the root reads it summed. A test holds the two
+    field sets equal."""
+
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsMoveFacts")
+    version: Literal[2] = Field(
+        description="the shape of these facts (`MOVE_FACTS_VERSION`); version 2 states "
+        "`calls` in place of each role's `rank` code"
+    )
+    rows: int = Field(description="the rows of the frame described")
+    periods: PeriodFactsModel
+    units: int = Field(description="the distinct declared units")
+    stat_vars: int = Field(
+        description="the distinct StatVars of the frame described, one for a summed read"
+    )
+    facets_uniform: bool = Field(
+        description="whether each facet axis holds at most one declared value"
+    )
+    additive_across_entities: bool | None = Field(
+        default=None,
+        description="whether the measure's values add across entities; null where no source says",
+    )
+    dimensionless: bool | None = Field(
+        default=None, description="whether the measure is dimensionless; null where no source says"
+    )
+    ordinal: bool = Field(description="whether the values are ranks")
+    composed_unit: bool = Field(description="whether a declared unit is a composed unit")
+    summed_read: SummedReadModel | None = Field(
+        default=None,
+        description="whether the file's StatVars read summed; null for a file of one StatVar "
+        "and for a file an analysis root reads unsummed, as one rendered with a `groupby` is",
+    )
+    sum_all: str | None = Field(
+        default=None,
+        description="the refusal code of the analysis `aggregate` with `group_by` "
+        "[time_period] and `aggregation` sum over this frame, null when the call passes every "
+        "check made before a value is computed (the StatVar, column, place-level, party-kind, "
+        "unit, facet and composed-unit checks, a rank's window and the coverage floor); a "
+        "non-finite total is not checked",
+    )
+    roles: list[RoleMoveFactsModel] = Field(description="each entity role, in column order")
+    calls: list[StatedCallModel] = Field(
+        description="the windowed calls checked over this frame, each ending at "
+        "`periods.complete_through`, none when that is null or no calendar year: a `rank` "
+        "per role, `rank_by` [role] over that year, with `aggregation` sum only when "
+        "`additive_across_entities` is true, then at most one "
+        "`growth` from `periods.first` to it over every role of more than one value, its "
+        "`change` the first the verb computes (`relative` first only when `dimensionless` is "
+        "false), or the first tried, with its code, when neither computes. A call whose "
+        "`code` is null runs as stated"
+    )
+    checked: bool = Field(
+        default=True,
+        exclude_if=lambda checked: checked,
+        description="false when no check ran over the frame's rows, for a frame past "
+        "`MOVE_FACTS_MAX_CELLS` cells: `calls` is empty, and `sum_all` and each role's "
+        "`sum_over` are null without a check. Every other fact reads the frame's columns. "
+        "Absent when true",
+    )
+
+
+# A `MoveFactsModel` serialises with its nulls, which state facts, though the doors dump
+# responses with `exclude_none=True`.
+MoveFactsWire = Annotated[
+    MoveFactsModel,
+    PlainSerializer(lambda facts: facts.model_dump(mode="json"), return_type=dict),
+]
+
+
+def _states_move_facts(rendering: Mapping[str, object]) -> bool:
+    """Whether a file of `rendering` is one whose link states move facts, a bare frame-layout
+    Parquet file, as `render.states_move_facts` reads a rendering's options."""
+    return (
+        rendering.get("layout") == "frame"
+        and rendering.get("format") == "parquet"
+        and rendering.get("bundle") is False
+    )
+
+
+def shared_move_facts(
+    files: Iterable[tuple[Mapping[str, object], MoveFactsModel | None]],
+) -> MoveFactsModel | None:
+    """The move facts a version's listed files share, given each file's rendering and the
+    facts its link states: those every bare frame-layout Parquet file states, `None` when none
+    is listed, one states none or two differ, which `Manifest.move_facts` states."""
+    stated = [facts for rendering, facts in files if _states_move_facts(rendering)]
+    if not stated or any(facts is None or facts != stated[0] for facts in stated):
+        return None
+    return stated[0]
+
+
+FILE_FACTS_CONTEXT = "file_move_facts"
+"""The serialization context key under which each artifact entry states its own
+`move_facts` (`ArtifactEntryModel`). The snapshot door dumps with it set."""
+
+
 class ArtifactEntryModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     artifact_digest: str
@@ -649,6 +829,214 @@ class ArtifactEntryModel(BaseModel):
             "a new frame"
         ),
     )
+    move_facts: MoveFactsWire | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description="the facts that guard analysis calls over the frame this frame-layout file "
+        "holds (`MoveFactsModel`), stored with its link, nulls kept. Stated on each entry of "
+        "`GET /api/datasets/{id}/{content_version}`, so a reader picks the facts of one "
+        "rendering by its `artifact_digest` when the version's files state different ones and "
+        "the manifest's own `move_facts` is absent. Absent on an entry whose file states none "
+        "and on every entry of the other doors, whose manifests list the one rendering they "
+        "served",
+    )
+    # `move_facts` is stored with the file's link (`datasets.version_artifact.move_facts`)
+    # beside `move_facts_stamp`, the stamp of the code index they were read under
+    # (`move_facts.facts_stamp`). The manifest states them (`Manifest.move_facts`). A stamp
+    # beside no facts says the file states none under that index; no stamp says they were not
+    # read. `move_facts_deferred` says they were skipped for want of time, a permit or a graph
+    # read (`move_facts.MoveFactsTap.deferred`), which the link stores as a deferred read for
+    # the refill (`operations.move_facts_refill`), and `move_facts_graph` whether the render
+    # read a name, so the refill reads the graph for the facts exactly when the render would
+    # have (`render.with_root_enrichment`).
+    move_facts_stamp: str | None = Field(default=None, exclude=True)
+    move_facts_deferred: bool = Field(default=False, exclude=True)
+    move_facts_graph: bool = Field(default=False, exclude=True)
+
+    @model_serializer(mode="wrap")
+    def _file_facts_when_asked(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ):
+        """Leave `move_facts` out unless the dump's context sets `FILE_FACTS_CONTEXT`."""
+        dumped = handler(self)
+        if not (info.context or {}).get(FILE_FACTS_CONTEXT):
+            dumped.pop("move_facts", None)
+        return dumped
+
+    def stored_move_facts(self) -> dict[str, object] | None:
+        """The JSON its link stores of `move_facts`: this file's digest, `move_facts_stamp`
+        and the facts, null when the file states none (`linked_move_facts`), or in their place
+        a deferred read with no attempt made (`deferred_move_facts`). `None` when it has no
+        stamp."""
+        if self.move_facts_stamp is None:
+            return None
+        if self.move_facts_deferred:
+            return deferred_move_facts(
+                artifact_digest=self.artifact_digest,
+                stamp=self.move_facts_stamp,
+                attempts=0,
+                graph=self.move_facts_graph,
+            )
+        return {
+            "artifact_digest": self.artifact_digest,
+            "stamp": self.move_facts_stamp,
+            "facts": None if self.move_facts is None else self.move_facts.model_dump(mode="json"),
+        }
+
+
+def deferred_move_facts(
+    *, artifact_digest: str, stamp: str, attempts: int, graph: bool
+) -> dict[str, object]:
+    """The JSON a link stores for facts not read yet under `stamp`: `attempts` the refills
+    made (`operations.move_facts_refill`), and `graph` whether the render that deferred them
+    read a name. It holds no `facts` member, so no reader takes it for a read
+    (`move_facts_read`)."""
+    return {
+        "artifact_digest": artifact_digest,
+        "stamp": stamp,
+        "deferred": {"attempts": attempts, "graph": graph},
+    }
+
+
+def move_facts_deferral(
+    stored: Mapping[str, object] | None, *, artifact_digest: str, stamp: str | None
+) -> Mapping[str, object] | None:
+    """The deferral a link stores for the file of `artifact_digest` under `stamp`
+    (`deferred_move_facts`), `None` when it stores none for them."""
+    if stored is None or stamp is None:
+        return None
+    if stored.get("artifact_digest") != artifact_digest or stored.get("stamp") != stamp:
+        return None
+    deferral = stored.get("deferred")
+    return cast("Mapping[str, object]", deferral) if isinstance(deferral, Mapping) else None
+
+
+def move_facts_read(
+    stored: Mapping[str, object] | None, *, artifact_digest: str, stamp: str | None
+) -> bool:
+    """Whether a link's stored facts (`ArtifactEntryModel.stored_move_facts`) were read from
+    the file of `artifact_digest` under `stamp`, the serving index's, facts or none. A
+    deferred read (`deferred_move_facts`) holds no `facts` member and is none."""
+    return (
+        stored is not None
+        and stamp is not None
+        and stored.get("artifact_digest") == artifact_digest
+        and stored.get("stamp") == stamp
+        and "facts" in stored
+    )
+
+
+def _nested_model(annotation: object) -> type[BaseModel] | None:
+    """The model `annotation` holds, alone, optional or as list items, else `None`."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return annotation
+    for arg in get_args(annotation):
+        if (model := _nested_model(arg)) is not None:
+            return model
+    return None
+
+
+def _missing_members(model: type[BaseModel], value: object, *, at: str = "") -> list[str]:
+    """The members `model` declares that `value`, and each model nested in it, lacks, by
+    dotted path. A member stated only when it differs from its default (`exclude_if`) may be
+    absent."""
+    if not isinstance(value, Mapping):
+        return []
+    missing: list[str] = []
+    for name, field in model.model_fields.items():
+        if field.exclude_if is not None:
+            continue
+        if name not in value:
+            missing.append(f"{at}{name}")
+            continue
+        nested = _nested_model(field.annotation)
+        if nested is None:
+            continue
+        member = value[name]
+        for item in member if isinstance(member, list) else [member]:
+            missing.extend(_missing_members(nested, item, at=f"{at}{name}."))
+    return missing
+
+
+def stored_move_facts(
+    stored: object, *, row: str, level: int = logging.WARNING
+) -> MoveFactsModel | None:
+    """`stored`, move facts read from a store's JSON, as `MoveFactsModel`, `None` when it is
+    null or unreadable. Unreadable is a shape this build does not read, or a dict lacking any
+    member the models declare: the models default a nullable member to None, and a null
+    `sum_all`, `sum_over` or call `code` says the call passes, so a truncated row must not
+    read as one. An unreadable row logs one line naming `row`, at `level`. Every read of stored
+    facts takes this helper (`linked_move_facts`, `derived_frame_facts`)."""
+    if stored is None:
+        return None
+    missing = _missing_members(MoveFactsModel, stored)
+    try:
+        if missing:
+            raise ValueError(f"missing members {', '.join(missing)}")
+        return MoveFactsModel.model_validate(stored)
+    except (ValueError, ValidationError) as unread:
+        logger.log(level, "stored move facts unreadable %s: %s", row, unread)
+        return None
+
+
+def linked_move_facts(
+    stored: Mapping[str, object] | None,
+    *,
+    subject_id: str,
+    artifact_digest: str,
+    stamp: str | None,
+) -> MoveFactsModel | None:
+    """The facts a link of `subject_id`'s stores (`ArtifactEntryModel.stored_move_facts`) when
+    they describe the file of `artifact_digest` and were read under `stamp`, the serving
+    index's (`move_facts.facts_stamp`), else `None`: a link replaced by other bytes, one stored
+    under another index and one storing a shape this build does not read state none, nor does
+    a read with no stamp. An unreadable shape is logged with the subject and the digest."""
+    if stored is None or not move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
+        return None
+    return stored_move_facts(
+        stored.get("facts"), row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
+    )
+
+
+@dataclass(frozen=True)
+class RecordRead:
+    """A derived frame's move facts record read under one stamp (`derived_frame_facts`):
+    `facts`, the JSON of facts `MoveFactsModel` reads whole, `None` for a run whose result
+    stated none or a record this build cannot read, which `readable` false marks."""
+
+    facts: Mapping[str, object] | None
+    readable: bool = True
+
+
+def derived_frame_facts(
+    stored: Mapping[str, object] | None,
+    *,
+    subject_id: str,
+    artifact_digest: str,
+    stamp: str,
+    written: bool = False,
+) -> RecordRead | None:
+    """The record a derived frame's file link stores (`datasets.version_artifact.move_facts`),
+    which the run that computed the frame wrote (`analysis.derived_facts_stamp`), read under
+    `stamp`, the serving one: a read of the facts, a read of none, or `None` for unread, a link
+    storing no record or one of another digest or stamp. A record under `stamp` whose facts
+    this build cannot read (`stored_move_facts`) reads as one of none, marked unreadable: it
+    states no facts. An unreadable record is logged as a warning when `written`, the read back
+    of the run that wrote it (`analysis._recorded_facts`), and at debug on every other read.
+    Every door stating a derived frame's facts reads them here."""
+    if stored is None or not move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
+        return None
+    facts = stored.get("facts")
+    if facts is None:
+        return RecordRead(facts=None)
+    read = stored_move_facts(
+        facts,
+        row=f"subject_id={subject_id} artifact_digest={artifact_digest}",
+        level=logging.WARNING if written else logging.DEBUG,
+    )
+    if read is None:
+        return RecordRead(facts=None, readable=False)
+    return RecordRead(facts=cast("Mapping[str, object]", facts))
 
 
 class ColumnOptionModel(BaseModel):
@@ -944,7 +1332,9 @@ class Manifest(BaseModel):
     instant.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    # `move_facts` is computed and left out when None, so the serialization schema keeps it
+    # out of `required`.
+    model_config = ConfigDict(extra="forbid", json_schema_extra=optional_in_schema("move_facts"))
     schema_version: int = 1
     definition: DefinitionModel
     content_version: str
@@ -985,6 +1375,24 @@ class Manifest(BaseModel):
         "every file renders from (a derived version's base frame). Each door sets it on its "
         "response",
     )
+
+    @computed_field(
+        exclude_if=_is_none,
+        description="the facts that guard analysis calls over the frame the listed "
+        "frame-layout file holds: its rows, periods, units, StatVars and roles, and the refusal "
+        "codes of a summed re-read and of the rank and aggregate calls over each role. Stored "
+        "with the file's link, so a later serve of the file states them. Stated only when "
+        "every listed bare frame-layout Parquet file states the same facts: absent when none "
+        "is listed, when one states none (one linked before files stored them, or whose read "
+        "states none) and when two state different ones; each entry the snapshot route lists "
+        "then states its own (`ArtifactEntryModel.move_facts`)",
+    )
+    @property
+    def move_facts(self) -> MoveFactsWire | None:
+        """The move facts every listed bare frame-layout Parquet file states, the files whose
+        rendering states them (`render.states_move_facts`), `None` when none is listed, one
+        states none or two differ, so the facts hold for whichever of them a reader takes."""
+        return shared_move_facts((a.rendering, a.move_facts) for a in self.artifacts)
 
 
 class OptionsEnvelope(BaseModel):

@@ -89,6 +89,7 @@ from datasets_api.doors.snapshot import read_snapshot_manifest
 from datasets_api.headers import no_store_headers
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
+from datasets_api.move_facts import facts_stamp
 from datasets_api.operation_store import (
     Operation,
     OperationBacklogFull,
@@ -221,6 +222,7 @@ def _load_done_manifest(
     settings: DatasetsBuildSettings,
     enrichment_digest: str,
     serving_basis: Callable[[], str],
+    move_facts_stamp: str | None = None,
 ) -> Manifest | None:
     """The done operation's manifest, narrowed to the rendering its request posted.
 
@@ -259,6 +261,7 @@ def _load_done_manifest(
             settings=settings,
             rendering_keys=keys,
             enrichment_digest=enrichment_digest,
+            move_facts_stamp=move_facts_stamp,
         )
     except (
         SpecNotFound,
@@ -337,6 +340,7 @@ def _resolve_operation(
     settings: DatasetsBuildSettings,
     enrichment_digest: str,
     serving_basis: Callable[[], str],
+    move_facts_stamp: str | None = None,
 ) -> OperationResource:
     if operation_store is None:
         # Requests before lifespan setup follow the unknown-id path.
@@ -380,6 +384,7 @@ def _resolve_operation(
         settings=settings,
         enrichment_digest=enrichment_digest,
         serving_basis=serving_basis,
+        move_facts_stamp=move_facts_stamp,
     )
     if manifest is not None:
         # A mint answered 202 logs nothing, so each poll that serves the manifest logs a line
@@ -484,6 +489,7 @@ def build_meta_door(*, deps: DepsCell, settings: DatasetsBuildSettings) -> DoorC
                     settings=current.settings,
                     enrichment_digest=current.code_index.enrichment_digest,
                     serving_basis=functools.partial(family_basis, current),
+                    move_facts_stamp=facts_stamp(current.code_index),
                 ),
                 refuse=OperationBackpressure,
             )

@@ -22,8 +22,8 @@ from code_index.types import AbsentObservation
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.query_options import QueryOptionsInvalid
+from materialise import groupby_codes
 from materialise.enrichment import EnrichmentLookup
-from materialise.groupby_columnar import ColumnarFoldOutcome
 from materialise.reshape import RollupNotSummableError
 
 from ._graph_doubles import FakeMintGraphReader
@@ -148,13 +148,14 @@ def test_a_selected_render_folds_only_the_selected_rows(monkeypatch):
     """The first fold reads only the selected rows; the render without a selection reads
     every row."""
     folded: list[int] = []
-    fold = render.fold_groupby_sum_table
+    fold_stage = groupby_codes._fold_stage
 
-    def counted(table: pa.Table, **kwargs: Any) -> ColumnarFoldOutcome:
-        folded.append(table.num_rows)
-        return fold(table, **kwargs)
+    def counted(codes: Any, rows: Any, stage: Any) -> Any:
+        if stage.first:
+            folded.append(len(rows))
+        return fold_stage(codes, rows, stage)
 
-    monkeypatch.setattr(render, "fold_groupby_sum_table", counted)
+    monkeypatch.setattr(groupby_codes, "_fold_stage", counted)
     by = ["crsPurpose", "time_period"]
 
     _collapse(_options(by))

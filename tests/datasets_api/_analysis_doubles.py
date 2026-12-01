@@ -3,6 +3,7 @@ SQLite-backed dataset store, so the runner publishes and writes recipes through 
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -11,6 +12,7 @@ from dfo_frame_grammar import Frame
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from code_index import CodeIndex
+from code_index.shared import get_index
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.analysis import (
     STORED,
@@ -21,14 +23,14 @@ from datasets_api.analysis import (
     LocatedRoot,
     ResolvedRoot,
     RootNotStored,
-    RootRendering,
     SpecRoot,
     StoredHead,
-    recorded_dataset_root,
+    derived_facts_stamp,
 )
-from datasets_api.analysis_roots import mint_options
 from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.frame_build import build_frame
 from tests.artifact_store.conftest import FakeGCSClient
@@ -50,8 +52,28 @@ def aid_frame(
     scale: float = 1.0,
     stat_var: str = _STAT_VAR,
     years: tuple[str, ...] = ("2021", "2022"),
+    recipient_years: Mapping[str, tuple[str, ...]] | None = None,
 ) -> Frame:
-    """ODA from one donor to two recipients over 2021 and 2022, each recipient a party."""
+    """ODA from one donor to two recipients over 2021 and 2022, each recipient a party.
+    `recipient_years` gives each named recipient its own years instead, one series per
+    recipient, so the half rule's latest period differs between sets of frames."""
+    if recipient_years is not None:
+        return build_frame(
+            role_keys=["financingRecipient", "financingRecipient_party_kind", "origin"],
+            rows=[
+                {
+                    "stat_var": stat_var,
+                    "financingRecipient": recipient,
+                    "financingRecipient_party_kind": "party",
+                    "origin": "country/DEU",
+                    "time_period": year,
+                    "value": (10.0 * (index + 1) + int(year) - 2020) * scale,
+                    "unit": "USDollar",
+                }
+                for index, (recipient, held) in enumerate(sorted(recipient_years.items()))
+                for year in held
+            ],
+        )
     rows = [
         {
             "stat_var": stat_var,
@@ -96,7 +118,7 @@ def population_frame(*, years: tuple[str, ...] = ("2021", "2022")) -> Frame:
 
 
 def _options(rendering: RootRendering) -> dict[str, Any]:
-    """The mint options a root of `rendering` is read with (`analysis_roots.mint_options`), with
+    """The mint options a root of `rendering` is read with (`root_options.mint_options`), with
     no enrichment columns where `rendering` names none."""
     if rendering.columns is None:
         rendering = rendering.model_copy(update={"columns": ()})
@@ -196,8 +218,24 @@ class FakeRootSource:
         record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
         return None if record is None else record.body
 
-    def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
-        return recorded_dataset_root(record)
+
+class CarryingRootSource(FakeRootSource):
+    """`FakeRootSource` whose roots carry `carried`, the facts their renderings' links state
+    (`ResolvedRoot.carried`), as after a refill stored them. `None`, the default, states
+    none."""
+
+    carried: CarriedFacts | None = None
+
+    def resolve(
+        self,
+        root: SpecRoot | DatasetRoot,
+        *,
+        latest: Latest,
+        trace_id: str | None,
+        path_words: frozenset[str] | None = None,
+    ) -> ResolvedRoot:
+        resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
+        return dataclasses.replace(resolved, carried=self.carried)
 
 
 class Stores:
@@ -226,6 +264,8 @@ class Stores:
             enrichment=ENRICHMENT,
             site=SITE,
             now=lambda: self.now,
+            ledger=None,
+            facts_stamp=derived_facts_stamp(get_index()),
         )
 
     def version_count(self) -> int:

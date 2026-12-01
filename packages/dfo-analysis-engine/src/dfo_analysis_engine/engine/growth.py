@@ -3,7 +3,7 @@ across each entity's calendar window, read from the window's two endpoint
 years.
 
 Growth is single-op arithmetic -- one subtraction, one division per entity
--- not a reduction over many rows, so `math.fsum` is never used here.
+-- not a reduction over many rows, so `sums.summed_total` is never used here.
 Single-op arithmetic (growth, compare, filter predicates) is IEEE-exact
 as-is: IEEE-754 arithmetic on two already-finite floats is exact for that
 purpose.

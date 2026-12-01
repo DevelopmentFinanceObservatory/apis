@@ -230,13 +230,14 @@ def _growth(op_spec: GrowthOpSpec, result: GrowthResult, *, trace: _CallTrace, r
 def _rank(op_spec: RankOpSpec, result: RankResult, *, trace: _CallTrace, ratio: bool) -> Step:
     params = window_params(caller_params(trace.execution_record.content))
     params["order"] = "ascending" if params.pop("ascending", False) else "descending"
+    ranking = result.entity_ranks
     coverage = {
-        entity_rank.entity_key: (
-            entity_ref(entity_rank.entity_key),
-            entity_rank.period_count,
+        ranking.entity_keys[entity]: (
+            entity_ref(ranking.entity_keys[entity]),
+            ranking.period_counts[entity],
             result.window_period_count,
         )
-        for entity_rank in result.kept_ranks
+        for entity in result.kept_ranks.entity_order()
     }
     return build_step(
         op="rank",

@@ -176,6 +176,11 @@ RowCellValue = Annotated[
 ]
 
 
+PublishRow = Annotated[dict[str, RowCellValue], Field(max_length=MAX_ROW_WIDTH)]
+"""One member of `PublishFrameRequest.rows`, which `publish_body` also validates a slice of
+rows at a time."""
+
+
 def _bound_keys(keys: Iterable[object], *, kind: str) -> None:
     """Refuses a string key over `MAX_CELL_CHARS`, echoing its first `MAX_ECHO_CHARS` characters."""
     for key in keys:
@@ -214,6 +219,41 @@ def _bound_unit_values(unit: object) -> None:
             raise ValueError(
                 f"unit text {text[:MAX_ECHO_CHARS]!r} is {length} characters in NFC form, over {bound}"
             )
+
+
+def check_row_keys(value: object) -> None:
+    """Bounds the keys of each row, of its `unit` mapping, and of either side of a composed
+    unit, on the raw body, and permits a mapping only under `unit`, raising `ValueError` at the
+    first row that breaks a rule. A cell that fails its type is reported at a JSON Pointer that
+    names every key above it, and dict-key type constraints would do the same, so the only
+    mappings a cell parser sees are ones whose keys are bounded. Other shapes, a `value` that
+    is no list included, are left to the model."""
+    if not isinstance(value, list):
+        return
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        _bound_keys(row, kind="row")
+        for key, cell in row.items():
+            if not isinstance(cell, dict):
+                continue
+            if key != "unit":
+                raise ValueError(
+                    f"row key {str(key)[:MAX_ECHO_CHARS]!r} carries a mapping value; only 'unit' may"
+                )
+            _bound_keys(cell, kind="unit")
+            for side in cell.values():
+                if isinstance(side, dict):
+                    _bound_keys(side, kind="unit")
+
+
+def check_row_units(rows: Iterable[Mapping[str, object]]) -> None:
+    """Bounds the NFC form of each validated row's unit strings and a converted unit's
+    `base_year` (`_bound_unit_values`), raising `ValueError` at the first row that breaks a
+    bound."""
+    for row in rows:
+        if "unit" in row:
+            _bound_unit_values(row["unit"])
 
 
 def _named_steps(step: Step) -> list[tuple[tuple[str, ...], str]]:
@@ -428,10 +468,21 @@ class RecipeLeftOut(BaseModel):
 class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = Field(description="recipe schema version; exactly 1")
-    _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+    schema_version: Literal[1, 2] = Field(
+        description=(
+            "recipe schema version: 2 for a recipe in the canonical form the analysis route "
+            "stores, which the store refuses for any other recipe "
+            "(`recipe_store.form_faults`), and 1 for a recipe in the form its writer sent"
+        )
     )
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def _schema_version_is_an_integer(cls, value: object) -> object:
+        # Booleans and floats would coerce to 1 under `Literal[1, 2]`.
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("schema_version must be the integer 1 or 2")
+        return value
 
     normal_form_hash: str = Field(
         pattern=_NORMAL_FORM_HASH_PATTERN,
@@ -474,16 +525,27 @@ class Recipe(BaseModel):
             "raised them; empty when it raised none"
         ),
     )
+    # `recipe_store.FROZEN_MARK`.
+    frozen: str | None = Field(
+        default=None,
+        max_length=200,
+        description=(
+            "on a schema version 1 recipe its owner accepted as never computed again, the "
+            "reason the migration left it at that version; the analysis route then refuses to "
+            "compute it again with recipe_frozen. Left out on every other recipe"
+        ),
+    )
 
     def stored_body(self) -> dict[str, Any]:
-        """The recipe as the store keeps it: its JSON, without `left_out` when it has none and
-        without `warnings` when it has none, so a recipe a client publishes is stored as
-        posted."""
+        """The recipe as the store keeps it: its JSON, without `left_out` when it has none,
+        without `warnings` when it has none, and without `frozen` when it holds no mark, so a
+        recipe a client publishes is stored as posted."""
         exclude = {
             name
             for name, empty in (
                 ("left_out", self.left_out is None),
                 ("warnings", not self.warnings),
+                ("frozen", self.frozen is None),
             )
             if empty
         }
@@ -506,7 +568,8 @@ class PostedRecipe(Recipe):
     /api/datasets/frames/{spec_id}/{content_version}/recipe`). Its `warnings` are the output of
     the run that computes the frame, and the seams that take a posted recipe hold the frame,
     not that run, so they cannot derive them: a posted recipe states none, and one that states
-    any is refused at `warnings`."""
+    any is refused at `warnings`. Only `maintenance normalise-recipes --accept` writes `frozen`,
+    so a posted recipe stating it is refused there."""
 
     warnings: list[WarningModel] = Field(
         default_factory=list,
@@ -515,6 +578,10 @@ class PostedRecipe(Recipe):
             "empty: the Datasets warnings of a frame are derived by the run that computes it, "
             "and a posted recipe that states any is refused"
         ),
+    )
+    frozen: None = Field(
+        default=None,
+        description="null: only the migration writes the mark, so a posted recipe states none",
     )
 
 
@@ -546,7 +613,7 @@ class PublishFrameRequest(BaseModel):
             "see this module's own docstring"
         ),
     )
-    rows: list[Annotated[dict[str, RowCellValue], Field(max_length=MAX_ROW_WIDTH)]] = Field(
+    rows: list[PublishRow] = Field(
         max_length=MAX_ROWS,
         description=(
             "`dfo_frame_grammar.Frame.build`'s own `rows` argument; empty is a valid frame "
@@ -678,39 +745,16 @@ class PublishFrameRequest(BaseModel):
     @field_validator("rows", mode="before")
     @classmethod
     def _bound_row_and_unit_keys(cls, value: object) -> object:
-        """Bounds the keys of each row, of its `unit` mapping, and of either side of a composed
-        unit, on the raw body, and permits a mapping only under `unit`. A cell that fails its
-        type is reported at a JSON Pointer that names every key above it, and dict-key type
-        constraints would do the same, so the only mappings a cell parser sees are ones whose
-        keys are bounded. Other shapes are left to the model."""
-        if not isinstance(value, list):
-            return value
-        for row in value:
-            if not isinstance(row, dict):
-                continue
-            _bound_keys(row, kind="row")
-            for key, cell in row.items():
-                if not isinstance(cell, dict):
-                    continue
-                if key != "unit":
-                    raise ValueError(
-                        f"row key {str(key)[:MAX_ECHO_CHARS]!r} carries a mapping value; only 'unit' may"
-                    )
-                _bound_keys(cell, kind="unit")
-                for side in cell.values():
-                    if isinstance(side, dict):
-                        _bound_keys(side, kind="unit")
+        """Bounds the keys of each row on the raw body (`check_row_keys`)."""
+        check_row_keys(value)
         return value
 
     @field_validator("rows", mode="after")
     @classmethod
     def _bound_units(cls, value: list[dict[str, RowCellValue]]) -> list[dict[str, RowCellValue]]:
-        """Bounds the NFC form of a unit's strings and a converted unit's `base_year`.
-        Pydantic has already checked cell shapes and row widths. This validator walks the
-        bounded rows in place."""
-        for row in value:
-            if "unit" in row:
-                _bound_unit_values(row["unit"])
+        """Bounds the NFC form of a unit's strings and a converted unit's `base_year`
+        (`check_row_units`)."""
+        check_row_units(value)
         return value
 
 
@@ -728,8 +772,29 @@ class PublishedFrameCoordinates(BaseModel):
     )
 
 
+class PublishedRecipeHashes(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    normal_form_hash: str = Field(
+        description="the normal_form_hash the frame's stored recipe holds, which names its cards"
+    )
+    replay_key: str = Field(
+        description=(
+            "the replay_key the frame's stored recipe holds, under which the replays route "
+            "finds the frame; for a recipe sent at schema_version 1, that of its canonical form"
+        )
+    )
+
+
 class PublishFrameResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1] = 1
     published: PublishedFrameCoordinates
+    recipe: PublishedRecipeHashes | None = Field(
+        default=None,
+        description=(
+            "the hashes the frame's stored recipe holds, as PUT .../recipe answers them; "
+            "null when the publish carried no recipe"
+        ),
+    )

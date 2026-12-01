@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import gc
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -18,6 +19,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import analysis as analysis_door
 from datasets_api.doors import files
 from datasets_api.doors.mint_errors import MintBackgroundDeclined
+from datasets_api.ledger import Reservation
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations import renewal
 from datasets_api.operations.renewal import RENEW_MARKER, renew_if_expiring
@@ -25,6 +27,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.store_errors import DatasetsStoreUnavailable
 
+from ._deps_doubles import settings_with
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _post, _rig
 from .test_render_ahead import _captured_deps
@@ -231,6 +234,54 @@ def test_the_worker_renewal_restarts_the_location_and_its_object() -> None:
     assert len(tasks.enqueued) == queued
 
 
+def test_the_worker_renewal_frees_its_bytes_before_it_gives_its_reservation_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bytes the worker reads to upload again are unreachable when the reservation that
+    prices them is given back."""
+    client, store, tree, _, deps, operations, tasks = _renewing_rig()
+    _age(store, _INSIDE_THE_MARGIN)
+    assert _post(client, tree).status_code == 200
+    claimed = _claimed_renewal(operations, tasks, final=False)
+    alive: set[int] = set()
+    alive_at_release: list[int] = []
+
+    class _Bytes(bytes):
+        def __del__(self) -> None:
+            alive.discard(id(self))
+
+    get = deps.artifact_store.get
+
+    def tracked(**kwargs: Any) -> bytes:
+        data = _Bytes(get(**kwargs))
+        alive.add(id(data))
+        return data
+
+    renewing = deps.artifact_store.renewing
+
+    def copying(*, within: timedelta) -> Any:
+        # The fake store keeps the object it is given, where a bucket keeps a copy.
+        view = renewing(within=within)
+        put = view.put
+        monkeypatch.setattr(view, "put", lambda data, *, tier: put(bytes(data), tier=tier))
+        return view
+
+    release = Reservation.release
+
+    def recorded(reservation: Reservation) -> None:
+        gc.collect()
+        alive_at_release.append(len(alive))
+        release(reservation)
+
+    monkeypatch.setattr(deps.artifact_store, "get", tracked)
+    monkeypatch.setattr(deps.artifact_store, "renewing", copying)
+    monkeypatch.setattr(Reservation, "release", recorded)
+    run_operation(operation=claimed, deps=deps, operation_store=operations)
+
+    assert alive_at_release == [0]
+    assert _location(store, claimed.request_identity[RENEW_MARKER])[2] == 1
+
+
 def test_a_worker_whose_margin_is_smaller_than_the_readers_still_renews() -> None:
     """The worker renews the generation its read queued whatever its own margin."""
     client, store, tree, _, deps, operations, tasks = _renewing_rig()
@@ -239,7 +290,7 @@ def test_a_worker_whose_margin_is_smaller_than_the_readers_still_renews() -> Non
     claimed = _claimed_renewal(operations, tasks, final=False)
     digest = claimed.request_identity[RENEW_MARKER]
     worker = dataclasses.replace(
-        deps, settings=deps.settings.model_copy(update={"renew_margin_seconds": 60})
+        deps, settings=settings_with(deps.settings, update={"renew_margin_seconds": 60})
     )
 
     run_operation(operation=claimed, deps=worker, operation_store=operations)

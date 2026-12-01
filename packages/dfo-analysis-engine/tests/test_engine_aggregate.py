@@ -8,8 +8,9 @@ import json
 import math
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, FrameError
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from frame_fixtures import (
     multi_unit_frame,
@@ -183,8 +184,9 @@ def test_row_key_order_and_group_by_order_perturbation_produce_an_equivalent_res
 
 
 def test_fsum_is_used_not_a_naive_running_sum() -> None:
-    """At this magnitude a naive `+=` loses precision that `math.fsum` doesn't --
-    proof the engine actually calls `fsum` rather than an accumulator loop."""
+    """At this magnitude a naive `+=` loses precision that `sums.summed_total`
+    (`math.fsum`) doesn't -- proof the engine totals through it rather than an
+    accumulator loop."""
     values = [1e16, 1.0, 1.0, 1.0]
     frame = _frame([_row(year=str(2017 + i), value=v) for i, v in enumerate(values)])
 
@@ -562,6 +564,59 @@ def test_non_finite_result_refuses() -> None:
     assert not math.isfinite(near_max + near_max)  # sanity: this really does overflow
 
 
+def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Frame:
+    """`rows` as a stored frame (`Frame.from_table`) whose row `at` holds `value`, which no
+    built frame may hold. `Frame.build` sorts rows by reporter and then period, and `at`
+    indexes that sorted order."""
+    built = _frame(rows)
+    position = built.table.schema.get_field_index("value")
+    values = built.table.column("value").to_pylist()
+    values[at] = value
+    table = built.table.set_column(position, "value", pa.array(values, pa.float64()))
+    return Frame.from_table(columns=built.columns, table=table)
+
+
+@pytest.mark.parametrize("value", [math.inf, math.nan])
+@pytest.mark.parametrize("at", [1, 2], ids=["usa_2020", "usa_2021"])
+@pytest.mark.parametrize("aggregation", ["sum", "mean", "max", "min"])
+@pytest.mark.parametrize("group_by", [["reporter", "time_period"], ["reporter"]])
+def test_a_group_holding_a_value_that_is_not_finite_refuses(
+    value: float, at: int, aggregation: str, group_by: list[str]
+) -> None:
+    """The bad value sits in a dcid:USA row, the first (2020) or the last (2021), after a
+    finite 2020 value. A one-member group (by reporter and period) and a two-member group
+    (by reporter) holding `inf` or NaN refuse, whatever the member's position under `max`
+    and `min`."""
+    if aggregation == "min" and value == math.inf:
+        value = -math.inf  # `min` over a finite member and `inf` is that finite member
+    frame = _stored_frame(
+        [_row(year="2020"), _row(year="2021"), _row(reporter="dcid:GBR")], value=value, at=at
+    )
+
+    with pytest.raises(NonFiniteAggregateResultError):
+        run_aggregate(frame, group_by=group_by, aggregation=aggregation)
+
+
+@pytest.mark.parametrize(("aggregation", "expected"), [("sum", 1e308), ("mean", 1e308 / 3)])
+def test_a_sum_whose_running_total_overflows_on_the_way_is_its_exact_total(
+    aggregation: str, expected: float
+) -> None:
+    """`math.fsum` raises on 1e308 + 1e308 before -1e308 arrives, though the exact total is
+    finite. The group serves it, as a groupby collapse of the same cells does
+    (`sums.summed_total`)."""
+    frame = _frame(
+        [
+            _row(year="2020", value=1e308),
+            _row(year="2021", value=1e308),
+            _row(year="2022", value=-1e308),
+        ]
+    )
+
+    result = run_aggregate(frame, group_by=(), aggregation=aggregation)
+
+    assert [summary.value for summary in result.group_summaries] == [expected]
+
+
 # A composed unit ---------------------------------------------------------------
 
 
@@ -599,3 +654,16 @@ def test_a_sum_over_a_frame_mixing_a_composed_and_a_plain_unit_refuses_as_hetero
 
     with pytest.raises(UnitHeterogeneousError):
         run_aggregate(frame, group_by=["reporter"], aggregation="sum")
+
+
+@pytest.mark.parametrize("aggregation", ["sum", "max"])
+def test_a_null_role_cell_in_group_by_refuses_at_the_output_frame(aggregation: str) -> None:
+    """A stored frame (`Frame.from_table`) can hold a null role cell, which no output frame
+    may hold, so grouping by that role refuses with the frame grammar's own error."""
+    built = _frame([_row(reporter="dcid:USA", year="2020"), _row(reporter="dcid:USA", year="2021")])
+    position = built.table.schema.get_field_index("reporter")
+    table = built.table.set_column(position, "reporter", pa.array([None, None], pa.string()))
+    frame = Frame.from_table(columns=built.columns, table=table)
+
+    with pytest.raises(FrameError):
+        run_aggregate(frame, group_by=["reporter", "time_period"], aggregation=aggregation)

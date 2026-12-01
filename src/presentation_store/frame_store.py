@@ -141,9 +141,8 @@ call, cache hit or not, so a later takedown refuses the next load.
 on every load from the version record and the files linked under it, the read the revocation
 check makes (`datasets_api.recorded_rendering.rendering_of`, as `StoredRendering.to_record`), since
 a later fetch can link a file of another rendering under the same version. A version whose
-records do not say has none. A derived frame's is its recipe's `normal_form_hash`, read with
-the recipe and cached with it, and a derived frame with no recipe yet, or of a store with no
-recipe reader, has none.
+records do not say has none. A derived frame has none: its recipe row in the recipe store holds
+its identity, which the render routes read there (`presentation_api.doors.render`).
 
 `pin()` records a presentation reference and promotes working artifacts to pinned. A derived
 frame pins with the root versions its recipe names, and theirs in turn, by the rule
@@ -224,7 +223,7 @@ from dataset_store.snapshot import (
 )
 from datasets_api.allowance import AllowanceExhausted, SharedAllowanceLedger
 from datasets_api.codes_snapshot import SpecNotFound
-from datasets_api.config import DEFAULT_GROUPBY_FOLD_MAX_ROWS
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.derived import recipe_citation
 from datasets_api.description_record import composed_variables, title_named
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
@@ -237,7 +236,7 @@ from datasets_api.manifest import (
 from datasets_api.manifest_models import CitationModel
 from datasets_api.recipe_store import RecipeReader, RecipeRecord
 from datasets_api.recorded_rendering import RenderingNotRecorded, rendering_of
-from datasets_api.render import frame1_decode_max_bytes, servable_frame_location
+from datasets_api.render import servable_frame_location
 from datasets_api.retention_admission import (
     CopyClaimUnsettled,
     OpenPinBudgetExhausted,
@@ -289,6 +288,7 @@ __all__ = [
     "PRESENTATION_PRINCIPAL_PREFIX",
     "DescriptionReader",
     "LiveFrameStore",
+    "drawable_frame",
     "frame_reads_bounded_by",
     "input_versions",
 ]
@@ -428,6 +428,38 @@ def frame_reads_bounded_by(*, timeout_seconds: float) -> Iterator[None]:
         yield
     finally:
         _door_deadline.reset(token)
+
+
+def drawable_frame(stored: ServableVersion, *, now: datetime.datetime) -> StoredArtifactLocation:
+    """The servable stored frame of the version `stored` at `now`
+    (`datasets_api.render.servable_frame_location`), the one `LiveFrameStore.load` reads, for
+    a dataset and an `ops_` version alike. The version is read already, so its revocation is
+    settled.
+
+    Raises:
+        FrameUnavailable: `expired` when no location of the version is servable, as for a
+            version whose working links aged out, and `missing_rendering` when no servable
+            location holds a canonical frame or a frame1 document.
+    """
+    version = stored.version
+    if not stored.servable:
+        raise FrameUnavailable(
+            reason="expired",
+            detail=(
+                f"no servable artifact location for spec_id {version.subject_id!r} "
+                f"content_version {version.content_version!r}"
+            ),
+        )
+    canonical = servable_frame_location(stored.servable, now=now)
+    if canonical is None:
+        raise FrameUnavailable(
+            reason="missing_rendering",
+            detail=(
+                f"no servable stored frame for spec_id {version.subject_id!r} "
+                f"content_version {version.content_version!r}"
+            ),
+        )
+    return canonical
 
 
 def _revoked(*, spec_id: str, content_version: str, reason: str | None) -> FrameUnavailable:
@@ -906,9 +938,9 @@ class LiveFrameStore:
     docstring describes, for a caller that sets no door deadline. `frame_max_rows` bounds the
     rows of a canonical frame `load()` decodes, since the whole frame is built in memory. A
     larger frame refuses `missing_rendering`, before its object is fetched when the version's
-    facts record its row count. `fold_max_rows` is Datasets' `groupby_fold_max_rows`, which
-    bounds a frame1 document by its recorded size as a Datasets read that decodes it alone
-    bounds it (`render.frame1_decode_max_bytes`). A larger document refuses
+    facts record its row count. `frame1_max_bytes` is Datasets' `frame1_decode_max_bytes`
+    (`datasets_api.config.Frame1DecodeSettings`), which bounds a frame1 document by its
+    recorded size as a Datasets read bounds it. A larger document refuses
     `missing_rendering` before its object is fetched, so one stored document is served or
     refused by both surfaces alike.
     """
@@ -930,7 +962,7 @@ class LiveFrameStore:
         cache_max_bytes: int = _FRAME_CACHE_MAX_BYTES,
         read_budget_seconds: float = _READ_BUDGET_SECONDS,
         frame_max_rows: int = PUBLISH_MAX_ROWS,
-        fold_max_rows: int = DEFAULT_GROUPBY_FOLD_MAX_ROWS,
+        frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
     ) -> None:
         self._snapshots = snapshots
         self._artifacts = artifacts
@@ -946,7 +978,7 @@ class LiveFrameStore:
         self._cache_max_bytes = cache_max_bytes
         self._read_budget_seconds = read_budget_seconds
         self._frame_max_rows = frame_max_rows
-        self._frame1_max_bytes = frame1_decode_max_bytes(fold_max_rows, folds=False)
+        self._frame1_max_bytes = frame1_max_bytes
         self._cache_lock = threading.Lock()
         self._cache: dict[tuple[str, str], _CachedFrame] = {}
         self._cache_bytes = 0
@@ -1114,7 +1146,7 @@ class LiveFrameStore:
     ) -> ResolvedFrame:
         """Load the frame afresh when `cached` is `None`, or refresh what `cached` holds that is
         due, and cache the result in place of `cached` if the cache still holds it. A frame
-        loaded afresh carries `rendering`, which a derived frame's recipe replaces."""
+        loaded afresh carries `rendering`."""
         cache_key = (frame_ref.spec_id, frame_ref.content_version)
         now = self._now()
         document = version_document(stored)
@@ -1247,8 +1279,6 @@ class LiveFrameStore:
             frame = replace(
                 frame, replay_key=recipe.replay_key if recipe is not None else None, anchor=anchor
             )
-            if recipe is not None:
-                frame = replace(frame, rendering={"normal_form_hash": recipe.normal_form_hash})
             labels_resolved = labels_resolved and anchor_labelled
         if citation_due:
             manifest, documents, citation_complete = self._cited_manifest(
@@ -1756,8 +1786,7 @@ class LiveFrameStore:
         `spec_` row is `unknown`. A missing `ops_` row is `ops_unsupported` until published.
         Revocation of the requested or base version yields `revoked`, under the ref's id and,
         for a ref naming a posted id, its served id too (`_revoked_under`, read here unless the
-        caller passes `revoked_under`). An unservable artifact yields `expired`. A version with
-        neither a canonical frame nor a frame1 document yields `missing_rendering`.
+        caller passes `revoked_under`). The stored frame is the version's `drawable_frame`.
         """
         now = self._now()
         try:
@@ -1796,25 +1825,7 @@ class LiveFrameStore:
                 reason=exc.reason,
             ) from None
 
-        if not stored.servable:
-            raise FrameUnavailable(
-                reason="expired",
-                detail=(
-                    f"no servable artifact location for spec_id {frame_ref.spec_id!r} "
-                    f"content_version {frame_ref.content_version!r}"
-                ),
-            )
-
-        canonical = servable_frame_location(stored.servable, now=now)
-        if canonical is None:
-            raise FrameUnavailable(
-                reason="missing_rendering",
-                detail=(
-                    f"no servable stored frame for spec_id {frame_ref.spec_id!r} "
-                    f"content_version {frame_ref.content_version!r}"
-                ),
-            )
-        return stored, canonical
+        return stored, drawable_frame(stored, now=now)
 
     def _fetch_bytes(self, canonical: StoredArtifactLocation) -> bytes:
         try:

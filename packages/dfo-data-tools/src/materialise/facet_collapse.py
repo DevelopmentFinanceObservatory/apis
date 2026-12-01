@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import logging
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from dfo_frame_grammar import array_kernel
 
 from dfo_platform import timings
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -50,9 +51,10 @@ def collapse_duplicate_identity_facets_table(
 ) -> pa.Table:
     """Ranks each facet over its full row set and keeps the best-ranked facet for every
     contested normalised `Frame.build` grain key. At most one distinct `facetId`, including
-    null, returns the original table without conversion. Otherwise it converts only key/rank columns
-    to Python, then filters in input order. Arrow joins are unsuitable because SQL nulls do
-    not match, while grain-key fields may be null.
+    null, returns the original table without conversion. Otherwise it dictionary-codes the
+    key and rank columns, normalising each distinct value once, and filters in input order
+    (`_columnar_keep_mask`). A null is a code of its own, so null grain fields match, as
+    they do in `keep_mask`.
 
     `rank_within_series` ranks each facet over its rows in each series, one dcid on every
     declared role, and contests keys only within a series: the result of collapsing each
@@ -70,8 +72,7 @@ def collapse_duplicate_identity_facets_table(
 
     if ranks is not None and rank_within_series:
         raise ValueError("ranks are a whole table's; a within-series rank reads the cells")
-    sorted_declared_roles = sorted(declared_roles)
-    cells = _cells_from_table(table, sorted_declared_roles)
+    assert table["variableMeasured"].null_count == 0  # `observation_schema` guarantees it
     unranked = (
         set(pc.unique(facet_id_column).to_pylist()) - ranks.keys() if ranks is not None else set()
     )
@@ -88,10 +89,13 @@ def collapse_duplicate_identity_facets_table(
             },
         )
         ranks = None
-    keep = _duplicate_facet_keep_mask(cells, rank_within_series=rank_within_series, ranks=ranks)
-    if keep is None:
-        return table
-    return table.filter(pa.array(keep, type=pa.bool_()))
+    keep = _columnar_keep_mask(
+        table,
+        sorted_declared_roles=sorted(declared_roles),
+        rank_within_series=rank_within_series,
+        ranks=ranks,
+    )
+    return table.filter(keep)
 
 
 def keep_mask(
@@ -125,33 +129,165 @@ def _non_null_variable(value: str | None) -> str:
     return value
 
 
-def _cells_from_table(
+def _columnar_keep_mask(
     table: pa.Table,
+    *,
     sorted_declared_roles: Sequence[str],
-) -> tuple[CollapseCell, ...]:
-    """Builds one cell per row, pulling only grain-key and ranking columns into Python lists."""
-    variable_column = table["variableMeasured"].to_pylist()
-    role_columns = [table[role].to_pylist() for role in sorted_declared_roles]
-    time_period_column = table["TIME_PERIOD"].to_pylist()
-    unit_column = table["unit"].to_pylist()
-    measurement_method_column = table["measurementMethod"].to_pylist()
-    provenance_column = table["provenance"].to_pylist()
-    observation_period_column = table["observationPeriod"].to_pylist()
-    facet_id_column = table[_FACET_ID_COLUMN].to_pylist()
+    rank_within_series: bool,
+    ranks: Mapping[str | None, FacetRank] | None,
+) -> pa.Array:
+    """`keep_mask` over the cells of `table`, which holds more than one `facetId`, computed
+    on dictionary codes. Each column is coded by its distinct raw values; a grain column's
+    codes then merge raw values that normalise alike (`_grain_key`). A series is the raw
+    role values, as in `keep_mask`. Each (series, facet) group ranks by `facet_rank` over its
+    rows, or by `ranks`, and a row stays when its group ranks best among the groups holding
+    its grain key."""
+    role_codes = [_dictionary_codes(table[role]) for role in sorted_declared_roles]
+    facet_codes = _dictionary_codes(table[_FACET_ID_COLUMN])
+    time_codes = _dictionary_codes(table["TIME_PERIOD"])
+    series = [codes.raw for codes in role_codes] if rank_within_series else []
 
-    return tuple(
-        CollapseCell(
-            variable=_non_null_variable(variable_column[index]),
-            role_values=tuple(column[index] for column in role_columns),
-            time_period=time_period_column[index],
-            unit=unit_column[index],
-            measurement_method=measurement_method_column[index],
-            provenance=provenance_column[index],
-            observation_period=observation_period_column[index],
-            facet_id=facet_id_column[index],
-        )
-        for index in range(table.num_rows)
+    group = _combined_codes([*series, facet_codes.raw])
+    leading_years = pa.array(
+        [_leading_year(value) for value in time_codes.distinct], type=pa.int64()
     )
+    group_stats = (
+        pa.table(
+            {
+                "group": group.codes,
+                "facet": facet_codes.raw.codes,
+                "has_period": _flat(pc.is_valid(table["observationPeriod"])),
+                "year": array_kernel("take", leading_years, time_codes.raw.codes),
+            }
+        )
+        .group_by("group", use_threads=False)
+        .aggregate(
+            [  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+                ("facet", "min"),
+                ("group", "count"),
+                ("has_period", "any"),
+                ("year", "min"),
+                ("year", "max"),
+            ]
+        )
+        .sort_by("group")
+    )
+    rank_by_group: list[FacetRank] = []
+    for facet, rows, has_period, first_year, last_year in zip(
+        group_stats["facet_min"].to_pylist(),
+        group_stats["group_count"].to_pylist(),
+        group_stats["has_period_any"].to_pylist(),
+        group_stats["year_min"].to_pylist(),
+        group_stats["year_max"].to_pylist(),
+        strict=True,
+    ):
+        assert facet is not None and rows is not None and has_period is not None
+        facet_id = facet_codes.distinct[facet]
+        rank_by_group.append(
+            ranks[facet_id]
+            if ranks is not None
+            else facet_rank(
+                FacetRankStats(
+                    facet_id=facet_id,
+                    has_period=has_period,
+                    rows=rows,
+                    span_years=(
+                        last_year - first_year
+                        if first_year is not None and last_year is not None
+                        else -1
+                    ),
+                )
+            )
+        )
+    # Facets in one series rank in a strict order, since `facet_rank` ends on the id, so a
+    # group's position in the sorted ranks picks the same winner as comparing the ranks.
+    position_by_group = [0] * group.count
+    for position, group_code in enumerate(
+        sorted(range(group.count), key=rank_by_group.__getitem__)
+    ):
+        position_by_group[group_code] = position
+    row_position = array_kernel("take", pa.array(position_by_group, type=pa.int64()), group.codes)
+
+    grain = _combined_codes(
+        [
+            *series,
+            _dictionary_codes(table["variableMeasured"]).normalised(_grain_variable),
+            *(codes.normalised(_nfc) for codes in role_codes),
+            time_codes.normalised(_nfc),
+            *(
+                _dictionary_codes(table[column]).normalised(_nfc)
+                for column in ("unit", "measurementMethod", "provenance")
+            ),
+        ]
+    )
+    best_position = _flat(
+        pa.table({"grain": grain.codes, "position": row_position})
+        .group_by("grain", use_threads=False)
+        .aggregate([("position", "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        .sort_by("grain")["position_min"]
+    )
+    return array_kernel("equal", row_position, array_kernel("take", best_position, grain.codes))
+
+
+class _Codes(NamedTuple):
+    """Dense codes `0..count-1`, one per row."""
+
+    codes: pa.Array
+    count: int
+
+
+class _ColumnCodes(NamedTuple):
+    """A column's rows coded by its distinct raw values, null among them, in `distinct`."""
+
+    raw: _Codes
+    distinct: list[str | None]
+
+    def normalised(self, normalise: Callable[[str | None], str | None]) -> _Codes:
+        """Codes that merge the distinct values `normalise` maps to one value, calling it
+        once per distinct value."""
+        code_by_value: dict[str | None, int] = {}
+        remap = [
+            code_by_value.setdefault(normalise(value), len(code_by_value))
+            for value in self.distinct
+        ]
+        codes = array_kernel("take", pa.array(remap, type=pa.int64()), self.raw.codes)
+        return _Codes(codes, len(code_by_value))
+
+
+def _dictionary_codes(column: pa.ChunkedArray) -> _ColumnCodes:
+    """Codes `column` by its distinct values. Null is a distinct value of its own."""
+    distinct = pc.unique(column)
+    codes = _flat(pc.index_in(column, value_set=distinct, skip_nulls=False))
+    return _ColumnCodes(_Codes(codes.cast(pa.int64()), len(distinct)), distinct.to_pylist())
+
+
+def _flat(values: pa.Array | pa.ChunkedArray) -> pa.Array:
+    """`values` as one array. Callers flatten only fixed-width columns such as codes, whose
+    concatenation has no offset limit."""
+    if isinstance(values, pa.Array):
+        return values
+    return pa.concat_arrays(values.chunks) if values.num_chunks else pa.array([], values.type)
+
+
+def _combined_codes(columns: Sequence[_Codes]) -> _Codes:
+    """Dense codes for the rows' tuples of `columns` codes, equal exactly when every column's
+    code is. Each step's product of two dense counts stays below the row count squared."""
+    combined = columns[0]
+    for column in columns[1:]:
+        merged = array_kernel(
+            "add",
+            array_kernel("multiply", combined.codes, pa.scalar(column.count, pa.int64())),
+            column.codes,
+        )
+        encoded = array_kernel("dictionary_encode", merged)
+        assert isinstance(encoded, pa.DictionaryArray)
+        combined = _Codes(encoded.indices.cast(pa.int64()), len(encoded.dictionary))
+    return combined
+
+
+def _grain_variable(value: str | None) -> str | None:
+    """The grain field of a `variableMeasured` value, as `_grain_key` reads it."""
+    return _nfc(_canonicalize_stat_var_ref(_non_null_variable(value)))
 
 
 def _duplicate_facet_keep_mask(

@@ -3,7 +3,7 @@ period, in the unit the two sides compose.
 
 Each side is summed as `share_of` sums it (`dfo_analysis_engine.engine.two_sided.
 sum_side`): `frame_ref` (or `denominator_frame_ref`) narrowed by an `entity`
-binding, unit and facets resolved over that slice, then one `math.fsum` per
+binding, unit and facets resolved over that slice, then one `sums.summed_total` per
 (key, period). `numerator_by` and `denominator_by` key the sum and pair the
 sides by column name as they do for `share_of`; an empty `denominator_by` is
 one pooled denominator every numerator key divides by.
@@ -50,10 +50,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame, unit_cell_array
+from dfo_frame_grammar import Frame, array_kernel, scalar_kernel, unit_cell_array
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -66,7 +66,12 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
-from dfo_analysis_engine.engine.columnar import repeated
+from dfo_analysis_engine.engine.columnar import (
+    code_sums,
+    coded,
+    constant,
+    release_freed_memory,
+)
 from dfo_analysis_engine.engine.common import (
     Exclusions,
     FacetSelection,
@@ -78,8 +83,11 @@ from dfo_analysis_engine.engine.common import (
     require_single_stat_var,
 )
 from dfo_analysis_engine.engine.two_sided import (
+    Cells,
+    Key,
     KeyPairs,
     KeyPeriods,
+    NonFiniteCellError,
     ResultCoverage,
     Side,
     SideSums,
@@ -87,9 +95,11 @@ from dfo_analysis_engine.engine.two_sided import (
     divide_cell,
     key_sample,
     pair_periods,
+    period_names,
     record_cells,
     record_unmatched_keys,
     record_unmatched_periods,
+    refuse_untyped_key_matches,
     result_coverage,
     split_keys,
     sum_side,
@@ -302,11 +312,6 @@ def _sum_side(
         ) from exc
 
 
-def _all_periods(sums: SideSums) -> list[str]:
-    """Every period any of `sums`' keys holds, sorted."""
-    return sorted({period for by_period in sums.by_key.values() for period in by_period})
-
-
 def run_quotient_of(
     numerator_frame: Frame,
     denominator_frame: Frame,
@@ -349,6 +354,14 @@ def run_quotient_of(
         pinned_unit=denominator_pinned_unit,
         numerator_by=numerator_by,
     )
+    refuse_untyped_key_matches(
+        numerator_frame,
+        denominator_frame,
+        numerator=numerator,
+        denominator=denominator,
+        numerator_by=numerator_by,
+        denominator_columns=denominator_columns,
+    )
     numerator_stat_var = require_single_stat_var(numerator_frame)
     denominator_stat_var = require_single_stat_var(denominator_frame)
     unit = ComposedUnit(
@@ -360,26 +373,30 @@ def run_quotient_of(
     # `sum_side` records only a key some row produced, so a slice with no
     # rows is read here as that one key holding no periods.
     pooled = not denominator_columns
-    numerator_keys = sorted(numerator.by_key) if numerator_by else [()]
+    numerator_keys = sorted(numerator.cells.keys) if numerator_by else [()]
     # A keyed side whose slice holds no row has no key to pair, which no
     # `denominator_by` mapping changes, so it refuses as an un-keyed side
     # with no rows does.
-    if not numerator_keys or not (pooled or denominator.by_key):
+    if not numerator_keys or not (pooled or denominator.cells.keys):
         raise QuotientOfPeriodsDisjointError(
-            numerator_periods=_all_periods(numerator),
-            denominator_periods=_all_periods(denominator),
+            numerator_periods=numerator.cells.periods,
+            denominator_periods=denominator.cells.periods,
         )
 
-    paired_keys, unmatched_keys = split_keys(numerator_keys, denominator, pooled=pooled)
+    paired_keys, unmatched_keys = split_keys(numerator_keys, denominator.cells.keys, pooled=pooled)
     if not paired_keys:
         raise QuotientOfNoKeyMatchedError(
-            numerator_keys=key_sample(numerator, numerator_by),
-            denominator_keys=key_sample(denominator, denominator_columns),
-            numerator_key_count=len(numerator.by_key),
-            denominator_key_count=len(denominator.by_key),
+            numerator_keys=key_sample(numerator.cells.keys, numerator_by),
+            denominator_keys=key_sample(denominator.cells.keys, denominator_columns),
+            numerator_key_count=len(numerator.cells.keys),
+            denominator_key_count=len(denominator.cells.keys),
         )
     pairing = pair_periods(
-        numerator, denominator, numerator_by=numerator_by, paired_keys=paired_keys, pooled=pooled
+        numerator.cells,
+        denominator.cells,
+        numerator_by=numerator_by,
+        paired_keys=paired_keys,
+        pooled=pooled,
     )
     if not pairing.matched_periods:
         raise QuotientOfPeriodsDisjointError(
@@ -387,50 +404,43 @@ def run_quotient_of(
             denominator_periods=pairing.denominator_periods,
         )
 
-    period_quotients: list[PeriodQuotient] = []
-    kept_cells: list[tuple[tuple[str, ...], str]] = []
-    zero_denominator_cells: list[ZeroDenominatorCell] = []
-    keys_with_zero_denominator: list[tuple[str, ...]] = []
-    # Every denominator (group, period) some numerator key shares that sums
-    # to zero. A pooled group serves every key, so each cell counts once.
-    denominator_zero: set[tuple[tuple[str, ...], str]] = set()
-    for key, shared in pairing.shared.items():
-        group = () if pooled else key
-        numerator_by_period = numerator.by_key.get(key, {})
-        denominator_by_period = denominator.by_key.get(group, {})
-        key_pairs = tuple(zip(numerator_by, key, strict=True))
-        if shared and all(denominator_by_period[period] == 0.0 for period in shared):
-            keys_with_zero_denominator.append(key)
-        for period in shared:
-            numerator_value = numerator_by_period[period]
-            denominator_value = denominator_by_period[period]
-            if denominator_value == 0.0:
-                denominator_zero.add((group, period))
-                zero_denominator_cells.append(
-                    ZeroDenominatorCell(
-                        time_period=period, numerator_value=numerator_value, key=key_pairs
-                    )
-                )
-                continue
-            kept_cells.append((key, period))
-            period_quotients.append(
-                PeriodQuotient(
-                    time_period=period,
-                    numerator_value=numerator_value,
-                    denominator_value=denominator_value,
-                    quotient=divide_cell(
-                        numerator_value=numerator_value,
-                        denominator_value=denominator_value,
-                        time_period=period,
-                    ),
-                    key=key_pairs,
-                )
-            )
-    if not period_quotients:
-        raise QuotientOfZeroDenominatorError(
-            time_periods=sorted({cell.time_period for cell in zero_denominator_cells}),
-            cell_count=len(zero_denominator_cells),
+    numerator_values = numerator.cells.value.take(pairing.matched)
+    denominator_values = denominator.cells.value.take(pairing.matched_denominator)
+    period_codes = numerator.cells.period.take(pairing.matched)
+    periods = numerator.cells.periods
+    # A matched cell whose denominator sums to zero is left out; every other
+    # one divides, and the first of them in order whose quotient overflows
+    # refuses as `divide_cell` refuses it.
+    zero = array_kernel("equal", denominator_values, 0.0)
+    kept = array_kernel("invert", zero)
+    quotients = array_kernel("divide", numerator_values, denominator_values)
+    overflowing = array_kernel(
+        "and", kept, array_kernel("invert", array_kernel("is_finite", quotients))
+    )
+    first = cast("int", scalar_kernel("index", overflowing, value=True).as_py())
+    if first >= 0:
+        period = periods[cast("int", period_codes[first].as_py())]
+        divide_cell(
+            numerator_value=cast("float", numerator_values[first].as_py()),
+            denominator_value=cast("float", denominator_values[first].as_py()),
+            time_period=period,
         )
+        raise NonFiniteCellError(time_period=period, reason="overflow")
+    zero_cells = pairing.matched.filter(zero)
+    if len(zero_cells) == len(pairing.matched):
+        raise QuotientOfZeroDenominatorError(
+            time_periods=period_names(period_codes, periods),
+            cell_count=len(zero_cells),
+        )
+    kept_cells = pairing.matched.filter(kept)
+    kept_groups = pairing.matched_denominator.filter(kept)
+    keys_with_zero_denominator = _keys_with_zero_denominator(
+        pa.array(_ranks(numerator.cells, paired_keys), type=pa.int64()).take(
+            numerator.cells.key.take(pairing.matched)
+        ),
+        zero,
+        keys=paired_keys,
+    )
     # A key whose every matched cell divides by zero has no row, so the
     # periods it holds on one side alone are not named against it.
     zero_keys = {tuple(zip(numerator_by, key, strict=True)) for key in keys_with_zero_denominator}
@@ -462,10 +472,7 @@ def run_quotient_of(
         side="numerator",
         sums=numerator,
         columns=numerator_by,
-        cells=(
-            (tuple(value for _, value in cell.key), cell.time_period)
-            for cell in zero_denominator_cells
-        ),
+        cells=zero_cells,
     )
     exclusions = record_cells(
         exclusions,
@@ -473,24 +480,40 @@ def run_quotient_of(
         side="denominator",
         sums=denominator,
         columns=denominator_columns,
-        cells=sorted(denominator_zero),
+        cells=array_kernel("unique", pairing.matched_denominator.filter(zero)),
     )
+    coverage = result_coverage(
+        numerator.cells,
+        denominator,
+        cells=kept_cells,
+        groups=kept_groups,
+        keyed=bool(numerator_by),
+    )
+    numerator_pooled = numerator.pooled_over(kept_cells)
+    denominator_pooled = denominator.pooled_over(kept_groups)
 
-    count = len(period_quotients)
+    keys = numerator.cells.keys
+    key_codes = numerator.cells.key.take(pairing.matched)
+    quotients = array_kernel("add", quotients, 0.0)
+    numerator_resolved_unit, denominator_resolved_unit = numerator.unit, denominator.unit
+    numerator_facets, denominator_facets = (
+        numerator.facet_selections,
+        denominator.facet_selections,
+    )
+    warnings = (*numerator.warnings, *denominator.warnings, *facet_warnings)
+    del numerator, denominator, kept_cells, kept_groups
+
+    count = len(pairing.matched) - len(zero_cells)
     output_frame = frame_keeping_role_types(
         {
-            STAT_VAR_COLUMN: repeated(stat_var, count),
-            TIME_PERIOD_COLUMN: pa.array(
-                [entry.time_period for entry in period_quotients], type=pa.string()
-            ),
-            VALUE_COLUMN: pa.array(
-                [entry.quotient for entry in period_quotients], type=pa.float64()
-            ),
+            STAT_VAR_COLUMN: constant(stat_var, count),
+            TIME_PERIOD_COLUMN: coded(periods, period_codes.filter(kept)),
+            VALUE_COLUMN: quotients.filter(kept),
             UNIT_COLUMN: unit_cell_array(unit, count),
             **facet_columns(shared_facets, count=count),
             **{
-                column: pa.array(
-                    [entry.key[index][1] for entry in period_quotients], type=pa.string()
+                column: pa.array([key[index] for key in keys], type=pa.string()).take(
+                    key_codes.filter(kept)
                 )
                 for index, column in enumerate(numerator_by)
             },
@@ -499,20 +522,48 @@ def run_quotient_of(
         source=numerator_frame,
     )
 
+    release_freed_memory(rows=count)
+    key_pairs = [tuple(zip(numerator_by, key, strict=True)) for key in keys]
+    period_quotients: list[PeriodQuotient] = []
+    zero_denominator_cells: list[ZeroDenominatorCell] = []
+    for key, period, numerator_value, denominator_value, quotient, is_zero in zip(
+        cast("list[int]", key_codes.to_pylist()),
+        cast("list[int]", period_codes.to_pylist()),
+        cast("list[float]", numerator_values.to_pylist()),
+        cast("list[float]", denominator_values.to_pylist()),
+        cast("list[float]", quotients.to_pylist()),
+        cast("list[bool]", zero.to_pylist()),
+        strict=True,
+    ):
+        if is_zero:
+            zero_denominator_cells.append(
+                ZeroDenominatorCell(
+                    time_period=periods[period], numerator_value=numerator_value, key=key_pairs[key]
+                )
+            )
+        else:
+            period_quotients.append(
+                PeriodQuotient(
+                    time_period=periods[period],
+                    numerator_value=numerator_value,
+                    denominator_value=denominator_value,
+                    quotient=quotient,
+                    key=key_pairs[key],
+                )
+            )
+
     return QuotientOfResult(
         frame=output_frame,
         stat_var=stat_var,
         numerator_stat_var=numerator_stat_var,
         denominator_stat_var=denominator_stat_var,
-        numerator_resolved_unit=numerator.unit,
-        denominator_resolved_unit=denominator.unit,
+        numerator_resolved_unit=numerator_resolved_unit,
+        denominator_resolved_unit=denominator_resolved_unit,
         unit=unit,
         facet_selections=shared_facets,
-        numerator_facet_selections=numerator.facet_selections,
-        denominator_facet_selections=denominator.facet_selections,
-        warnings=tuple(
-            dict.fromkeys((*numerator.warnings, *denominator.warnings, *facet_warnings))
-        ),
+        numerator_facet_selections=numerator_facets,
+        denominator_facet_selections=denominator_facets,
+        warnings=tuple(dict.fromkeys(warnings)),
         numerator_periods=pairing.numerator_periods,
         denominator_periods=pairing.denominator_periods,
         matched_periods=pairing.matched_periods,
@@ -531,12 +582,29 @@ def run_quotient_of(
         denominator_only_periods=tuple(
             entry for entry in pairing.denominator_only_periods if entry[0] not in zero_keys
         ),
-        coverage=result_coverage(
-            kept_cells, keyed=bool(numerator_by), denominator=denominator, pooled=pooled
-        ),
+        coverage=coverage,
         exclusions=exclusions,
-        numerator_pooled=numerator.pooled_over(kept_cells),
-        denominator_pooled=denominator.pooled_over(
-            (() if pooled else key, period) for key, period in kept_cells
-        ),
+        numerator_pooled=numerator_pooled,
+        denominator_pooled=denominator_pooled,
     )
+
+
+def _ranks(cells: Cells, keys: Sequence[Key]) -> list[int]:
+    """Each of `cells.keys`' place among `keys`, -1 for one outside them."""
+    places = {key: rank for rank, key in enumerate(keys)}
+    return [places.get(key, -1) for key in cells.keys]
+
+
+def _keys_with_zero_denominator(
+    ranks: pa.Array, zero: pa.Array, *, keys: Sequence[Key]
+) -> list[Key]:
+    """The `keys` whose every matched cell has a zero denominator, in order:
+    `ranks` is each matched cell's key as its place among `keys` and `zero`
+    whether its denominator is zero."""
+    ranked, zeros = code_sums(ranks, array_kernel("cast", zero, pa.int64()))
+    _, cells = code_sums(ranks, pa.repeat(pa.scalar(1, type=pa.int64()), len(ranks)))
+    return [
+        keys[rank]
+        for rank, zero_count, count in zip(ranked, zeros, cells, strict=True)
+        if zero_count == count
+    ]

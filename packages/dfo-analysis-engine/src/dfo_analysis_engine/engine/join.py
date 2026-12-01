@@ -38,7 +38,7 @@ the two-distinct-StatVars shape this engine is built for.
 
 `join` performs no reduction of its own -- every emitted `value` is copied
 verbatim from an already-finite input cell (`Frame.build` guarantees that at
-construction) -- so this engine never calls `math.fsum`: single-op verbs
+construction) -- so this engine never calls `sums.summed_total`: single-op verbs
 need no reduction, and this one carries no non-finite refusal. Each
 emitted `unit` is copied the same way, from the matched row, which after
 narrowing declares its side's resolved unit (a ref, a converted
@@ -63,6 +63,10 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
+from dfo_analysis_engine.engine.aggregate import (
+    refuse_untyped_code_groups,
+    refuse_untyped_code_matches,
+)
 from dfo_analysis_engine.engine.columnar import group_rows, keys_unique, repeated
 from dfo_analysis_engine.engine.common import (
     Exclusions,
@@ -338,11 +342,15 @@ def _keyed_table(
     *,
     side: Literal["left", "right"],
     key_columns: Sequence[str],
+    keyed: Mapping[str, str],
     pinned_unit: UnitCell | None,
 ) -> tuple[pa.Table, UnitCell | None, tuple[FacetSelection, ...], Exclusions]:
     """Resolve `frame`'s unit/facets and narrow its table to the rows that
-    take part in the join. Refuses (`JoinAmbiguousKeyError`) if any join key
-    (`key_columns` values plus `time_period`) repeats.
+    take part in the join. Refuses (`UntypedCodeGroupError`) a key column of
+    `keyed`, each mapped to the parameter naming it, whose places with no ISO
+    code merge within those rows (`refuse_untyped_code_groups`), and
+    (`JoinAmbiguousKeyError`) any join key (`key_columns` values plus
+    `time_period`) that repeats.
     """
     # `exclude_unitless=True`: emitted rows copy this side's resolved unit
     # onto matched values. A row leaving `unit` unbound is excluded; it would
@@ -351,6 +359,7 @@ def _keyed_table(
     table, resolved, exclusions = narrow_and_resolve(
         frame, pinned_unit=pinned_unit, exclude_unitless=True, side=side
     )
+    refuse_untyped_code_groups(frame, keyed, table=table)
     if not keys_unique(table, [*key_columns, TIME_PERIOD_COLUMN]):
         raise JoinAmbiguousKeyError(
             side=side, key_columns=key_columns, available=available_entity_columns(frame)
@@ -408,11 +417,30 @@ def run_join(
     key = [*key_columns, TIME_PERIOD_COLUMN]
     right_key = [*right_key_columns, TIME_PERIOD_COLUMN]
 
+    right_parameter = "right_keys" if right_keys else "join_keys"
     left_table, left_unit, left_facets, left_exclusions = _keyed_table(
-        left_frame, side="left", key_columns=key_columns, pinned_unit=left_pinned_unit
+        left_frame,
+        side="left",
+        key_columns=key_columns,
+        keyed=dict.fromkeys(key_columns, "join_keys"),
+        pinned_unit=left_pinned_unit,
     )
     right_table, right_unit, right_facets, right_exclusions = _keyed_table(
-        right_frame, side="right", key_columns=right_key_columns, pinned_unit=right_pinned_unit
+        right_frame,
+        side="right",
+        key_columns=right_key_columns,
+        keyed=dict.fromkeys(right_key_columns, right_parameter),
+        pinned_unit=right_pinned_unit,
+    )
+    refuse_untyped_code_matches(
+        left_frame,
+        right_frame,
+        [
+            ((left, "join_keys"), (right, right_parameter))
+            for left, right in zip(key_columns, right_key_columns, strict=True)
+        ],
+        left_table=left_table,
+        right_table=right_table,
     )
 
     # Every key is unique on its side, so the key columns order the matches

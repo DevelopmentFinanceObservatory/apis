@@ -74,11 +74,11 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.engine.columnar import (
+    constant,
     count_distinct,
     distinct,
     frame_from_columns,
     group_rows,
-    repeated,
 )
 from dfo_analysis_engine.place_type import (
     PARTY_KINDS,
@@ -98,6 +98,7 @@ from dfo_analysis_engine.place_type import (
     type_column,
     whole_column,
 )
+from dfo_analysis_engine.sums import summed_total
 
 # The closed set of reasons a narrowing step drops rows: `narrow_and_resolve`'s
 # unit narrowing (`unit_unbound`, `unit_not_selected`) and entity narrowing
@@ -694,10 +695,8 @@ def pooled_parties(table: pa.Table, roles: Iterable[str]) -> tuple[PooledParties
         if private is not None:
             private_count = count_distinct(private, role) if private.num_rows else 0
             private_total_count = _total_count(private, role)
-            try:
-                private_value = math.fsum(private.column(VALUE_COLUMN).to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
-            except OverflowError:
-                private_value = None
+            total = float(summed_total(private.column(VALUE_COLUMN).to_pylist()))  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+            private_value = total if math.isfinite(total) else None
         pooled.append(
             PooledParties(
                 role=role,
@@ -1228,8 +1227,9 @@ def table_before_unitless_exclusion(frame: Frame, *, pinned_unit: UnitCell | Non
 
 
 def facet_columns(facet_selections: Sequence[FacetSelection], *, count: int) -> dict[str, pa.Array]:
-    """Each selected facet's ref on `count` output rows, by axis."""
-    return {selection.axis: repeated(selection.ref, count) for selection in facet_selections}
+    """Each selected facet's ref on `count` output rows, by axis, as `constant`
+    columns."""
+    return {selection.axis: constant(selection.ref, count) for selection in facet_selections}
 
 
 def agreed_facets(

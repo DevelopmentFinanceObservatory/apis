@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TextIO
 
 from pydantic_settings import BaseSettings
 
@@ -286,12 +286,14 @@ def new_build_id() -> str:
     return f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}"
 
 
-def emit(event: str, **fields: object) -> None:
-    """One structured JSON line to stdout. Cloud Logging's agent parses a
-    JSON-formatted stdout line from a Cloud Run Job into `jsonPayload`, so
-    alerts can match `jsonPayload.event`."""
+def emit(event: str, file: TextIO | None = None, /, **fields: object) -> None:
+    """One structured JSON line to `file`, stdout by default. Cloud Logging's
+    agent parses a JSON-formatted stdout or stderr line from a Cloud Run Job
+    into `jsonPayload`, so alerts can match `jsonPayload.event`. A task whose
+    stdout carries its output passes `sys.stderr`. `file` is positional, so
+    every keyword stays a field of the line."""
     payload = {"event": event, "severity": "INFO", **fields}
-    print(json.dumps(payload, sort_keys=True, default=str))
+    print(json.dumps(payload, sort_keys=True, default=str), file=file)
 
 
 def prune_versions(

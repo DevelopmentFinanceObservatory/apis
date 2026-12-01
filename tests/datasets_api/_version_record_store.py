@@ -20,8 +20,9 @@ from datasets_api.versions import MaterialisationRecord, Trigger
 
 from ._operation_store import _OPERATION_SCHEMA, _lease_end, _to_sqlite_paramstyle
 
-# The schema covers version records, artifacts and their heads, revocations, references, caller allowances,
-# inventory, frame recipes, analysis answers, exports, description records, materialisation runs, subject heads,
+# The schema covers version records, artifacts and their heads, what analysis reads recorded of a
+# version, revocations, references, caller allowances,
+# inventory, frame recipes and their pre-images, analysis answers, exports, description records, materialisation runs, subject heads,
 # and the registry's definitions, bindings and quarantine that `LiveHeadStore.read_stored_heads` reads. `LiveRecipeStore` and `LiveVersionLister` over this store are the recipe and
 # version-list doubles.
 # SQLite runs the real reader/writer SQL here, but does not enforce cross-table foreign keys.
@@ -63,6 +64,7 @@ CREATE TABLE datasets.version_artifact (
     rendering_key TEXT NOT NULL,
     rendering TEXT NOT NULL,
     media_type TEXT NOT NULL,
+    move_facts TEXT,
     PRIMARY KEY (subject_id, content_version, rendering_key)
 );
 CREATE TABLE datasets.version_artifact_head (
@@ -73,6 +75,13 @@ CREATE TABLE datasets.version_artifact_head (
     code_index_stamp TEXT,
     read_at TEXT,
     PRIMARY KEY (subject_id, content_version, rendering_key, head_content_version)
+);
+CREATE TABLE datasets.version_stat_vars (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    stat_vars TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (subject_id, content_version)
 );
 CREATE TABLE datasets.version_revocation (
     subject_id TEXT NOT NULL,
@@ -125,11 +134,28 @@ CREATE TABLE datasets.frame_recipe (
 );
 CREATE UNIQUE INDEX datasets.frame_recipe_replay_key_idx
     ON frame_recipe (replay_key) WHERE superseded_at IS NULL;
+CREATE TABLE datasets.frame_recipe_preimage (
+    run_id TEXT NOT NULL,
+    run_at TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    schema_version INTEGER,
+    recipe TEXT NOT NULL,
+    normal_form_hash TEXT NOT NULL,
+    replay_key TEXT NOT NULL,
+    superseded_at TEXT,
+    swept_recipe TEXT NOT NULL,
+    swept_normal_form_hash TEXT NOT NULL,
+    swept_replay_key TEXT NOT NULL,
+    swept_superseded_at TEXT,
+    PRIMARY KEY (run_id, subject_id, content_version)
+);
 CREATE TABLE datasets.analysis_answer (
     request_key TEXT PRIMARY KEY,
     subject_id TEXT NOT NULL,
     content_version TEXT NOT NULL,
     body TEXT NOT NULL,
+    facts_basis TEXT,
     recorded_at TEXT NOT NULL
 );
 CREATE TABLE datasets.export (
@@ -254,8 +280,9 @@ def _to_sqlite(sql: str) -> str:
 
 
 def _sqlite_param(value: object) -> object:
-    """Encode dicts, datetimes and dates as SQLite text for JSONB, timestamp and date columns."""
-    if isinstance(value, dict):
+    """Encode dicts, lists, datetimes and dates as SQLite text for JSONB, timestamp and date
+    columns."""
+    if isinstance(value, dict | list):
         return json.dumps(value)
     if isinstance(value, date):
         return value.isoformat()
@@ -280,9 +307,12 @@ _JSON_COLUMNS = frozenset(
         "continuations",
         "incomplete_after",
         "rendering",
+        "move_facts",
         "signal",
         "recipe",
+        "swept_recipe",
         "body",
+        "facts_basis",
         "record",
         "dependencies",
         "selection",
@@ -292,6 +322,7 @@ _JSON_COLUMNS = frozenset(
         "refusal",
         "spends",
         "family",
+        "stat_vars",
     }
 )
 _TIMESTAMP_COLUMNS = frozenset(
@@ -312,6 +343,7 @@ _TIMESTAMP_COLUMNS = frozenset(
         "dispatched_at",
         "submitted_at",
         "read_at",
+        "run_at",
     }
 )
 _BOOL_COLUMNS = frozenset({"retryable", "final_delivery", "frame_summed"})
@@ -331,6 +363,20 @@ def _decode_row(row: sqlite3.Row) -> dict[str, object]:
     return decoded
 
 
+class UniqueViolation(sqlite3.IntegrityError):
+    """A write a unique index refuses, carrying the SQLSTATE pg8000 reports (`args[0]["C"]`),
+    so code that reads a store failure's SQLSTATE reads the fake's as Postgres's."""
+
+
+def _run(conn: sqlite3.Connection, sql: str, params: Sequence[object]) -> sqlite3.Cursor:
+    try:
+        return conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+    except sqlite3.IntegrityError as exc:
+        if "UNIQUE constraint failed" not in str(exc):
+            raise
+        raise UniqueViolation({"C": "23505", "M": str(exc)}) from exc
+
+
 class _VersionRecordFakeTransaction:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -339,7 +385,13 @@ class _VersionRecordFakeTransaction:
         if sql.strip().upper().startswith("SELECT PG_ADVISORY_XACT_LOCK"):
             # The store lock serialises transactions, so SQLite needs no advisory-lock function.
             return
-        self._conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+        statement = sql.strip().upper()
+        if statement.startswith(("SAVEPOINT", "CREATE")) and not self._conn.in_transaction:
+            # A Postgres transaction is open from its first statement. A SQLite savepoint with
+            # none open starts one, which its RELEASE would commit, and sqlite3 commits DDL run
+            # outside one, so open it first and let a rollback drop what it created.
+            self._conn.execute("BEGIN")
+        _run(self._conn, sql, params)
 
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
         rows = self.fetch_all(sql, params)
@@ -350,7 +402,7 @@ class _VersionRecordFakeTransaction:
         return rows[0]
 
     def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
-        cursor = self._conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+        cursor = _run(self._conn, sql, params)
         return [_decode_row(row) for row in cursor.fetchall()]
 
 

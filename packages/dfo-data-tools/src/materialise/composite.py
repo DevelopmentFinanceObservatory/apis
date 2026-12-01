@@ -43,7 +43,6 @@ composed chunk (`_COMPOSED_CHUNK_TARGET_ROWS`), which every later pass reads
 from __future__ import annotations
 
 import heapq
-import itertools
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
@@ -57,6 +56,8 @@ from dfo_frame_grammar import (
     TIME_PERIOD_COLUMN,
     VALUE_COLUMN,
     Frame,
+    array_kernel,
+    unit_codes,
     widen_frame_table,
 )
 from dfo_frame_grammar.arrow import build_frame_from_arrow
@@ -76,7 +77,7 @@ from materialise.content_version import mint_version_from_digest, stream_frame_s
 from materialise.continued_series import ContinuedSeries, continued_series_of_trace
 from materialise.dependencies import Dependencies, members_digest
 from materialise.enrichment import EnrichmentLookup
-from materialise.errors import MaterialisationUsageError
+from materialise.errors import MaterialisationUsageError, ZeroRowUnitError
 from materialise.finish import (
     _clamped_years,
     _conversion_trace,
@@ -132,9 +133,6 @@ most of the pass on that fixed cost. A member stays whole, so a series never spa
 as `statistics.SeriesStatisticsSink` requires. A member whose cells carry a conversion recipe has
 a wider `unit` struct than one without, so each member's table is widened to the recipe layout
 (`widen_frame_table`) before the members join."""
-
-type _Cell = tuple[tuple[str, ...], str]
-"""A row's role values and period."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,7 +289,16 @@ def stacked_years(components: Iterable[ComponentYears]) -> frozenset[int]:
 
 def rows_in_years(frame_chunks: Callable[[], Iterator[Frame]], years: frozenset[int]) -> int:
     """How many rows of `frame_chunks` fall in `years`."""
-    return sum(sum(1 for year in _years(frame.table) if year in years) for frame in frame_chunks())
+    value_set = pa.array(sorted(years), pa.int64())
+    return sum(
+        _count_true(array_kernel("is_in", _years(frame.table), value_set=value_set))
+        for frame in frame_chunks()
+    )
+
+
+def _count_true(mask: pa.Array) -> int:
+    """How many rows `mask`, a boolean column with no null, marks."""
+    return cast("int", pc.sum(mask.cast(pa.int64())).as_py() or 0)
 
 
 @dataclass(frozen=True)
@@ -330,17 +337,20 @@ class ComponentSummary:
 @dataclass
 class _Plan:
     """What the first pass over the components settles: the years each component's rows are
-    kept in, the cells of those years, each zero-filling member's own cells and the row its
-    zero rows copy their measurement method from, and the unit of each covered cell's zero
-    rows for each zero-filling component (`_zero_units`)."""
+    kept in; the cells of those years (`covered`, `_COVERED_SCHEMA`), in row sort order;
+    the distinct units the components' rows state, which `zero_units` codes by position;
+    each zero-filling member's own cells and the row its zero rows copy their measurement
+    method from; and, for each zero-filling component, the cells it zero-fills with the unit
+    code of its zero rows there (`_zero_units`)."""
 
     kept_years: dict[ComponentRole, frozenset[int]]
     held_years: dict[ComponentRole, frozenset[int]]
-    covered_cells: frozenset[_Cell]
-    member_cells: dict[str, set[_Cell]] = field(default_factory=dict)
+    covered: pa.Table
+    units: list[object]
+    member_cells: dict[str, pa.Array] = field(default_factory=dict)
     templates: dict[str, pa.Table] = field(default_factory=dict)
     zero_members: dict[ComponentRole, tuple[str, ...]] = field(default_factory=dict)
-    zero_units: dict[ComponentRole, dict[_Cell, object]] = field(default_factory=dict)
+    zero_units: dict[ComponentRole, pa.Table] = field(default_factory=dict)
 
 
 @dataclass
@@ -410,7 +420,7 @@ def compose_components(
 
     def counted(chunks: Iterator[Frame]) -> Iterator[Frame]:
         for frame in chunks:
-            _fold(fold, frame, plan=plan, owner=owner, role_columns=role_columns)
+            _fold(fold, frame, owner=owner, role_columns=role_columns)
             statistics.write(compute_series_statistics_table(frame))
             profile.add(frame)
             sink.write(frame.table)
@@ -419,7 +429,13 @@ def compose_components(
 
     frame_digest = stream_frame_sha256(
         counted(
-            _composed_chunks(components, plan=plan, composite=composite, role_columns=role_columns)
+            _composed_chunks(
+                components,
+                plan=plan,
+                composite=composite,
+                role_columns=role_columns,
+                zero_rows=fold.zero_rows,
+            )
         )
     )
     frame_chunks = sink.finish(columns=columns[0])
@@ -567,45 +583,148 @@ def _stacked_component_years(
     return found
 
 
+# The columns of `_cell_rows`: a row's role values (`_role_name`), period, leading year,
+# member, unit code and component index, and once coded, its cell code.
+_PERIOD = "period"
+_YEAR = "year"
+_MEMBER = "member"
+_UNIT_CODE = "unit_code"
+_COMPONENT = "component"
+_CELL = "cell"
+_ROW = "row"
+
+
+def _role_name(position: int) -> str:
+    """The `_cell_rows` column of the `position`-th role, named apart from the others."""
+    return f"role_{position}"
+
+
+def _cell_schema(roles: Sequence[str]) -> pa.Schema:
+    return pa.schema(
+        [
+            *((_role_name(position), pa.string()) for position in range(len(roles))),
+            (_PERIOD, pa.string()),
+            (_YEAR, pa.int64()),
+            (_MEMBER, pa.string()),
+            (_UNIT_CODE, pa.int64()),
+            (_COMPONENT, pa.int64()),
+        ]
+    )
+
+
+def _cell_rows(
+    table: pa.Table, *, roles: Sequence[str], component: int, units: list[object]
+) -> pa.Table:
+    """`table`'s rows as `_cell_schema` columns. A row's unit is its position in `units`,
+    the distinct units by Python equality, which grows by each unit it has not seen."""
+    coded = unit_codes(table[_UNIT_COLUMN])
+    distinct = table[_UNIT_COLUMN].take(coded.first_rows).to_pylist()
+    positions = pa.array([_unit_position(units, unit) for unit in distinct], type=pa.int64())
+    return pa.table(
+        [
+            *(_flat(table[role]).cast(pa.string()) for role in roles),
+            _flat(table[TIME_PERIOD_COLUMN]).cast(pa.string()),
+            _years(table),
+            _flat(table[STAT_VAR_COLUMN]).cast(pa.string()),
+            array_kernel("take", positions, coded.codes),
+            pa.repeat(pa.scalar(component, pa.int64()), table.num_rows),
+        ],
+        schema=_cell_schema(roles),
+    )
+
+
+def _unit_position(units: list[object], unit: object) -> int:
+    """`unit`'s position in `units`, appended when no unit there equals it."""
+    for position, known in enumerate(units):
+        if known == unit:
+            return position
+    units.append(unit)
+    return len(units) - 1
+
+
+def _flat(values: pa.Array | pa.ChunkedArray) -> pa.Array:
+    """`values` as one array."""
+    return values if isinstance(values, pa.Array) else values.combine_chunks()
+
+
+def _codes(columns: Sequence[pa.Array]) -> pa.Array:
+    """Dense `int64` codes for the rows' tuples of `columns` values, equal exactly when every
+    column's value is, a null equal to a null."""
+    combined: pa.Array | None = None
+    for column in columns:
+        encoded = array_kernel("dictionary_encode", column, null_encoding="encode")
+        assert isinstance(encoded, pa.DictionaryArray)
+        codes = encoded.indices.cast(pa.int64())
+        if combined is not None:
+            width = pa.scalar(len(encoded.dictionary), pa.int64())
+            merged = array_kernel("add", array_kernel("multiply", combined, width), codes)
+            encoded = array_kernel("dictionary_encode", merged)
+            assert isinstance(encoded, pa.DictionaryArray)
+            codes = encoded.indices.cast(pa.int64())
+        combined = codes
+    assert combined is not None
+    return combined
+
+
+def _runs(values: pa.Array) -> list[tuple[str, int, int]]:
+    """Each run of equal consecutive `values`: its value, first row and row count."""
+    encoded = array_kernel("run_end_encode", values)
+    assert isinstance(encoded, pa.RunEndEncodedArray)
+    ends = cast("list[int]", encoded.run_ends.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    starts = [0, *ends[:-1]] if ends else []
+    return [
+        (value, start, end - start)
+        for value, start, end in zip(
+            cast("list[str]", encoded.values.to_pylist()),  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+            starts,
+            ends,
+            strict=True,
+        )
+    ]
+
+
 def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclaration) -> _Plan:
     """The first pass: each component's years, the composite's years, the cells of those
     years, each zero-filling member's cells and template row, and the units of its zero
-    rows."""
-    held: dict[ComponentRole, set[int]] = {component.role: set() for component in components}
-    cells_by_year: dict[int, set[_Cell]] = {}
-    cell_units: dict[_Cell, dict[ComponentRole, list[object]]] = {}
-    member_cells: dict[str, set[_Cell]] = {}
+    rows. The rows are read as `_cell_rows` columns and their cells coded, so each
+    per-cell fact is a grouping of codes."""
     templates: dict[str, pa.Table] = {}
     component_templates: dict[ComponentRole, dict[object, pa.Table]] = {}
     sample: pa.Table | None = None
     roles = _role_columns(components)
-    for component in components:
-        zero_fill = component.recipe.zero_absent
+    units: list[object] = []
+    parts: list[pa.Table] = []
+    for index, component in enumerate(components):
         for frame in component.result.frame_chunks():
             table = frame.table
             if table.num_rows == 0:
                 continue
             if sample is None:
                 sample = table.take([0])
-            years = _years(table)
-            role_values = [_strings(table, role) for role in roles]
-            periods = _strings(table, TIME_PERIOD_COLUMN)
-            units = table[_UNIT_COLUMN].to_pylist()
-            stat_vars = _strings(table, STAT_VAR_COLUMN) if zero_fill else ()
-            for position, (year, period) in enumerate(zip(years, periods, strict=True)):
-                held[component.role].add(year)
-                cell = (tuple(column[position] for column in role_values), period)
-                cells_by_year.setdefault(year, set()).add(cell)
-                stated = cell_units.setdefault(cell, {}).setdefault(component.role, [])
-                if units[position] not in stated:
-                    stated.append(units[position])
-                if zero_fill:
-                    member = stat_vars[position]
-                    member_cells.setdefault(member, set()).add(cell)
-            if zero_fill:
+            parts.append(_cell_rows(table, roles=roles, component=index, units=units))
+            if component.recipe.zero_absent:
                 _note_templates(
                     table, templates, component_templates.setdefault(component.role, {})
                 )
+    rows = pa.concat_tables(parts) if parts else _cell_schema(roles).empty_table()
+    cell_columns = [*(_role_name(position) for position in range(len(roles))), _PERIOD]
+    cells = (
+        _codes([_flat(rows[column]) for column in cell_columns])
+        if rows.num_rows
+        else pa.array([], pa.int64())
+    )
+    rows = rows.append_column(_CELL, cells).append_column(
+        _ROW, pa.array(range(rows.num_rows), pa.int64())
+    )
+
+    held: dict[ComponentRole, set[int]] = {component.role: set() for component in components}
+    component_years = rows.group_by([_COMPONENT, _YEAR], use_threads=False).aggregate([])
+    for index, year in zip(
+        cast("list[int]", component_years[_COMPONENT].to_pylist()),
+        cast("list[int]", component_years[_YEAR].to_pylist()),
+        strict=True,
+    ):
+        held[components[index].role].add(year)
     if composite.kind == "stacked":
         shared = stacked_years(_stacked_component_years(components, held=held))
         kept = {component.role: shared for component in components}
@@ -618,11 +737,35 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
             )
             for component in components
         }
-    covered = frozenset(
-        cell
-        for year, cells in cells_by_year.items()
-        if any(year in years for years in kept.values())
-        for cell in cells
+    # One row per cell, its cell code its position, then those of the kept years.
+    first_rows = (
+        rows.group_by(_CELL, use_threads=False)
+        .aggregate([(_ROW, "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        .sort_by(_CELL)[f"{_ROW}_min"]
+    )
+    by_cell = rows.select([_CELL, *cell_columns, _YEAR]).take(first_rows)
+    kept_years = sorted(frozenset().union(*kept.values()))
+    covered = by_cell.filter(
+        array_kernel("is_in", _flat(by_cell[_YEAR]), value_set=pa.array(kept_years, pa.int64()))
+    ).select([_CELL, *cell_columns])
+    # Row sort order places a null role cell first, as `_zero_rows` sorts a member's rows.
+    covered = covered.take(
+        pc.sort_indices(
+            covered,
+            sort_keys=[(column, "ascending") for column in cell_columns],
+            null_placement="at_start",
+        )
+    )
+
+    zero_fill = [
+        index for index, component in enumerate(components) if component.recipe.zero_absent
+    ]
+    member_cells = _member_cells(
+        rows.filter(
+            array_kernel(
+                "is_in", _flat(rows[_COMPONENT]), value_set=pa.array(zero_fill, pa.int64())
+            )
+        )
     )
     zero_members: dict[ComponentRole, tuple[str, ...]] = {}
     for component in components:
@@ -641,7 +784,7 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
         if not by_method and sample is not None:
             by_method = {None: _borrowed_template(component, sample)}
         for member in members:
-            if member in templates or not covered:
+            if member in templates or not covered.num_rows:
                 continue
             if len(by_method) != 1:
                 raise MaterialisationUsageError(
@@ -650,10 +793,25 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
                     "no method"
                 )
             templates[member] = next(iter(by_method.values()))
+    role_codes = pa.array(
+        [list(held).index(component.role) for component in components], type=pa.int64()
+    )
+    cell_units = (
+        pa.table(
+            {
+                _CELL: rows[_CELL],
+                _COMPONENT: array_kernel("take", role_codes, _flat(rows[_COMPONENT])),
+                _UNIT_CODE: rows[_UNIT_CODE],
+            }
+        )
+        .group_by([_CELL, _COMPONENT, _UNIT_CODE], use_threads=False)
+        .aggregate([])
+    )
     return _Plan(
         kept_years=kept,
         held_years={role: frozenset(years) for role, years in held.items()},
-        covered_cells=covered,
+        covered=covered,
+        units=units,
         member_cells=member_cells,
         templates=templates,
         zero_members=zero_members,
@@ -662,10 +820,21 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
                 role,
                 _zero_cells(covered, members, member_cells=member_cells),
                 cell_units,
+                role_code=list(held).index(role),
+                roles=roles,
             )
             for role, members in zero_members.items()
         },
     )
+
+
+def _member_cells(rows: pa.Table) -> dict[str, pa.Array]:
+    """The cell codes each member's `rows` hold."""
+    pairs = rows.group_by([_MEMBER, _CELL], use_threads=False).aggregate([]).sort_by(_MEMBER)
+    cells = _flat(pairs[_CELL])
+    return {
+        member: cells.slice(start, length) for member, start, length in _runs(_flat(pairs[_MEMBER]))
+    }
 
 
 def _borrowed_template(component: ComponentResult, row: pa.Table) -> pa.Table:
@@ -685,41 +854,96 @@ def _borrowed_template(component: ComponentResult, row: pa.Table) -> pa.Table:
 
 
 def _zero_cells(
-    covered: frozenset[_Cell], members: Sequence[str], *, member_cells: Mapping[str, set[_Cell]]
-) -> set[_Cell]:
-    """The cells of `covered` some one of `members` holds no row in, so a zero row fills."""
-    holders: dict[_Cell, int] = {}
-    for member in members:
-        for cell in member_cells.get(member, ()):
-            holders[cell] = holders.get(cell, 0) + 1
-    return {cell for cell in covered if holders.get(cell, 0) < len(members)}
+    covered: pa.Table, members: Sequence[str], *, member_cells: Mapping[str, pa.Array]
+) -> pa.Table:
+    """The cells of `covered` some one of `members` holds no row in, so a zero row fills,
+    in `covered`'s order."""
+    held = [member_cells[member] for member in members if member in member_cells]
+    covered_cells = _flat(covered[_CELL])
+    if not held:
+        holders = pa.repeat(pa.scalar(0, pa.int64()), len(covered_cells))
+    else:
+        counted = (
+            pa.table({_CELL: pa.concat_arrays(held)})
+            .group_by(_CELL, use_threads=False)
+            .aggregate([(_CELL, "count")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        )
+        holders = _at(counted, f"{_CELL}_count", covered_cells, missing=0)
+    return covered.filter(array_kernel("less", holders, pa.scalar(len(members), pa.int64())))
+
+
+def _at(table: pa.Table, column: str, cells: pa.Array, *, missing: int | None) -> pa.Array:
+    """`table`'s `column` at each of `cells`, a cell code of `table`'s `_CELL` column, or
+    `missing` where `table` lacks the cell."""
+    found = array_kernel(
+        "take",
+        _flat(table[column]),
+        array_kernel("index_in", cells, value_set=_flat(table[_CELL])),
+    )
+    if missing is None:
+        return found
+    return array_kernel("fill_null", found, pa.scalar(missing, pa.int64()))
 
 
 def _zero_units(
     role: ComponentRole,
-    cells: Iterable[_Cell],
-    cell_units: Mapping[_Cell, Mapping[ComponentRole, Sequence[object]]],
-) -> dict[_Cell, object]:
-    """The unit of component `role`'s zero rows in each of `cells`: the unit its own rows
-    state in the cell, else the unit every other component's rows state there. Every covered
-    cell holds a row of some component, and each component is converted to the unit its
-    request settles for the cell before it is composed, so a zero converts to that unit.
-    Raises `MaterialisationUsageError` for a cell whose rows state more than one unit."""
-    units: dict[_Cell, object] = {}
-    for cell in cells:
-        by_role = cell_units[cell]
-        stated = by_role.get(role)
-        if stated is None:
-            stated = []
-            for other in by_role.values():
-                stated.extend(unit for unit in other if unit not in stated)
-        if len(stated) != 1:
-            raise MaterialisationUsageError(
-                f"the cell {cell!r} states {len(stated)} units, so component {role!r}'s zero "
-                "rows there have no unit"
-            )
-        units[cell] = stated[0]
-    return units
+    cells: pa.Table,
+    cell_units: pa.Table,
+    *,
+    role_code: int,
+    roles: Sequence[str],
+) -> pa.Table:
+    """Each of `cells`, by `_CELL`, with the unit code of component `role`'s zero rows
+    there (`_UNIT_CODE`): the unit its own rows state in the cell, else the unit every
+    other component's rows state there. `cell_units` holds each distinct (cell, role code,
+    unit code) of the rows. Every covered cell holds a row of some component, and each
+    component is converted to the unit its request settles for the cell before it is
+    composed, so a zero converts to that unit. Raises `MaterialisationUsageError` for the
+    first of `cells` whose rows state more than one unit."""
+
+    def stated(units: pa.Table) -> pa.Table:
+        return units.group_by(_CELL, use_threads=False).aggregate(
+            [(_UNIT_CODE, "count_distinct"), (_UNIT_CODE, "min")]  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        )
+
+    own = stated(
+        cell_units.filter(
+            array_kernel("equal", _flat(cell_units[_COMPONENT]), pa.scalar(role_code, pa.int64()))
+        )
+    )
+    every = stated(cell_units.select([_CELL, _UNIT_CODE]))
+    cell_codes = _flat(cells[_CELL])
+    own_count = _at(own, f"{_UNIT_CODE}_count_distinct", cell_codes, missing=0)
+    owned = array_kernel("greater", own_count, pa.scalar(0, pa.int64()))
+    count = array_kernel(
+        "if_else",
+        owned,
+        own_count,
+        _at(every, f"{_UNIT_CODE}_count_distinct", cell_codes, missing=None),
+    )
+    unit = array_kernel(
+        "if_else",
+        owned,
+        _at(own, f"{_UNIT_CODE}_min", cell_codes, missing=None),
+        _at(every, f"{_UNIT_CODE}_min", cell_codes, missing=None),
+    )
+    refused = cast(
+        "list[int]",
+        array_kernel(
+            "indices_nonzero", array_kernel("not_equal", count, pa.scalar(1, pa.int64()))
+        ).to_pylist(),
+    )
+    if refused:
+        (row,) = cells.slice(refused[0], 1).to_pylist()
+        cell = (tuple(row[_role_name(index)] for index in range(len(roles))), row[_PERIOD])
+        unit_count = count[refused[0]].as_py()
+        raise ZeroRowUnitError(
+            f"the cell {cell!r} states {unit_count} units, so component "
+            f"{role!r}'s zero rows there have no unit",
+            cell=cell,
+            unit_count=unit_count,
+        )
+    return pa.table({_CELL: cell_codes, _UNIT_CODE: unit})
 
 
 def _note_templates(
@@ -729,14 +953,28 @@ def _note_templates(
 ) -> None:
     """Record each member's last row in `table` as its template, and a row of each distinct
     measurement method of the component."""
-    stat_vars = _strings(table, STAT_VAR_COLUMN)
-    methods = table[_METHOD_COLUMN].to_pylist()
-    for position, member in enumerate(stat_vars):
-        is_last = position + 1 == len(stat_vars) or stat_vars[position + 1] != member
-        if is_last:
-            templates[member] = table.take([position])
-        if methods[position] not in by_method:
-            by_method[methods[position]] = table.take([position])
+    for member, start, length in _runs(_flat(table[STAT_VAR_COLUMN])):
+        templates[member] = table.take([start + length - 1])
+    methods = array_kernel(
+        "dictionary_encode", _flat(table[_METHOD_COLUMN]), null_encoding="encode"
+    )
+    assert isinstance(methods, pa.DictionaryArray)
+    first_rows = (
+        pa.table(
+            {
+                "method": methods.indices.cast(pa.int64()),
+                _ROW: pa.array(range(table.num_rows), pa.int64()),
+            }
+        )
+        .group_by("method", use_threads=False)
+        .aggregate([(_ROW, "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        .sort_by("method")[f"{_ROW}_min"]
+        .to_pylist()
+    )
+    distinct = cast("list[str | None]", methods.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    for method, row in zip(distinct, cast("list[int]", first_rows), strict=True):
+        if method not in by_method:
+            by_method[method] = table.take([row])
 
 
 def _composed_chunks(
@@ -745,11 +983,14 @@ def _composed_chunks(
     plan: _Plan,
     composite: CompositeDeclaration,
     role_columns: tuple[str, ...],
+    zero_rows: dict[ComponentRole, int],
 ) -> Iterator[Frame]:
     """The composed frame in `stat_var` order, whole members joined into chunks of up to
-    `_COMPOSED_CHUNK_TARGET_ROWS` rows. Yields one empty chunk when no row is served."""
+    `_COMPOSED_CHUNK_TARGET_ROWS` rows, counting each component's zero rows into
+    `zero_rows`. Yields one empty chunk when no row is served."""
     streams = [
-        _component_runs(component, plan=plan, role_columns=role_columns) for component in components
+        _component_runs(component, plan=plan, role_columns=role_columns, zero_rows=zero_rows)
+        for component in components
     ]
     pending: list[pa.Table] = []
     pending_rows = 0
@@ -760,7 +1001,7 @@ def _composed_chunks(
         table = table.set_column(
             table.schema.get_field_index(PROVENANCE_COLUMN),
             PROVENANCE_COLUMN,
-            pa.array([composite.provenance] * table.num_rows, type=pa.string()),
+            pa.repeat(pa.scalar(composite.provenance, pa.string()), table.num_rows),
         )
         table = table.drop_columns([STATUS_COLUMN])
         if pending and pending_rows + table.num_rows > _COMPOSED_CHUNK_TARGET_ROWS:
@@ -775,10 +1016,15 @@ def _composed_chunks(
 
 
 def _component_runs(
-    component: ComponentResult, *, plan: _Plan, role_columns: tuple[str, ...]
+    component: ComponentResult,
+    *,
+    plan: _Plan,
+    role_columns: tuple[str, ...],
+    zero_rows: dict[ComponentRole, int],
 ) -> Iterator[tuple[str, pa.Table]]:
     """`component`'s rows in its kept years, one member at a time in `stat_var` order, each
-    member of a zero-filling component with its zero rows, including members holding no row."""
+    member of a zero-filling component with its zero rows, including members holding no row.
+    The zero rows written are counted into `zero_rows`."""
     kept = plan.kept_years[component.role]
     runs = _member_runs(component.result.frame_chunks, kept=kept)
     if not component.recipe.zero_absent:
@@ -789,30 +1035,20 @@ def _component_runs(
     for stat_var, table in heapq.merge(
         runs, ((member, None) for member in members), key=lambda run: run[0]
     ):
-        if table is None:
-            if not real.get(stat_var, False):
-                yield (
-                    stat_var,
-                    _zero_rows(
-                        stat_var,
-                        None,
-                        plan=plan,
-                        units=plan.zero_units[component.role],
-                        role_columns=role_columns,
-                    ),
-                )
+        if table is None and real.get(stat_var, False):
             continue
-        real[stat_var] = True
-        yield (
+        if table is not None:
+            real[stat_var] = True
+        composed, written = _zero_rows(
             stat_var,
-            _zero_rows(
-                stat_var,
-                table,
-                plan=plan,
-                units=plan.zero_units[component.role],
-                role_columns=role_columns,
-            ),
+            table,
+            plan=plan,
+            units=plan.zero_units[component.role],
+            role_columns=role_columns,
         )
+        if written:
+            zero_rows[component.role] = zero_rows.get(component.role, 0) + written
+        yield stat_var, composed
 
 
 def _member_runs(
@@ -822,11 +1058,12 @@ def _member_runs(
     member's rows may span chunks, and they are joined before it is yielded."""
     pending: str | None = None
     parts: list[pa.Table] = []
+    kept_years = pa.array(sorted(kept), pa.int64())
     for frame in frame_chunks():
         table = frame.table
         if table.num_rows == 0:
             continue
-        table = table.filter(pa.array([year in kept for year in _years(table)], type=pa.bool_()))
+        table = table.filter(array_kernel("is_in", _years(table), value_set=kept_years))
         for stat_var, part in _stat_var_slices(table):
             if stat_var != pending and parts:
                 yield cast(str, pending), pa.concat_tables(parts)
@@ -841,11 +1078,8 @@ def _stat_var_slices(table: pa.Table) -> Iterator[tuple[str, pa.Table]]:
     """`table`, sorted by `stat_var`, sliced into one table per `stat_var`."""
     if table.num_rows == 0:
         return
-    offset = 0
-    for stat_var, run in itertools.groupby(_strings(table, STAT_VAR_COLUMN)):
-        length = sum(1 for _ in run)
-        yield stat_var, table.slice(offset, length)
-        offset += length
+    for stat_var, start, length in _runs(_flat(table[STAT_VAR_COLUMN])):
+        yield stat_var, table.slice(start, length)
 
 
 def _zero_rows(
@@ -853,66 +1087,73 @@ def _zero_rows(
     table: pa.Table | None,
     *,
     plan: _Plan,
-    units: Mapping[_Cell, object],
+    units: pa.Table,
     role_columns: tuple[str, ...],
-) -> pa.Table:
+) -> tuple[pa.Table, int]:
     """`table`, the member's rows in its kept years, with a zero row for every covered cell
-    the member holds no row in, in row sort order. Each zero row states its cell's unit in
-    `units` and copies the member's template row's method. Zero cells differ from the
-    member's own cells in their roles or period, so a stable sort on those keeps the order
-    of the member's own rows."""
-    held = plan.member_cells.get(stat_var, set())
-    missing = sorted(plan.covered_cells - held)
-    if not missing:
-        return table if table is not None else _EMPTY_RUN
+    the member holds no row in, in row sort order, and the number of zero rows. Each zero
+    row states its cell's unit, the unit `units` codes for the cell, and copies the member's template
+    row's method. Zero cells differ from the member's own cells in their roles or period,
+    so a stable sort on those keeps the order of the member's own rows."""
+    held = plan.member_cells.get(stat_var)
+    covered = plan.covered
+    missing = (
+        covered
+        if held is None
+        else covered.filter(
+            array_kernel("invert", array_kernel("is_in", _flat(covered[_CELL]), value_set=held))
+        )
+    ).combine_chunks()
+    if not missing.num_rows:
+        return (table if table is not None else _EMPTY_RUN), 0
+    count = missing.num_rows
     template = plan.templates[stat_var]
-    zeros = template.take([0] * len(missing))
+    zeros = template.take(pa.repeat(pa.scalar(0, pa.int64()), count))
     zeros = zeros.set_column(
         zeros.schema.get_field_index(STAT_VAR_COLUMN),
         STAT_VAR_COLUMN,
-        pa.array([stat_var] * len(missing), type=pa.string()),
+        pa.repeat(pa.scalar(stat_var, pa.string()), count),
     )
     for position, role in enumerate(role_columns):
         zeros = zeros.set_column(
-            zeros.schema.get_field_index(role),
-            role,
-            pa.array([cell[0][position] for cell in missing], type=pa.string()),
+            zeros.schema.get_field_index(role), role, missing[_role_name(position)]
         )
     zeros = zeros.set_column(
-        zeros.schema.get_field_index(TIME_PERIOD_COLUMN),
-        TIME_PERIOD_COLUMN,
-        pa.array([cell[1] for cell in missing], type=pa.string()),
+        zeros.schema.get_field_index(TIME_PERIOD_COLUMN), TIME_PERIOD_COLUMN, missing[_PERIOD]
     )
     zeros = zeros.set_column(
         zeros.schema.get_field_index(VALUE_COLUMN),
         VALUE_COLUMN,
-        pa.array([0.0] * len(missing), type=pa.float64()),
+        pa.repeat(pa.scalar(0.0, pa.float64()), count),
     )
+    cell_units = _at(units, _UNIT_CODE, _flat(missing[_CELL]), missing=None)
+    assert cell_units.null_count == 0  # every missing cell is one of the role's zero cells
+    used = array_kernel("unique", cell_units)
     unit_index = zeros.schema.get_field_index(_UNIT_COLUMN)
+    used_units = pa.array(
+        [plan.units[cast("int", code)] for code in used.to_pylist()],
+        type=zeros.schema.field(unit_index).type,
+    )
     zeros = zeros.set_column(
         unit_index,
         _UNIT_COLUMN,
-        pa.array([units[cell] for cell in missing], type=zeros.schema.field(unit_index).type),
+        array_kernel("take", used_units, array_kernel("index_in", cell_units, value_set=used)),
     )
     if table is None:
-        return zeros
+        return zeros, count
     joined = pa.concat_tables([table, zeros.cast(table.schema)])
     order = pc.sort_indices(
         joined,
         sort_keys=[(column, "ascending") for column in (*role_columns, TIME_PERIOD_COLUMN)],
         null_placement="at_start",
     )
-    return joined.take(order)
+    return joined.take(order), count
 
 
-def _strings(table: pa.Table, column: str) -> list[str]:
-    """`table`'s `column` as Python strings: a frame's `stat_var`, role and period cells."""
-    return cast("list[str]", table[column].to_pylist())
-
-
-def _years(table: pa.Table) -> list[int]:
-    """Each row's leading year."""
-    return [int(period[:4]) for period in _strings(table, TIME_PERIOD_COLUMN)]
+def _years(table: pa.Table) -> pa.Array:
+    """Each row's leading year, as `int64`: a frame period starts with its four-digit year."""
+    periods = _flat(table[TIME_PERIOD_COLUMN])
+    return array_kernel("utf8_slice_codeunits", periods, start=0, stop=4).cast(pa.int64())
 
 
 def _role_columns(components: Sequence[ComponentResult]) -> tuple[str, ...]:
@@ -923,34 +1164,47 @@ def _fold(
     fold: _Fold,
     frame: Frame,
     *,
-    plan: _Plan,
     owner: Mapping[str, ComponentRole],
     role_columns: tuple[str, ...],
 ) -> None:
-    """Count `frame`'s rows into `fold`: per member, per component the zero rows, years and
-    the entities served on each role, and the frame's distinct role values and years. `owner`
-    names each member's component."""
+    """Count `frame`'s rows into `fold`: per member, per component the years and the
+    entities served on each role, and the frame's distinct role values and years. `owner`
+    names each member's component. Each count reads the distinct (member, value) pairs."""
     table = frame.table
     if table.num_rows == 0:
         return
     fold.rows += table.num_rows
-    stat_vars = _strings(table, STAT_VAR_COLUMN)
-    years = _years(table)
-    role_values = {role: _strings(table, role) for role in role_columns}
-    periods = _strings(table, TIME_PERIOD_COLUMN)
-    for position, stat_var in enumerate(stat_vars):
-        role = owner[stat_var]
-        fold.by_stat_var[stat_var] = fold.by_stat_var.get(stat_var, 0) + 1
-        cell = (tuple(role_values[column][position] for column in role_columns), periods[position])
-        if role in plan.zero_members and cell not in plan.member_cells.get(stat_var, set()):
-            fold.zero_rows[role] = fold.zero_rows.get(role, 0) + 1
-        fold.years.setdefault(role, set()).add(years[position])
-        fold.all_years.add(years[position])
-        served = fold.served.setdefault(role, {})
-        for column in role_columns:
-            value = role_values[column][position]
-            served.setdefault(column, set()).add(value)
-            fold.role_values.setdefault(column, set()).add(value)
+    encoded = array_kernel("dictionary_encode", _flat(table[STAT_VAR_COLUMN]))
+    assert isinstance(encoded, pa.DictionaryArray)
+    members = cast("list[str]", encoded.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    roles = [owner[member] for member in members]
+    codes = encoded.indices.cast(pa.int64())
+    counted = pc.value_counts(table[STAT_VAR_COLUMN])
+    for member, count in zip(
+        cast("list[str]", counted.field("values").to_pylist()),
+        cast("list[int]", counted.field("counts").to_pylist()),
+        strict=True,
+    ):
+        fold.by_stat_var[member] = fold.by_stat_var.get(member, 0) + count
+
+    def distinct(values: pa.Array) -> Iterator[tuple[ComponentRole, object]]:
+        pairs = (
+            pa.table({_MEMBER: codes, "value": values})
+            .group_by([_MEMBER, "value"], use_threads=False)
+            .aggregate([])
+        )
+        for code, value in zip(
+            cast("list[int]", pairs[_MEMBER].to_pylist()), pairs["value"].to_pylist(), strict=True
+        ):
+            yield roles[code], value
+
+    for role, year in distinct(_years(table)):
+        fold.years.setdefault(role, set()).add(cast(int, year))
+        fold.all_years.add(cast(int, year))
+    for column in role_columns:
+        for role, value in distinct(_flat(table[column])):
+            fold.served.setdefault(role, {}).setdefault(column, set()).add(cast(str, value))
+            fold.role_values.setdefault(column, set()).add(cast(str, value))
 
 
 def _component_provenance(component: ComponentResult) -> str | None:

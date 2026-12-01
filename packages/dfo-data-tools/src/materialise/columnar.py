@@ -134,6 +134,45 @@ def distinct_combinations(
     return positions, combinations
 
 
+def row_positions(count: int) -> pa.Array:
+    """`0` to `count - 1` as `int64`, built in Arrow: a Python `range` of 2,000,000 rows takes
+    about 0.09 s to convert, this about 0.03 s."""
+    every = pa.repeat(pa.scalar(True), count)
+    return array_kernel("cast", array_kernel("indices_nonzero", every), pa.int64())
+
+
+# The prefix of the row-position column `grouped_in_row_order` adds.
+_FIRST_ROW_COLUMN = "__first_row"
+
+
+def _unused_first_row_column(taken: Sequence[str]) -> str:
+    """`_FIRST_ROW_COLUMN`, prefixed with underscores until neither it nor the `_min`
+    column Arrow generates for it is in `taken`."""
+    name = _FIRST_ROW_COLUMN
+    while name in taken or f"{name}_min" in taken:
+        name = f"_{name}"
+    return name
+
+
+def grouped_in_row_order(
+    table: pa.Table, *, keys: Sequence[str], aggregations: Sequence[tuple[str, str]] = ()
+) -> pa.Table:
+    """`table.group_by(keys).aggregate(aggregations)`, its groups in order of each group's
+    first row in `table`. Arrow's `group_by` states no output order and, with
+    `use_threads=False` too, reorders its groups once a table holds about a hundred
+    distinct keys, so the order comes from each group's smallest row position. The
+    position column takes a name the table does not hold."""
+    first_row_column = _unused_first_row_column(table.column_names)
+    positions = row_positions(table.num_rows)
+    grouped = (
+        table.append_column(first_row_column, positions)
+        .group_by(list(keys), use_threads=False)
+        .aggregate([*aggregations, (first_row_column, "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+    )
+    first_row = f"{first_row_column}_min"
+    return grouped.sort_by(first_row).drop_columns([first_row])
+
+
 def observed_values(values: pa.Array | pa.ChunkedArray) -> pa.Array:
     """Parses `OBS_VALUE` as `float64` by the rule of `dc_sdmx.results.observed_value`:
     nulls, empty strings, and invalid values become null, and NaN and infinities count as

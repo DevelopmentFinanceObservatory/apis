@@ -23,17 +23,25 @@ import io
 import json
 import math
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import cast
+from typing import Literal, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import parse_time_period, unit_cell_to_json, unit_cells, unit_codes
+from dfo_frame_grammar import (
+    TimePeriod,
+    UnitCell,
+    parse_time_period,
+    unit_cell_to_json,
+    unit_cells,
+    unit_codes,
+)
 
 from dfo_platform.columns import PROVENANCE_COLUMN
+from materialise.columnar import _as_dictionary_array, row_positions
 from materialise.continued_series import ContinuedSeries, continuation_leads
 from materialise.frame_build import Frame
 from materialise.held_back import source_of
@@ -68,9 +76,15 @@ _FIXED_COLUMNS: frozenset[str] = frozenset(
 # 60-digit Decimal precision keeps realistic observation subtraction exact.
 _CHANGE_DECIMAL_PRECISION = 60
 
-# Arrow equi-joins drop null keys, so grouping uses a sentinel outside grain values.
-# Output values come from the source frame.
+# A null grain cell keys as this string, outside grain values. Output values come
+# from the source frame.
 _NULL_SENTINEL = "\x00"
+
+# The largest series-key code `_series_ids` builds before it re-codes the key densely.
+_SERIES_KEY_LIMIT = 2**62
+
+# An Arrow `group_by` aggregate: a column and the function reducing it.
+_Aggregate = tuple[str, Literal["first", "last", "count", "min", "sum"]]
 
 SERIES_STATISTICS_SCHEMA_ID = "series-statistics/1"
 
@@ -133,33 +147,109 @@ def _compute_change(
     return absolute, percent
 
 
-def _sentinel_key(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
-    """Casts `array` to strings and fills nulls with `_NULL_SENTINEL`.
+def _contiguous(array: pa.Array | pa.ChunkedArray) -> pa.Array:
+    """`array` as one Arrow array."""
+    if isinstance(array, pa.ChunkedArray):
+        return pa.concat_arrays(array.chunks)
+    return array
 
-    Arrow columns and struct fields may return arrays or chunked arrays.
-    Both support the compute operations used here.
+
+def _int64(value: int) -> pa.Int64Scalar:
+    return pa.scalar(value, type=pa.int64())
+
+
+def _dense_codes(array: pa.Array) -> tuple[pa.Array, int]:
+    """Int64 codes of `array`'s values, numbered from 0, and how many there are."""
+    encoded = _as_dictionary_array(pc.dictionary_encode(array))
+    return pc.cast(encoded.indices, pa.int64()), len(encoded.dictionary)
+
+
+def _key_codes(array: pa.Array | pa.ChunkedArray) -> tuple[pa.Array, int]:
+    """Dense codes of one grain column, and how many there are.
+
+    Two cells share a code exactly when their string casts are equal, a null cell
+    counting as `_NULL_SENTINEL`. Only the column's distinct values are cast and filled.
     """
     if array.type != pa.string():
         array = pc.cast(array, pa.string())
-    filled = pc.fill_null(array, pa.scalar(_NULL_SENTINEL, type=pa.string()))
-    return cast("pa.Array | pa.ChunkedArray", filled)
+    encoded = _as_dictionary_array(pc.dictionary_encode(_contiguous(array), null_encoding="encode"))
+    filled = cast(
+        "pa.Array",
+        pc.fill_null(encoded.dictionary, pa.scalar(_NULL_SENTINEL, type=pa.string())),
+    )
+    remap, count = _dense_codes(filled)
+    return pc.take(remap, encoded.indices), count
+
+
+def _series_ids(keys: Sequence[tuple[pa.Array, int]]) -> pa.Array:
+    """Each row's series as a dense number, from its grain codes.
+
+    The codes combine into one integer per row, re-coded densely whenever the next
+    column would carry the combined code past `_SERIES_KEY_LIMIT`.
+    """
+    combined, size = keys[0]
+    for codes, count in keys[1:]:
+        if size * count > _SERIES_KEY_LIMIT:
+            combined, size = _dense_codes(combined)
+        scaled = cast("pa.Array", pc.multiply(combined, _int64(count)))
+        combined = cast("pa.Array", pc.add(scaled, codes))
+        size *= count
+    return _dense_codes(combined)[0]
+
+
+def _period_ranks(time_period: pa.Array) -> tuple[pa.Array, pa.Array]:
+    """Each row's period as its rank among the frame's distinct periods in ascending
+    order, null for a null period, and the distinct periods in that order."""
+    encoded = _as_dictionary_array(pc.dictionary_encode(time_period))
+    periods = encoded.dictionary
+    order = pc.sort_indices(periods)
+    ranks = cast(
+        "pa.Array",
+        pc.subtract(pc.cast(pc.rank(periods, sort_keys="ascending"), pa.int64()), _int64(1)),
+    )
+    return pc.take(ranks, encoded.indices), pc.take(periods, order)
+
+
+def _series_aggregates(
+    keys: pa.Table,
+    sort_keys: Sequence[tuple[str, Literal["ascending", "descending"]]],
+    aggregates: Sequence[_Aggregate],
+) -> pa.Table:
+    """`aggregates` over each series of `keys`, its rows read in `sort_keys` order.
+
+    `keys` holds the `series`, `period` and `value` columns. An aggregate may also read
+    `row`, each row's position in `keys`. Arrow's `sort_indices` is stable, so ties keep frame order, and
+    places NaN after every number and null last in either direction. Arrow's `group_by`
+    does not keep its keys' order, so the result is sorted by series: one row per series,
+    the row at position `n` holding series `n`.
+    """
+    rows = pc.sort_indices(keys, sort_keys=[("series", "ascending"), *sort_keys])
+    return (
+        keys.take(rows)
+        .append_column("row", rows)
+        .group_by("series", use_threads=False)
+        .aggregate(aggregates)
+        .sort_by("series")
+    )
 
 
 def compute_series_statistics_table(frame: Frame) -> pa.Table:
     """Returns one `SERIES_STATISTICS_SCHEMA` row per distinct series.
 
-    The grain excludes `time_period`, `value`, and `status`. Arrow performs
-    grouping and reductions. Stable sorting by period and original row position makes
-    first/latest ties follow frame order. Minimum and maximum ties use the
-    earliest period. A fourth aggregate finds each series' first row, and
-    the joined result is ordered by that position.
+    The grain excludes `time_period`, `value`, and `status`. Each grain column is coded
+    to dense integers once (`_key_codes`), null cells keyed as `_NULL_SENTINEL`, and the
+    codes combine into one series number per row (`_series_ids`). Periods are coded to
+    their rank among the frame's distinct periods (`_period_ranks`), so every sort and
+    grouping runs on integers and floats. A stable sort by series, period and original
+    row position makes first/latest ties follow frame order. Minimum and maximum ties use
+    the earliest period, then frame order. First, latest, minimum and maximum skip null
+    cells as Arrow's `first` and `last` aggregates do. Rows come out in order of each
+    series' first row.
 
-    Grouping keys use `_sentinel_key` because Arrow joins drop null keys. The
-    `unit` key is the cell's `unit_codes` code, so a ref, a converted unit, a
-    composed unit and an empty cell each key apart. Output values come from
-    each series' first row in the original table. `entities` and canonical
-    JSON `facet` are built in Python once per group, the facet's `unit` through
-    `unit_cell_to_json`.
+    The `unit` key is the cell's `unit_codes` code, so a ref, a converted unit, a composed
+    unit and an empty cell each key apart. Output values come from each series' first row
+    in the original table. `entities` and canonical JSON `facet` are built in Python once
+    per group, the facet's `unit` through `unit_cell_to_json`.
 
     An empty frame returns the empty schema table.
     """
@@ -172,180 +262,167 @@ def compute_series_statistics_table(frame: Frame) -> pa.Table:
 
     role_columns = tuple(c for c in columns if c not in _FIXED_COLUMNS)
 
-    table = table.append_column("__orig_idx", pa.array(range(row_count), type=pa.int64()))
-
     unit_column = table.column(_UNIT_COLUMN)
     codes = unit_codes(unit_column)
     units = unit_cells(unit_column, codes)
-    table = table.append_column("__unit_code", codes.codes)
 
-    key_sources = (
-        (_STAT_VAR_COLUMN, table.column(_STAT_VAR_COLUMN)),
-        *((role, table.column(role)) for role in role_columns),
-        ("__unit_code", codes.codes),
-        (_MEASUREMENT_METHOD_COLUMN, table.column(_MEASUREMENT_METHOD_COLUMN)),
-        (PROVENANCE_COLUMN, table.column(PROVENANCE_COLUMN)),
-    )
-    grain_columns: list[str] = []
-    for name, array in key_sources:
-        key_name = f"__key_{name}"
-        table = table.append_column(key_name, _sentinel_key(array))
-        grain_columns.append(key_name)
-
-    first_appearance = table.group_by(grain_columns, use_threads=False).aggregate(
-        (("__orig_idx", "min"),)
-    )
-
-    by_period = table.sort_by([(_TIME_PERIOD_COLUMN, "ascending"), ("__orig_idx", "ascending")])
-    first_latest = (
-        by_period.group_by(grain_columns, use_threads=False)
-        # A tuple preserves each aggregate's `Literal` function-name type for
-        # pyarrow-stubs.
-        .aggregate(
-            (
-                (_VALUE_COLUMN, "first"),
-                (_TIME_PERIOD_COLUMN, "first"),
-                (_VALUE_COLUMN, "last"),
-                (_TIME_PERIOD_COLUMN, "last"),
-                (_VALUE_COLUMN, "count"),
-            )
-        )
-        .rename_columns(
-            {
-                "value_first": "first_value",
-                "time_period_first": "first_period",
-                "value_last": "latest_value",
-                "time_period_last": "latest_period",
-                "value_count": "observations",
-                **{c: c for c in grain_columns},
-            }
-        )
-    )
-
-    by_value_ascending = table.sort_by(
+    series = _series_ids(
         [
-            (_VALUE_COLUMN, "ascending"),
-            (_TIME_PERIOD_COLUMN, "ascending"),
-            ("__orig_idx", "ascending"),
+            _key_codes(table.column(_STAT_VAR_COLUMN)),
+            *(_key_codes(table.column(role)) for role in role_columns),
+            _key_codes(codes.codes),
+            _key_codes(table.column(_MEASUREMENT_METHOD_COLUMN)),
+            _key_codes(table.column(PROVENANCE_COLUMN)),
         ]
     )
-    minimum = (
-        by_value_ascending.group_by(grain_columns, use_threads=False)
-        .aggregate(((_VALUE_COLUMN, "first"), (_TIME_PERIOD_COLUMN, "first")))
-        .rename_columns(
-            {
-                "value_first": "minimum_value",
-                "time_period_first": "minimum_period",
-                **{c: c for c in grain_columns},
-            }
-        )
+    period_ranks, periods = _period_ranks(_contiguous(table.column(_TIME_PERIOD_COLUMN)))
+    keys = pa.table(
+        {
+            "series": series,
+            "period": period_ranks,
+            "value": _contiguous(table.column(_VALUE_COLUMN)),
+        }
     )
-
-    by_value_descending = table.sort_by(
-        [
-            (_VALUE_COLUMN, "descending"),
-            (_TIME_PERIOD_COLUMN, "ascending"),
-            ("__orig_idx", "ascending"),
-        ]
+    first_latest = _series_aggregates(
+        keys,
+        (("period", "ascending"),),
+        (
+            ("value", "first"),
+            ("period", "first"),
+            ("value", "last"),
+            ("period", "last"),
+            ("value", "count"),
+            ("row", "min"),
+        ),
     )
-    maximum = (
-        by_value_descending.group_by(grain_columns, use_threads=False)
-        .aggregate(((_VALUE_COLUMN, "first"), (_TIME_PERIOD_COLUMN, "first")))
-        .rename_columns(
-            {
-                "value_first": "maximum_value",
-                "time_period_first": "maximum_period",
-                **{c: c for c in grain_columns},
-            }
-        )
-    )
+    firsts = (("value", "first"), ("period", "first"))
+    minimum = _series_aggregates(keys, (("value", "ascending"), ("period", "ascending")), firsts)
+    maximum = _series_aggregates(keys, (("value", "descending"), ("period", "ascending")), firsts)
 
-    joined = first_latest.join(minimum, keys=grain_columns, join_type="inner")
-    joined = joined.join(maximum, keys=grain_columns, join_type="inner")
-    joined = joined.join(first_appearance, keys=grain_columns, join_type="inner")
-    assert joined.num_rows == first_latest.num_rows, (
-        "series-statistics grouping key lost or duplicated a series across "
-        "the minimum/maximum/first-appearance joins"
-    )
+    in_frame_order = pc.sort_indices(first_latest.column("row_min"))
+    first_latest = first_latest.take(in_frame_order)
+    minimum = minimum.take(in_frame_order)
+    maximum = maximum.take(in_frame_order)
 
-    joined = joined.take(pc.sort_indices(joined, sort_keys=[("__orig_idx_min", "ascending")]))
+    representatives = first_latest.column("row_min")
+    group_count = first_latest.num_rows
 
-    representative_rows = table.take(joined.column("__orig_idx_min"))
-    group_count = joined.num_rows
+    def _column(name: str) -> pa.Array:
+        return _contiguous(pc.take(table.column(name), representatives))
 
-    # Arrow stubs mark `to_pylist()` values nullable. These casts reflect
-    # `Frame.build`'s populated `stat_var`/role fields and sparse facet fields.
-    rep_stat_var = cast("list[str]", representative_rows.column(_STAT_VAR_COLUMN).to_pylist())
-    rep_roles = {
-        role: cast("list[str]", representative_rows.column(role).to_pylist())
-        for role in role_columns
-    }
-    rep_unit_code = cast("list[int]", representative_rows.column("__unit_code").to_pylist())
+    def _values(aggregated: pa.Table, column: str) -> pa.Array:
+        # Adding 0.0 folds `-0.0` to `0.0`, as `_normalise_zero` does.
+        return pc.add(_contiguous(aggregated.column(column)), 0.0)
+
+    def _periods(aggregated: pa.Table, column: str) -> pa.Array:
+        return pc.cast(pc.take(periods, _contiguous(aggregated.column(column))), pa.string())
+
+    # Arrow stubs mark `to_pylist()` values nullable. These casts reflect the frame's
+    # sparse facet fields.
+    rep_unit_code = cast("list[int]", pc.take(codes.codes, representatives).to_pylist())
     rep_measurement_method = cast(
-        "list[str | None]", representative_rows.column(_MEASUREMENT_METHOD_COLUMN).to_pylist()
+        "list[str | None]", _column(_MEASUREMENT_METHOD_COLUMN).to_pylist()
     )
-    rep_provenance = cast(
-        "list[str | None]", representative_rows.column(PROVENANCE_COLUMN).to_pylist()
-    )
+    rep_provenance = cast("list[str | None]", _column(PROVENANCE_COLUMN).to_pylist())
 
-    entities_column: list[list[dict[str, str]]] = []
     facet_column: list[str] = []
-    for i in range(group_count):
-        entities_column.append([{"role": role, "ref": rep_roles[role][i]} for role in role_columns])
-        facet: dict[str, object] = {}
-        projected_unit = unit_cell_to_json(units[rep_unit_code[i]])
-        if projected_unit is not None:
-            facet["unit"] = projected_unit
-        if rep_measurement_method[i] is not None:
-            facet["measurementMethod"] = rep_measurement_method[i]
-        if rep_provenance[i] is not None:
-            facet["provenance"] = rep_provenance[i]
-        facet_column.append(json.dumps(facet, sort_keys=True, separators=(",", ":")))
+    facets: dict[tuple[int, str | None, str | None], str] = {}
+    for facet_key in zip(rep_unit_code, rep_measurement_method, rep_provenance, strict=True):
+        if (facet_text := facets.get(facet_key)) is None:
+            facet_text = facets[facet_key] = _facet_text(
+                unit=units[facet_key[0]], method=facet_key[1], provenance=facet_key[2]
+            )
+        facet_column.append(facet_text)
 
-    def _values(column: str) -> list[float]:
-        return [_normalise_zero(v) for v in cast("list[float]", joined.column(column).to_pylist())]
-
-    def _periods(column: str) -> list[str]:
-        return cast("list[str]", joined.column(column).to_pylist())
-
-    first_values = _values("first_value")
-    latest_values = _values("latest_value")
-    minimum_values = _values("minimum_value")
-    maximum_values = _values("maximum_value")
-    observations = cast("list[int]", joined.column("observations").to_pylist())
-
-    change_absolute: list[float | None] = []
-    change_percent: list[float | None] = []
-    for i in range(group_count):
-        if observations[i] == 1:
-            change_absolute.append(None)
-            change_percent.append(None)
-            continue
-        absolute, percent = _compute_change(
-            first_value=first_values[i], latest_value=latest_values[i]
-        )
-        change_absolute.append(absolute)
-        change_percent.append(percent)
+    first_values = _values(first_latest, "value_first")
+    latest_values = _values(first_latest, "value_last")
+    observations = _contiguous(first_latest.column("value_count"))
+    change_absolute, change_percent = _changes(
+        first_values=cast("list[float]", first_values.to_pylist()),
+        latest_values=cast("list[float]", latest_values.to_pylist()),
+        observations=cast("list[int]", observations.to_pylist()),
+    )
 
     return pa.Table.from_arrays(
         [
-            pa.array(rep_stat_var, type=pa.string()),
-            pa.array(entities_column, type=SERIES_STATISTICS_SCHEMA.field("entities").type),
+            pc.cast(_column(_STAT_VAR_COLUMN), pa.string()),
+            _entities(
+                [pc.cast(_column(role), pa.string()) for role in role_columns],
+                roles=role_columns,
+                group_count=group_count,
+            ),
             pa.array(facet_column, type=pa.string()),
-            pa.array(observations, type=pa.int64()),
-            pa.array(first_values, type=pa.float64()),
-            pa.array(latest_values, type=pa.float64()),
-            pa.array(minimum_values, type=pa.float64()),
-            pa.array(maximum_values, type=pa.float64()),
-            pa.array(_periods("first_period"), type=pa.string()),
-            pa.array(_periods("latest_period"), type=pa.string()),
-            pa.array(_periods("minimum_period"), type=pa.string()),
-            pa.array(_periods("maximum_period"), type=pa.string()),
+            pc.cast(observations, pa.int64()),
+            first_values,
+            latest_values,
+            _values(minimum, "value_first"),
+            _values(maximum, "value_first"),
+            _periods(first_latest, "period_first"),
+            _periods(first_latest, "period_last"),
+            _periods(minimum, "period_first"),
+            _periods(maximum, "period_first"),
             pa.array(change_absolute, type=pa.float64()),
             pa.array(change_percent, type=pa.float64()),
         ],
         schema=SERIES_STATISTICS_SCHEMA,
     )
+
+
+def _entities(refs: Sequence[pa.Array], *, roles: Sequence[str], group_count: int) -> pa.Array:
+    """The `entities` column: each series' `{role, ref}` items in `roles` order, `refs`
+    holding each role's ref per series."""
+    width = len(roles)
+    # Series `i`'s item for role `r` sits at `i * width + r` and reads `refs[r][i]`.
+    items = pa.StructArray.from_arrays(
+        [
+            pa.array(list(roles) * group_count, type=pa.string()),
+            pc.take(
+                pa.concat_arrays([*refs, pa.array([], type=pa.string())]),
+                pa.array(
+                    [r * group_count + i for i in range(group_count) for r in range(width)],
+                    type=pa.int64(),
+                ),
+            ),
+        ],
+        fields=list(_ENTITY_TYPE),
+    )
+    return pa.ListArray.from_arrays(
+        pa.array([i * width for i in range(group_count + 1)], type=pa.int32()),
+        items,
+        type=SERIES_STATISTICS_SCHEMA.field("entities").type,
+    )
+
+
+def _facet_text(*, unit: UnitCell | None, method: str | None, provenance: str | None) -> str:
+    """A series' canonical JSON facet: its unit through `unit_cell_to_json`, method and
+    provenance, each present only when set."""
+    facet: dict[str, object] = {}
+    projected_unit = unit_cell_to_json(unit)
+    if projected_unit is not None:
+        facet["unit"] = projected_unit
+    if method is not None:
+        facet["measurementMethod"] = method
+    if provenance is not None:
+        facet["provenance"] = provenance
+    return json.dumps(facet, sort_keys=True, separators=(",", ":"))
+
+
+def _changes(
+    *, first_values: list[float], latest_values: list[float], observations: list[int]
+) -> tuple[list[float | None], list[float | None]]:
+    """Each series' absolute and percentage change (`_compute_change`), both `None` for a
+    single-observation series."""
+    change_absolute: list[float | None] = []
+    change_percent: list[float | None] = []
+    for first, latest, count in zip(first_values, latest_values, observations, strict=True):
+        if count == 1:
+            change_absolute.append(None)
+            change_percent.append(None)
+            continue
+        absolute, percent = _compute_change(first_value=first, latest_value=latest)
+        change_absolute.append(absolute)
+        change_percent.append(percent)
+    return change_absolute, change_percent
 
 
 @dataclass(frozen=True, slots=True)
@@ -487,50 +564,60 @@ class _FiguresFold:
     values_by_facet: Counter[tuple[str | None, str | None]] = field(default_factory=Counter)
 
     def add(self, table: pa.Table) -> None:
-        stat_vars = cast("list[str]", table.column("stat_var").to_pylist())
-        facets = [
-            cast("dict[str, object]", json.loads(text))
-            for text in cast("list[str]", table.column("facet").to_pylist())
-        ]
-        entities = cast("list[list[dict[str, str]]]", table.column("entities").to_pylist())
-        observations = cast("list[int]", table.column("observations").to_pylist())
-        first_periods = [
-            parse_time_period(period)
-            for period in cast("list[str]", table.column("first_period").to_pylist())
-        ]
-        latest_periods = [
-            parse_time_period(period)
-            for period in cast("list[str]", table.column("latest_period").to_pylist())
-        ]
+        if not table.num_rows:
+            return
+        self._add_entities(table)
+        periods: dict[str, TimePeriod] = {}
 
-        # Each series' latest end, keyed by its first row; a continued series' runs to the
-        # later of its two rows'.
-        series_ends = {i: latest.end for i, latest in enumerate(latest_periods)}
-        if self.continuing:
-            leads = continuation_leads(
-                self.continuing,
-                identities=[
-                    _series_identity(stat_vars[i], entities[i], facet)
-                    for i, facet in enumerate(facets)
-                ],
-                methods=[facet.get("measurementMethod") for facet in facets],
-                provenances=[facet.get("provenance") for facet in facets],
+        def _period(text: str) -> TimePeriod:
+            if (period := periods.get(text)) is None:
+                period = periods[text] = parse_time_period(text)
+            return period
+
+        # Rows sharing a variable, facet, first and latest period, and series end add
+        # alike, so each such group is folded once, in order of its first row. Arrow's
+        # `group_by` does not keep its keys' order, so the groups are sorted by first row.
+        groups = (
+            pa.table(
+                {
+                    "stat_var": table.column("stat_var"),
+                    "facet": table.column("facet"),
+                    "first_period": table.column("first_period"),
+                    "latest_period": table.column("latest_period"),
+                    "end": self._series_ends(table, _period),
+                    "observations": table.column("observations"),
+                    "row": row_positions(table.num_rows),
+                }
             )
-            for i, lead in enumerate(leads):
-                if lead is not None:
-                    series_ends[lead] = max(series_ends[lead], series_ends.pop(i))
-
-        for i, (stat_var, facet, refs, values) in enumerate(
-            zip(stat_vars, facets, entities, observations, strict=True)
+            .group_by(
+                ["stat_var", "facet", "first_period", "latest_period", "end"],
+                use_threads=False,
+            )
+            .aggregate((("observations", "sum"), ("row", "count"), ("row", "min")))
+            .sort_by("row_min")
+        )
+        facets: dict[str, dict[str, object]] = {}
+        for stat_var, facet_text, first_text, latest_text, end, values, rows in zip(
+            *(
+                group_column.to_pylist()
+                for group_column in (
+                    groups.column("stat_var"),
+                    groups.column("facet"),
+                    groups.column("first_period"),
+                    groups.column("latest_period"),
+                    groups.column("end"),
+                    groups.column("observations_sum"),
+                    groups.column("row_count"),
+                )
+            ),
+            strict=True,
         ):
-            first, latest = first_periods[i], latest_periods[i]
+            if (facet := facets.get(facet_text)) is None:
+                facet = facets[facet_text] = cast("dict[str, object]", json.loads(facet_text))
+            first, latest = _period(first_text), _period(latest_text)
             self.grains.update((first.grain, latest.grain))
             if self.start is None or first.start < self.start:
                 self.start = first.start
-
-            for entity in refs:
-                held = self.entities.setdefault(entity["role"], {})
-                held.setdefault(entity["ref"], set()).add(stat_var)
 
             provenance = cast("str | None", facet.get("provenance"))
             method = cast("str | None", facet.get("measurementMethod"))
@@ -547,19 +634,83 @@ class _FiguresFold:
             elif (actual := self.actual_ends.get(pair)) is None or latest.end > actual:
                 self.actual_ends[pair] = latest.end
 
-            if (end := series_ends.get(i)) is None:
+            if end is None:
                 continue
+            self.series += rows
             if self.end is None or end > self.end:
                 self.end, self.reaching_end = end, 0
             if end == self.end:
-                self.reaching_end += 1
-            if (held := self.source_ends.get((provenance, stat_var))) is None or end > held:
-                self.source_ends[(provenance, stat_var)] = end
+                self.reaching_end += rows
+            if (held := self.source_ends.get(pair)) is None or end > held:
+                self.source_ends[pair] = end
             unit = cast("str | dict[str, object] | None", facet.get("unit"))
             unit_key = json.dumps(unit, sort_keys=True, separators=(",", ":"))
             self.units.setdefault(unit_key, unit)
-            self.source_units[(provenance, unit_key)] += 1
-        self.series += len(series_ends)
+            self.source_units[(provenance, unit_key)] += rows
+
+    def _add_entities(self, table: pa.Table) -> None:
+        """Adds each row's variable to every entity its `entities` items name, reading
+        each distinct (role, ref, variable) triple once, in order of its first item."""
+        entities = table.column("entities").combine_chunks()
+        items = cast("pa.StructArray", pc.list_flatten(entities))
+        triples = (
+            pa.table(
+                {
+                    "role": items.field("role"),
+                    "ref": items.field("ref"),
+                    "stat_var": pc.take(table.column("stat_var"), pc.list_parent_indices(entities)),
+                    "item": row_positions(len(items)),
+                }
+            )
+            .group_by(["role", "ref", "stat_var"], use_threads=False)
+            .aggregate((("item", "min"),))
+            .sort_by("item_min")
+        )
+        for role, ref, stat_var in zip(
+            triples.column("role").to_pylist(),
+            triples.column("ref").to_pylist(),
+            triples.column("stat_var").to_pylist(),
+            strict=True,
+        ):
+            held = self.entities.setdefault(cast("str", role), {})
+            held.setdefault(cast("str", ref), set()).add(cast("str", stat_var))
+
+    def _series_ends(self, table: pa.Table, period: Callable[[str], TimePeriod]) -> pa.Array:
+        """Each row's series end, the end of its latest period, null for a row
+        `continuing` folds into another row's series, whose end is the later of the two.
+        """
+        latest = _as_dictionary_array(
+            pc.dictionary_encode(_contiguous(table.column("latest_period")))
+        )
+        latest_ends = pc.take(
+            pa.array(
+                [period(text).end for text in cast("list[str]", latest.dictionary.to_pylist())],
+                type=pa.string(),
+            ),
+            latest.indices,
+        )
+        if not self.continuing:
+            return latest_ends
+        stat_vars = cast("list[str]", table.column("stat_var").to_pylist())
+        facets = [
+            cast("dict[str, object]", json.loads(text))
+            for text in cast("list[str]", table.column("facet").to_pylist())
+        ]
+        entities = cast("list[list[dict[str, str]]]", table.column("entities").to_pylist())
+        series_ends: list[str | None] = latest_ends.to_pylist()
+        leads = continuation_leads(
+            self.continuing,
+            identities=[
+                _series_identity(stat_vars[i], entities[i], facet) for i, facet in enumerate(facets)
+            ],
+            methods=[facet.get("measurementMethod") for facet in facets],
+            provenances=[facet.get("provenance") for facet in facets],
+        )
+        for i, lead in enumerate(leads):
+            if lead is not None:
+                series_ends[lead] = max(cast("str", series_ends[lead]), cast("str", series_ends[i]))
+                series_ends[i] = None
+        return pa.array(series_ends, type=pa.string())
 
     def figures(self) -> SeriesFigures:
         span = (

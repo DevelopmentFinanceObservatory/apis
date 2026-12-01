@@ -26,7 +26,7 @@ from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.derived import root_reads, roots_citation
 from datasets_api.doors.derived import DerivedManifestRoot, link_cache_control
-from datasets_api.render import frame_file_location, stored_frame_location
+from datasets_api.render import frame_file_location, frame_file_rendering, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
 from materialise.formats import canonical_frame_document, read_canonical_frame_table
@@ -45,8 +45,8 @@ from ._analysis_doubles import (
     step,
 )
 from ._app_factories import make_client
-from ._deps_doubles import closable_permits
-from ._frame_doubles import link_frame1_only
+from ._deps_doubles import closable_ledgers
+from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
 from ._render_inputs import SITE
 from .conftest import FakeDatasetStore
 
@@ -183,6 +183,49 @@ def test_the_manifest_lists_what_every_step_of_the_chain_left_out(
         (1, "quotient_of", "data", "period_unmatched", "country/NGA", 1),
     ]
     assert body["left_out_complete"] is True
+
+
+@pytest.mark.parametrize(
+    ("stored", "frozen"),
+    [(2, None), (1, None), (1, "basis_undetermined")],
+    ids=["route-written", "unswept", "accepted"],
+)
+def test_the_manifest_states_the_stored_recipes_schema_version(
+    monkeypatch: pytest.MonkeyPatch, stored: int, frozen: str | None
+) -> None:
+    """The route writes version 2; a row stated at version 1, as one written before the
+    canonical form, is served at 1, as the recipe door serves it. A version 1 row the owner
+    accepted as frozen serves its mark (`recipe_store.FROZEN_MARK`), so a reader of the
+    manifest's recipe tells it from a row the sweep may still settle; any other row serves
+    none."""
+    stores = Stores()
+    member = _stored(stores)
+    pair = (member["spec"]["spec_id"], member["content_version"])
+    marked = {} if frozen is None else {"frozen": frozen}
+    if stored == 1:
+        with stores.store.transaction() as tx:
+            row = tx.fetch_one(
+                "SELECT recipe FROM datasets.frame_recipe "
+                "WHERE subject_id = %s AND content_version = %s",
+                pair,
+            )
+            assert row is not None
+            assert row["recipe"]["schema_version"] == 2  # ty: ignore[not-subscriptable]
+            tx.execute(
+                "UPDATE datasets.frame_recipe SET recipe = %s "
+                "WHERE subject_id = %s AND content_version = %s",
+                ({**row["recipe"], "schema_version": 1, **marked}, *pair),  # ty: ignore[invalid-argument-type]
+            )
+
+    with _client(stores, monkeypatch) as client:
+        manifest = client.get(_path(member))
+
+    assert manifest.status_code == 200, manifest.text
+    recipe = manifest.json()["recipe"]
+    assert (recipe["schema_version"], recipe.get("frozen", "absent")) == (
+        stored,
+        frozen or "absent",
+    )
 
 
 def test_a_derived_root_alone_recomputes_its_recipe_under_its_own_ids(
@@ -345,11 +388,11 @@ def test_a_frame_stored_without_its_file_links_the_file_its_first_read_stores(
 def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A derived frame stored as a frame1 document recorded at 250 MB is past the 216,600,000
-    bytes a read that decodes it alone takes. Its record decides that, so the file route
-    refuses `over_ceiling` (`bytes`) with every materialise permit held, where a wait for one
-    would refuse a retryable 503."""
-    permits = closable_permits(monkeypatch)
+    """A derived frame stored as a frame1 document recorded one byte past
+    `frame1_decode_max_bytes` is past the bound of a read that decodes it. Its record decides
+    that, so the file route refuses `over_ceiling` (`bytes`) with every materialise permit
+    held, where a wait for one would refuse a retryable 503, and never requests the document."""
+    permits = closable_ledgers(monkeypatch)
     stores = Stores()
     member = _stored(stores)
     digest = link_frame1_only(
@@ -361,8 +404,9 @@ def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (250_000_000, digest),
+            (FRAME1_PAST_DECODE_CAP, digest),
         )
+    requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 
     with _client(stores, monkeypatch) as client:
         for held in permits:
@@ -371,6 +415,86 @@ def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
 
     assert response.status_code == 422, response.text
     assert (response.json()["code"], response.json()["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert requested == []
+
+
+def _frame_file_link(stores: Stores, member: dict[str, Any]) -> dict[str, Any]:
+    """The link row of the frame file of the pair `member` names."""
+    with stores.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT * FROM datasets.version_artifact "
+            "WHERE subject_id = %s AND content_version = %s",
+            (member["spec"]["spec_id"], member["content_version"]),
+        )
+    (row,) = [
+        row
+        for row in rows
+        if cast("dict[str, Any]", row["rendering"]) == frame_file_rendering(SITE)
+    ]
+    return dict(row)
+
+
+def test_the_manifest_reads_its_facts_from_the_frame_files_link_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The manifest states the record the run wrote on the frame file's link, read in the
+    servable listing of the pair it reads anyway: it reads no stored answer, no stored file,
+    and no version but the pair's and those its roots' citations read."""
+    stores = Stores()
+    result = run_analysis(
+        AnalysisRequest.model_validate({"tree": _CHAIN}),
+        source=_roots(stores),
+        stores=stores.analysis(),
+    )
+    member = result.ref()["members"][0]
+
+    def no_answer(**_: object) -> None:
+        raise AssertionError("the derived manifest read a stored answer")
+
+    monkeypatch.setattr(stores.recipe_store, "read_answer", no_answer)
+
+    def no_frame_read(**_: object) -> bytes:
+        raise AssertionError("the derived manifest read a stored file")
+
+    monkeypatch.setattr(stores.artifact_store, "get", no_frame_read)
+    subjects: list[str] = []
+    for name in ("read_version", "read_version_state", "read_artifact_locations"):
+        read = getattr(stores.snapshot_reader, name)
+
+        def recording(subject_id: str, *args: Any, _read: Any = read, **kwargs: Any) -> Any:
+            subjects.append(subject_id)
+            return _read(subject_id, *args, **kwargs)
+
+        monkeypatch.setattr(stores.snapshot_reader, name, recording)
+
+    with _client(stores, monkeypatch) as client:
+        response = client.get(_path(member))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["move_facts"] == result.body()["summary"]["move_facts"]
+    assert set(subjects) <= {member["spec"]["spec_id"], AID, POPULATION}
+
+
+def test_a_frame_file_link_storing_no_record_states_null_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A frame file whose link stores no record, as a client's publish links it, states null
+    facts."""
+    stores = Stores()
+    member = _stored(stores)
+    row = _frame_file_link(stores, member)
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_artifact SET move_facts = NULL "
+            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+            (row["subject_id"], row["content_version"], row["rendering_key"]),
+        )
+
+    with _client(stores, monkeypatch) as client:
+        response = client.get(_path(member))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["move_facts"] is None
 
 
 def test_an_unknown_frame_refuses_snapshot_not_found(monkeypatch: pytest.MonkeyPatch) -> None:

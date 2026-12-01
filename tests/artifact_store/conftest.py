@@ -9,7 +9,7 @@ import sqlite3
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import BinaryIO, cast
 
 import pytest
 
@@ -263,10 +263,33 @@ class FakeGCSBlob:
         self._bucket.upload_log.append(self.name)
         self._bucket.cache_control[self.name] = self.cache_control
 
+    def upload_from_file(
+        self,
+        file_obj: BinaryIO,
+        content_type: str | None = None,
+        if_generation_match: int | None = None,
+    ) -> None:
+        self.upload_from_string(
+            file_obj.read(), content_type=content_type, if_generation_match=if_generation_match
+        )
+
     @property
     def time_created(self) -> datetime | None:
         """Return when the object landed, or `None` when it is absent."""
         return self._bucket.time_created.get(self.name)
+
+    @property
+    def crc32c(self) -> str | None:
+        """Return the stored bytes' CRC32C as GCS states it, base64 of the big-endian checksum,
+        or `None` when the object is absent."""
+        import base64
+
+        import google_crc32c
+
+        data = self._bucket.objects.get(self.name)
+        if data is None:
+            return None
+        return base64.b64encode(google_crc32c.value(data).to_bytes(4, "big")).decode("ascii")
 
     @property
     def size(self) -> int | None:

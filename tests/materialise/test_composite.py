@@ -10,6 +10,7 @@ import io
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import (
@@ -34,7 +35,7 @@ from materialise.composite import (
 from materialise.content_version import mint_version_from_chunks
 from materialise.dependencies import Dependencies
 from materialise.enrichment import EnrichmentLookup
-from materialise.errors import MaterialisationUsageError
+from materialise.errors import MaterialisationUsageError, ZeroRowUnitError
 from materialise.finish import _coverage_below_scope_warning
 from materialise.frame_build import build_frame
 from materialise.profile import compute_output_profile, compute_output_profile_from_chunks
@@ -734,6 +735,77 @@ def test_zero_rows_take_their_place_in_the_members_row_order():
         ("country/KEN", "2012"),
     ]
     assert _summary(result, "imputed")["zero_rows"] == 2
+
+
+def _restated(
+    component: ComponentResult, *, null_recipient: str, member: str, unit_of: ComponentResult
+) -> ComponentResult:
+    """`component` read from a stored frame (`Frame.from_table`), which a built one cannot
+    be: `null_recipient`'s cells hold a null recipient, and `member`'s rows state the unit of
+    `unit_of`'s first row."""
+    (frame,) = list(component.result.frame_chunks())
+    (source,) = list(unit_of.result.frame_chunks())
+    table = frame.table
+    rows = table.to_pylist()
+    recipients = [
+        None if row["financingRecipient"] == null_recipient else row["financingRecipient"]
+        for row in rows
+    ]
+    position = table.schema.get_field_index("financingRecipient")
+    table = table.set_column(position, "financingRecipient", pa.array(recipients, pa.string()))
+    units = pa.concat_arrays(
+        [table["unit"].combine_chunks(), source.table["unit"].combine_chunks().slice(0, 1)]
+    )
+    picks = [len(rows) if row["stat_var"] == member else index for index, row in enumerate(rows)]
+    table = table.set_column(
+        table.schema.get_field_index("unit"), "unit", units.take(pa.array(picks, pa.int64()))
+    )
+    stored = Frame.from_table(columns=frame.columns, table=table)
+    return replace(
+        component, result=replace(component.result, frame_chunks=lambda: iter((stored,)))
+    )
+
+
+def test_a_member_holding_no_row_beside_a_null_role_cell_meets_the_cells_in_row_sort_order():
+    """The covered cells run in row sort order, a null role cell first, so of two cells whose
+    rows state two units the refusal names the null recipient's."""
+    second = "dcid:Amount_Education"
+    bilateral = _restated(
+        _component(
+            _STACKED,
+            "bilateral",
+            [
+                (member, recipient, 2012, 1.0)
+                for member in (_B, second)
+                for recipient in ("country/AAA", "country/KEN")
+            ],
+            provenance=_CRS,
+            members=[_B, second],
+        ),
+        null_recipient="country/AAA",
+        member=second,
+        unit_of=_component(
+            _STACKED,
+            "bilateral",
+            [(second, "country/KEN", 2012, 1.0)],
+            provenance=_CRS,
+            members=[second],
+            units={"country/KEN": "EUR"},
+        ),
+    )
+    imputed = _component(
+        _STACKED,
+        "imputed",
+        [(_I, "country/GHA", 2012, 1.0)],
+        provenance=_IMPUTED,
+        members=[_I],
+        method="ONEImputed",
+    )
+
+    with pytest.raises(ZeroRowUnitError) as exc_info:
+        _compose([bilateral, imputed])
+    assert exc_info.value.cell[0] == ("country/USA", None)
+    assert exc_info.value.unit_count == 2
 
 
 # Each recipient's national currency, the unit a mint binding national currencies serves.

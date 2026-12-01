@@ -13,6 +13,7 @@ from datasets_api.groupby import (
     contributing_dcids,
     kept_axes,
     refuse_decode_gaps,
+    refuse_frameless_sum,
     refuse_stat_var_collision,
     refuse_unknown_by_axes,
     yields_grammar_frame,
@@ -378,6 +379,67 @@ class TestYieldsGrammarFrame:
                 "dcid:SV_B": {"crsPurpose": "Health", "futureCodeSystem": "Two"},
             },
         )
+
+
+_ONE_VALUE = {
+    "dcid:SV_A": {"crsPurpose": "Health", "futureCodeSystem": "One"},
+    "dcid:SV_B": {"crsPurpose": "Education", "futureCodeSystem": "One"},
+}
+_TWO_VALUES = {
+    "dcid:SV_A": {"crsPurpose": "Health", "futureCodeSystem": "One"},
+    "dcid:SV_B": {"crsPurpose": "Health", "futureCodeSystem": "Two"},
+}
+
+
+@pytest.mark.parametrize(
+    ("decoded", "lookup", "components", "refusal"),
+    [
+        pytest.param(("crsPurpose", "futureCodeSystem"), _ONE_VALUE, False, None, id="frame"),
+        pytest.param(
+            ("crsPurpose", "futureCodeSystem"),
+            _TWO_VALUES,
+            False,
+            "unsummed_axis_values",
+            id="unsummed_axis_values",
+        ),
+        pytest.param(("futureCodeSystem",), _ONE_VALUE, False, "no_summable_axis", id="no_axis"),
+        pytest.param(("futureCodeSystem",), _ONE_VALUE, True, None, id="components"),
+        pytest.param(
+            ("futureCodeSystem",),
+            _TWO_VALUES,
+            True,
+            "unsummed_axis_values",
+            id="components_unsummed_axis_values",
+        ),
+    ],
+)
+def test_a_frame_layout_sum_refuses_exactly_when_it_yields_no_grammar_frame(
+    decoded: tuple[str, ...],
+    lookup: dict[str, dict[str, str]],
+    components: bool,
+    refusal: str | None,
+) -> None:
+    declarations = {d.code_system: d for d in _DECLARATIONS}
+
+    def refused() -> str | None:
+        try:
+            refuse_frameless_sum(
+                decoded_code_systems=decoded,
+                declarations=declarations,
+                lookup=lookup,
+                components=components,
+            )
+        except RollupNotSummableError as exc:
+            return exc.precondition
+        return None
+
+    assert refused() == refusal
+    assert (refusal is None) is yields_grammar_frame(
+        decoded_code_systems=decoded,
+        declarations=declarations,
+        lookup=lookup,
+        components=components,
+    )
 
 
 class TestContributingDcids:

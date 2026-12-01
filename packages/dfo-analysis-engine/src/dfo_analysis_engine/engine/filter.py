@@ -492,6 +492,35 @@ def _keep_mask(table: pa.Table, predicates: Sequence[Predicate]) -> pa.Array:
     return keep
 
 
+def _key_pairs(table: pa.Table, column: str) -> list[tuple[str, str]]:
+    """`(column, cell)` for each row of `table`, one tuple per distinct cell,
+    shared by every row that holds it. The column holds no null."""
+    encoded = array_kernel("dictionary_encode", table.column(column).combine_chunks())
+    assert isinstance(encoded, pa.DictionaryArray)
+    cells = cast("list[str]", encoded.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    pairs = [(column, cell) for cell in cells]
+    codes = cast("list[int]", encoded.indices.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    return [pairs[index] for index in codes]
+
+
+def _kept_row_summaries(
+    output: pa.Table, *, roles: Sequence[str], units: Units
+) -> tuple[FilterRowSummary, ...]:
+    """One `FilterRowSummary` per row of `output`, in row order. Each key pair
+    and unit is built once per distinct cell and shared by the rows holding
+    it, so the work per row is one key tuple and one summary."""
+    row_keys = zip(
+        *(_key_pairs(output, column) for column in (STAT_VAR_COLUMN, *roles, TIME_PERIOD_COLUMN)),
+        strict=True,
+    )
+    values = cast("list[float]", output.column(VALUE_COLUMN).to_pylist())
+    unit_per_row = [units.cells[code] for code in cast("list[int]", units.codes.to_pylist())]
+    return tuple(
+        FilterRowSummary(row_key=row_key, value=value, unit=unit)
+        for row_key, value, unit in zip(row_keys, values, unit_per_row, strict=True)
+    )
+
+
 def run_filter(
     frame: Frame, *, predicates: Sequence[Predicate], span: str | None = None
 ) -> FilterResult:
@@ -528,37 +557,13 @@ def run_filter(
         role_keys=roles,
     )
 
-    output = output_frame.table
-    role_cells = [cast("list[str]", output.column(column).to_pylist()) for column in roles]
-    # One cell per distinct unit, taken back to one per row.
-    units = Units.of(output)
-    unit_per_row = [units.cells[code] for code in cast("list[int]", units.codes.to_pylist())]
-    kept_row_summaries = tuple(
-        FilterRowSummary(
-            row_key=(
-                (STAT_VAR_COLUMN, stat_var),
-                *zip(roles, role_values, strict=True),
-                (TIME_PERIOD_COLUMN, time_period),
-            ),
-            value=value,
-            unit=unit,
-        )
-        for stat_var, *role_values, time_period, value, unit in zip(
-            cast("list[str]", output.column(STAT_VAR_COLUMN).to_pylist()),
-            *role_cells,
-            cast("list[str]", output.column(TIME_PERIOD_COLUMN).to_pylist()),
-            cast("list[float]", output.column(VALUE_COLUMN).to_pylist()),
-            unit_per_row,
-            strict=True,
-        )
-    )
-
+    units = Units.of(output_frame.table)
     return FilterResult(
         frame=output_frame,
         total_row_count=table.num_rows,
         kept_row_count=kept.num_rows,
         dropped_row_count=table.num_rows - kept.num_rows,
-        kept_row_summaries=kept_row_summaries,
+        kept_row_summaries=_kept_row_summaries(output_frame.table, roles=roles, units=units),
         exclusions=exclusions,
         units=tuple(units.cells),
         unmatched_breakdown_values=unmatched,

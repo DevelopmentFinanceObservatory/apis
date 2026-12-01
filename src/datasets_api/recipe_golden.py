@@ -14,7 +14,8 @@ A case is one directory:
 
 `record_case` writes a case from the stores, read-only, through the same reads `diff-recipes`
 makes (`recipe_replay.StoredRootSource`), and skips a recipe whose frames together pass
-`max_bytes`. `FixtureRootSource` reads a case's roots back as an `analysis.RootSource`, and
+`max_bytes`. `FixtureRootSource` reads a case's roots back as an `analysis.RootSource`, each
+with the options its frame was read with (`root_options.read_options`), and
 `replay_case` computes its recipe through the runner (`analysis.compute_analysis`).
 """
 
@@ -22,7 +23,8 @@ from __future__ import annotations
 
 import io
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -38,7 +40,6 @@ from datasets_api.analysis import (
     Latest,
     LocatedRoot,
     ResolvedRoot,
-    RootRendering,
     SpecRoot,
     compute_analysis,
     locate_roots,
@@ -48,6 +49,8 @@ from datasets_api.analysis import (
 from datasets_api.derived import root_rendering
 from datasets_api.output_digest import minted_variable_names, stat_vars
 from datasets_api.recipe_replay import StoredRootSource, frame_facts
+from datasets_api.replay_verdict import recorded_roots
+from datasets_api.root_options import read_options
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.formats import read_canonical_frame, write_canonical_frame
 
@@ -67,8 +70,9 @@ class CaseOutcome(StrEnum):
     """What `record_case` did with one stored recipe, and why a skipped one was skipped."""
 
     WRITTEN = "written"
-    # The frame holds no recipe, or it, a root version or a root's frame is no longer held, or
-    # the recipe reads a root with options the replay does not read (`RootRenderingUnreadable`).
+    # The frame holds no recipe, or it, a root version or a root's frame is no longer held, the
+    # recipe reads a root with options the replay does not read (`RootRenderingUnreadable`), or
+    # its verdict refuses a run storing nothing (`RecipeFrozen`, `RecipeNotMigrated`).
     NOT_HELD = "not_held"
     # The frames together pass the byte limit.
     PAST_MAX_BYTES = "past_max_bytes"
@@ -84,16 +88,42 @@ def record_case(
     out: Path,
     origin: str,
     max_bytes: int = DEFAULT_MAX_BYTES,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> CaseOutcome:
     """Write the case of the stored recipe of `{spec_id, content_version}` under `out`, and
     return what it did (`CaseOutcome`). The roots are located (`analysis.locate_roots`) before
-    any is read, so roots past a bound are refused unread.
+    any is read, so roots past a bound are refused unread. The stored output and the roots are
+    read and written inside one `permit`, and live only in `_recorded`, so they are freed
+    before it is given back.
 
     Raises:
         FrameUnavailable: A root cannot be read.
+        RecipeFrozen, RecipeNotMigrated: The recipe's verdict refuses a run storing nothing
+            (`replay_verdict.recorded_roots`).
         AnalysisTooLarge: `analysis_root_rows`, for roots past the root-row cap.
         OverCeilingError: `bytes`, for a root stored as a frame1 document past the decode bound.
     """
+    with permit():
+        return _recorded(
+            spec_id=spec_id,
+            content_version=content_version,
+            source=source,
+            out=out,
+            origin=origin,
+            max_bytes=max_bytes,
+        )
+
+
+def _recorded(
+    *,
+    spec_id: str,
+    content_version: str,
+    source: StoredRootSource,
+    out: Path,
+    origin: str,
+    max_bytes: int,
+) -> CaseOutcome:
+    """`record_case` under its caller's reservation."""
     recipe = source.recipe(spec_id=spec_id, content_version=content_version)
     output = source.stored_output(spec_id=spec_id, content_version=content_version)
     if recipe is None or output is None:
@@ -163,21 +193,18 @@ class FixtureRootSource:
         return cls(case=case, body=json.loads((case / CASE_FILE).read_text()))
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
+        """The case's recipe when it is `{spec_id, content_version}`'s, each of its roots kept
+        with the case root holding its frame for `resolve`, else `None`."""
         body = self.body
         if (spec_id, content_version) != (body["spec_id"], body["content_version"]):
             return None
-        return body["recipe"]
-
-    def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
-        options = record.get("options") or {}
-        root = DatasetRoot(
-            spec_id=record["dataset"]["spec_id"],
-            content_version=record["dataset"]["content_version"],
-            rendering=RootRendering.of_options(options),
-        )
-        held = next(held for held in self.body["roots"] if held["frame"] == record["frame"])
-        self._seen.append((root, held))
-        return root
+        recipe = body["recipe"]
+        roots = recorded_roots(recipe)
+        if isinstance(roots, tuple):
+            for root, record in zip(roots, recipe["roots"], strict=True):
+                held = next(held for held in body["roots"] if held["frame"] == record["frame"])
+                self._seen.append((root, held))
+        return recipe
 
     def resolve(
         self,
@@ -196,7 +223,7 @@ class FixtureRootSource:
             frame=FrameRef.model_validate(record["frame"]),
             dataset=FrameRef.model_validate(record["dataset"]),
             record=record,
-            rendering=root_rendering(record.get("options") or {}),
+            rendering=root_rendering(read_options(record)),
             source=held["file"],
         )
 
@@ -235,7 +262,7 @@ def replay_case(case: Path) -> tuple[dict[str, str], dict[str, str]]:
         source=source,
     )
     facts = {
-        "frame_content_version": computed.evaluation.summary["frame_content_version"],
+        "frame_content_version": computed.evaluation.shape.frame_content_version,
         "output_digest": computed.output_digest,
     }
     return dict(body["expected"]), facts

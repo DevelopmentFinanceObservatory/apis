@@ -37,10 +37,10 @@ attempt has taken raises `HeadFenceLost` with neither row written. The caller re
 materialising and passes its `content_version`, or `None`, for compare-and-set, and
 `serve_definition` returns the head it wrote (`ServedDefinition`).
 
-`serve_definition` holds one materialise permit (`ServeDeps.materialise_semaphore`) from before
-its first SDMX request to its last artifact write, since the frame stays alive through citation,
-canonical frame, statistics and rendering. The permits bound the frames alive at once, and so
-peak memory.
+`serve_definition` holds one ledger reservation of the build charge (`ServeDeps.materialise_ledger`,
+`ledger.Charge.build`) from before its first SDMX request to its last artifact write, since the
+frame stays alive through citation, canonical frame, statistics and rendering. The ledger bounds
+the bytes those frames hold at once, and so peak memory.
 
 `ServeDeps.deadline` bounds every SDMX, graph and metadata read of a serve; a bundle whose
 metadata reads run out of time is linked as incomplete (`incomplete_artifact`). `ServeDeps.work_deadline` bounds a whole
@@ -88,9 +88,10 @@ from datasets_api.adapter import (
     identity_requested_window,
     pinned_provenance_scope,
 )
-from datasets_api.admission import MaterialisePermits, bounded_materialise_slot
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.default_enrichment import resolve_enrichment
+from datasets_api.default_enrichment import coverage_roles, resolve_enrichment
+from datasets_api.ledger import ByteLedger, Charge
 from datasets_api.manifest import (
     JudgedIncompleteAfter,
     assemble_manifest,
@@ -114,11 +115,16 @@ from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CitationModel,
     CitationSource,
+    CoverageModel,
     Manifest,
     WarningModel,
     year_coverage_counted,
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import facts_stamp, served_partial_years
+from datasets_api.operation_store import NullOperationStore, OperationStore
+from datasets_api.operations.move_facts_refill import queue_move_facts_refill
+from datasets_api.operations.task_client import NullTaskClient, TaskClient
 from datasets_api.origin import (
     OriginGap,
     catalogue_build_id,
@@ -137,9 +143,10 @@ from datasets_api.render import (
     render_and_store,
     render_and_store_canonical_frame,
     render_and_store_series_statistics,
+    states_move_facts,
     stored_artifact_entry,
 )
-from datasets_api.timings import phase, record_elapsed
+from datasets_api.timings import count, phase, record_elapsed
 from datasets_api.version_descriptions import MintDescribers, mint_describers
 from datasets_api.version_store import current_rendering_keys
 from datasets_api.versions import (
@@ -198,7 +205,7 @@ from materialise.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
 )
-from materialise.trace import StatedFamily
+from materialise.trace import StatedFamily, stated_five_tuples
 from materialise.window import Coverage
 from origin_catalogue import UnBlockedPlaces, current_catalogue, recording_un_blocked_places
 from series_coverage.index import CoverageIndex, Estimate
@@ -284,10 +291,10 @@ class ServeDeps:
     # Records each run and advances the head to it. Callers read the head before materialising.
     # The default writer reads nothing and treats writes as no-ops.
     head_store: HeadStore = field(default_factory=NullHeadWriter)
-    # Bounds the frames alive at once across every door sharing the semaphore. A serve holds one
-    # permit for its frame's whole life. `None` disables the bound.
-    materialise_semaphore: MaterialisePermits | None = None
-    # Absolute monotonic deadline for the permit wait, SDMX fetches, and every graph read: the
+    # Bounds the bytes frames hold at once across every door sharing the ledger. A serve holds
+    # one reservation of the build charge for its frame's whole life. `None` disables the bound.
+    materialise_ledger: ByteLedger | None = None
+    # Absolute monotonic deadline for the ledger wait, SDMX fetches, and every graph read: the
     # citation read, the documentation read, and the code label read. `None` means no deadline.
     deadline: float | None = None
     # Absolute monotonic deadline of a whole worker run, checked before the version record and
@@ -299,6 +306,10 @@ class ServeDeps:
     # Supplies queue-wait and pivot-cell caps plus capability limits embedded in manifests. The
     # application passes it explicitly. The default serves direct construction.
     settings: DatasetsBuildSettings = field(default_factory=DatasetsBuildSettings.from_env)
+    # Where a render whose move facts were deferred queues their refill
+    # (`operations.move_facts_refill`). The defaults queue nothing.
+    operation_store: OperationStore = field(default_factory=NullOperationStore)
+    task_client: TaskClient = field(default_factory=NullTaskClient)
 
 
 def _persisted_state(
@@ -353,6 +364,7 @@ def persisted_response(
     reshape_warnings: Sequence[WarningModel],
     now: datetime,
     enrichment_digest: str | None,
+    move_facts_stamp: str | None = None,
 ) -> Manifest:
     """What a write returns when its version record already existed: the stored version.
 
@@ -363,7 +375,7 @@ def persisted_response(
     The record stays as stored. The write still links this call's artifacts, each
     under its own `rendering_key`; an existing key keeps its artifact while that one is
     servable, and the response lists whichever the store links (`with_linked_artifacts`).
-    `enrichment_digest` is `with_linked_artifacts`'s.
+    `enrichment_digest` and `move_facts_stamp` are `with_linked_artifacts`'s.
     """
     return with_linked_artifacts(
         persisted_manifest(stored=persisted, served=served, reshape_warnings=reshape_warnings),
@@ -371,6 +383,7 @@ def persisted_response(
         locations=locations,
         now=now,
         enrichment_digest=enrichment_digest,
+        move_facts_stamp=move_facts_stamp,
     )
 
 
@@ -381,6 +394,7 @@ def with_linked_artifacts(
     locations: Sequence[StoredArtifactLocation],
     now: datetime,
     enrichment_digest: str | None,
+    move_facts_stamp: str | None = None,
 ) -> Manifest:
     """`manifest` with each artifact replaced by the one linked under its rendering key in
     `locations`, the version's linked locations, when that one is servable
@@ -401,7 +415,9 @@ def with_linked_artifacts(
     a version lists the same bytes under one key, whatever this call's render read from the
     graph; once it is not, the next linked render replaces it (`version_store`). Every write
     renders from the stored record, so a linked artifact carries the record's `prepared_at` and
-    citation whichever writer linked it.
+    citation whichever writer linked it. A linked artifact carries the move facts its link
+    stores under `move_facts_stamp`, the serving code index's (`move_facts.facts_stamp`), or
+    this call's when the link stores none under it and holds the bytes this call rendered.
     """
     if not manifest.artifacts:
         return manifest
@@ -420,16 +436,27 @@ def with_linked_artifacts(
             ),
             None,
         )
-        artifacts.append(
-            artifact
-            if location is None
-            else stored_artifact_entry(
-                location,
-                subject_id=subject_id,
-                content_version=manifest.content_version,
-                enrichment_digest=enrichment_digest,
-            )
+        if location is None:
+            artifacts.append(artifact)
+            continue
+        linked = stored_artifact_entry(
+            location,
+            subject_id=subject_id,
+            content_version=manifest.content_version,
+            enrichment_digest=enrichment_digest,
+            move_facts_stamp=move_facts_stamp,
         )
+        if linked.move_facts is None and linked.artifact_digest == artifact.artifact_digest:
+            # The same bytes hold the same frame, whose facts this call read.
+            linked = linked.model_copy(
+                update={
+                    "move_facts": artifact.move_facts,
+                    "move_facts_stamp": artifact.move_facts_stamp,
+                    "move_facts_deferred": artifact.move_facts_deferred,
+                    "move_facts_graph": artifact.move_facts_graph,
+                }
+            )
+        artifacts.append(linked)
     return manifest.model_copy(update={"artifacts": artifacts})
 
 
@@ -844,7 +871,7 @@ def prewrite_definition(
     frame, version, and trace. It returns before artifact writes. The options route answers with
     its manifest.
 
-    The caller holds a materialise permit across this call and every write of the frame it
+    The caller holds a ledger reservation across this call and every write of the frame it
     returns (`serve_definition`). A supplied `precomputed_probe` reuses a facet probe the caller
     already made. The absolute deadline bounds SDMX fetches and graph reads, the citation read
     included. `member_concurrency` limits concurrent member fetches.
@@ -971,6 +998,9 @@ def prewrite_definition(
             coverage_stamp=coverage_stamp,
             year_coverage=years,
         )
+        # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how
+        # many of the rows a build fetched it kept.
+        count("build_rows_kept", result.coverage.rows)
         return DefinitionPrewrite(
             stored=stored,
             result=result,
@@ -1030,11 +1060,11 @@ def serve_definition(
     `ceiling` overrides the raw-fetch guard. `None` uses `deps.ceiling`. `coverage_stamp` adds
     manifest lineage, while `coverage_index` feeds materialisation.
 
-    One materialise permit is held from before materialisation to after the last artifact write,
+    One ledger reservation is held from before materialisation to after the last artifact write,
     waiting up to the earlier of `settings.materialise_wait_seconds` and `deps.deadline`. A full
-    semaphore, or a swap that replaced the request's bound release, raises retryable
+    ledger, or a swap that replaced the request's bound release, raises retryable
     `MintBackpressure` (503) before anything is fetched. The prewrite and its frame are bound
-    only in the function the slot calls, so they are freed before the permit is released.
+    only in the function the slot calls, so they are freed before the reservation is given back.
     """
 
     def _materialise_and_record() -> ServedDefinition:
@@ -1081,7 +1111,8 @@ def serve_definition(
         )
 
     with bounded_materialise_slot(
-        deps.materialise_semaphore,
+        deps.materialise_ledger,
+        charge=Charge.build,
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
@@ -1127,6 +1158,26 @@ def _base_record(
         )
         facts = replace(facts, coverage=coverage)
     return replace(record, facts=_judged_facts(facts, judged))
+
+
+def _recorded_partial_years(
+    prewrite: DefinitionPrewrite, *, persisted: VersionState | None
+) -> frozenset[int] | None:
+    """The partial years (`move_facts.served_partial_years`) of the coverage and judged record
+    the version record of `prewrite` stores (`_base_record`): the stored version's with this
+    call's judged record in place when the version is on record (`persisted`), else this
+    call's, so a re-render from the stored frame reads the same ones (`current`)."""
+    facts = persisted.version.facts if persisted is not None else None
+    if isinstance(facts, ManifestFacts):
+        recorded = _judged_facts(facts, prewrite.judged)
+        return served_partial_years(
+            CoverageModel.model_validate(recorded.coverage),
+            incomplete_after=recorded.incomplete_after,
+        )
+    return served_partial_years(
+        prewrite.manifest.coverage,
+        incomplete_after=None if prewrite.judged is None else prewrite.judged.entries,
+    )
 
 
 def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) -> ManifestFacts:
@@ -1346,6 +1397,7 @@ def _write_definition_artifacts(
                 rendered.write((), inventory=rebatch.entries, describers=describers),
                 trace_id=trace_id,
             )
+    rendered.queue_refill(deps)
     return rendered.response(written, now=utc_now())
 
 
@@ -1365,6 +1417,7 @@ def _artifact_record(artifact: ArtifactEntryModel) -> ArtifactRecord:
         rendering=artifact.rendering,
         media_type=artifact.media_type,
         enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
+        move_facts=artifact.stored_move_facts(),
     )
 
 
@@ -1380,6 +1433,8 @@ class _RenderPass:
     reshape_warnings: tuple[WarningModel, ...]
     # `CodeIndex.enrichment_digest`: the salt of the keys the response looks its links up under.
     enrichment_digest: str
+    # `move_facts.facts_stamp` of the serving code index: the stamp of the links' facts it states.
+    move_facts_stamp: str
     # Linked to the base version: the rendering, unless it belongs to a derived version.
     links: tuple[ArtifactRecord, ...]
     # A derived version (`render.DerivedVersion`), recorded with its artifacts, the series
@@ -1391,6 +1446,23 @@ class _RenderPass:
     collapsed_adds: bool = True
     # The groupby that summed it, whose `codes` select the StatVars it adds.
     collapsed_groupby: GroupbyOptions | None = None
+    # The rendered file's link and the version it is linked to, whose deferred move facts the
+    # worker reads once the write is recorded (`queue_refill`).
+    rendered_link: tuple[str, ArtifactRecord] | None = None
+
+    def queue_refill(self, deps: ServeDeps) -> None:
+        """Queue the refill of the rendered file's move facts when its render deferred them
+        (`operations.move_facts_refill`). The write is recorded, so the worker finds the
+        link."""
+        if self.rendered_link is None:
+            return
+        content_version, link = self.rendered_link
+        queue_move_facts_refill(
+            deps,
+            subject_id=self.prewrite.stored.spec_id,
+            content_version=content_version,
+            artifact=link,
+        )
 
     def write(
         self,
@@ -1425,6 +1497,7 @@ class _RenderPass:
                 locations=locations,
                 now=now,
                 enrichment_digest=self.enrichment_digest,
+                move_facts_stamp=self.move_facts_stamp,
             )
         return persisted_response(
             subject_id=subject_id,
@@ -1434,6 +1507,7 @@ class _RenderPass:
             reshape_warnings=self.reshape_warnings,
             now=now,
             enrichment_digest=self.enrichment_digest,
+            move_facts_stamp=self.move_facts_stamp,
         )
 
 
@@ -1502,6 +1576,13 @@ def _render_pass(
         resolved_stat_var_refs=_resolved_stat_var_refs(result),
         output_profile=result.output_profile,
         deadline=deps.deadline,
+        partial_years=(
+            _recorded_partial_years(prewrite, persisted=persisted)
+            if states_move_facts(options)
+            else None
+        ),
+        stated_five_tuples=stated_five_tuples(result.trace.resolved_stat_vars),
+        version_roles=coverage_roles(prewrite.manifest.coverage),
     )
     artifact, reshape_warnings, derived = rendered.artifact, rendered.warnings, rendered.derived
     if not (documentation_complete and rendered.labels_complete):
@@ -1543,9 +1624,11 @@ def _render_pass(
             manifest=manifest,
             reshape_warnings=reshape_models,
             enrichment_digest=deps.code_index.enrichment_digest,
+            move_facts_stamp=facts_stamp(deps.code_index),
             links=(_artifact_record(artifact),),
             collapsed=None,
             collapsed_figures=None,
+            rendered_link=(result.content_version, _artifact_record(artifact)),
         )
     derived_statistics = derived_statistics_file(
         derived,
@@ -1632,6 +1715,7 @@ def _render_pass(
         manifest=manifest,
         reshape_warnings=reshape_models,
         enrichment_digest=deps.code_index.enrichment_digest,
+        move_facts_stamp=facts_stamp(deps.code_index),
         links=(),
         collapsed=definition_version_record(
             manifest=manifest,
@@ -1654,6 +1738,7 @@ def _render_pass(
         collapsed_summed=derived.summed,
         collapsed_adds=derived.adds,
         collapsed_groupby=derived.groupby,
+        rendered_link=(derived.content_version, _artifact_record(artifact)),
     )
 
 

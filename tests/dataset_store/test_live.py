@@ -17,7 +17,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -68,6 +68,7 @@ from datasets_api.recipe_store import (
     RecipeRecord,
     ReplayedFrame,
     ReplayKeyHeld,
+    recipe_hashes,
 )
 from datasets_api.reference_store import PIN_REFERENCE_KIND, LiveArtifactReferenceWriter
 from datasets_api.render_ahead import heads_read_since
@@ -1049,6 +1050,68 @@ def test_version_revocation_fk_rejects_an_unknown_version(live_store):
         )
 
 
+def test_a_derived_record_replaces_what_the_link_stores_and_the_last_write_wins(live_store):
+    """`store_derived_facts` replaces what the frame file's link stores, a record of none
+    included, and returns how many links it updated and what the link holds after the write
+    under Postgres. A later write replaces a record stating facts with one stating none: the
+    last run to write wins. A write naming no linked file updates none."""
+    suffix = uuid4().hex
+    digest = f"sha256:test-live-derived-record-{suffix}"
+    subject_id, content_version = f"ops_{suffix}", "ocv1"
+    with live_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, %s)",
+            (digest, 7),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_record "
+            "(subject_id, subject_kind, content_version, schema_version, immutable_body, "
+            "recorded_at) VALUES (%s, %s, %s, %s, %s, now())",
+            (subject_id, "spec", content_version, 1, {}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact "
+            "(subject_id, content_version, artifact_digest, rendering_key, rendering, "
+            "media_type, move_facts) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (
+                subject_id,
+                content_version,
+                digest,
+                "rk-frame",
+                {"format": "parquet"},
+                "application/vnd.apache.parquet",
+                {"artifact_digest": digest, "stamp": "earlier", "facts": {"rows": 1}},
+            ),
+        )
+    writer = LiveVersionRecordWriter(store=live_store)
+    stating = {"artifact_digest": digest, "stamp": "serving", "facts": {"rows": 2}}
+    none = {"artifact_digest": digest, "stamp": "serving", "facts": None}
+
+    first = writer.store_derived_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact_digest=digest,
+        move_facts=stating,
+    )
+    last = writer.store_derived_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact_digest=digest,
+        move_facts=none,
+    )
+
+    missing = writer.store_derived_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact_digest=f"sha256:test-live-no-such-file-{suffix}",
+        move_facts=stating,
+    )
+
+    assert (first.updated, first.stored) == (1, stating)
+    assert (last.updated, last.stored) == (1, none)
+    assert (missing.updated, missing.stored) == (0, None)
+
+
 def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version(live_store):
     subject_id = f"ops_{uuid4().hex}"
     with live_store.transaction() as tx:
@@ -1063,12 +1126,30 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
     answers.write_answer(
         AnswerRecord(request_key=key, spec_id=subject_id, content_version="ocv1", body={"rows": 1})
     )
+    basis = {"carry": {"root": 0}, "roots": [0], "periods": ["2020"]}
     answers.write_answer(
-        AnswerRecord(request_key=key, spec_id=subject_id, content_version="ocv1", body={"rows": 2})
+        AnswerRecord(
+            request_key=key,
+            spec_id=subject_id,
+            content_version="ocv1",
+            body={"rows": 2, "summary": {}},
+            facts_basis=basis,
+        )
     )
 
     assert answers.read_answer(request_key=key) == AnswerRecord(
-        request_key=key, spec_id=subject_id, content_version="ocv1", body={"rows": 2}
+        request_key=key,
+        spec_id=subject_id,
+        content_version="ocv1",
+        body={"rows": 2, "summary": {}},
+        facts_basis=basis,
+    )
+    assert answers.read_answer(request_key=key, summary=False) == AnswerRecord(
+        request_key=key,
+        spec_id=subject_id,
+        content_version="ocv1",
+        body={"rows": 2},
+        facts_basis=basis,
     )
     assert answers.read_answer(request_key=uuid4().hex) is None
     with pytest.raises(DatasetsStoreUnavailable):
@@ -1080,6 +1161,44 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
                 body={},
             )
         )
+
+
+def _canonical_record(subject_id: str, *, dataset_version: str) -> RecipeRecord:
+    """A recipe for `subject_id`@`ocv1` in the canonical form the store keeps, a sum over the
+    root `dataset_version`, under the hashes it gives. Two pairs given one `dataset_version`
+    share its replay key."""
+    dataset = {"spec_id": "spec_" + "a" * 32, "content_version": dataset_version}
+    body: dict[str, Any] = {
+        "schema_version": 2,
+        "execution_identity": "engine-3|grammar-1.0.0|reduction-2",
+        "tree": {
+            "op_spec": {
+                "identity_version": 1,
+                "verb": "aggregate",
+                "frame_ref": dataset,
+                "parameters": {"aggregation": "sum"},
+            },
+            "inputs": {"frame_ref": {"root": 0}},
+        },
+        "roots": [
+            {
+                "schema_version": 1,
+                "frame": dataset,
+                "dataset": dataset,
+                "options": {"format": "parquet", "bundle": False, "layout": "frame"},
+                "scope": {},
+            }
+        ],
+        "anchor": None,
+    }
+    normal, key = recipe_hashes(body)
+    return RecipeRecord(
+        spec_id=subject_id,
+        content_version="ocv1",
+        normal_form_hash=normal,
+        replay_key=key,
+        body={**body, "normal_form_hash": normal, "replay_key": key},
+    )
 
 
 def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
@@ -1095,28 +1214,87 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
                 (subject_id, "spec", "ocv1", 1, {"prepared_at": "2026-01-01T00:00:00Z"}),
             )
     recipes = LiveRecipeStore(store=live_store)
-    replay_key = f"rpk_{uuid4().hex}"
+    record = functools.partial(_canonical_record, dataset_version=f"cv_{uuid4().hex}")
+    replay_key = record(old).replay_key
 
-    def record(subject_id: str) -> RecipeRecord:
-        return RecipeRecord(
-            spec_id=subject_id,
-            content_version="ocv1",
-            normal_form_hash="rnf_" + "0" * 32,
-            replay_key=replay_key,
-            body={"replay_key": replay_key},
-        )
-
-    assert recipes.write_recipe(record(old))
+    assert recipes.write_recipe(record(old)).created
     with pytest.raises(ReplayKeyHeld):
         recipes.write_recipe(record(new))
     recipes.supersede_replay(replay_key=replay_key, spec_id=old, content_version="ocv1")
 
-    assert recipes.write_recipe(record(new))
-    assert not recipes.write_recipe(record(old))
+    assert recipes.write_recipe(record(new)).created
+    assert not recipes.write_recipe(record(old)).created
     assert recipes.read_replay(replay_key=replay_key) == ReplayedFrame(
         spec_id=new, content_version="ocv1"
     )
     assert recipes.read_recipe(spec_id=old, content_version="ocv1") == record(old)
+
+
+@pytest.mark.parametrize(
+    "release",
+    [
+        pytest.param(
+            "UPDATE datasets.frame_recipe SET superseded_at = now() WHERE subject_id = %s",
+            id="retired",
+        ),
+        pytest.param(
+            "UPDATE datasets.frame_recipe SET replay_key = 'rpk_moved_' || subject_id "
+            "WHERE subject_id = %s",
+            id="rekeyed",
+        ),
+    ],
+)
+def test_a_recipe_write_takes_a_replay_key_released_after_its_insert_conflicts(live_store, release):
+    """Another transaction can release the key between the write's conflicting insert and
+    its lookup of the holder, as the recipe sweep does when it retires or rewrites a row. The
+    write then takes the key."""
+    old, new = f"ops_{uuid4().hex}", f"ops_{uuid4().hex}"
+    for subject_id in (old, new):
+        _insert_version_record(live_store, subject_id=subject_id, content_version="ocv1")
+    record = functools.partial(_canonical_record, dataset_version=f"cv_{uuid4().hex}")
+    replay_key = record(old).replay_key
+
+    assert LiveRecipeStore(store=live_store).write_recipe(record(old)).created
+    sweep_pool = _pool(size=1)
+    sweep = LiveDatasetStore(connections=sweep_pool)
+    released: list[str] = []
+
+    class ReleasingTransaction:
+        def __init__(self, tx) -> None:
+            self._tx = tx
+
+        def execute(self, sql, params=()):
+            self._tx.execute(sql, params)
+
+        def fetch_all(self, sql, params=()):
+            return self._tx.fetch_all(sql, params)
+
+        def fetch_one(self, sql, params=()):
+            row = self._tx.fetch_one(sql, params)
+            if sql.startswith("INSERT INTO datasets.frame_recipe") and not released:
+                with sweep.transaction() as sweep_tx:
+                    sweep_tx.execute(release, (old,))
+                released.append(old)
+            return row
+
+    class ReleasingStore:
+        @contextmanager
+        def transaction(self):
+            with live_store.transaction() as tx:
+                yield ReleasingTransaction(tx)
+
+    try:
+        written = LiveRecipeStore(store=cast(LiveDatasetStore, ReleasingStore())).write_recipe(
+            record(new)
+        )
+    finally:
+        sweep_pool.close_all()
+
+    assert released == [old]
+    assert written.created
+    assert LiveRecipeStore(store=live_store).read_replay(replay_key=replay_key) == ReplayedFrame(
+        spec_id=new, content_version="ocv1"
+    )
 
 
 def test_subject_head_table_exists_after_migration(live_store):

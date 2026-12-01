@@ -18,7 +18,8 @@ population list every rolling op-spec carries. A derived node may name the
 roots the period is taken over instead, in `anchor_roots`, a list of root nodes
 no slot reads: the roots a caller found the period over beside this tree, such
 as both sides of a pairing whose one side the tree grows. The period is then
-taken over the anchor roots of every node, and over no other root. Rolling op-specs that carry
+taken over the roots `rolling.anchor_roots_of` gives: the top node's anchor roots, or, along
+each rolling path, those of the nearest node naming them, else the path's rolling roots. Rolling op-specs that carry
 different lists refuse `rolling_populations_differ`, even where the lists give
 one period, since the recipe then names no single latest period. Under
 `Policy(latest=False)` each rolling literal must already be the latest period
@@ -48,22 +49,37 @@ from dfo_analysis_engine.artifact import Exclusion
 from dfo_analysis_engine.calls import (
     DEFAULT_COVERAGE_FLOOR,
     DEFAULT_MAX_FRAME_ROWS,
+    CarriedFacts,
+    CarryRule,
     DroppedSeries,
     Input,
     VerbCall,
     admit,
     build_op_spec,
     call_verb,
+    carry,
 )
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.identity import OpSpecVariant
 from dfo_analysis_engine.op_spec import Populations
 from dfo_analysis_engine.recipe import derived_nodes, pair, rolling_places
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
-from dfo_analysis_engine.rolling import canonical_populations, rolling_roots
+from dfo_analysis_engine.result import VerbResult
+from dfo_analysis_engine.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.steps import Step
 
-__all__ = ["EvaluatedStep", "Evaluation", "Policy", "RootFrame", "evaluate", "latest_period_of"]
+__all__ = [
+    "EvaluatedStep",
+    "Evaluation",
+    "Policy",
+    "RootFrame",
+    "carried_through",
+    "evaluate",
+    "latest_period_of",
+    "node_op_spec",
+    "op_specs_parse",
+]
 
 _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
@@ -74,13 +90,15 @@ _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 @dataclass(frozen=True, kw_only=True)
 class RootFrame:
     """A root frame: the `{spec_id, content_version}` pair a tree's op-specs
-    name it by, its rows, and, for a composite frame, its components as its
-    manifest lists them. The pair's `content_version` is the `cv_` a verb
-    reading the frame mints over."""
+    name it by, its rows, for a composite frame, its components as its
+    manifest lists them, and the facts about its measure and periods its
+    manifest states (`calls.CarriedFacts`). The pair's `content_version` is the
+    `cv_` a verb reading the frame mints over."""
 
     ref: FrameRef
     frame: Frame
     components: tuple[CompositeComponent, ...] = ()
+    carried: CarriedFacts = field(default_factory=CarriedFacts)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -104,8 +122,8 @@ _EXACT = Policy()
 class EvaluatedStep:
     """One derived node's call: `node`, its index in `recipe.derived_nodes`
     order over the tree, its `verb`, the engine side each of its call's `data`
-    and `other` fills where the call names them (`calls.VerbCall.summary`'s
-    `sides`, `None` otherwise), the series it dropped for a data gap
+    and `other` fills where the call names them (`calls.VerbCall.sides`, `None`
+    otherwise), the series it dropped for a data gap
     (`calls.VerbCall.dropped`), and its step record (`calls.VerbCall.step`), whose inputs
     name the pairs of the frames it read, `None` when it could not be built."""
 
@@ -121,22 +139,29 @@ class Evaluation:
     """A tree's result.
 
     `ref` and `frame` are the top node's `{ops_, ocv_}` pair and frame, and
-    `exclusions`, `execution_identity` and `summary` (`calls.VerbCall.summary`)
-    its call's. `resolved_periods` is the latest period the rolling op-specs
+    `exclusions`, `execution_identity` and `shape` (`calls.VerbCall.shape`) its
+    call's. `summary` is the top call's summary in its normal envelope
+    (`calls.VerbCall.summary`), the only node's summary `evaluate` builds.
+    `resolved_periods` is the latest period the rolling op-specs
     count from, `None` for a tree of fixed periods. `tree` is the tree as
     computed: each derived node with its `frame` pair and its canonical op-spec
     over its inputs' pairs, and each root node with its root frame's pair.
     `steps` holds every derived node's call, in `recipe.derived_nodes` order,
-    so a reader sees what each step of the tree dropped, not the top's alone."""
+    so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
+    the top's facts were read from the roots' (`carried_through`): each derived node as
+    `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
+    order, `frame_ref` first, and each root node as `{"root": i}`."""
 
     ref: FrameRef
     frame: Frame
     resolved_periods: ResolvedPeriods | None
     exclusions: tuple[Exclusion, ...]
     execution_identity: ExecutionIdentity
+    shape: VerbResult = field(repr=False)
     summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
+    carry: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 def evaluate(
@@ -161,16 +186,30 @@ def evaluate(
     roots = _admitted_roots(_root_indices(recipe), input_frames)
     periods = _latest_period(recipe, roots)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
-    call, tree = walk.derived(recipe)
+    call, tree, carried = walk.derived(recipe)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
         resolved_periods=periods,
         exclusions=call.exclusions,
         execution_identity=call.execution_identity,
-        summary=call.summary,
+        shape=call.shape,
+        summary=call.summary(),
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
+        carry=carried,
+    )
+
+
+def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:
+    """The facts the top result of a tree carries when its roots carry `roots`, each root
+    index's facts, read under `tree`, the tree's `Evaluation.carry`, node by node as `evaluate`
+    reads them (`calls.carry`). A tree's rows decide no part of them, so a result computed
+    under other root facts carries these once its roots state them."""
+    if "root" in tree:
+        return roots[tree["root"]]
+    return carry(
+        CarryRule(**tree["rule"]), [carried_through(node, roots) for node in tree["inputs"]]
     )
 
 
@@ -188,11 +227,6 @@ def _root_indices(tree: Mapping[str, Any]) -> Iterator[int]:
         yield from _root_indices(node)
 
 
-def _anchor_roots(tree: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The anchor root nodes every derived node of `tree` names, in walk order."""
-    return [root for node in derived_nodes(tree) for root in node.get(_ANCHOR_ROOTS, ())]
-
-
 def latest_period_of(
     tree: Mapping[str, Any], input_frames: Mapping[int, RootFrame]
 ) -> ResolvedPeriods | None:
@@ -204,7 +238,7 @@ def latest_period_of(
             do not parse, or the anchor's own refusals.
         ValueError: A root the period is taken over has no frame.
     """
-    reached = (node["root"] for node in _anchor_roots(tree) or rolling_roots(tree))
+    reached = (node["root"] for node in anchor_roots_of(tree))
     return _latest_period(tree, _admitted_roots(reached, input_frames))
 
 
@@ -222,7 +256,10 @@ def _admitted_roots(
         admitted[index] = _Root(
             ref=root.ref,
             input=admit(
-                root.frame, content_version=root.ref.content_version, components=root.components
+                root.frame,
+                content_version=root.ref.content_version,
+                components=root.components,
+                carried=root.carried,
             ),
         )
     return admitted
@@ -244,7 +281,7 @@ def _latest_period(tree: Mapping[str, Any], roots: Mapping[int, _Root]) -> Resol
     except (ValidationError, ValueError, KeyError, TypeError) as exc:
         raise AnalysisRefused(Refusal.op_spec_invalid(detail=f"rolling.population: {exc}")) from exc
     reached: dict[tuple[str, str], tuple[str, Input]] = {}
-    for node in _anchor_roots(tree) or rolling_roots(tree):
+    for node in anchor_roots_of(tree):
         root = roots[node["root"]]
         reached.setdefault(
             (root.ref.spec_id, root.ref.content_version), (root.ref.spec_id, root.input)
@@ -302,6 +339,39 @@ def _anchor(
     )
 
 
+def node_op_spec(
+    op_spec: Mapping[str, Any], pairs: Mapping[str, Mapping[str, str]]
+) -> OpSpecVariant:
+    """The op-spec a recipe tree's derived node runs: its stated `op_spec`'s `verb` and
+    `parameters`, with each frame slot in `pairs` naming the pair given for it.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`.
+    """
+    return build_op_spec({**op_spec["parameters"], **pairs, "verb": op_spec["verb"]})
+
+
+# A well-formed pair `op_specs_parse` fills each input slot with. A run names each slot by the
+# frame it read or computed there, so the pair's value decides no parse.
+_SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
+
+
+def op_specs_parse(tree: Mapping[str, Any]) -> bool:
+    """Whether every derived node of the recipe `tree` states an op-spec the engine parses
+    (`node_op_spec`), each of its input slots naming a well-formed pair as a run names it. A
+    tree that parses can still be refused by a run for the frames it reads; one that does not
+    is refused `op_spec_invalid` by every run.
+
+    The tree is taken as one whose derived nodes each hold an `op_spec` naming a `verb` and
+    `parameters` mapping, and an `inputs` mapping."""
+    try:
+        for node in derived_nodes(tree):
+            node_op_spec(node["op_spec"], dict.fromkeys(node["inputs"], _SLOT_PAIR))
+    except AnalysisRefused:
+        return False
+    return True
+
+
 @dataclass(kw_only=True)
 class _Walk:
     roots: Mapping[int, _Root]
@@ -310,22 +380,25 @@ class _Walk:
     steps: list[EvaluatedStep] = field(default_factory=list)
     reached: int = 0
 
-    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any]]:
-        """`node` computed, and its computed tree. Nodes are numbered as they are reached,
-        before their inputs, which is `recipe.derived_nodes` order."""
+    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
+        """`node` computed, its computed tree, and how its facts were carried from its roots'
+        (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
+        which is `recipe.derived_nodes` order."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
         pairs: dict[str, dict[str, str]] = {}
         trees: dict[str, dict[str, Any]] = {}
+        carries: dict[str, dict[str, Any]] = {}
         for slot, child in node["inputs"].items():
             if "root" in child:
                 root = self.roots[child["root"]]
                 inputs[slot] = root.input
                 pairs[slot] = pair(root.ref)
                 trees[slot] = {"frame": pair(root.ref), "root": child["root"]}
+                carries[slot] = {"root": child["root"]}
             else:
-                call, trees[slot] = self.derived(child)
+                call, trees[slot], carries[slot] = self.derived(child)
                 inputs[slot] = call.as_input()
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
@@ -335,12 +408,14 @@ class _Walk:
                 parameters, period=self.periods.period, latest=self.policy.latest
             )
         try:
-            built = build_op_spec({**parameters, **pairs, "verb": op_spec["verb"]})
+            built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
             call = call_verb(
                 built,
                 inputs,
                 coverage_floor=self.policy.coverage_floor,
                 max_frame_rows=self.policy.max_frame_rows,
+                # Only the top node's facts reach the caller (`Evaluation.shape`).
+                with_move_facts=index == 0,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
@@ -356,9 +431,15 @@ class _Walk:
             EvaluatedStep(
                 node=index,
                 verb=str(op_spec["verb"]),
-                sides=call.summary.get("sides"),
+                sides=call.sides,
                 dropped=call.dropped,
                 step=call.step,
             )
         )
-        return call, tree
+        rule = call.carry_rule
+        carried = {
+            "rule": {"additive": rule.additive, "dimensionless": rule.dimensionless},
+            # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
+            "inputs": [carries.pop("frame_ref"), *carries.values()],
+        }
+        return call, tree, carried

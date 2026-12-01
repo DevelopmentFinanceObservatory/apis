@@ -6,10 +6,13 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import gc
 import hashlib
 import io
 import json
-from datetime import timedelta
+import weakref
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
@@ -17,7 +20,8 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from artifact_store import Tier
-from datasets_api import analysis, recipe_replay
+from dataset_store.snapshot import StoredArtifactLocation
+from datasets_api import analysis, ledger, recipe_replay
 from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisRequest,
@@ -29,14 +33,26 @@ from datasets_api.analysis import (
     compute_analysis,
     run_analysis,
 )
-from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
-from datasets_api.doors.publish import publish_built_frame
-from datasets_api.maintenance import main, run_diff_recipes
+from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_for, frame_ref_under
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from datasets_api.doors.publish import publish_built_frame, write_frame_recipe
+from datasets_api.ledger import Reservation
+from datasets_api.maintenance import (
+    main,
+    run_diff_recipes,
+    run_record_recipe_golden,
+    stored_recipe_pairs,
+)
 from datasets_api.mint_models import MintOptions
+from datasets_api.publish_models import Recipe
+from datasets_api.recipe_golden import CASE_FILE, cases
 from datasets_api.recipe_replay import StoredRootSource
+from datasets_api.recipe_store import form_faults, recipe_hashes
 from datasets_api.render import STATISTICS_MEDIA_TYPE, artifact_rendering
-from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
-from datasets_api.versions import RENDER_FORMAT, ArtifactRecord
+from datasets_api.version_store import LiveVersionRecordWriter, rendering_key, rendering_key_under
+from datasets_api.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
+from dfo_analysis_engine.frame_ref import FrameRef
+from materialise.formats import FRAME1_MEDIA_TYPE, read_canonical_frame, write_frame1
 from materialise.frame_build import build_frame
 
 from ._analysis_doubles import (
@@ -52,8 +68,18 @@ from ._analysis_doubles import (
     source,
     step,
 )
-from ._frame_doubles import link_frame1_only
+from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from .test_normalise_recipes import (
+    _FLOW,
+    _FRAME_LAYOUT,
+    _ROLES,
+    _hashes,
+    _roles_coverage,
+    _run,
+    _store_recipe,
+    _store_version,
+)
 
 _PER_PERSON = step(
     "quotient_of",
@@ -78,6 +104,7 @@ def _store_root(stores: Stores, spec_id: str, content_version: str, frame: Frame
         file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
+        reserve_stored_read=None,
     )
 
 
@@ -125,6 +152,35 @@ def test_recipes_on_their_own_roots_are_equal(capsys: pytest.CaptureFixture[str]
     assert counts["families"]["other"]["equal"] == 1
 
 
+def test_a_match_over_a_root_marked_rendering_shared_is_unproven(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A recipe whose replay matches its stored frame, but which marks a root
+    `rendering_shared`, is not signed off as `equal`: that root's recorded options may be
+    another request's, so it is listed as `rendering_unproven`, naming the root, with the
+    comparison kept, and the run does not count it as differing."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _analysed(stores, _SUMMED)
+    ((spec_id, content_version),) = stored_recipe_pairs(stores.store)
+    record = stores.recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
+    assert record is not None
+    marked = [{**root, "rendering_shared": True} for root in record.body["roots"]]
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            ({**record.body, "roots": marked}, spec_id, content_version),
+        )
+
+    differs, (line,) = _diff(stores)
+
+    assert (differs, line["outcome"]) == (0, "rendering_unproven")
+    assert line["computed"] == line["stored"]
+    assert f"{AID}@{AID_V1}" in line["detail"]
+    assert _counts(capsys)["rendering_unproven"] == 1
+
+
 def test_a_root_whose_stored_frame_changed_differs(capsys: pytest.CaptureFixture[str]) -> None:
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame(scale=2.0))
@@ -167,10 +223,11 @@ def test_a_stored_frame_past_retention_is_unreadable(capsys: pytest.CaptureFixtu
 
 
 def test_a_root_past_the_decode_bound_is_over_ceiling_and_compared_with_nothing(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A root stored as a frame1 document recorded at 250 MB refuses as it is located, before
-    any root is read, so the replay compares nothing and differs from nothing."""
+    """A root stored as a frame1 document recorded one byte past `frame1_decode_max_bytes`
+    refuses as it is located, before its document is requested, so the replay compares nothing
+    and differs from nothing."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -181,8 +238,9 @@ def test_a_root_past_the_decode_bound_is_over_ceiling_and_compared_with_nothing(
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (250_000_000, digest),
+            (FRAME1_PAST_DECODE_CAP, digest),
         )
+    requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 
     differs, lines = _diff(stores)
 
@@ -191,6 +249,7 @@ def test_a_root_past_the_decode_bound_is_over_ceiling_and_compared_with_nothing(
     assert (line["outcome"], line["computed"]) == ("over_ceiling", None)
     assert line["detail"].startswith("bytes: ")
     assert _counts(capsys)["severity"] == "INFO"
+    assert requested == []
 
 
 @pytest.mark.parametrize(
@@ -229,6 +288,68 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
     assert (line["outcome"], line["computed"]) == (outcome, None)
     assert line["detail"].startswith(f"analysis_{bound}: ")
     assert _counts(capsys)[outcome] == 1
+
+
+@pytest.mark.parametrize("command", ["diff-recipes", "record-recipe-golden"])
+def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_release(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
+) -> None:
+    """Each stored frame and root a replay or a recorded case reads is read under a ledger
+    reservation, and the frames read and the frame computed are unreachable when it is given
+    back."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _store_root(stores, POPULATION, POPULATION_V1, population_frame())
+    _analysed(stores, _PER_PERSON, _COMPARED)
+    alive: list[weakref.ref[object]] = []
+    held_at_read: list[bool] = []
+    alive_at_release: list[int] = []
+
+    def watched(read: Any) -> Any:
+        def reading(*args: Any, **kwargs: Any) -> Any:
+            held_at_read.append(ledger._held.get() is not None)
+            frame = read(*args, **kwargs)
+            if frame is not None:
+                alive.append(weakref.ref(frame))
+            return frame
+
+        return reading
+
+    class Tracked(analysis.Computed):
+        def __init__(self, **fields: Any) -> None:
+            super().__init__(**fields)
+            alive.append(weakref.ref(self))
+
+    release = Reservation.release
+
+    def recorded(reservation: Reservation) -> None:
+        gc.collect()
+        alive_at_release.append(sum(ref() is not None for ref in alive))
+        release(reservation)
+
+    for name in ("read", "stored_output"):
+        monkeypatch.setattr(StoredRootSource, name, watched(getattr(StoredRootSource, name)))
+    monkeypatch.setattr(analysis, "Computed", Tracked)
+    monkeypatch.setattr(Reservation, "release", recorded)
+
+    if command == "diff-recipes":
+        assert _diff(stores)[0] == 0
+    else:
+        run_record_recipe_golden(
+            store=stores.store,
+            artifact_store=stores.artifact_store,
+            out=tmp_path,
+            limit=10,
+            max_bytes=10_000_000,
+            origin="synthetic",
+            now=lambda: stores.now,
+        )
+        assert len(list(tmp_path.glob("*/case.json"))) == 2
+
+    assert alive
+    assert held_at_read
+    assert all(held_at_read), held_at_read
+    assert alive_at_release == [0, 0]
 
 
 def _objects(stores: Stores) -> dict[str, dict[str, bytes]]:
@@ -328,13 +449,20 @@ def _purpose_file(cell: str) -> bytes:
 def _link_purpose_file(stores: Stores, cell: str, *, render_format: str | None) -> str:
     """Link the file of `cell` to the aid version under the key of `render_format`, first seen
     one hour after the last file, so a later link is the newer file, and return its digest."""
+    return _link_file(
+        stores, _purpose_file(cell), options={"columns": [_PURPOSE]}, render_format=render_format
+    )
+
+
+def _link_file(
+    stores: Stores, data: bytes, *, options: dict[str, Any], render_format: str | None
+) -> str:
+    """Link `data` to the aid version as the frame-layout file of the mint `options` under the
+    key of `render_format`, first seen one hour after the last file, and return its digest."""
     stores.now += timedelta(hours=1)
-    stored = stores.artifact_store.put(_purpose_file(cell), tier=Tier.working)
+    stored = stores.artifact_store.put(data, tier=Tier.working)
     rendering = artifact_rendering(
-        MintOptions.model_validate(
-            {"format": "parquet", "bundle": False, "layout": "frame", "columns": [_PURPOSE]}
-        ),
-        site=SITE,
+        MintOptions.model_validate({**_FRAME_LAYOUT, **options}), site=SITE
     )
     LiveVersionRecordWriter(store=stores.store, now=lambda: stores.now).record_artifact(
         subject_id=AID,
@@ -356,12 +484,18 @@ def _link_purpose_file(stores: Stores, cell: str, *, render_format: str | None) 
 
 
 def _link_key(rendering: dict[str, object], *, render_format: str | None) -> str:
-    """The key `rendering` is linked under today, or for `None` the key a frame-layout file was
-    linked under before its key carried a render format: the SHA-256 of its sorted JSON."""
+    """The key `rendering` is linked under in `render_format`, or for `None` the key a
+    frame-layout file was linked under before its key carried a render format: the SHA-256 of
+    its sorted JSON."""
     if render_format is None:
         return hashlib.sha256(json.dumps(rendering, sort_keys=True).encode()).hexdigest()
-    assert render_format == RENDER_FORMAT
-    return rendering_key(rendering)
+    if render_format == RENDER_FORMAT:
+        return rendering_key(rendering)
+    return rendering_key_under(rendering, None, render_format=render_format, sum_rule=None)
+
+
+_EARLIER_FORMAT = "axis_dcid"
+"""The render format frame-layout files were written in before `RENDER_FORMAT`."""
 
 
 class _FormatNamedSource(FakeRootSource):
@@ -387,6 +521,7 @@ class _FormatNamedSource(FakeRootSource):
             without_party_totals=False,
             enrichment_stamp=None,
             render_format=self.render_format,
+            sum_rule=None,
         )
         record = {**resolved.record, "frame": frame.model_dump()}
         if self.artifact_digest is not None:
@@ -453,10 +588,30 @@ def test_a_root_reads_the_file_of_the_format_its_frame_names_with_both_held(
     assert _counts(capsys)["equal"] == 1
 
 
+def test_a_root_named_under_an_earlier_format_reads_the_file_of_that_format(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A recipe recorded before a format change names its frame under the format its file was
+    written in. With that file and a newer one under `RENDER_FORMAT` held, it reads its own, so
+    its predicate keeps the row it kept when it was stored."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _link_purpose_file(stores, _LABEL_CELL, render_format=_EARLIER_FORMAT)
+    _link_purpose_file(stores, _DCID_CELL, render_format=RENDER_FORMAT)
+    stored = _purpose_recipe(stores, _LABEL_CELL, render_format=_EARLIER_FORMAT)
+
+    differs, lines = _diff(stores)
+
+    assert stored.evaluation.summary["rows"] == 1
+    assert (differs, lines) == (0, [])
+    assert _counts(capsys)["equal"] == 1
+
+
 @pytest.mark.parametrize(
     ("render_format", "unreadable"),
     [
         pytest.param(None, RootExpired, id="its-format-s-file-gone"),
+        pytest.param(_EARLIER_FORMAT, RootExpired, id="an-earlier-format-s-file-gone"),
         pytest.param("another_format", RootRenderingUnreadable, id="a-format-not-read"),
     ],
 )
@@ -482,20 +637,22 @@ def test_a_root_whose_format_s_file_is_not_held_is_unreadable(
         artifact_store=stores.artifact_store,
         recipes=stores.recipe_store,
         now=lambda: stores.now,
-        fold_max_rows=1_000_000,
+        frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
     )
     tree = DerivedRoot(spec_id=stored.spec_id, content_version=stored.content_version)
     with pytest.raises(unreadable):
         compute_analysis(AnalysisRequest(tree=tree), source=replay)
 
 
+@pytest.mark.parametrize("rendering_alone", [False, True], ids=["file-stated", "rendering-alone"])
 @pytest.mark.parametrize("cell", [_LABEL_CELL, _DCID_CELL])
 def test_a_digest_named_root_reads_the_file_of_its_digest_with_both_held(
-    capsys: pytest.CaptureFixture[str], cell: str
+    capsys: pytest.CaptureFixture[str], cell: str, rendering_alone: bool
 ) -> None:
     """A root record carrying `artifact_digest`, its frame named by that digest as data-mcp
     names it, reads the file holding those bytes, the older or the newer, so its predicate keeps
-    the row it kept when it was stored."""
+    the row it kept when it was stored. A record whose options state the rendering alone reads
+    the frame-layout Parquet file the route's request defaults them to."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     digests = {
@@ -503,6 +660,18 @@ def test_a_digest_named_root_reads_the_file_of_its_digest_with_both_held(
         _DCID_CELL: _link_purpose_file(stores, _DCID_CELL, render_format=RENDER_FORMAT),
     }
     stored = _purpose_recipe(stores, cell, render_format=None, artifact_digest=digests[cell])
+    if rendering_alone:
+        # A version 1 data-mcp row: its root options state the columns alone.
+        with stores.store.transaction() as tx:
+            row = tx.fetch_one("SELECT recipe FROM datasets.frame_recipe", ())
+            assert row is not None
+            recipe = dict(row["recipe"])  # ty: ignore[no-matching-overload] -- the fake decodes JSON
+            recipe["schema_version"] = 1
+            recipe["roots"] = [
+                {**root, "options": {"columns": root["options"]["columns"]}}
+                for root in recipe["roots"]
+            ]
+            tx.execute("UPDATE datasets.frame_recipe SET recipe = %s", (json.dumps(recipe),))
 
     differs, lines = _diff(stores)
 
@@ -534,8 +703,483 @@ def test_a_digest_named_root_whose_file_is_gone_is_unreadable(
         artifact_store=stores.artifact_store,
         recipes=stores.recipe_store,
         now=lambda: stores.now,
-        fold_max_rows=1_000_000,
+        frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
     )
     tree = DerivedRoot(spec_id=stored.spec_id, content_version=stored.content_version)
     with pytest.raises(RootExpired):
         compute_analysis(AnalysisRequest(tree=tree), source=replay)
+
+
+@pytest.mark.parametrize("sum_rule", [None, SUM_RULE], ids=["before-the-rule", "under-the-rule"])
+def test_a_summed_root_reads_the_file_of_the_sum_rule_its_frame_names(
+    sum_rule: str | None,
+) -> None:
+    """With a summed file linked before keys carried a sum rule and a newer one linked under
+    `SUM_RULE`, a recipe's summed root reads the file of the rule its frame pair names, which
+    added the sums it read when it was stored."""
+    options = {
+        "format": "parquet",
+        "bundle": False,
+        "layout": "frame",
+        "columns": [_PURPOSE],
+        "groupby": {"by": ["time_period"], "op": "sum"},
+    }
+    rendering = artifact_rendering(MintOptions.model_validate(options), site=recipe_replay._NO_SITE)
+    held_at = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def linked(rule: str | None, digest: str, age: timedelta) -> StoredArtifactLocation:
+        return StoredArtifactLocation(
+            artifact_digest=digest,
+            rendering_key=rendering_key_under(
+                rendering, None, render_format=RENDER_FORMAT, sum_rule=rule
+            ),
+            rendering=rendering,
+            media_type="application/vnd.apache.parquet",
+            size_bytes=1,
+            created_at=held_at - age,
+            stored_at=held_at - age,
+            tier="working",
+            bucket="b",
+            object_name=digest,
+        )
+
+    files = [linked(None, "a" * 64, timedelta(days=2)), linked(SUM_RULE, "b" * 64, timedelta())]
+    named = {
+        "spec_id": AID,
+        "content_version": AID_V1,
+        "columns": [_PURPOSE],
+        "groupby": options["groupby"],
+        "enrichment_stamp": None,
+    }
+    frame = (
+        frame_ref_for(**named)
+        if sum_rule is not None
+        else frame_ref_under(
+            **named, without_party_totals=False, render_format=RENDER_FORMAT, sum_rule=None
+        )
+    )
+    record = {
+        "frame": frame.model_dump(),
+        "dataset": {"spec_id": AID, "content_version": AID_V1},
+        "options": options,
+    }
+
+    read = recipe_replay._recorded_file(record, files)
+
+    assert read is not None
+    assert read.artifact_digest == ("b" if sum_rule is not None else "a") * 64
+
+
+_LABEL_ONLY = ["financingRecipient_label"]
+_GOLDEN_CASES = cases(Path(__file__).parents[1] / "fixtures" / "analysis_golden")
+
+
+def _label_file() -> bytes:
+    """A frame-layout file of two recipients holding their labels, as a mint asked for the
+    recipient label alone writes it."""
+    rows = [
+        {
+            "stat_var": "dcid:Amount_ODA",
+            "financingRecipient": recipient,
+            "financingRecipient_label": label,
+            "origin": "country/DEU",
+            "time_period": "2022",
+            "value": value,
+            "unit": "USDollar",
+        }
+        for recipient, label, value in (
+            ("country/KEN", "Kenya", 10.0),
+            ("country/NGA", "Nigeria", 20.0),
+        )
+    ]
+    sink = io.BytesIO()
+    frame = build_frame(
+        role_keys=["financingRecipient", "financingRecipient_label", "origin"], rows=rows
+    )
+    pq.write_table(frame.table, sink)
+    return sink.getvalue()
+
+
+def _label_only_body(stores: Stores) -> tuple[FrameRef, Frame, dict[str, Any]]:
+    """Run a sum over the aid root read with the recipient label alone, and return its pair, its
+    frame, and the recipe data-mcp's publish path sent for it at schema version 1: its root the
+    mint record it copied, the frame named by the digest of the label-only file it read."""
+    # A mint's version, whose coverage gives the sweep its flow roles.
+    _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
+    data = _label_file()
+    digest = _link_file(stores, data, options={"columns": _LABEL_ONLY}, render_format=None)
+    held = _FormatNamedSource(
+        render_format=None,
+        artifact_digest=digest,
+        frames={(AID, AID_V1): frame_from_frame_layout(data)},
+        newest={AID: AID_V1},
+        recipes=stores.recipe_store,
+    )
+    root = {**dataset(AID, AID_V1), "rendering": {"columns": _LABEL_ONLY}}
+    tree = step("aggregate", root, aggregation="sum", group_by=["financingRecipient"])
+    evaluation = run_analysis(
+        AnalysisRequest.model_validate({"tree": tree}), source=held, stores=stores.analysis()
+    ).evaluation
+    ref = evaluation.ref
+    stored = stores.recipe_store.read_recipe(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+    assert stored is not None
+    roots = [
+        {**root, "stat_var_count": 2, "rendering_shared": False} for root in stored.body["roots"]
+    ]
+    body = {
+        key: value
+        for key, value in {**stored.body, "schema_version": 1, "roots": roots}.items()
+        if key not in ("normal_form_hash", "replay_key")
+    }
+    normal, key = _hashes(body)
+    return ref, evaluation.frame, {**body, "normal_form_hash": normal, "replay_key": key}
+
+
+def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
+    """Store, at schema version 1, the recipe of `_label_only_body`. Return its pair."""
+    ref, _, body = _label_only_body(stores)
+    _store_recipe(stores, ref.spec_id, ref.content_version, body)
+    return ref.spec_id, ref.content_version
+
+
+def _put(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
+    """Send `recipe` as the recipe route does (`PUT .../recipe`)."""
+    write_frame_recipe(
+        recipe_store=stores.recipe_store,
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        recipe=recipe,
+    )
+
+
+def _publish(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
+    """Send `recipe` with its frame as the publish door does
+    (`POST /api/datasets/frames/publish`)."""
+    publish_built_frame(
+        frame=frame,
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        input_content_versions=[AID_V1],
+        artifact_store=stores.artifact_store,
+        snapshot_reader=stores.snapshot_reader,
+        version_writer=stores.version_writer,
+        recipe=recipe,
+        recipe_store=stores.recipe_store,
+        file_enrichment=ENRICHMENT,
+        site=SITE,
+        prepared_at=PREPARED_AT,
+        reserve_stored_read=None,
+    )
+
+
+@pytest.mark.parametrize("send", [_put, _publish], ids=["recipe-route", "publish-door"])
+def test_a_version_1_recipe_is_stored_in_the_form_the_sweep_writes(
+    send: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A version 1 recipe sent through a storing route is stored as the sweep would write it:
+    at version 2, its copied label-only root widened with the options it was read with kept in
+    `read_options`, under the hashes of that form, and archived replay reads the file it read."""
+    stores = Stores()
+    ref, frame, body = _label_only_body(stores)
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "DELETE FROM datasets.frame_recipe WHERE subject_id = %s AND content_version = %s",
+            (ref.spec_id, ref.content_version),
+        )
+
+    send(stores, ref, frame, Recipe.model_validate(body))
+
+    stored = stores.recipe_store.read_recipe(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+    assert stored is not None
+    assert stored.body["schema_version"] == 2
+    assert form_faults(stored.body) == []
+    assert (stored.normal_form_hash, stored.replay_key) == recipe_hashes(stored.body)
+    (root,) = stored.body["roots"]
+    assert root["read_options"] == {**_FRAME_LAYOUT, "columns": _LABEL_ONLY}
+    assert _run(stores) == 0
+    capsys.readouterr()
+    assert _diff(stores) == (0, [])
+    counts = _counts(capsys)
+    assert counts["equal"] == 1
+    assert counts["read_options_recipes"] == {
+        **dict.fromkeys(counts["read_options_recipes"], 0),
+        "equal": 1,
+    }
+
+
+def test_a_swept_label_only_copy_replays_on_the_file_it_read(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The sweep widens a copied flow root asking for the recipient label alone to the flow
+    enrichment, the request data-mcp's former replay sent. Its stored frame was computed from
+    the label-only file, which the version still holds, and the replay reads that file after
+    the sweep as before it."""
+    stores = Stores()
+    spec_id, content_version = _copied_label_only_recipe(stores)
+
+    assert _diff(stores) == (0, [])
+    assert _counts(capsys)["equal"] == 1
+
+    assert _run(stores) == 0
+    swept = stores.recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
+    assert swept is not None
+    (root,) = swept.body["roots"]
+    assert root["options"]["columns"] == [
+        "financingProvider_type",
+        "financingRecipient_label",
+        "financingRecipient_type",
+        "party_class",
+        "party_kind",
+        "party_whole",
+    ]
+    assert root["read_options"] == {**_FRAME_LAYOUT, "columns": _LABEL_ONLY}
+    capsys.readouterr()
+
+    assert _diff(stores) == (0, [])
+    counts = _counts(capsys)
+    assert counts["equal"] == 1
+    assert counts["read_options_recipes"] == {
+        **dict.fromkeys(counts["read_options_recipes"], 0),
+        "equal": 1,
+    }
+
+
+# The parity of archived replay across the sweep, over every root request it rewrites.
+
+
+def _stored_frame(stores: Stores, spec_id: str, content_version: str, frame: Frame) -> str:
+    """Link `frame` to the version as its stored frame, a frame1 document, and return the
+    document's digest."""
+    document = io.BytesIO()
+    write_frame1((frame,), sink=document)
+    stored = stores.artifact_store.put(document.getvalue(), tier=Tier.working)
+    LiveVersionRecordWriter(store=stores.store, now=lambda: stores.now).record_artifact(
+        subject_id=spec_id,
+        content_version=content_version,
+        artifact=ArtifactRecord(
+            artifact_digest=stored.digest,
+            rendering={"format": "frame1"},
+            media_type=FRAME1_MEDIA_TYPE,
+        ),
+    )
+    return stored.digest
+
+
+def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
+    """The digest of the file archived replay reads for each root of the recipe of `pair`, in
+    root order, or the class of what it raises for a root it cannot read."""
+    replay = StoredRootSource(
+        snapshot_reader=stores.snapshot_reader,
+        artifact_store=stores.artifact_store,
+        recipes=stores.recipe_store,
+        now=lambda: stores.now,
+        frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
+    )
+    body = replay.recipe(spec_id=pair[0], content_version=pair[1])
+    assert body is not None
+    node = DerivedRoot.model_construct(spec_id=pair[0], content_version=pair[1])
+    try:
+        # The roots a run storing nothing expands the recipe over, as the runner reads them.
+        roots = analysis._recipe_roots(node, body, stores_answer=False, refuse_unmigrated=True)
+    except FrameUnavailable as unread:
+        return [type(unread).__name__] * len(body["roots"])
+    located: list[str] = []
+    for root in roots:
+        try:
+            resolved = replay.resolve(root, latest=False, trace_id=None)
+        except FrameUnavailable as unread:
+            located.append(type(unread).__name__)
+            continue
+        assert isinstance(resolved.source, recipe_replay._Located)
+        located.append(resolved.source.location.artifact_digest)
+    return located
+
+
+def _copied(options: dict[str, Any]) -> dict[str, Any]:
+    """A root data-mcp's publish path copied from the mint record of a read of the aid version
+    with `options`, its frame named by the digest of the file it read."""
+    return {
+        "schema_version": 1,
+        "frame": {"spec_id": AID, "content_version": "cv_" + "7" * 32},
+        "dataset": dataset(AID, AID_V1),
+        "options": options,
+        "scope": {},
+        "stat_var_count": 2,
+        "rendering_shared": False,
+    }
+
+
+def _recorded(options: dict[str, Any] | None) -> dict[str, Any]:
+    """A root the runner recorded for a read of the aid version with `options`, its frame
+    named under `RENDER_FORMAT` and `SUM_RULE` for its columns, as the runner names it today,
+    else the version's own pair."""
+    columns = (options or {}).get("columns")
+    frame = (
+        frame_ref_under(
+            spec_id=AID,
+            content_version=AID_V1,
+            columns=columns,
+            groupby=options.get("groupby"),
+            without_party_totals=options.get("without_party_totals") is True,
+            enrichment_stamp=None,
+            render_format=RENDER_FORMAT,
+            sum_rule=SUM_RULE,
+        ).model_dump()
+        if options and columns
+        else dataset(AID, AID_V1)
+    )
+    return {
+        "schema_version": 1,
+        "frame": frame,
+        "dataset": dataset(AID, AID_V1),
+        "options": options,
+        "scope": {},
+    }
+
+
+_UNSORTED = ["party_whole", "party_kind", "party_class", "financingRecipient_type"]
+
+
+@pytest.mark.parametrize(
+    "root",
+    [
+        pytest.param(_copied({**_FRAME_LAYOUT, "columns": _LABEL_ONLY}), id="copy-label-only"),
+        pytest.param(_copied({**_FRAME_LAYOUT, "columns": []}), id="copy-no-columns"),
+        pytest.param(
+            _copied({**_FRAME_LAYOUT, "columns": ["financingRecipient_type"]}),
+            id="copy-type-selection",
+        ),
+        pytest.param(_copied({**_FRAME_LAYOUT, "columns": ["kind"]}), id="copy-kind-token"),
+        pytest.param(
+            _copied({**_FRAME_LAYOUT, "columns": ["party_kind"], "without_party_totals": True}),
+            id="copy-cut-kinds",
+        ),
+        pytest.param(
+            _copied({**_FRAME_LAYOUT, "columns": _LABEL_ONLY, "without_party_totals": True}),
+            id="copy-cut-labels",
+        ),
+        pytest.param(
+            _recorded({**_FRAME_LAYOUT, "columns": ["kind", "financingRecipient_type"]}),
+            id="runner-kind-token",
+        ),
+        pytest.param(_recorded({**_FRAME_LAYOUT, "columns": _UNSORTED}), id="runner-unsorted"),
+        pytest.param(
+            _recorded(
+                {
+                    **_FRAME_LAYOUT,
+                    "columns": _UNSORTED,
+                    "groupby": {"by": ["time_period", "origin"], "op": "sum"},
+                }
+            ),
+            id="runner-unsorted-groupby",
+        ),
+        pytest.param(_recorded({"columns": _UNSORTED}), id="runner-no-file-stated"),
+        pytest.param(_recorded(None), id="runner-null-options"),
+    ],
+)
+def test_archived_replay_reads_the_file_it_read_before_the_sweep(root: dict[str, Any]) -> None:
+    """Each root request the sweep rewrites resolves, in archived replay, to the file it
+    resolved to before, the file of its columns or else its version's stored frame, though a
+    newer file of its rewritten request is linked since. A root whose options state no file
+    reads the frame-layout file, the route's default (`root_options.filled_options`)."""
+    stores = Stores()
+    _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
+    read = _stored_frame(stores, AID, AID_V1, aid_frame())
+    stored = root["options"] or {}
+    if stored.get("columns"):
+        render_format = None if "stat_var_count" in root else RENDER_FORMAT
+        read = _link_file(
+            stores, _purpose_file("read"), options=stored, render_format=render_format
+        )
+        if "stat_var_count" in root:
+            root = {**root, "artifact_digest": read}
+    pair = ("ops_parity", "ocv_parity")
+    recipe = {
+        "tree": {"frame": {"spec_id": "ops_node", "content_version": "ocv_node"}, "root": 0},
+        "roots": [root],
+        "execution_identity": "engine-1",
+    }
+    recipe |= dict(zip(("normal_form_hash", "replay_key"), _hashes(recipe), strict=True))
+    _store_recipe(stores, *pair, recipe)
+    before = _located(stores, pair)
+    assert before == [read]
+
+    assert _run(stores) == 0
+    swept = stores.recipe_store.read_recipe(spec_id=pair[0], content_version=pair[1])
+    assert swept is not None
+    (rewritten,) = swept.body["roots"]
+    assert rewritten["options"] != root["options"]
+    assert rewritten["read_options"] == stored
+    # A file of the rewritten request, the newest of the version's.
+    _link_file(
+        stores,
+        _purpose_file("rewritten"),
+        options=rewritten["options"],
+        render_format=RENDER_FORMAT,
+    )
+
+    assert _located(stores, pair) == before
+
+
+def test_roots_whose_read_options_differ_read_their_own_files_under_one_request() -> None:
+    """Two roots the sweep rewrote to the same request, each read from its own file, resolve in
+    archived replay to the file each read: the replay names a root by the options it was read
+    with (`root_options.read_options`), so neither takes the other's record."""
+    stores = Stores()
+    _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
+    rewritten = {**_FRAME_LAYOUT, "columns": ["financingRecipient_label", "party_kind"]}
+    roots: list[dict[str, Any]] = []
+    for cell, columns in (("label", _LABEL_ONLY), ("type", ["financingRecipient_type"])):
+        read = {**_FRAME_LAYOUT, "columns": columns}
+        digest = _link_file(stores, _purpose_file(cell), options=read, render_format=None)
+        roots.append({**_copied(rewritten), "read_options": read, "artifact_digest": digest})
+    pair = ("ops_twins", "ocv_twins")
+    recipe = {
+        "schema_version": 2,
+        "tree": {"frame": {"spec_id": "ops_node", "content_version": "ocv_node"}, "root": 0},
+        "roots": roots,
+        "execution_identity": "engine-1",
+    }
+    recipe |= dict(zip(("normal_form_hash", "replay_key"), _hashes(recipe), strict=True))
+    _store_recipe(stores, *pair, recipe)
+
+    assert _located(stores, pair) == [root["artifact_digest"] for root in roots]
+
+
+@pytest.mark.parametrize("case", _GOLDEN_CASES, ids=lambda case: case.name)
+def test_archived_replay_of_a_recorded_case_reads_the_same_files_after_the_sweep(
+    case: Path,
+) -> None:
+    """Each recorded recipe (`tests/fixtures/analysis_golden`), stored at schema version 1 over
+    its recorded root frames, resolves each root to the same file after the sweep as before."""
+    stores = Stores()
+    body = json.loads((case / CASE_FILE).read_text())
+    frames: dict[tuple[str, str], str] = {}
+    for held in body["roots"]:
+        version = (held["dataset"]["spec_id"], held["dataset"]["content_version"])
+        frame = read_canonical_frame((case / held["file"]).read_bytes())
+        _store_version(stores, *version, {"rows": frame.num_rows})
+        frames[version] = _stored_frame(stores, *version, frame)
+    pair = (body["spec_id"], body["content_version"])
+    recipe = {
+        key: value
+        for key, value in body["recipe"].items()
+        if key not in ("normal_form_hash", "replay_key")
+    } | {"schema_version": 1}
+    recipe |= dict(zip(("normal_form_hash", "replay_key"), _hashes(recipe), strict=True))
+    _store_recipe(stores, *pair, recipe)
+    before = _located(stores, pair)
+
+    assert _run(stores) == 0
+    swept = stores.recipe_store.read_recipe(spec_id=pair[0], content_version=pair[1])
+    assert swept is not None and swept.body["schema_version"] == 2
+
+    assert before == [
+        frames[(root["dataset"]["spec_id"], root["dataset"]["content_version"])]
+        for root in recipe["roots"]
+    ]
+    assert _located(stores, pair) == before

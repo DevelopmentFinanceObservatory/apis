@@ -95,6 +95,10 @@ class FakeTransaction:
             raise RuntimeError("injected failure")
         s = self._state
 
+        if sql.startswith("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"):
+            # Each fake transaction already reads the copy of the state it took at its start.
+            return []
+
         if sql.startswith("INSERT INTO presentation.composition ("):
             composition_id, write_token_sha256 = params
             if composition_id in s.compositions:
@@ -222,24 +226,25 @@ class FakeTransaction:
             )
             return []
 
-        if sql.startswith(
-            (
-                "SELECT component_id FROM presentation.component_revision WHERE frame_rendering",
-                "UPDATE presentation.component_revision SET frame_rendering",
-            )
-        ):
-            # `presentation_store.store.rehash_derived_rendering`.
-            *new, old, pair = (json.loads(cast(str, param)) for param in params)
-            matched = [
-                (component_id, row)
-                for component_id, rows in s.component_revisions.items()
-                for row in rows
-                if row["frame_rendering"] == old and row["stored_intent"].get("frame_ref") == pair
+        if sql.startswith("SELECT (SELECT count(*) FROM presentation.component_revision "):
+            # `presentation_store.store.count_drawing_cards`.
+            pair, _, _ = (json.loads(cast(str, param)) for param in params)
+            drawing = [
+                rows
+                for rows in s.component_revisions.values()
+                if any(row["stored_intent"].get("frame_ref") == pair for row in rows)
             ]
-            for _component_id, row in matched:
-                if new:
-                    row["frame_rendering"] = new[0]
-            return [{"component_id": component_id} for component_id, _row in matched]
+            heads = [max(rows, key=lambda row: row["revision"]) for rows in drawing]
+            return [
+                {
+                    "revisions": sum(
+                        row["stored_intent"].get("frame_ref") == pair
+                        for rows in drawing
+                        for row in rows
+                    ),
+                    "heads": sum(head["stored_intent"].get("frame_ref") == pair for head in heads),
+                }
+            ]
 
         if sql.startswith("SELECT DISTINCT ON (component_id) component_id, revision, "):
             # `presentation_store.store.described_heads`.
@@ -390,6 +395,51 @@ class FakeTransaction:
                     }
                 )
             return sampled[: cast(int, params[-1])]
+
+        if sql.startswith("SELECT s.id, r.revision, sl.slot, sl.component_id, "):
+            # `presentation_store.shares.live_share_frames`.
+            after, limit = params
+            live = [
+                share_id
+                for share_id in sorted(s.shares)
+                if share_id > cast(str, after)
+                and s.shares[share_id]["mode"] == "live"
+                and s.shares[share_id]["deleted_at"] is None
+            ][: cast(int, limit)]
+            rows = []
+            for share_id in live:
+                latest = max(
+                    (r["revision"] for r in s.share_revisions.get(share_id, [])), default=None
+                )
+                slots = [
+                    slot
+                    for slot in sorted(
+                        s.share_slots.get((share_id, latest), []), key=lambda row: row["slot"]
+                    )
+                    if slot["frame_spec_id"] is not None
+                ]
+                empty = {
+                    "slot": None,
+                    "component_id": None,
+                    "component_revision": None,
+                    "frame_spec_id": None,
+                    "frame_content_version": None,
+                }
+                for slot in slots or [empty]:
+                    check = s.slot_checks.get(
+                        (share_id, slot["slot"], slot["component_id"], slot["component_revision"]),
+                        {"frame_spec_id": None, "frame_content_version": None},
+                    )
+                    rows.append(
+                        {
+                            "id": share_id,
+                            "revision": latest,
+                            **slot,
+                            "check_spec_id": check["frame_spec_id"],
+                            "check_content_version": check["frame_content_version"],
+                        }
+                    )
+            return rows
 
         if sql.startswith("UPDATE presentation.share SET kind = 'canvas' WHERE id = %s"):
             (share_id,) = params

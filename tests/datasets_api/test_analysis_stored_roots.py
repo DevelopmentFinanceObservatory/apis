@@ -8,27 +8,48 @@ head names the raw version and the cut is a version of its own recorded from it.
 
 from __future__ import annotations
 
+import dataclasses
+import logging
 import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
+import dfo_client_contract.analysis_summary as analysis_summary
 import httpx
 import pytest
+from dfo_client_contract.analysis_summary import envelope_kind
 
+import datasets_api.analysis as analysis
 import datasets_api.analysis_roots as analysis_roots
 import datasets_api.current as current
 import datasets_api.doors.analysis as analysis_door
+import datasets_api.manifest_models as manifest_models
+from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.manifest_models import deferred_move_facts
+from datasets_api.move_facts import facts_stamp
 from datasets_api.operation_store import LiveOperationStore
+from datasets_api.operations.move_facts_refill import (
+    RefillOutcome,
+    RefillTarget,
+    queue_served_refills,
+    refill_move_facts,
+)
 from datasets_api.operations.renewal import RENEW_MARKER
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import TaskCreatePool
 from datasets_api.recipe_store import LiveRecipeStore
-from datasets_api.version_store import LiveVersionLister
+from datasets_api.render import stored_artifact_entry
+from datasets_api.store_errors import DatasetsStoreUnavailable
+from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
+from dfo_analysis_engine import calls as engine_calls
+from dfo_analysis_engine.calls import CarriedFacts
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.timings import count
 from spec_registry.identity import recompute_identity
 
@@ -47,6 +68,7 @@ from .test_definition_door import _client
 from .test_definition_door_currency import _PAST_INTERVAL, _FakeHeadStore
 from .test_meta_doors import _operation
 from .test_renew_on_read import _INSIDE_THE_MARGIN, _answer_frame, _renewals
+from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _PATH = "/api/datasets/analysis"
 _CUT = {"without_party_totals": True}
@@ -90,9 +112,13 @@ class _Rig:
         # creates a stored read hands off.
         self.task_creates = TaskCreatePool()
         self.operations = LiveOperationStore(store=self.store)
+        self.artifacts = _InventoryRecordingArtifactStore(
+            inventory=LiveArtifactInventory(store=self.store)
+        )
         self.client = _client(
             graph=_graph(),
             store=definitions,
+            artifact_store=self.artifacts,
             sdmx_transport=httpx.MockTransport(
                 lambda request: httpx.Response(
                     200,
@@ -206,6 +232,48 @@ def test_a_stored_request_shares_the_pinned_cut_requests_key_and_answer(
     assert (rig.version_count(), rig.renders) == (versions, renders)
 
 
+# The request key of each step over a newest root of the fixture's cut, by step and root. Stored
+# answers are filed under these keys, so a change to one recomputes every such answer once. A
+# Spec root's is the pinned cut request's key; `latest: true` is a member of its own key.
+_NEWEST_CUT_KEYS = {
+    ("summed", "spec_root"): "06bf74dc9a9ac66e596357c9eb3a02e891f2c191814bd4f95e530014e523cdc0",
+    ("summed", "latest"): "d12598c9bc9fcb0e81d2a0c6f86e58d88980af9131ddad22304ceb2419dbdb81",
+    ("unsummed-cut", "spec_root"): (
+        "1a14f3b37fe476f10552a57a47f494793d2a95d66a141afcf61724b8b8f2e26a"
+    ),
+    ("unsummed-cut", "latest"): "e687f0f88535545217c6ee30a11a36a1ecadc3312aa98192f1b485850fe71746",
+}
+
+
+@pytest.mark.parametrize("newest", ["spec_root", "latest"])
+@pytest.mark.parametrize("step", [_SUMMED, _UNSUMMED], ids=["summed", "unsummed-cut"])
+def test_a_newest_root_over_the_recorded_cut_keeps_its_request_key(
+    monkeypatch: pytest.MonkeyPatch, step: dict[str, Any], newest: str
+) -> None:
+    """A Spec root, and a dataset root under `latest: true`, over the recorded cut keys to the
+    key its stored answers are filed under. A Spec root shares the pinned cut request's key and
+    stored answer, and renders nothing."""
+    rig = _Rig(monkeypatch)
+    pinned = rig.pinned(step)
+    renders = rig.renders
+    root = {"spec_id": rig.spec_id, "rendering": _CUT}
+    if newest == "latest":
+        root = {**root, "content_version": rig.raw}
+
+    response = rig.client.post(
+        _PATH, json={"tree": {**step, "inputs": {"data": root}}, "latest": newest == "latest"}
+    )
+
+    assert pinned.status_code == 200, pinned.text
+    assert response.status_code == 200, response.text
+    step_id = "summed" if step is _SUMMED else "unsummed-cut"
+    assert rig.keys[-1] == _NEWEST_CUT_KEYS[step_id, newest]
+    if newest == "spec_root":
+        assert rig.keys[0] == rig.keys[-1]
+        assert response.json() == pinned.json()
+        assert rig.renders == renders
+
+
 @pytest.mark.parametrize("step", [_SUMMED, _UNSUMMED], ids=["summed", "unsummed-cut"])
 def test_a_stored_hit_whose_rendered_files_are_gone_renders_nothing(
     monkeypatch: pytest.MonkeyPatch, step: dict[str, Any]
@@ -239,6 +307,80 @@ def test_a_stored_miss_whose_cut_file_is_gone_renders_it_on_the_analysis_thread(
     assert rig.renders >= 1
     assert stored.json()["ref"] == pinned.json()["ref"]
     assert rig.keys[0] == rig.keys[1]
+
+
+def test_a_render_stating_every_fact_unknown_drops_the_facts_its_records_stated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root resolved from records carries the facts they state until its rendering is made.
+    A render whose file states facts, each of them unknown, replaces them all, so the run
+    carries none of the facts the records stated and the file does not support."""
+    rig = _Rig(monkeypatch)
+    rig.age_rendered_files()
+    source = analysis_roots.LiveRootSource
+    made, rendered = source._made, source._rendered
+
+    def unknown_facts(self: Any, *args: Any, **kwargs: Any) -> Any:
+        return dataclasses.replace(made(self, *args, **kwargs), carried=CarriedFacts())
+
+    stale = CarriedFacts(
+        additive_across_entities=True, dimensionless=False, complete_through="2022"
+    )
+    carried: list[object] = []
+
+    def recording(self: Any, root: Any, deferred: Any) -> Any:
+        # The records state facts the file rendered now does not.
+        made = rendered(self, dataclasses.replace(root, carried=stale), deferred)
+        carried.append(made.carried)
+        return made
+
+    monkeypatch.setattr(source, "_made", unknown_facts)
+    monkeypatch.setattr(source, "_rendered", recording)
+
+    response = rig.stored(_UNSUMMED)
+
+    assert response.status_code == 200, response.text
+    assert carried == [CarriedFacts()]
+
+
+def test_an_answer_whose_record_its_keyed_roots_contradict_is_computed_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The render at locate reads facts other than those the records state. The answer states
+    the facts the render read, which the run writes as the frame's record, and is stored under
+    the request key, which keys no facts. The next request under that key carries the facts the
+    records state while it keys, which the record does not stand against, so the stored body is
+    a miss: the run computes again, reading the file the first run rendered, and states the
+    facts that file's link carries."""
+    rig = _Rig(monkeypatch)
+    rig.age_rendered_files()
+    source = analysis_roots.LiveRootSource
+    rendered = source._rendered
+    read = CarriedFacts(additive_across_entities=True, dimensionless=True, complete_through=None)
+
+    def other_facts(self: Any, root: Any, deferred: Any) -> Any:
+        made = rendered(self, root, deferred)
+        assert made.carried != read
+        return dataclasses.replace(made, carried=read)
+
+    monkeypatch.setattr(source, "_rendered", other_facts)
+    first = rig.stored(_UNSUMMED)
+    evaluations: list[object] = []
+    evaluate = analysis.evaluate
+    monkeypatch.setattr(
+        analysis, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
+    )
+    second = rig.stored(_UNSUMMED)
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["summary"]["move_facts"]["dimensionless"] is True
+    with rig.store.transaction() as tx:
+        rows = tx.fetch_all("SELECT request_key FROM datasets.analysis_answer", ())
+    assert [row["request_key"] for row in rows] == rig.keys[:1] == rig.keys[1:]
+    assert len(evaluations) == 1
+    assert second.json()["ref"] == first.json()["ref"]
+    assert second.json()["summary"]["move_facts"]["dimensionless"] is False
 
 
 def test_a_stored_miss_refuses_a_head_revoked_after_keying(
@@ -389,8 +531,10 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A trace minted before traces counted observations names its sum's StatVars only in the
-    stored frame. Keying under `"stored"` reads no frame: the root resolves on the analysis
-    thread, where the frame is read, under the pinned request's key and answer."""
+    stored frame. Keying reads no frame: the first request resolves the root on its analysis
+    thread, where the frame is read and its StatVars recorded on the version's records, and a
+    request under `"stored"` then keys from those records, reading no frame, under the pinned
+    request's key and answer."""
     rig = _Rig(monkeypatch)
     monkeypatch.setattr(analysis_roots, "_counts_recorded", lambda trace: False)
     threads: list[str] = []
@@ -402,6 +546,7 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
 
     monkeypatch.setattr(analysis_roots.LiveRootSource, "_stored_stat_vars", reading)
     pinned = rig.pinned(_SUMMED)
+    read_by_pinned = list(threads)
     threads.clear()
     stored = rig.stored(_SUMMED)
 
@@ -409,8 +554,9 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     assert stored.status_code == 200, stored.text
     assert rig.keys[0] == rig.keys[-1]
     assert stored.json()["ref"] == pinned.json()["ref"]
-    assert threads
-    assert not [name for name in threads if name.startswith("datasets-analysis-key")], threads
+    assert read_by_pinned
+    assert not [n for n in read_by_pinned if n.startswith("datasets-analysis-key")], read_by_pinned
+    assert threads == []
 
 
 def _revoke_head(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -592,3 +738,717 @@ def test_a_stored_hit_reads_each_record_once(
     assert body["manifest"]["content_version"] == body["ref"]["members"][0]["content_version"]
     assert (len(rig.tasks.enqueued), rig.store.total_changes) == (queued, changes)
     assert _db_transactions(hit) == transactions
+
+
+def _derived(rig: _Rig, member: dict[str, Any]) -> httpx.Response:
+    return rig.client.get(
+        f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
+    )
+
+
+def _pair_link(rig: _Rig, member: dict[str, Any]) -> dict[str, Any]:
+    """The link row of the frame file of the derived pair `member` names."""
+    with rig.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT * FROM datasets.version_artifact "
+            "WHERE subject_id = %s AND content_version = %s",
+            (member["spec"]["spec_id"], member["content_version"]),
+        )
+    (row,) = [
+        row
+        for row in rows
+        if cast("dict[str, Any]", row["rendering"]).get("layout") == "frame"
+        and cast("dict[str, Any]", row["rendering"]).get("format") == "parquet"
+    ]
+    return dict(row)
+
+
+def _plant(rig: _Rig, row: dict[str, Any], facts: dict[str, Any]) -> None:
+    """Store `facts` as the derived record on the link `row`, under the serving stamp."""
+    stamp = analysis.derived_facts_stamp(_code_index())
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_artifact SET move_facts = %s "
+            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+            (
+                {"artifact_digest": row["artifact_digest"], "stamp": stamp, "facts": facts},
+                row["subject_id"],
+                row["content_version"],
+                row["rendering_key"],
+            ),
+        )
+
+
+def test_facts_planted_on_the_derived_frames_link_are_stated_by_a_repeat_and_the_get(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One record serves every door: facts planted on the derived frame's link under the
+    serving stamp, differing from the stored body's in `rows`, which no hit rule reads, are
+    the facts a repeat POST states in its summary and embedded manifest and the facts the
+    derived GET states."""
+    rig = _Rig(monkeypatch)
+    first = rig.pinned(_UNSUMMED)
+    assert first.status_code == 200, first.text
+    member = first.json()["ref"]["members"][0]
+    facts = first.json()["summary"]["move_facts"]
+    planted = {**facts, "rows": facts["rows"] + 1000}
+    _plant(rig, _pair_link(rig, member), planted)
+
+    root = {"spec_id": rig.spec_id, "content_version": rig.cut, "rendering": _CUT}
+    repeat = rig.client.post(
+        _PATH,
+        json={
+            "tree": {**_UNSUMMED, "inputs": {"data": root}},
+            "include": ["summary", "manifest"],
+        },
+    )
+    stated = _derived(rig, member)
+
+    assert repeat.status_code == stated.status_code == 200, repeat.text
+    assert repeat.json()["ref"] == first.json()["ref"]
+    assert repeat.json()["summary"]["move_facts"] == planted
+    assert repeat.json()["manifest"]["move_facts"] == planted
+    assert stated.json()["move_facts"] == planted
+
+
+@pytest.mark.parametrize("gone", ["bytes", "location"], ids=["bytes-gone", "aged-out"])
+def test_relinking_the_derived_frame_file_keeps_its_record(
+    monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    """A frame file rendered and linked again from the stored frame, the same bytes, as the
+    derived file route does once its bytes or its location are gone, links them with no facts,
+    and the link keeps the record it stores."""
+    rig = _Rig(monkeypatch)
+    first = rig.pinned(_UNSUMMED)
+    assert first.status_code == 200, first.text
+    member = first.json()["ref"]["members"][0]
+    row = _pair_link(rig, member)
+    _plant(rig, row, {**first.json()["summary"]["move_facts"], "rows": 7})
+    planted = _pair_link(rig, member)["move_facts"]
+    digest = row["artifact_digest"]
+    if gone == "bytes":
+        for key in [key for key in rig.artifacts._objects if key[0] == digest]:
+            del rig.artifacts._objects[key]
+    else:
+        with rig.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest = %s",
+                ("2000-01-01T00:00:00+00:00", digest),
+            )
+
+    response = rig.client.get(
+        f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}/file",
+        params={"format": "parquet", "bundle": "false", "layout": "frame"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert any(key[0] == digest for key in rig.artifacts._objects)
+    relinked = _pair_link(rig, member)
+    assert relinked["artifact_digest"] == digest
+    assert relinked["move_facts"] == planted
+
+
+def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A derived frame's link holds the record its computing run wrote, which no file read can
+    state: a served read that lists the file queues no refill and writes nothing on the link,
+    and a refill operation naming the link reads nothing and leaves it as it is."""
+    rig = _Rig(monkeypatch)
+    first = rig.pinned(_UNSUMMED)
+    assert first.status_code == 200, first.text
+    member = first.json()["ref"]["members"][0]
+    pair = (member["spec"]["spec_id"], member["content_version"])
+    _plant(rig, _pair_link(rig, member), first.json()["summary"]["move_facts"])
+    row = _pair_link(rig, member)
+    index = _code_index()
+    reader = LiveSnapshotReader(store=rig.store)
+    location = next(
+        location
+        for location in reader.read_artifact_locations(*pair)
+        if location.artifact_digest == row["artifact_digest"]
+    )
+    entry = stored_artifact_entry(
+        location,
+        subject_id=pair[0],
+        content_version=pair[1],
+        enrichment_digest=index.enrichment_digest,
+        move_facts_stamp=facts_stamp(index),
+    )
+    queued = len(rig.tasks.enqueued)
+    deps = SimpleNamespace(
+        settings=DatasetsBuildSettings.from_env(),
+        operation_store=rig.operations,
+        task_client=rig.tasks,
+        snapshot_reader=reader,
+        version_writer=LiveVersionRecordWriter(store=rig.store),
+        code_index=index,
+    )
+
+    queue_served_refills(
+        cast("Any", deps),
+        subject_id=pair[0],
+        content_version=pair[1],
+        artifacts=[entry],
+        stamp=facts_stamp(index),
+        enrichment_digest=index.enrichment_digest,
+    )
+    outcome = refill_move_facts(
+        subject_id=pair[0],
+        content_version=pair[1],
+        target=RefillTarget(
+            rendering_key=row["rendering_key"],
+            artifact_digest=row["artifact_digest"],
+            stamp=facts_stamp(index),
+        ),
+        deps=cast("Any", deps),
+        final=True,
+    )
+
+    assert len(rig.tasks.enqueued) == queued
+    assert outcome is RefillOutcome.NOTHING
+    assert _pair_link(rig, member)["move_facts"] == row["move_facts"]
+
+
+def _evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Each engine evaluation from here on, by its arguments."""
+    evaluations: list[object] = []
+    evaluate = analysis.evaluate
+    monkeypatch.setattr(
+        analysis, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
+    )
+    return evaluations
+
+
+def _post(rig: _Rig, step: dict[str, Any] = _UNSUMMED, **members: Any) -> httpx.Response:
+    """The pinned cut request of `step` with `include` naming the summary and the manifest."""
+    root = {"spec_id": rig.spec_id, "content_version": rig.cut, "rendering": _CUT}
+    return rig.client.post(
+        _PATH,
+        json={
+            "tree": {**step, "inputs": {"data": root}},
+            "include": ["summary", "manifest"],
+            **members,
+        },
+    )
+
+
+def _states_one_record(rig: _Rig, response: httpx.Response) -> dict[str, Any] | None:
+    """Assert that `response`, an analysis answer, its embedded manifest and the derived GET of
+    its pair state one set of facts, and return them. A summary cut to its minimal envelope
+    states none, and so does the manifest embedded beside it."""
+    assert response.status_code == 200, response.text
+    body = response.json()
+    stated = _derived(rig, body["ref"]["members"][0])
+    assert stated.status_code == 200, stated.text
+    facts = stated.json()["move_facts"]
+    if envelope_kind(body["summary"]) == "minimal":
+        assert "move_facts" not in body["summary"]
+        assert body["manifest"]["move_facts"] is None
+    else:
+        assert body["summary"].get("move_facts") == facts
+        assert body["manifest"]["move_facts"] == facts
+    return facts
+
+
+def _root_link(rig: _Rig) -> dict[str, Any]:
+    """The link row of the cut version's bare frame-layout Parquet file, the file the pinned
+    cut root reads."""
+    return _pair_link(rig, {"spec": {"spec_id": rig.spec_id}, "content_version": rig.cut})
+
+
+def _store_link(rig: _Rig, row: dict[str, Any], move_facts: dict[str, Any]) -> None:
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_artifact SET move_facts = %s "
+            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+            (move_facts, row["subject_id"], row["content_version"], row["rendering_key"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "fresh",
+        "repeat",
+        "deferred-then-refilled",
+        "stamp-moved",
+        "file-restored",
+        "minimal",
+        "minimal-manifest-only",
+        "second-key",
+        "no-facts",
+        "unchecked",
+    ],
+)
+def test_every_door_states_the_record_the_last_computing_run_stored(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """A POST with its summary and manifest, and the derived GET of its pair, state one record:
+    the one the last run that computed the pair wrote on the frame file's link. After a refill
+    the GET states the record as it was until a repeat recomputes; after the stamp moves it
+    states none until then."""
+    rig = _Rig(monkeypatch)
+    if case.startswith("minimal"):
+        monkeypatch.setattr(
+            analysis,
+            "fit_summary",
+            # A hit fits the stored summary again, which is already the minimal envelope.
+            lambda summary: (
+                summary
+                if envelope_kind(summary) == "minimal"
+                else analysis_summary._minimal_header(analysis_summary._omitted(summary))
+            ),
+        )
+    if case == "no-facts":
+        monkeypatch.setattr(engine_calls, "_result_facts", lambda *a, **k: None)
+    if case == "unchecked":
+        monkeypatch.setattr(engine_calls, "RESULT_FACTS_MAX_CELLS", 0)
+    root = _root_link(rig)
+    if case == "deferred-then-refilled":
+        _store_link(
+            rig,
+            root,
+            deferred_move_facts(
+                artifact_digest=root["artifact_digest"],
+                stamp=facts_stamp(_code_index()),
+                attempts=0,
+                graph=False,
+            ),
+        )
+
+    first = _post(rig)
+    facts = _states_one_record(rig, first)
+    member = first.json()["ref"]["members"][0]
+
+    if case == "fresh":
+        assert facts is not None and facts["dimensionless"] is False
+    elif case == "repeat":
+        evaluations = _evaluations(monkeypatch)
+        assert _states_one_record(rig, _post(rig)) == facts
+        assert evaluations == []
+    elif case == "deferred-then-refilled":
+        assert facts is not None and facts["dimensionless"] is None
+        _store_link(rig, root, root["move_facts"])
+        assert _derived(rig, member).json()["move_facts"] == facts
+        again = _states_one_record(rig, _post(rig))
+        assert again is not None and again["dimensionless"] is False
+    elif case == "stamp-moved":
+        row = _pair_link(rig, member)
+        _store_link(rig, row, {**row["move_facts"], "stamp": "an-earlier-stamp"})
+        assert _derived(rig, member).json()["move_facts"] is None
+        assert _states_one_record(rig, _post(rig)) == facts
+    elif case == "file-restored":
+        digest = _pair_link(rig, member)["artifact_digest"]
+        for key in [key for key in rig.artifacts._objects if key[0] == digest]:
+            del rig.artifacts._objects[key]
+        restored = rig.client.get(
+            f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}/file",
+            params={"format": "parquet", "bundle": "false", "layout": "frame"},
+        )
+        assert restored.status_code == 200, restored.text
+        assert _derived(rig, member).json()["move_facts"] == facts
+    elif case == "minimal":
+        assert "move_facts" not in first.json()["summary"]
+        assert facts is not None
+    elif case == "minimal-manifest-only":
+        only = _post(rig, include=["manifest"])
+        assert only.status_code == 200, only.text
+        assert "summary" not in only.json()
+        assert only.json()["manifest"]["move_facts"] is None
+        assert facts is not None
+    elif case == "second-key":
+        newest = rig.client.post(
+            _PATH,
+            json={
+                "tree": {
+                    **_UNSUMMED,
+                    "inputs": {
+                        "data": {
+                            "spec_id": rig.spec_id,
+                            "content_version": rig.raw,
+                            "rendering": _CUT,
+                        }
+                    },
+                },
+                "latest": True,
+                "include": ["summary", "manifest"],
+            },
+        )
+        assert newest.json()["ref"]["members"][0]["content_version"] == member["content_version"]
+        assert rig.keys[-1] != rig.keys[0]
+        assert _states_one_record(rig, newest) == facts
+    elif case == "no-facts":
+        assert facts is None
+        assert _pair_link(rig, member)["move_facts"]["facts"] is None
+    else:
+        assert facts is not None and facts["checked"] is False
+
+
+def test_a_record_that_no_longer_stands_is_recomputed_and_rewritten(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Facts settled on a root's link that move the result's additivity leave the stored record
+    standing no longer, so a repeat computes the answer again, the link holds the new record,
+    and the GET states it."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    facts = _states_one_record(rig, first)
+    assert facts is not None and facts["additive_across_entities"] is None
+    root = _root_link(rig)
+    record = root["move_facts"]
+    _store_link(
+        rig,
+        root,
+        {**record, "facts": {**record["facts"], "additive_across_entities": True}},
+    )
+    evaluations = _evaluations(monkeypatch)
+
+    again = _post(rig)
+
+    assert len(evaluations) == 1
+    stated = _states_one_record(rig, again)
+    assert stated is not None and stated["additive_across_entities"] is True
+    link = _pair_link(rig, first.json()["ref"]["members"][0])
+    assert link["move_facts"]["facts"] == stated
+
+
+@pytest.mark.parametrize(
+    ("root", "outcome", "unread"),
+    [
+        ("read", "full", 0),
+        ("deferred", "weak", 1),
+        ("other-stamp", "weak", 1),
+        ("stamped-null", "full", 0),
+        ("unlinked", "unwritten", 0),
+    ],
+)
+def test_each_record_write_logs_whether_a_root_may_yet_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    root: str,
+    outcome: str,
+    unread: int,
+) -> None:
+    """A run that writes its record logs one `datasets_analysis_facts_record` line: `weak`,
+    with the count of roots whose link stores a deferred read or one under another stamp,
+    facts a later run may read; `full` when every root's link stores a read under the serving
+    stamp, a read stating none among them; and `unwritten` when the write finds no link of the
+    frame file to update."""
+    rig = _Rig(monkeypatch)
+    link = _root_link(rig)
+    stamp = facts_stamp(_code_index())
+    if root == "deferred":
+        _store_link(
+            rig,
+            link,
+            deferred_move_facts(
+                artifact_digest=link["artifact_digest"], stamp=stamp, attempts=0, graph=False
+            ),
+        )
+    elif root == "other-stamp":
+        _store_link(rig, link, {**link["move_facts"], "stamp": "an-earlier-stamp"})
+    elif root == "stamped-null":
+        _store_link(
+            rig, link, {"artifact_digest": link["artifact_digest"], "stamp": stamp, "facts": None}
+        )
+    elif root == "unlinked":
+        write = LiveVersionRecordWriter.store_derived_facts
+
+        def unlinked(self: LiveVersionRecordWriter, **kwargs: Any) -> Any:
+            return write(self, **{**kwargs, "artifact_digest": "sha256:no-such-file"})
+
+        monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", unlinked)
+    caplog.set_level(logging.INFO, logger="datasets_api.analysis")
+
+    assert _post(rig).status_code == 200
+
+    (fields,) = [
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, None))
+        and fields.get("event") == "datasets_analysis_facts_record"
+    ]
+    assert (fields["outcome"], fields["unread"]) == (outcome, unread)
+
+
+def test_a_failed_record_write_over_an_older_record_states_none_in_summary_and_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run whose record write fails while the link holds an older run's record under the
+    same stamp states no move facts in its summary, and its embedded manifest states the same
+    rather than reading the older record again; the GET states the older record."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    older = _states_one_record(rig, first)
+    assert older is not None
+    member = first.json()["ref"]["members"][0]
+    with rig.store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.analysis_answer", ())
+
+    def failing(self: LiveVersionRecordWriter, **kwargs: Any) -> Any:
+        raise DatasetsStoreUnavailable("the store is down")
+
+    monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", failing)
+
+    again = _post(rig)
+
+    assert again.status_code == 200, again.text
+    assert "move_facts" not in again.json()["summary"]
+    assert again.json()["manifest"]["move_facts"] is None
+    assert _derived(rig, member).json()["move_facts"] == older
+
+
+def test_a_write_between_a_hits_keying_and_its_manifest_read_does_not_split_its_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A concurrent run writes another record after a hit read the record its summary states
+    and before the hit reads the derived manifest it embeds: the embedded manifest states the
+    record the summary states, and the GET the one written since."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    stated = _states_one_record(rig, first)
+    assert stated is not None
+    member = first.json()["ref"]["members"][0]
+    written = {**stated, "rows": stated["rows"] + 1}
+    manifest = analysis_door.derived_manifest_model
+
+    def written_before(**kwargs: Any) -> Any:
+        _plant(rig, _pair_link(rig, member), written)
+        return manifest(**kwargs)
+
+    monkeypatch.setattr(analysis_door, "derived_manifest_model", written_before)
+    evaluations = _evaluations(monkeypatch)
+
+    again = _post(rig)
+
+    assert evaluations == []
+    assert again.json()["summary"]["move_facts"] == stated
+    assert again.json()["manifest"]["move_facts"] == stated
+    assert _derived(rig, member).json()["move_facts"] == written
+
+
+def _unreadable_derived_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every derived frame's record unreadable to this build, as one whose facts the
+    engine writes in a shape the build's models do not read."""
+    read = manifest_models.stored_move_facts
+
+    def unreadable(stored: object, *, row: str, **kwargs: Any) -> Any:
+        if "subject_id=ops_" in row and isinstance(stored, dict):
+            stored = {key: value for key, value in stored.items() if key != "sum_all"}
+        return read(stored, row=row, **kwargs)
+
+    monkeypatch.setattr(manifest_models, "stored_move_facts", unreadable)
+
+
+def test_a_record_the_run_read_back_unreadable_stands_while_its_roots_do(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A run whose own record reads back unreadable, as when the engine writes facts this
+    build's models do not read, logs it once as a warning and stores the answer marked so. A
+    repeat over the same roots computes nothing, its reads logging at debug only. Once a root
+    gains facts under the same stamp, the repeat computes again."""
+    _unreadable_derived_records(monkeypatch)
+    rig = _Rig(monkeypatch)
+    root = _deferred_root_link(rig)
+    caplog.set_level(logging.DEBUG, logger="datasets_api.manifest_models")
+
+    first = _post(rig)
+    assert first.status_code == 200, first.text
+    evaluations = _evaluations(monkeypatch)
+    again = _post(rig)
+
+    assert evaluations == []
+    assert "move_facts" not in again.json()["summary"]
+    assert again.json()["manifest"]["move_facts"] is None
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "subject_id=ops_" in record.getMessage()
+    ]
+    assert len(warnings) == 1
+    caplog.set_level(logging.INFO, logger="datasets_api.analysis")
+    _store_link(rig, root, root["move_facts"])
+    _post(rig)
+    assert len(evaluations) == 1
+    assert set(_miss_reasons(caplog)) == {"moved"}
+
+
+def _miss_reasons(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The reasons of the `datasets_analysis_facts_miss` lines `caplog` holds, in order."""
+    return [
+        message.split("reason=")[1].split()[0]
+        for record in caplog.records
+        if (message := record.getMessage()).startswith("datasets_analysis_facts_miss")
+    ]
+
+
+def test_a_record_damaged_after_its_run_is_recomputed_once_and_then_stands(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A record that turns unreadable after the run that wrote it read it back, as one
+    truncated since, is a miss: the next request computes once and writes the record again,
+    and the request after it computes nothing."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    facts = _states_one_record(rig, first)
+    assert facts is not None
+    link = _pair_link(rig, first.json()["ref"]["members"][0])
+    record = link["move_facts"]
+    truncated = {k: v for k, v in record["facts"].items() if k != "sum_all"}
+    _store_link(rig, link, {**record, "facts": truncated})
+    evaluations = _evaluations(monkeypatch)
+    caplog.set_level(logging.INFO, logger="datasets_api.analysis")
+
+    again = _post(rig)
+    assert len(evaluations) == 1
+    assert set(_miss_reasons(caplog)) == {"unreadable"}
+    assert _states_one_record(rig, again) == facts
+    _post(rig)
+    assert len(evaluations) == 1
+
+
+def test_a_frame_file_linked_under_two_keys_has_the_record_on_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A derived frame's file linked under a second rendering key gets the record a run writes
+    on both links, and the run answers stating it."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    facts = _states_one_record(rig, first)
+    member = first.json()["ref"]["members"][0]
+    link = _pair_link(rig, member)
+    sibling = {**link, "rendering_key": f"{link['rendering_key']}-sibling", "move_facts": None}
+    with rig.store.transaction() as tx:
+        tx.execute(
+            f"INSERT INTO datasets.version_artifact ({', '.join(sibling)}) "
+            f"VALUES ({', '.join(['%s'] * len(sibling))})",
+            tuple(sibling.values()),
+        )
+        tx.execute("DELETE FROM datasets.analysis_answer", ())
+
+    again = _post(rig)
+
+    assert again.status_code == 200, again.text
+    assert again.json()["summary"]["move_facts"] == facts
+    with rig.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT move_facts FROM datasets.version_artifact WHERE artifact_digest = %s",
+            (link["artifact_digest"],),
+        )
+    assert len(rows) == 2
+    assert rows[0]["move_facts"] == rows[1]["move_facts"]
+    assert rows[0]["move_facts"]["facts"] == facts
+
+
+def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A store failure writing the record after the frame is stored leaves the answer standing:
+    the POST answers 200 stating no move facts, as the GET does. The repeat finds no record
+    and computes again, writing the record the GET then states."""
+    rig = _Rig(monkeypatch)
+    store_derived_facts = LiveVersionRecordWriter.store_derived_facts
+    failures = iter([DatasetsStoreUnavailable("the store is down")])
+
+    def failing_once(self: LiveVersionRecordWriter, **kwargs: Any) -> Any:
+        if (failure := next(failures, None)) is not None:
+            raise failure
+        return store_derived_facts(self, **kwargs)
+
+    monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", failing_once)
+
+    first = _post(rig)
+
+    assert _states_one_record(rig, first) is None
+    assert "move_facts" not in first.json()["summary"]
+    evaluations = _evaluations(monkeypatch)
+    again = _post(rig)
+    assert len(evaluations) == 1
+    stated = _states_one_record(rig, again)
+    assert stated is not None
+    assert _pair_link(rig, first.json()["ref"]["members"][0])["move_facts"]["facts"] == stated
+
+
+def _deferred_root_link(rig: _Rig) -> dict[str, Any]:
+    """Store a deferred read of the cut file's facts on its link, and return the link as it
+    was."""
+    root = _root_link(rig)
+    _store_link(
+        rig,
+        root,
+        deferred_move_facts(
+            artifact_digest=root["artifact_digest"],
+            stamp=facts_stamp(_code_index()),
+            attempts=0,
+            graph=False,
+        ),
+    )
+    return root
+
+
+def _null_beside_a_sibling(rig: _Rig) -> None:
+    """Link the cut file under a sibling rendering key storing its facts, and leave the root's
+    own key storing a stamped null read of the same bytes."""
+    root = _root_link(rig)
+    sibling = {**root, "rendering_key": f"{root['rendering_key']}-sibling"}
+    with rig.store.transaction() as tx:
+        tx.execute(
+            f"INSERT INTO datasets.version_artifact ({', '.join(sibling)}) "
+            f"VALUES ({', '.join(['%s'] * len(sibling))})",
+            tuple(sibling.values()),
+        )
+    _store_link(
+        rig,
+        root,
+        {
+            "artifact_digest": root["artifact_digest"],
+            "stamp": facts_stamp(_code_index()),
+            "facts": None,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("step", "aged", "stored", "sibling"),
+    [
+        (_UNSUMMED, False, False, False),
+        (_SUMMED, False, False, False),
+        (_UNSUMMED, True, True, False),
+        (_SUMMED, True, True, False),
+        (_UNSUMMED, False, False, True),
+        (_UNSUMMED, True, True, True),
+    ],
+    ids=[
+        "pinned",
+        "summed",
+        "deferred-at-keying",
+        "summed-deferred-at-keying",
+        "null-beside-sibling",
+        "null-beside-sibling-deferred-at-keying",
+    ],
+)
+def test_a_repeat_computes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    step: dict[str, Any],
+    aged: bool,
+    stored: bool,
+    sibling: bool,
+) -> None:
+    """Keying resolves roots with renders deferred and the run resolves them as it reads them,
+    so the record a run writes must stand against the roots a repeat keys, or every repeat
+    computes again: for a pinned root, a summed root, a root whose file aged out, kept
+    deferred at keying, and a root whose own key stores a stamped null read while a sibling
+    key of the same bytes stores their facts."""
+    rig = _Rig(monkeypatch)
+    if sibling:
+        _null_beside_a_sibling(rig)
+    if aged:
+        rig.age_rendered_files()
+    first = rig.stored(step) if stored else rig.pinned(step)
+    assert first.status_code == 200, first.text
+    evaluations = _evaluations(monkeypatch)
+
+    again = rig.stored(step) if stored else rig.pinned(step)
+
+    assert again.status_code == 200, again.text
+    assert evaluations == []
+    assert again.json()["summary"]["move_facts"] == first.json()["summary"]["move_facts"]

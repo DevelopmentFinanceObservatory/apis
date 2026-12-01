@@ -22,7 +22,7 @@ it, and `artifact_not_found` otherwise. A servable location is signed in hand fo
 `working`) for the website gateway to choose a cache lifetime.
 
 A digest whose working location is past retention renews on the work executor under a
-materialise permit and the request deadline. When the digest's object is still present, `get`
+ledger reservation and the request deadline. When the digest's object is still present, `get`
 verifies it and `put` renews it under a new object name (`artifact_store`), whatever its
 rendering, statistics included. When the object is gone and the rendering is one this build
 renders, the stored frame renews the same way and the rendering re-renders from its bytes,
@@ -42,7 +42,7 @@ are the requested ones laid over the version's own minting options
 version whose files record none refuses `artifact_expired`. A file the version's snapshot lists
 under that rendering, linked under a key current for the serving code index's
 `enrichment_digest` (`version_store.current_rendering_keys`), is signed in hand. Otherwise,
-on the work executor under a materialise permit and the request deadline, a file of that
+on the work executor under a ledger reservation and the request deadline, a file of that
 rendering past working retention whose bytes survive renews as its link's renewal does, and failing that the version renders from its stored
 frame (`render_version_from_frame`, which a link's renewal also calls) and the redirect names
 the file the render returned. A frame past working retention renews first, and the selector
@@ -87,6 +87,7 @@ from datasets_api.current import (
     DefinitionDeps,
     StoredTraceMissingResolvedStatVars,
     head_rendering,
+    located_frame_charge,
     plan_stored_render,
     read_located_frame,
     refuse_located_frame_past_decode_bound,
@@ -98,6 +99,7 @@ from datasets_api.doors.mint_errors import MintBackpressure, classify_mint_excep
 from datasets_api.doors.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from datasets_api.doors.snapshot import read_under_served_id, servable_listable_locations
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
+from datasets_api.ledger import Charge
 from datasets_api.manifest import stored_manifest, stored_manifest_facts
 from datasets_api.manifest_models import CitationModel, Manifest
 from datasets_api.mint_models import MintOptions
@@ -293,7 +295,7 @@ def resolve_link(*, id: str, content_version: str, digest: str, deps: Deps) -> R
 
 def _reupload(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bytes | None:
     """Renew `location`, past working retention, under a new object name, and return its bytes,
-    or `None` when its object is missing or corrupt. The caller holds a materialise permit
+    or `None` when its object is missing or corrupt. The caller holds a ledger reservation
     from before this call until it has dropped the bytes, since they are held whole.
 
     The lifecycle rule deletes aged objects at no fixed time, so the object may still be
@@ -310,10 +312,11 @@ def _reupload(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> byte
 
 
 def _renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
-    """Renew `location`'s object (`_reupload`) inside one materialise slot and return whether
+    """Renew `location`'s object (`_reupload`) inside one ledger reservation and return whether
     it renewed. The bytes stay inside the slot."""
     with bounded_materialise_slot(
-        deps.materialise_semaphore,
+        deps.materialise_ledger,
+        charge=Charge.flat,
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
@@ -329,8 +332,8 @@ def _render_renewed(
     """Renew `aged_frame`'s object (`_reupload`) and render the frame its renewed bytes read as
     (`current.read_located_frame`, which drops the bytes once decoded) with `render`, on a
     coverage snapshot taken here, returning what `render` returns. Bytes that are gone render
-    nothing and return `None`. The caller holds a materialise permit and binds no frame
-    itself, so the frame is freed when this returns, before the permit is released."""
+    nothing and return `None`. The caller holds a ledger reservation and binds no frame
+    itself, so the frame is freed when this returns, before the reservation is given back."""
     frame = read_located_frame(aged_frame, read=functools.partial(_reupload, aged_frame, deps=deps))
     if frame is None:
         return None
@@ -353,7 +356,7 @@ def _render_from_stored_frame(
     A servable frame renders first, read by the head path under its own slot. Only when the
     version lists none, or it renders nothing (its object gone, or a frame1 document a
     party-totals cut cannot read), does a frame past retention renew (`_reupload`) and the
-    render take the renewed bytes, reading the frame once. One materialise slot holds from
+    render take the renewed bytes, reading the frame once. One ledger reservation holds from
     before the read to the end of the render, and the coverage snapshot is taken inside it.
     Before an aged frame renews, `plan_stored_render` decides from the version's record the
     refusals it alone decides, and `refuse_located_frame_past_decode_bound` refuses a frame1
@@ -378,8 +381,9 @@ def _render_from_stored_frame(
     aged_frame = stored_frame_location(source.aged_out)
     if aged_frame is None:
         return None
+    manifest = stored_manifest(source.version)
     plan = plan_stored_render(
-        stored_manifest(source.version),
+        manifest,
         options=options,
         subject_id=source.version.subject_id,
         content_version=source.version.content_version,
@@ -389,9 +393,12 @@ def _render_from_stored_frame(
     )
     if plan.frame_mode is None:
         return None
-    refuse_located_frame_past_decode_bound(aged_frame, options=options, plan=plan, deps=deps)
+    refuse_located_frame_past_decode_bound(aged_frame, deps=deps)
     with bounded_materialise_slot(
-        deps.materialise_semaphore,
+        deps.materialise_ledger,
+        charge=located_frame_charge(
+            aged_frame, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
+        ),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
@@ -870,7 +877,7 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
             ArtifactNotFound,
             ArtifactExpired,
             DownloadBackpressure,
-            # A renewal renders under the shared materialise permit.
+            # A renewal renders under a ledger reservation.
             MintBackpressure,
             SnapshotSigningFailed,
             # Wrapped before classification, but signing can raise it.

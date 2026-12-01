@@ -18,6 +18,7 @@ from datasets_api import render
 from datasets_api.failures import classify_failure
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import render_and_store
+from materialise import groupby_codes
 from materialise.enrichment import EnrichmentLookup
 from materialise.errors import OverCeilingError
 from materialise.frame_build import ParquetFrameChunks, ParquetFrameSink, build_frame
@@ -191,7 +192,7 @@ def _parquet_frame() -> ParquetFrameChunks:
         pytest.param(
             _frames,
             None,
-            ("widen_frame_table", "decode_table", "fold_groupby_sum_table"),
+            ((groupby_codes._Encoder, "finish"),),
             id="arrow-slices-read",
         ),
     ],
@@ -200,7 +201,8 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
     monkeypatch, chunks, frame_rows, fold_functions
 ):
     """A collapse of a frame of more rows than the fold ceiling refuses `over_ceiling` (`rows`)
-    before any fold runs. A frame at the ceiling renders as an uncapped render does."""
+    before any fold runs, and codes only the slices within the ceiling, and not the one that
+    crosses it. A frame at the ceiling renders as an uncapped render does."""
     monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", 1)
 
     uncapped, uncapped_bytes = _render(chunks())
@@ -211,11 +213,20 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
     def unreached(*_args, **_kwargs):
         raise AssertionError("the fold ran")
 
-    for name in fold_functions:
-        monkeypatch.setattr(render, name, unreached)
+    coded: list[int] = []
+    add = groupby_codes._Encoder.add
+
+    def coding(encoder, raw):
+        coded.append(raw.num_rows)
+        return add(encoder, raw)
+
+    for owner, name in fold_functions:
+        monkeypatch.setattr(owner, name, unreached)
+    monkeypatch.setattr(groupby_codes._Encoder, "add", coding)
     with pytest.raises(OverCeilingError) as refused:
         _render(chunks(), frame_rows=frame_rows, groupby_fold_max_rows=len(_ROWS) - 1)
 
+    assert coded == [1] * (len(_ROWS) - 1)
     assert at_ceiling.artifact.artifact_digest == uncapped.artifact.artifact_digest
     assert at_ceiling_bytes == uncapped_bytes
     assert (refused.value.code, refused.value.ceiling_kind) == ("over_ceiling", "rows")
@@ -277,9 +288,7 @@ def test_two_collapses_never_fold_at_once(monkeypatch):
     overlap = _Overlap()
     permits = overlap.permits()
     monkeypatch.setattr(render, "_fold_permits", lambda: permits)
-    monkeypatch.setattr(
-        render, "fold_groupby_sum_table", overlap.fold(render.fold_groupby_sum_table)
-    )
+    monkeypatch.setattr(render, "collapse_codes", overlap.fold(render.collapse_codes))
 
     # Each render runs in a copy of this context, which binds the graph release.
     contexts = [contextvars.copy_context() for _ in range(2)]

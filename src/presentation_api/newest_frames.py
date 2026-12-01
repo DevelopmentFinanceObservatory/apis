@@ -16,14 +16,16 @@ last check is due (`presentation_api.share_slots`):
   root with `latest=true`: the run is keyed (`datasets_api.analysis.prepare_analysis`), a key
   holding a stored answer whose frame file is still served answers that frame
   (`datasets_api.analysis.stored_answer`), and only a new key computes its stored recipe again
-  on its datasets' newest versions (`datasets_api.analysis.run_prepared`). So an unchanged
+  on its datasets' newest versions (`datasets_api.analysis.answer_prepared`). So an unchanged
   recipe on unchanged roots computes nothing, and a key that another check or a
   `POST /api/datasets/analysis` in this process is computing answers `NewestPending` after the
   analysis door's join wait (both hold one `RunningAnalyses`).
 
 Either answers `NewestPending` while a rebuild runs over its inline budget, with the seconds
-the refresh or the runner asks the caller to wait. Any refusal or failure raises, and the read
-states the slot `stale`.
+the refresh or the runner asks the caller to wait. A derived frame whose stored recipe the run
+does not replay answers `NewestUnreplayable` with the code the analysis route refuses it with:
+`recipe_not_migrated` until an operator's `normalise-recipes` settles it, `recipe_frozen` or
+`rendering_not_recorded` for good. Any other refusal or failure raises. The read states the slot `stale` for both.
 
 `NewestFrames.newest_of_spec` answers a bare `spec_` id, which the frames door and a component
 create accept in place of a pair, with the dataset version the analysis runner reads
@@ -37,7 +39,7 @@ and `NewestPending` into `NewestNotReady`.
 `DatasetsNewestFrames` reads the Datasets surface's `DepsCell`, so it answers only in an app
 that mounts that surface (`dfo_apis.app` passes the cell and the `RunningAnalyses` to both).
 The work runs on the share door's executor thread under the Presentation request's bound catalogue and release, holding
-the materialise permits Datasets' own reads hold.
+the ledger reservations Datasets' own reads hold.
 """
 
 from __future__ import annotations
@@ -55,8 +57,11 @@ from datasets_api.analysis import (
     AnalysisPending,
     AnalysisRequest,
     DerivedRoot,
+    RecipeFrozen,
+    RecipeNotMigrated,
+    RootRenderingUnreadable,
+    answer_prepared,
     prepare_analysis,
-    run_prepared,
     stored_answer,
 )
 from datasets_api.analysis_roots import LiveRootSource, newest_spec_version
@@ -92,6 +97,7 @@ __all__ = [
     "NewestFrames",
     "NewestNotReady",
     "NewestPending",
+    "NewestUnreplayable",
     "newest_not_ready_spec",
     "resolve_bare_spec",
 ]
@@ -113,14 +119,25 @@ class NewestPending:
     retry_after_s: float
 
 
+@dataclass(frozen=True)
+class NewestUnreplayable:
+    """A derived frame's stored recipe is one the run does not replay
+    (`datasets_api.replay_verdict`), so no newer frame stands for it: `code` is
+    `recipe_not_migrated`, which an operator's `normalise-recipes` settles, or `recipe_frozen`
+    or `rendering_not_recorded`, which nothing clears."""
+
+    code: str
+
+
 class NewestFrames(Protocol):
     def newest(
         self, frame: FrameRef, *, rendering: Mapping[str, object] | None
-    ) -> FrameRef | NewestPending:
+    ) -> FrameRef | NewestPending | NewestUnreplayable:
         """The frame of the newest data that stands for `frame`, which is `frame` itself while
-        its data has not moved, or `NewestPending` while newer data builds. `rendering` is the
-        frame's rendering as the card revision recorded it (`RevisionRecord.frame_rendering`),
-        `None` when it recorded none.
+        its data has not moved, `NewestPending` while newer data builds, or
+        `NewestUnreplayable` for a derived frame whose recipe the run does not replay.
+        `rendering` is the frame's rendering as the card revision recorded it
+        (`RevisionRecord.frame_rendering`), `None` when it recorded none.
 
         Raises:
             Exception: Any refusal or failure of the refresh or the run.
@@ -139,7 +156,7 @@ class NewestFrames(Protocol):
 
 class DatasetsNewestFrames:
     """`NewestFrames` over the Datasets surface's dependencies. Each call gets `budget_seconds`
-    before its SDMX reads and materialise permit give up. `running` is the analysis door's set
+    before its SDMX reads and ledger reservation give up. `running` is the analysis door's set
     of keys computing, so a check and `POST /api/datasets/analysis` of one key compute once."""
 
     def __init__(self, cell: DepsCell, *, running: RunningAnalyses, budget_seconds: float) -> None:
@@ -149,7 +166,7 @@ class DatasetsNewestFrames:
 
     def newest(
         self, frame: FrameRef, *, rendering: Mapping[str, object] | None
-    ) -> FrameRef | NewestPending:
+    ) -> FrameRef | NewestPending | NewestUnreplayable:
         current = self._cell.get()
         deps = definition_deps(current, deadline=time.monotonic() + self._budget_seconds)
         trace_id = get_trace_id()
@@ -158,6 +175,10 @@ class DatasetsNewestFrames:
                 answer = self._derived_answer(frame, current=current, deps=deps, trace_id=trace_id)
             except AnalysisPending as pending:
                 return NewestPending(retry_after_s=pending.retry_after_s)
+            except (RecipeNotMigrated, RecipeFrozen, RootRenderingUnreadable) as refused:
+                # Each is the recipe's verdict (`datasets_api.analysis._recipe_roots`), a
+                # stored state no retry inside the slot's wait changes.
+                return NewestUnreplayable(code=refused.code)
             member = answer["ref"]["members"][0]
             return FrameRef(
                 spec_id=member["spec"]["spec_id"], content_version=member["content_version"]
@@ -206,6 +227,8 @@ class DatasetsNewestFrames:
 
         Raises:
             AnalysisPending: A root is still building, or another check computes the key.
+            RecipeNotMigrated, RecipeFrozen, RootRenderingUnreadable: The recipe's verdict
+                refuses a run that stores its answer (`datasets_api.analysis._recipe_roots`).
         """
         request = AnalysisRequest(
             tree=DerivedRoot(spec_id=frame.spec_id, content_version=frame.content_version),
@@ -219,14 +242,14 @@ class DatasetsNewestFrames:
         if answer is not None:
             return answer
         with self._running.claim(prepared.key):
-            return run_prepared(
+            return answer_prepared(
                 prepared,
                 source=source,
                 stores=stores,
                 bounds=bounds,
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
-            ).body()
+            )
 
 
 class NewestNotReady(Exception):

@@ -5,6 +5,7 @@ the bounds."""
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import logging
 from datetime import timedelta
@@ -16,14 +17,17 @@ import jsonschema
 import pyarrow as pa
 import pytest
 import rfc8785
+from dfo_client_contract.analysis_summary import check_wire_summary
 from dfo_frame_grammar import Frame
 
-from artifact_store import Tier
+from artifact_store import LiveArtifactStore, Tier
 from dataset_store.snapshot import SnapshotRevoked
-from datasets_api import analysis, analysis_roots, publish_models
+from datasets_api import analysis, analysis_roots, publish_models, render
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisPending,
+    AnalysisRecipeInvalid,
     AnalysisRequest,
     AnalysisStoreDiverges,
     AnalysisTooLarge,
@@ -38,12 +42,16 @@ from datasets_api.analysis import (
     run_prepared,
     stored_answer,
 )
-from datasets_api.doors.analysis import classify_analysis_exception
-from datasets_api.manifest_models import ArtifactEntryModel
+from datasets_api.config import DatasetsBuildSettings
+from datasets_api.deps import build_ledger
+from datasets_api.doors.analysis import AnalysisReady, classify_analysis_exception
+from datasets_api.ledger import CallerClass, Charge
+from datasets_api.manifest_models import ArtifactEntryModel, MoveFactsModel
 from datasets_api.output_digest import output_digest
-from datasets_api.recipe_store import ReplayedFrame
+from datasets_api.recipe_store import RecipeFormRefused, ReplayedFrame
+from datasets_api.render import CANONICAL_FRAME_RENDERING, stored_frame_read_bytes
 from dfo_analysis_engine import execution_identity
-from dfo_analysis_engine.calls import derive_frame_content_version
+from dfo_analysis_engine.calls import CarriedFacts, derive_frame_content_version
 from dfo_analysis_engine.evaluate import RootFrame, evaluate
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.recipe import derived_nodes, pair
@@ -66,7 +74,13 @@ from ._analysis_doubles import (
     step,
 )
 from ._description_doubles import read_record, store_as_frame1_era
-from ._frame_doubles import canonical_frame_digest
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    canonical_frame_digest,
+    link_frame1_only,
+    record_frame1_size,
+    spy_on_requests,
+)
 
 _REF_SCHEMA = json.loads(
     (files("dfo_client_contract") / "dataset-ref.schema.json").read_text(encoding="utf-8")
@@ -352,8 +366,8 @@ def _with_column(frame: Frame, column: str, cells: list) -> Frame:
 def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]:
     """Make every later run compute `ref`, as one does whose root pairs a later derivation of
     `analysis_roots.frame_ref_for` names apart from the stored run's. Its minted rows name
-    `ref`, as a minting step's rows name its pair, and its summary names `ref` and that frame's
-    `cv_`, which the list returned collects."""
+    `ref`, as a minting step's rows name its pair, and its shape and summary name `ref` and that
+    frame's `cv_`, which the list returned collects."""
     evaluated = analysis._evaluated
     moved_cvs: list[str] = []
 
@@ -373,6 +387,9 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
             ref=ref,
             frame=frame,
             tree={**evaluation.tree, "frame": pair(ref)},
+            shape=evaluation.shape.model_copy(
+                update={**pair(ref), "frame_content_version": moved_cvs[-1]}
+            ),
             summary={**evaluation.summary, **pair(ref), "frame_content_version": moved_cvs[-1]},
         )
         return dataclasses.replace(computed, evaluation=moved)
@@ -384,8 +401,8 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
 def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None) -> list[str]:
     """Make every later run compute other values, under `ref` when given, else under its own
     pair, as one does whose root cells changed format under unchanged root pairs: each value
-    doubled, the summary naming that frame's `cv_`, which the list returned collects, and
-    another output digest."""
+    doubled, the shape and summary naming that frame's `cv_`, which the list returned collects,
+    and another output digest."""
     if ref is not None:
         _computed_under(monkeypatch, ref)
     evaluated = analysis._evaluated
@@ -400,6 +417,7 @@ def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None
         moved = dataclasses.replace(
             evaluation,
             frame=frame,
+            shape=evaluation.shape.model_copy(update={"frame_content_version": apart_cvs[-1]}),
             summary={**evaluation.summary, "frame_content_version": apart_cvs[-1]},
         )
         return dataclasses.replace(computed, evaluation=moved, output_digest="out_" + "0" * 32)
@@ -470,6 +488,112 @@ def test_a_run_of_a_stored_replay_key_answers_the_stored_frame_in_every_field(
     )
 
 
+def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stored frame recorded before frame hashes is named by reading it
+    (`render.linked_stored_frame`). When its only copy is a frame1 document recorded past the
+    decode cap, the document is never requested: the replay key's pair cannot be named, so the
+    run publishes under its own pair, which takes the key."""
+    stores = Stores()
+    first = _run(stores, _PER_PERSON)
+    stored = first.evaluation.ref
+    replay_key = first.ref()["members"][0]["spec"]["recipe"]["replay_key"]
+    digest = link_frame1_only(
+        stores.store,
+        stores.artifact_store,
+        subject_id=stored.spec_id,
+        content_version=stored.content_version,
+        partial=True,
+    )
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET frame_sha256 = NULL "
+            "WHERE subject_id = %s AND content_version = %s",
+            (stored.spec_id, stored.content_version),
+        )
+    record_frame1_size(stores.store, digest=digest, size_bytes=FRAME1_PAST_DECODE_CAP)
+    requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
+    _computed_under(monkeypatch, _ELSEWHERE)
+
+    moved = _run(stores, _PER_PERSON)
+
+    assert requested == []
+    assert moved.created
+    assert moved.evaluation.ref == _ELSEWHERE
+    replayed = stores.analysis().recipe_store.read_replay(replay_key=replay_key)
+    assert replayed == ReplayedFrame(**pair(_ELSEWHERE))
+
+
+@pytest.mark.parametrize("frame_file", ["served", "aged-out"])
+def test_a_run_reserves_the_hashless_stored_frame_it_reads_beside_its_own(
+    frame_file: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rerun over a pair whose record holds no frame hash reads the pair's stored frame
+    beside the frame it computed: to name it while its frame file is served
+    (`_frame_content_version`), or in `publish_built_frame`'s comparison once the file aged
+    out. The read adds what it holds to the run's reservation before allocating it
+    (`render.stored_frame_read_bytes`): the canonical frame's object, then its rows. Every
+    byte goes back when the run ends."""
+    stores = Stores()
+    first = _run(stores, _PER_PERSON)
+    stored = first.evaluation.ref
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET frame_sha256 = NULL "
+            "WHERE subject_id = %s AND content_version = %s",
+            (stored.spec_id, stored.content_version),
+        )
+        if frame_file == "aged-out":
+            tx.execute(
+                "UPDATE datasets.artifact_location SET stored_at = %s",
+                ("2020-01-01T00:00:00+00:00",),
+            )
+    [canonical] = [
+        location
+        for location in stores.snapshot_reader.read_artifact_locations(
+            stored.spec_id, stored.content_version
+        )
+        if location.rendering == CANONICAL_FRAME_RENDERING
+    ]
+    ledger = build_ledger(DatasetsBuildSettings.from_env())
+    held_at: list[tuple[str, int]] = []
+    get, read = LiveArtifactStore.get, render.read_stored_frame
+
+    def watched_get(store: LiveArtifactStore, *, artifact_digest: str, tier: Tier) -> bytes:
+        if artifact_digest == canonical.artifact_digest:
+            held_at.append(("get", ledger.held_by_class()[CallerClass.outside]))
+        return get(store, artifact_digest=artifact_digest, tier=tier)
+
+    def watched_read(data: bytes, *, media_type: str, digest: str) -> object:
+        held_at.append(("decode", ledger.held_by_class()[CallerClass.outside]))
+        return read(data, media_type=media_type, digest=digest)
+
+    monkeypatch.setattr(LiveArtifactStore, "get", watched_get)
+    monkeypatch.setattr(render, "read_stored_frame", watched_read)
+    roots = source(stores)
+    prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
+
+    again = run_prepared(
+        prepared,
+        source=roots,
+        stores=dataclasses.replace(stores.analysis(), ledger=ledger),
+        permit=functools.partial(
+            bounded_materialise_slot, ledger, charge=Charge.flat, wait_seconds=0
+        ),
+    )
+
+    before_read = ledger.flat_charge + stored_frame_read_bytes(canonical, rows=None)
+    rows = first.evaluation.frame.num_rows
+    assert held_at == [
+        ("get", before_read),
+        ("decode", before_read + stored_frame_read_bytes(canonical, rows=rows)),
+    ]
+    assert not again.created
+    assert again.evaluation.ref == stored
+    assert sum(ledger.held_by_class().values()) == 0
+
+
 def test_a_run_whose_replayed_frame_file_aged_out_publishes_its_own_pair_and_takes_the_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -520,19 +644,31 @@ def test_a_pair_holding_another_frame_than_the_run_computes_is_not_reused(
 
 class _NamedRootSource(FakeRootSource):
     """`FakeRootSource` whose roots are named as `analysis_roots.LiveRootSource` names them
-    (`analysis_roots._root`), each frame-layout file stamped with `_STAMP`."""
+    (`analysis_roots._root`), each frame-layout file stamped with `_STAMP` and stating
+    `move_facts`."""
+
+    move_facts: MoveFactsModel | None = None
 
     def resolve(self, root, *, latest, trace_id, path_words=None):
         resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
+        artifact = SimpleNamespace(
+            enrichment_stamp=_STAMP,
+            move_facts=self.move_facts,
+            rendering={"layout": "frame", "format": "parquet", "bundle": False},
+            move_facts_stamp=None if self.move_facts is None else _STAMP,
+            move_facts_deferred=False,
+        )
         named = analysis_roots._root(
             spec_id=resolved.dataset.spec_id,
             content_version=resolved.dataset.content_version,
             options=resolved.record["options"],
-            artifact=cast(ArtifactEntryModel, SimpleNamespace(enrichment_stamp=_STAMP)),
+            artifact=cast(ArtifactEntryModel, artifact),
             rows=resolved.rows,
             source=None,
         )
-        return dataclasses.replace(resolved, frame=named.frame, record=named.record)
+        return dataclasses.replace(
+            resolved, frame=named.frame, record=named.record, carried=named.carried
+        )
 
 
 _STAMP = "e" * 64
@@ -563,6 +699,47 @@ def test_a_saved_analysis_over_a_kind_column_root_answers_after_a_render_format_
     assert again.frame_content_version != first.frame_content_version
 
 
+class _StatingRootSource(_NamedRootSource):
+    """`_NamedRootSource` whose files state an additive measure complete through 2021."""
+
+    move_facts = MoveFactsModel.model_validate(
+        {
+            "rows": 4,
+            "periods": {"count": 2, "first": "2021", "last": "2022", "complete_through": "2021"},
+            "units": 1,
+            "stat_vars": 1,
+            "facets_uniform": True,
+            "additive_across_entities": True,
+            "dimensionless": False,
+            "ordinal": False,
+            "composed_unit": False,
+            "summed_read": None,
+            "sum_all": None,
+            "roles": [],
+            "version": 2,
+            "calls": [],
+        }
+    )
+
+
+def test_the_summary_states_move_facts_carried_from_the_root_file() -> None:
+    stores = Stores()
+    root = {"spec_id": AID, "content_version": AID_V1, "rendering": {"columns": ["party_kind"]}}
+    tree = step("aggregate", root, aggregation="sum", group_by=["time_period"])
+
+    result = _run(stores, tree, root_source=_StatingRootSource(**_frames_of(stores)))
+
+    facts = result.body()["summary"]["move_facts"]
+    assert facts["additive_across_entities"] is True
+    assert facts["dimensionless"] is False
+    assert facts["periods"] == {
+        "count": 2,
+        "first": "2021",
+        "last": "2022",
+        "complete_through": "2021",
+    }
+
+
 def _frames_of(stores: Stores) -> dict:
     """The keyword arguments of `source(stores)`."""
     held = source(stores)
@@ -585,6 +762,145 @@ def test_a_replayed_frame_of_another_output_is_not_reused(monkeypatch: pytest.Mo
     assert moved.frame_content_version == apart_cvs[0] != first.frame_content_version
     recipes = stores.analysis().recipe_store
     assert recipes.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(_ELSEWHERE))
+
+
+@pytest.mark.parametrize("held_file", ["servable", "aged_out"])
+def test_a_replay_key_taken_after_the_run_looked_answers_the_row_that_took_it(
+    monkeypatch: pytest.MonkeyPatch, held_file: str
+) -> None:
+    """`normalise-recipes` can move a row onto a replay key after a run looked for it. The
+    run's recipe write then finds the key held, so the run looks once more: it answers the
+    row that took the key, or, where that row's frame file aged out, takes the key itself."""
+    stores = Stores()
+    stored = _run(stores, _PER_PERSON).evaluation.ref
+    if held_file == "aged_out":
+        with stores.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.artifact_location SET stored_at = %s",
+                ("2020-01-01T00:00:00+00:00",),
+            )
+    _computed_under(monkeypatch, _ELSEWHERE)
+    read_replay = stores.recipe_store.read_replay
+    looks: list[str] = []
+
+    def looked_before_the_sweep(*, replay_key: str) -> ReplayedFrame | None:
+        looks.append(replay_key)
+        return None if len(looks) == 1 else read_replay(replay_key=replay_key)
+
+    monkeypatch.setattr(stores.recipe_store, "read_replay", looked_before_the_sweep)
+
+    raced = _run(stores, _PER_PERSON)
+
+    assert len(looks) == 2
+    answered = stored if held_file == "servable" else _ELSEWHERE
+    assert raced.evaluation.ref == answered
+    if held_file == "servable":
+        assert not raced.created
+    assert read_replay(replay_key=looks[0]) == ReplayedFrame(**pair(answered))
+
+
+def test_a_recipe_the_store_refuses_from_the_runner_answers_500_logged_with_its_faults(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The runner writes its recipes in the canonical form, so the store refusing one is a
+    fault of the runner: a 500 logged with the faults, and no version written."""
+    built = analysis._recipe
+
+    def unhashed(*args, **kwargs) -> publish_models.Recipe:
+        return built(*args, **kwargs).model_copy(update={"replay_key": "rpk_" + "0" * 32})
+
+    monkeypatch.setattr(analysis, "_recipe", unhashed)
+    stores = Stores()
+
+    with caplog.at_level(logging.ERROR), pytest.raises(AnalysisRecipeInvalid) as raised:
+        _run(stores, _PER_PERSON)
+
+    spec = classify_analysis_exception(raised.value)
+    assert spec is not None
+    assert (spec.status, spec.code) == (500, "internal_error")
+    assert isinstance(raised.value.__cause__, RecipeFormRefused)
+    (record,) = [r for r in caplog.records if r.name == "datasets_api.analysis"]
+    faults = ",".join(raised.value.__cause__.faults)
+    assert faults and f"faults={faults}" in record.getMessage()
+    assert stores.version_count() == 0
+
+
+_EUR_CONSTANT: dict[str, object] = {"currency": "EUR", "prices": "constant", "base_year": 2020}
+_USD_CURRENT: dict[str, object] = {"currency": "USD", "prices": "current"}
+
+
+def _converted_frame(constant: dict[str, object]) -> Frame:
+    """Aid from one donor to two recipients, each row once at `constant` and once in current
+    US dollars, so an unpinned step refuses `unit_heterogeneous`."""
+    return build_frame(
+        role_keys=["financingRecipient", "financingRecipient_party_kind", "origin"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount_ODA",
+                "financingRecipient": recipient,
+                "financingRecipient_party_kind": "party",
+                "origin": "country/DEU",
+                "time_period": "2022",
+                "value": value,
+                "unit": unit,
+            }
+            for recipient, value in (("country/KEN", 10.0), ("country/NGA", 20.0))
+            for unit in (constant, _USD_CURRENT)
+        ],
+    )
+
+
+def _pinned(pin: dict[str, object]) -> dict:
+    return step(
+        "aggregate",
+        dataset(AID, AID_V1),
+        aggregation="max",
+        group_by=["origin"],
+        unit=pin,
+    )
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [_EUR_CONSTANT, {"numerator": _EUR_CONSTANT, "denominator": "dcid:SquareKilometer"}],
+    ids=["converted", "composed"],
+)
+def test_a_constant_price_pin_naming_no_basis_refuses_before_anything_is_stored(
+    pin: dict[str, object],
+) -> None:
+    """A pin naming no deflation basis matches only cells naming none, which no recipe in the
+    store's canonical form recomputes, so the run refuses it as a request fault (422) and
+    writes no version, where the store would refuse its recipe as a 500."""
+    stores = Stores()
+    roots = source(stores, frames={(AID, AID_V1): _converted_frame(pin)}, newest={AID: AID_V1})
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(stores, _pinned(pin), root_source=roots)
+
+    assert raised.value.refusal.code is RefusalCode.OP_SPEC_INVALID
+    spec = classify_analysis_exception(raised.value)
+    assert spec is not None
+    assert (spec.status, spec.code) == (422, "op_spec_invalid")
+    assert "unit pins" in raised.value.refusal.fix["detail"]
+    assert stores.version_count() == 0
+
+
+def test_a_constant_price_pin_naming_its_basis_stores_a_canonical_recipe() -> None:
+    """The control: the same frame and pin with the basis named computes and stores a recipe
+    the store takes at version 2."""
+    based: dict[str, object] = {**_EUR_CONSTANT, "deflation_basis": "donor"}
+    stores = Stores()
+    roots = source(stores, frames={(AID, AID_V1): _converted_frame(based)}, newest={AID: AID_V1})
+
+    result = _run(stores, _pinned(based), root_source=roots)
+
+    ref = result.evaluation.ref
+    stored = stores.recipe_store.read_recipe(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+    assert stored is not None
+    assert stored.body["schema_version"] == 2
+    assert stored.body["tree"]["op_spec"]["parameters"]["unit"] == based
 
 
 @pytest.mark.parametrize("computed", [None, _ELSEWHERE], ids=["own_pair", "replayed_pair"])
@@ -656,8 +972,9 @@ def test_a_derived_root_without_a_stored_recipe_refuses() -> None:
     missing = {"spec_id": "ops_" + "c" * 32, "content_version": "ocv_" + "d" * 32}
 
     with pytest.raises(RootRecipeMissing) as raised:
-        _run(stores, step("rank", missing, rank_by=["destination"]))
-    assert raised.value.fix["latest"] is True
+        _run(stores, step("rank", missing, rank_by=["destination"]), latest=True)
+    # No version of its roots gives the frame a recipe, so `latest` is no fix.
+    assert (raised.value.fix, raised.value.retry_mode.value) == ({}, "do_not_retry")
 
 
 def test_rolling_window_bounds_take_the_latest_period_and_their_populations() -> None:
@@ -1353,3 +1670,184 @@ def test_a_refused_sum_is_named_only_on_a_refusal_of_the_root_it_belongs_to(
     assert refused.value.code is RefusalCode.STAT_VAR_UNRESOLVED
     assert "groupby_refused" not in refused.value.refusal.fix
     assert ("groupby" in refused.value.refusal.fix) is summed_read
+
+
+def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> None:
+    """The answer key holds the tree, the roots and their versions and the engine: a root whose
+    facts change keys the same answer, while another tree or another root version keys
+    another."""
+    stores = Stores()
+    roots = source(stores)
+
+    def prepared(tree: dict[str, object]) -> analysis.PreparedAnalysis:
+        return prepare_analysis(AnalysisRequest.model_validate({"tree": tree}), source=roots)
+
+    summed = prepared(
+        step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["destination"])
+    )
+    stated = CarriedFacts(
+        additive_across_entities=True, dimensionless=False, complete_through="2020"
+    )
+
+    def key(resolved: list[analysis.ResolvedRoot]) -> str:
+        return analysis.request_key(summed.working, resolved, latest=summed.latest)
+
+    assert key([dataclasses.replace(r, carried=stated) for r in summed.resolved]) == summed.key
+    assert key([dataclasses.replace(r, carried=None) for r in summed.resolved]) == summed.key
+    other_version = FrameRef(spec_id=AID, content_version="cv_" + "9" * 32)
+    assert (
+        key([dataclasses.replace(r, dataset=other_version) for r in summed.resolved]) != summed.key
+    )
+    ranked = prepared(step("rank", dataset(AID, AID_V1), rank_by=["destination"], limit=1))
+    assert ranked.key != summed.key
+
+
+def _long_keyed_totals(*, totals: int = 21, length: int = 220_000) -> Frame:
+    """ODA from three providers to Kenya beside `totals` party totals whose dcids run to
+    `length` characters, so a rank's exclusions alone pass `SUMMARY_MAX_BYTES`."""
+    providers = [
+        *((f"country/P{index}", "party", float(10 + index)) for index in range(3)),
+        *((f"dcid:T{index:02d}" + "x" * length, "total", 1.0) for index in range(totals)),
+    ]
+    return build_frame(
+        role_keys=["financingRecipient", "financingProvider", "financingProvider_party_kind"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount_ODA",
+                "financingRecipient": "country/KEN",
+                "financingProvider": provider,
+                "financingProvider_party_kind": kind,
+                "time_period": "2024",
+                "value": value,
+                "unit": "USDollar",
+            }
+            for provider, kind, value in providers
+        ],
+    )
+
+
+def test_a_summary_cut_to_its_minimal_envelope_answers_fresh_and_stored() -> None:
+    """A rank leaving out 21 party totals of 220,000-character dcids states exclusions past
+    `SUMMARY_MAX_BYTES`, so its summary is its minimal envelope. The body answers from the
+    call's typed shape, states `exclusions` null with `exclusion_counts` in its place, and
+    reads alike from the stored answer, with or without its summary."""
+    stores = Stores()
+    roots = source(stores, frames={(AID, AID_V1): _long_keyed_totals()}, newest={AID: AID_V1})
+    request = AnalysisRequest.model_validate(
+        {"tree": step("rank", dataset(AID, AID_V1), rank_by=["financingProvider"])}
+    )
+    prepared = prepare_analysis(request, source=roots)
+
+    fresh = run_prepared(prepared, source=roots, stores=stores.analysis()).body()
+    stored = stored_answer(prepared, stores=stores.analysis())
+    lean = stored_answer(prepared, stores=stores.analysis(), summary=False)
+
+    assert stored == fresh
+    assert lean == {name: value for name, value in fresh.items() if name != "summary"}
+    assert check_wire_summary(fresh["summary"]) == "minimal"
+    assert (fresh["rows"], fresh["role_keys"], fresh["time"]) == (
+        3,
+        ["financingProvider", "financingProvider_party_kind"],
+        {"kind": "observation"},
+    )
+    assert fresh["exclusions"] is None
+    assert fresh["exclusion_counts"] == fresh["summary"]["exclusion_counts"]
+    assert [(entry["side"], entry["rows"]) for entry in fresh["exclusion_counts"]] == [(None, 21)]
+    AnalysisReady.model_validate(fresh)
+
+
+@pytest.mark.parametrize(
+    "carried",
+    [
+        # 2024 completes, so `complete_through` moves, as it does under a full summary.
+        CarriedFacts(complete_through="2024"),
+        # Only `additive_across_entities` moves, which a full summary states again in place.
+        CarriedFacts(additive_across_entities=True),
+    ],
+)
+def test_a_stored_minimal_envelope_is_a_miss_when_its_roots_facts_move(
+    carried: CarriedFacts,
+) -> None:
+    """A minimal envelope states no move facts, so the stored answer keeps them beside its
+    body: a request whose roots' facts move them computes again, while one under the facts
+    the answer read answers the stored body."""
+    stores = Stores()
+    roots = source(stores, frames={(AID, AID_V1): _long_keyed_totals()}, newest={AID: AID_V1})
+    request = AnalysisRequest.model_validate(
+        {"tree": step("rank", dataset(AID, AID_V1), rank_by=["financingProvider"])}
+    )
+    prepared = prepare_analysis(request, source=roots)
+    fresh = run_prepared(prepared, source=roots, stores=stores.analysis()).body()
+    moved = dataclasses.replace(
+        prepared,
+        resolved=tuple(dataclasses.replace(root, carried=carried) for root in prepared.resolved),
+    )
+
+    assert check_wire_summary(fresh["summary"]) == "minimal"
+    assert stored_answer(prepared, stores=stores.analysis()) == fresh
+    assert stored_answer(moved, stores=stores.analysis()) is None
+
+
+def _long_unmatched_members(*, members: int = 21, length: int = 220_000) -> Frame:
+    """CRS flows to Kenya and to `members` destinations whose dcids run to `length`
+    characters, which a net ODA frame holding Kenya alone leaves unmatched."""
+    destinations = ["country/KEN", *(f"dcid:D{at:02d}" + "x" * length for at in range(members))]
+    return build_frame(
+        role_keys=["destination"],
+        rows=[
+            {
+                "stat_var": "dcid:Flow_destination",
+                "destination": destination,
+                "time_period": "2022",
+                "value": 100.0,
+                "unit": "USDollar",
+            }
+            for destination in destinations
+        ],
+    )
+
+
+def test_a_nested_compare_names_the_input_it_left_a_series_out_of_by_its_typed_sides() -> None:
+    """A compare's `data` is its right side. The nested compare below leaves out 21 right-side
+    members whose dcids pass `SUMMARY_MAX_BYTES`, so a summary of it would be its minimal
+    envelope, which states no `sides`; each series it left out is still named on `data`."""
+    net = build_frame(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:NetOda",
+                "observationAbout": "country/KEN",
+                "time_period": "2022",
+                "value": 280.0,
+                "unit": "USDollar",
+            }
+        ],
+    )
+    compare = {
+        "op_spec": {"verb": "compare", "parameters": {"on": {"destination": "observationAbout"}}},
+        "inputs": {"frame_ref": {"root": 1}, "right_frame_ref": {"root": 0}},
+    }
+    tree = {
+        "op_spec": {"verb": "aggregate", "parameters": {"aggregation": "sum", "group_by": []}},
+        "inputs": {"frame_ref": compare},
+    }
+
+    evaluation = evaluate(
+        tree,
+        {
+            0: RootFrame(
+                ref=FrameRef(spec_id=AID, content_version=AID_V1),
+                frame=_long_unmatched_members(),
+            ),
+            1: RootFrame(
+                ref=FrameRef(spec_id=POPULATION, content_version=POPULATION_V1), frame=net
+            ),
+        },
+    )
+
+    nested = evaluation.steps[1]
+    assert (nested.verb, nested.sides) == ("compare", {"data": "right", "other": "left"})
+    assert {series.side for series in nested.dropped} == {"right"}
+    left_out = analysis.left_out_of(evaluation)
+    assert left_out.series
+    assert {(series.step.node, series.side) for series in left_out.series} == {(1, "data")}

@@ -37,15 +37,17 @@ path. The completed row records the `trace.confirmed_at` the run served, the ins
 confirmed the subject head, which the poll stamps on the done manifest.
 
 Once the row completes, a run that materialised a raw version renders from it, under the
-worker's one materialise permit and the run's work deadline, the groupby sums and party-totals
-cuts analysis roots read within `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, at most
+worker's one-build ledger reservation and the run's work deadline, the groupby sums and
+party-totals cuts analysis roots read within `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, at most
 `DATASETS_RENDER_AHEAD_PER_HEAD` of them (`render_ahead.render_ahead`), so the first reader of
 the new version reads them stored. The caller polling the row is not held by them, and a render
 that fails changes nothing the row answers. A render-ahead operation, which a rebuild on a request
 thread queues (`operations.render_ahead_queue`), runs that render ahead from the head it names
 and completes naming that head, with no family; it serves nothing. A renewal operation, which a
 read of a working-tier file near the end of its retention queues (`operations.renewal`), renews
-that file and completes naming the version that links it.
+that file and completes naming the version that links it. A move facts refill, which a render
+that deferred a file's move facts queues (`operations.move_facts_refill`), reads and stores
+those facts with no render and completes naming the version that links the file.
 """
 
 from __future__ import annotations
@@ -71,6 +73,13 @@ from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import Operation, OperationStore
 from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
+from datasets_api.operations.move_facts_refill import (
+    REFILL_MARKER,
+    RefillOutcome,
+    RefillTarget,
+    refill_move_facts,
+    refill_target,
+)
 from datasets_api.operations.render_ahead_queue import RENDER_AHEAD_MARKER, render_ahead_head
 from datasets_api.operations.renewal import RENEW_MARKER, renew_location, renewal_target
 from datasets_api.operations.submit import (
@@ -180,7 +189,7 @@ def run_operation(
     """Runs a caller-claimed operation in `running` state.
 
     `deadline` is the run's absolute monotonic work deadline. It replaces `deps.deadline`, which
-    bounds SDMX and member reads and the materialise permit wait, and becomes the serve
+    bounds SDMX and member reads and the ledger reservation wait, and becomes the serve
     dependencies' `work_deadline`, checked before every write.
 
     Completes or fails the row, or releases it and raises `OperationTransientFailure` for a
@@ -208,6 +217,17 @@ def run_operation(
             operation,
             digest=target[0],
             queued_stored_at=target[1],
+            deps=deps,
+            store=operation_store,
+            is_final_attempt=is_final_attempt,
+        )
+        return
+    if (refill := refill_target(operation.request_identity)) is not None:
+        if deadline is not None:
+            deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
+        _run_move_facts_refill(
+            operation,
+            target=refill,
             deps=deps,
             store=operation_store,
             is_final_attempt=is_final_attempt,
@@ -422,7 +442,7 @@ def _run_renewal(
 ) -> None:
     """Run a renewal operation a read queued (`operations.renewal`): renew the location it
     names (`renewal.renew_location`), then complete the row naming the version that links it,
-    with no family. A store or write failure, or a full materialise slot (`MintBackpressure`,
+    with no family. A store or write failure, or a full ledger reservation (`MintBackpressure`,
     `MintBackgroundDeclined` included), before the operation's last attempt releases the row
     and raises `OperationTransientFailure`, so Cloud Tasks delivers it again; on the last
     attempt, and for any other failure, it fails the row retryable, which a later read within
@@ -471,6 +491,78 @@ def _run_renewal(
         "uploaded a renewal of" if renewed else "uploaded nothing for",
         digest,
     )
+    store.complete(
+        operation.id,
+        attempt=operation.attempt_count,
+        subject_id=subject_id,
+        content_version=content_version,
+        confirmed_at=deps.now(),
+        family=UNKNOWN_FAMILY,
+        basis=basis,
+    )
+
+
+def _run_move_facts_refill(
+    operation: Operation,
+    *,
+    target: RefillTarget,
+    deps: DefinitionDeps,
+    store: OperationStore,
+    is_final_attempt: bool,
+) -> None:
+    """Run a move facts refill a render queued (`operations.move_facts_refill`): read and
+    store the facts of the link it names, then complete the row naming the version that links
+    it, with no family. A read deferred again hands the row back to Cloud Tasks
+    (`_release_for_retry`), which delivers it after its backoff; on the last delivery the read
+    settles a stamped null and the row completes. A store failure or a full materialise slot
+    before the last delivery releases the row the same way; on the last delivery, and for any
+    other failure, it fails the row retryable, which a later deferred render queues again. A
+    worker serving another code index than the row's stamp names (`RefillOutcome.OTHER_INDEX`)
+    fails it retryable too, leaving the link's deferred read in place: a completed row would
+    keep a later read from queueing the refill, while a failed one is reset by the next
+    analysis root read that lists the file unread (`move_facts_refill.queue_served_refills`).
+    No other serve of the file queues it."""
+    identity = operation.request_identity
+    subject_id = request_identity_subject_id(identity)
+    content_version = str(identity["content_version"])
+    try:
+        outcome = refill_move_facts(
+            subject_id=subject_id,
+            content_version=content_version,
+            target=target,
+            deps=deps,
+            final=is_final_attempt,
+        )
+        basis = family_basis(deps)
+    except Exception as exc:
+        logger.warning(
+            "Datasets operation %r (subject_id=%r): refilling move facts failed",
+            operation.id,
+            subject_id,
+            exc_info=True,
+        )
+        if isinstance(exc, (DatasetsStoreUnavailable, MintBackpressure)) and not is_final_attempt:
+            _release_for_retry(operation, store=store, exc=exc)
+        store.fail(
+            operation.id,
+            attempt=operation.attempt_count,
+            refusal_code="internal_error",
+            retryable=True,
+        )
+        return
+    logger.info("Datasets operation %r: move facts refill %s", operation.id, outcome.value)
+    if outcome is RefillOutcome.OTHER_INDEX:
+        store.fail(
+            operation.id,
+            attempt=operation.attempt_count,
+            refusal_code="internal_error",
+            retryable=True,
+        )
+        return
+    if outcome is RefillOutcome.DEFERRED:
+        _release_for_retry(
+            operation, store=store, exc=RuntimeError("the move facts were deferred again")
+        )
     store.complete(
         operation.id,
         attempt=operation.attempt_count,
@@ -571,13 +663,15 @@ def _release_for_retry(operation: Operation, *, store: OperationStore, exc: Exce
 
 
 def operation_kind(operation: Operation) -> str:
-    """`renewal`, `render_ahead`, or `definition` for every other operation (mints, exports and
+    """`renewal`, `render_ahead`, `move_facts_refill`, or `definition` for every other operation (mints, exports and
     head checks), read from the request identity's marker without parsing it, for log lines."""
     identity = operation.request_identity
     if RENEW_MARKER in identity:
         return "renewal"
     if RENDER_AHEAD_MARKER in identity:
         return "render_ahead"
+    if REFILL_MARKER in identity:
+        return "move_facts_refill"
     return "definition"
 
 
