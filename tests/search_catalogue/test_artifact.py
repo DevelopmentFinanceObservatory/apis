@@ -4,15 +4,18 @@ one its pointer names."""
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from graph_release.format import FORMAT as GRAPH_RELEASE_FORMAT
 from search.catalogue.artifact import (
     BUILD_FILE,
     FORMAT_ROOT,
+    FORMAT_VERSION,
     CatalogueArtifactError,
     CataloguePointer,
     build_key,
@@ -55,6 +58,28 @@ def test_a_build_carrying_another_version_than_its_pointer_does_not_load(tmp_pat
     build.write_text(other.model_dump_json())
     with pytest.raises(CatalogueArtifactError, match="carries version"):
         load_published(uri)
+
+
+def test_an_image_reads_and_publishes_only_its_own_graph_release_formats_root(tmp_path: Path):
+    """An image built against another graph release format, at the same catalogue format, keeps
+    its own pointer: this image's publish leaves it unchanged and never loads its build."""
+    uri = tmp_path.as_uri()
+    other = publish_catalogue(uri, sample_catalogue("20260930T000000Z-00000001"))
+    other_roots = [
+        tmp_path / f"format-{FORMAT_VERSION}",
+        tmp_path / f"format-{FORMAT_VERSION}-graph-{GRAPH_RELEASE_FORMAT - 1}",
+    ]
+    for root in other_roots:
+        shutil.copytree(tmp_path / FORMAT_ROOT, root, dirs_exist_ok=True)
+    shutil.rmtree(tmp_path / FORMAT_ROOT)
+    before = {root: (root / "current.json").read_bytes() for root in other_roots}
+
+    with pytest.raises(CatalogueArtifactError, match=r"no readable current\.json"):
+        load_published(uri)
+    published = publish_catalogue(uri, sample_catalogue("20260930T000000Z-00000002"))
+
+    assert load_published(uri) == published != other
+    assert {root: (root / "current.json").read_bytes() for root in other_roots} == before
 
 
 def test_the_published_build_loads(tmp_path: Path):

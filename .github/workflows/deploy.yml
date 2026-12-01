@@ -515,9 +515,10 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # The build key includes the image's commit, and a catalogue format bump
-      # starts an empty format root, so the deploy runs the job once on the new
-      # image and waits, before traffic moves. The run builds in about 90
+      # The build key includes the image's commit, and the format root is keyed
+      # by the catalogue format and the graph release format, so a bump of either
+      # starts an empty root that the serving image never reads. The deploy runs
+      # the job once on the new image and waits, before traffic moves. The run builds in about 90
       # seconds, or exits at once when the new image's root already carries its
       # key. A run started by a graph release publish may hold the lease; this
       # run waits for it and then builds what the pointers name. A refused or
@@ -526,10 +527,10 @@ jobs:
       # the run's exit status decides nothing. A failed run logs a warning, and
       # `python -m search.catalogue.verify`, an execution of the same job with
       # its args overridden, decides. It exits non-zero unless a loadable build
-      # is published at the new image's format root, which stops the deploy
-      # with both services on their current image. A run that fails at an
-      # unchanged format therefore passes on the previous build
-      # (deploy/search-catalogue.md).
+      # of the graph release the new image serves is published at the new
+      # image's format root, which stops the deploy with both services on their
+      # current image. A run that fails at unchanged formats therefore passes on
+      # an earlier build of the same release (deploy/search-catalogue.md).
       - name: Build the search catalogue on the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
