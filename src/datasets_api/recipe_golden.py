@@ -31,6 +31,7 @@ from typing import Any
 
 from dfo_frame_grammar import Frame
 
+from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisRequest,
@@ -88,20 +89,33 @@ def record_case(
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> CaseOutcome:
     """Write the case of the stored recipe of `{spec_id, content_version}` under `out`, and
-    return what it did (`CaseOutcome`). The roots are located (`analysis.locate_roots`) before
-    any is read, so roots past a bound are refused unread. The stored output and the roots are
-    read and written inside one `permit`, and live only in `_recorded`, so they are freed
-    before it is given back.
+    return what it did (`CaseOutcome`). The recipe and the stored output's location are read,
+    and the roots planned, resolved and located (`analysis.locate_roots`), holding nothing, so
+    roots past a bound are refused unread. The stored output and the roots are then read and
+    the case files written inside one `permit`, under which no record is read or written, and
+    live only in `_recorded`, so they are freed before it is given back.
 
     Raises:
         FrameUnavailable: A root cannot be read.
         AnalysisTooLarge: `analysis_root_rows`, for roots past the root-row cap.
-        OverCeilingError: `bytes`, for a root stored as a frame1 document past the decode bound.
+        OverCeilingError: `bytes`, for a root or the stored output stored as a frame1
+            document past the decode bound.
     """
+    recipe = source.recipe(spec_id=spec_id, content_version=content_version)
+    location = source.locate_output(spec_id=spec_id, content_version=content_version)
+    if recipe is None or location is None:
+        return CaseOutcome.NOT_HELD
+    request = AnalysisRequest(tree=DerivedRoot(spec_id=spec_id, content_version=content_version))
+    _, roots = plan_roots(request, source=source, bounds=_BOUNDS)
+    resolved = resolve_roots(roots, source=source, latest=False, trace_id=None)
+    located = locate_roots(resolved, source=source, cap=_BOUNDS.max_root_rows)
     with permit():
         return _recorded(
             spec_id=spec_id,
             content_version=content_version,
+            recipe=recipe,
+            location=location,
+            located=located,
             source=source,
             out=out,
             origin=origin,
@@ -113,20 +127,19 @@ def _recorded(
     *,
     spec_id: str,
     content_version: str,
+    recipe: Mapping[str, Any],
+    location: StoredArtifactLocation,
+    located: Sequence[LocatedRoot],
     source: StoredRootSource,
     out: Path,
     origin: str,
     max_bytes: int,
 ) -> CaseOutcome:
-    """`record_case` under its caller's reservation."""
-    recipe = source.recipe(spec_id=spec_id, content_version=content_version)
-    output = source.stored_output(spec_id=spec_id, content_version=content_version)
-    if recipe is None or output is None:
+    """`record_case` under its caller's reservation: read the stored output at `location` and
+    the roots `located`, and write the case."""
+    output = source.read_output(location, spec_id=spec_id, content_version=content_version)
+    if output is None:
         return CaseOutcome.NOT_HELD
-    request = AnalysisRequest(tree=DerivedRoot(spec_id=spec_id, content_version=content_version))
-    _, roots = plan_roots(request, source=source, bounds=_BOUNDS)
-    resolved = resolve_roots(roots, source=source, latest=False, trace_id=None)
-    located = locate_roots(resolved, source=source, cap=_BOUNDS.max_root_rows)
     frames = [source.read(root) for root in located]
     files = [_frame_bytes(frame) for frame in frames]
     output_bytes = _frame_bytes(output)
@@ -143,12 +156,12 @@ def _recorded(
         "content_version": content_version,
         "recipe": recipe,
         "roots": [
-            {**root.record, "file": f"roots/{index}.parquet"} for index, root in enumerate(resolved)
+            {**root.record, "file": f"roots/{index}.parquet"} for index, root in enumerate(located)
         ],
         "expected": frame_facts(
             output,
             _names(
-                recipe, [(root.record, frame) for root, frame in zip(resolved, frames, strict=True)]
+                recipe, [(root.record, frame) for root, frame in zip(located, frames, strict=True)]
             ),
         ),
     }

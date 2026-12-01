@@ -65,6 +65,7 @@ from ._frame_doubles import (
     record_frame1_size,
     spy_on_requests,
 )
+from ._held_io import refuse_held_transactions
 from ._render_inputs import PREPARED_AT, SITE
 
 _PER_PERSON = step(
@@ -164,17 +165,37 @@ def test_a_root_no_longer_stored_is_unreadable(capsys: pytest.CaptureFixture[str
     assert _counts(capsys)["roots_unreadable"] == 1
 
 
-def test_a_stored_frame_past_retention_is_unreadable(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("gone", ["past-retention", "bytes-gone"])
+def test_a_stored_frame_past_retention_is_unreadable(
+    capsys: pytest.CaptureFixture[str], gone: str
+) -> None:
+    """A stored frame no longer held is unreadable, whether its records say so before the
+    recipe is computed or its bytes are found gone after it was."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
     _analysed(stores, _PER_PERSON)
-    stores.now += timedelta(days=31)
+    if gone == "past-retention":
+        stores.now += timedelta(days=31)
+    else:
+        [(spec_id, content_version)] = maintenance.stored_recipe_pairs(stores.store)
+        location = StoredRootSource(
+            snapshot_reader=stores.snapshot_reader,
+            artifact_store=stores.artifact_store,
+            recipes=stores.recipe_store,
+            now=lambda: stores.now,
+            frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
+        ).locate_output(spec_id=spec_id, content_version=content_version)
+        assert location is not None
+        for bucket in stores.gcs.buckets.values():
+            bucket.objects.pop(location.object_name, None)
 
     differs, lines = _diff(stores)
 
     assert differs == 0
-    assert [line["outcome"] for line in lines] == ["frame_unreadable"]
+    assert [(line["outcome"], line["stored"], line["computed"]) for line in lines] == [
+        ("frame_unreadable", None, None)
+    ]
     assert _counts(capsys)["frame_unreadable"] == 1
 
 
@@ -321,8 +342,9 @@ def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_rel
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
 ) -> None:
     """Each stored frame and root a replay or a recorded case reads is read under a ledger
-    reservation, and the frames read and the frame computed are unreachable when it is given
-    back."""
+    reservation, the frames read and the frame computed are unreachable when it is given
+    back, and no record is read or written under it (`refuse_held_transactions`). A replay
+    holds twice, once to compute and once to read the stored frame; a recorded case once."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -353,10 +375,11 @@ def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_rel
         alive_at_release.append(sum(ref() is not None for ref in alive))
         release(reservation)
 
-    for name in ("read", "stored_output"):
+    for name in ("read", "read_output"):
         monkeypatch.setattr(StoredRootSource, name, watched(getattr(StoredRootSource, name)))
     monkeypatch.setattr(analysis, "Computed", Tracked)
     monkeypatch.setattr(Reservation, "release", recorded)
+    refused = refuse_held_transactions(monkeypatch)
 
     if command == "diff-recipes":
         assert _diff(stores)[0] == 0
@@ -375,7 +398,8 @@ def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_rel
     assert alive
     assert held_at_read
     assert all(held_at_read), held_at_read
-    assert alive_at_release == [0, 0]
+    assert refused == []
+    assert alive_at_release == [0] * (4 if command == "diff-recipes" else 2)
 
 
 def _objects(stores: Stores) -> dict[str, dict[str, bytes]]:
