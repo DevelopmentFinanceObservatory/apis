@@ -22,7 +22,7 @@ stored it. `frame_summed` says whether a derived version's frame holds its summe
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
@@ -308,9 +308,10 @@ class StoredArtifactLocation:
     """One version-linked artifact location, keyed by digest, rendering and tier. A digest can have
     multiple renderings or both working and pinned locations. `created_at` records the digest's
     first sighting. Promotion leaves it unchanged. `stored_at` starts this tier's retention clock.
-    `move_facts` holds every row stored of the move facts of the file of `artifact_digest` in
+    `move_facts` holds the rows stored of the move facts of the file of `artifact_digest` in
     the version (`datasets.move_facts`), one per key the file was read under, each the JSON
-    `datasets_api.manifest_models.facts_row` writes.
+    `datasets_api.manifest_models.facts_row` writes: every row, or those of the reader's facts
+    stamp (`LiveSnapshotReader`).
     """
 
     artifact_digest: str
@@ -401,25 +402,44 @@ _LOCATIONS_SQL = (
     "va.artifact_digest, va.rendering_key, al.tier"
 )
 
-# Every move facts row of a version's files, keyed by file digest and read key (`move_facts`
+# The move facts rows of a version's files, keyed by file digest and read key (`move_facts`
 # on each `StoredArtifactLocation`), in a fixed order.
 _MOVE_FACTS_SQL = (
     "SELECT artifact_digest, move_facts FROM datasets.move_facts "
-    "WHERE subject_id = %s AND content_version = %s "
+    "WHERE subject_id = %s AND content_version = %s{stamp} "
     "ORDER BY artifact_digest, stamp, judged"
 )
+# Narrows `_MOVE_FACTS_SQL` to the rows of one facts stamp and of the derived stamps built on it,
+# which extend it after a `+` (`datasets_api.analysis.derived_facts_stamp`).
+_SERVING_STAMP_SQL = " AND (stamp = %s OR substr(stamp, 1, %s) = %s)"
+
+
+def _move_facts_rows(
+    tx: Transaction, *, subject_id: str, content_version: str, stamp: str | None
+) -> list[Mapping[str, object]]:
+    """The move facts rows of the version's files: those of `stamp` and of the derived stamps
+    built on it, or every row when `stamp` is `None`."""
+    if stamp is None:
+        return tx.fetch_all(_MOVE_FACTS_SQL.format(stamp=""), (subject_id, content_version))
+    prefix = f"{stamp}+"
+    return tx.fetch_all(
+        _MOVE_FACTS_SQL.format(stamp=_SERVING_STAMP_SQL),
+        (subject_id, content_version, stamp, len(prefix), prefix),
+    )
 
 
 def _stored_locations(
-    tx: Transaction, *, subject_id: str, content_version: str
+    tx: Transaction, *, subject_id: str, content_version: str, facts_stamp: str | None = None
 ) -> list[StoredArtifactLocation]:
     """The version's linked locations (`_LOCATIONS_SQL`), each with the move facts rows of its
-    file (`_MOVE_FACTS_SQL`), read in `tx`."""
+    file (`_move_facts_rows` under `facts_stamp`), read in `tx`."""
     rows = tx.fetch_all(_LOCATIONS_SQL, (subject_id, content_version))
     if not rows:
         return []
     facts: dict[str, list[Mapping[str, object]]] = {}
-    for row in tx.fetch_all(_MOVE_FACTS_SQL, (subject_id, content_version)):
+    for row in _move_facts_rows(
+        tx, subject_id=subject_id, content_version=content_version, stamp=facts_stamp
+    ):
         stored = row["move_facts"]
         if isinstance(stored, Mapping):
             facts.setdefault(cast(str, row["artifact_digest"]), []).append(
@@ -478,10 +498,21 @@ def _stored_location(
 
 
 class LiveSnapshotReader:
-    """`SnapshotReader` backed by one read-only store transaction per public call."""
+    """`SnapshotReader` backed by one read-only store transaction per public call.
 
-    def __init__(self, *, store: DatasetStore) -> None:
+    `facts_stamp` returns the facts stamp the caller serves (`datasets_api.move_facts.
+    facts_stamp`), read at each read: a location then carries only the move facts rows of that
+    stamp and of the derived stamps built on it, the rows a serve can state. Without it a
+    location carries every row of its file."""
+
+    def __init__(
+        self, *, store: DatasetStore, facts_stamp: Callable[[], str] | None = None
+    ) -> None:
         self._store = store
+        self._facts_stamp = facts_stamp
+
+    def _serving_stamp(self) -> str | None:
+        return self._facts_stamp() if self._facts_stamp is not None else None
 
     def read_version(self, subject_id: str, content_version: str) -> StoredVersion | None:
         with self._store.transaction() as tx:
@@ -493,8 +524,11 @@ class LiveSnapshotReader:
     def read_artifact_locations(
         self, subject_id: str, content_version: str
     ) -> list[StoredArtifactLocation]:
+        stamp = self._serving_stamp()
         with self._store.transaction() as tx:
-            return _stored_locations(tx, subject_id=subject_id, content_version=content_version)
+            return _stored_locations(
+                tx, subject_id=subject_id, content_version=content_version, facts_stamp=stamp
+            )
 
     def read_revocation(self, subject_id: str, content_version: str) -> Revocation | None:
         with self._store.transaction() as tx:
@@ -542,21 +576,29 @@ class LiveSnapshotReader:
     def read_version_state(
         self, subject_id: str, content_version: str, *, revoked_under: Sequence[str] = ()
     ) -> VersionState | None:
+        stamp = self._serving_stamp()
         with self._store.transaction() as tx:
             return version_state_in(
                 tx,
                 subject_id=subject_id,
                 content_version=content_version,
                 revoked_under=revoked_under,
+                facts_stamp=stamp,
             )
 
 
 def version_state_in(
-    tx: Transaction, *, subject_id: str, content_version: str, revoked_under: Sequence[str] = ()
+    tx: Transaction,
+    *,
+    subject_id: str,
+    content_version: str,
+    revoked_under: Sequence[str] = (),
+    facts_stamp: str | None = None,
 ) -> VersionState | None:
     """`SnapshotReader.read_version_state`, read inside the caller's transaction `tx`. The
     version's own revocation wins over its base version's, and a revocation under
-    `subject_id` over one under another id."""
+    `subject_id` over one under another id. The locations carry the move facts rows of
+    `facts_stamp` (`LiveSnapshotReader`), every row without it."""
     row = tx.fetch_one(_VERSION_SQL, (subject_id, content_version))
     if row is None:
         return None
@@ -567,7 +609,9 @@ def version_state_in(
         "AND content_version IN (%s, %s)",
         (*subjects, content_version, row["base_content_version"]),
     )
-    locations = _stored_locations(tx, subject_id=subject_id, content_version=content_version)
+    locations = _stored_locations(
+        tx, subject_id=subject_id, content_version=content_version, facts_stamp=facts_stamp
+    )
     revoked = min(
         revocations,
         key=lambda r: (r["content_version"] != content_version, r["subject_id"] != subject_id),

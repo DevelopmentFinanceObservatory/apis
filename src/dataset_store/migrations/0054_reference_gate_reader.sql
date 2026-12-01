@@ -10,8 +10,8 @@
 -- `unswept_recipes` and `LiveRecipeStore.read_recipe` read `frame_recipe`;
 -- `served_subject_ids` reads `spec_definition`, `spec_alias` and `identity_quarantine`;
 -- `read_servable_version` reads `version_record`, `version_revocation`, `version_artifact`,
--- `artifact_inventory` and `artifact_location`. A new read in the gate needs a new migration
--- granting its table. Re-running this migration changes nothing.
+-- `artifact_inventory` and `artifact_location`; 0059_move_facts.sql grants `move_facts`, which
+-- it creates. A new read in the gate needs a new migration granting its table. Re-running this migration changes nothing.
 
 GRANT USAGE ON SCHEMA datasets TO reference_gate_reader;
 

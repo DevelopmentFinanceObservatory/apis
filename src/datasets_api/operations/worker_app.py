@@ -85,6 +85,7 @@ from datasets_api.config import (
 from datasets_api.current import DefinitionDeps
 from datasets_api.generation import enter_shared_generation, register_place_scope_memo
 from datasets_api.ledger import ByteLedger
+from datasets_api.move_facts import facts_stamp
 from datasets_api.operation_store import (
     Clock,
     LiveOperationStore,
@@ -199,7 +200,9 @@ def _live_deps_factory(
         coverage=coverage,
         version_writer=LiveVersionRecordWriter(store=store),
         head_store=LiveHeadStore(store=store),
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(
+            store=store, facts_stamp=lambda: facts_stamp(get_index())
+        ),
         version_lister=LiveVersionLister(store=store),
         materialise_ledger=materialise_ledger,
         rebuilds=RebuildFlights(),

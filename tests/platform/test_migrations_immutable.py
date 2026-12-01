@@ -135,7 +135,7 @@ _DATASET_STORE = {
         "7cfd6b07d8179d6185c55be2ef0118e41fd1dd099a37bee628d8830149a93b78"
     ),
     "0054_reference_gate_reader.sql": (
-        "cad7432cfe4bab7864b4cf0d5dce7a100dd6548e632c1f221d51e00188a3e0aa"
+        "6c6ac863af2791c072a6bc647a672eb7eb23ec7f79caf40186aa08402ee56c12"
     ),
     "0055_version_artifact_move_facts.sql": (
         "1340c0bfcc556c8035734db5d1c0973547cb4351b9ab2c0a3f3a7158240d4fec"
@@ -149,7 +149,10 @@ _DATASET_STORE = {
     "0058_version_record_labels_incomplete.sql": (
         "17018d7420c8af9d5d860033f14a904ad142ac34ea2b0cbadf7e907d6ec5e7e5"
     ),
-    "0059_move_facts.sql": ("9fe8249a195a84e0275152f95ba3a6cfc863ae27c0ef9f53498e50664b8c8c9c"),
+    "0059_move_facts.sql": ("72ff87e36b903ca47b65e225f1f1755cf5f40755adbd405d4a63feae006254ff"),
+    "0060_frame_run_warning_reporter_count.sql": (
+        "a7611c4b3ddc105effce6e8df3d903104f3be57671d55fc89b6e1379b12d2deb"
+    ),
 }
 
 _PRESENTATION_STORE = {

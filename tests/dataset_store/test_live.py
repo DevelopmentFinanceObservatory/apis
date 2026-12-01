@@ -39,6 +39,7 @@ from dataset_store.snapshot import (
     LiveSnapshotReader,
     SnapshotRevoked,
     VersionFactsMissing,
+    read_servable_version,
 )
 from datasets_api.allowance import (
     SWEEP_INTERVAL_SECONDS,
@@ -113,10 +114,12 @@ from tests.code_index.aid_identity import (
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,
 )
+from tests.dataset_store._dev_warning_model import DevWarningModel
 from tests.dataset_store.live_database import (  # noqa: F401  (`live_database` is a fixture)
     SERVER_DSN,
     cluster_lock,
     connect_live,
+    connect_live_as,
     connect_to,
     live_database,
 )
@@ -1243,6 +1246,82 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
         )
     assert [stored["move_facts"] for stored in column] == [None, None]
 
+    # A reader given the serving stamp loads the rows of that stamp and of the derived stamps
+    # built on it, and none of another stamp, one the serving stamp is a prefix of included.
+    derived = row("stamp-a+answer", "", {"rows": 4})
+    for stored in (derived, row("stamp-ab", "judged-a", {"rows": 5})):
+        writer.record_move_facts(subject_id=subject_id, content_version="cv1", move_facts=stored)
+    serving = LiveSnapshotReader(store=live_store, facts_stamp=lambda: "stamp-a")
+    served = (first, row("stamp-a", "judged-b", {"rows": 3}), derived)
+    assert [loc.move_facts for loc in serving.read_artifact_locations(subject_id, "cv1")] == [
+        served,
+        served,
+    ]
+    served_state = serving.read_version_state(subject_id, "cv1")
+    assert served_state is not None
+    assert [location.move_facts for location in served_state.locations] == [served, served]
+
+
+def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(live_store):
+    """`datasets-maintenance reference-gate` reads each referenced version as
+    `read_servable_version` does, as the role `reference_gate_reader` and with its grants alone
+    (`0054_reference_gate_reader.sql`): the version, its revocation, its links and each linked
+    file's move facts rows."""
+    suffix = uuid4().hex
+    digest = f"sha256:test-live-gate-{suffix}"
+    subject_id = f"spec_{suffix}"
+    with live_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, %s)",
+            (digest, 7),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_location "
+            "(artifact_digest, tier, bucket, object_name, stored_at) "
+            "VALUES (%s, %s, %s, %s, now())",
+            (digest, "pinned", "bucket", digest),
+        )
+    writer = LiveVersionRecordWriter(store=live_store)
+    writer.record_version(
+        VersionRecord(
+            subject_id=subject_id,
+            subject_kind="spec",
+            content_version="cv1",
+            schema_version=1,
+            facts=FrameLineage(input_content_versions=[]),
+            artifacts=(),
+        )
+    )
+    facts = facts_row(
+        artifact_digest=digest, key=FactsKey(stamp="stamp", judged="judged"), facts={"rows": 1}
+    )
+    writer.record_artifact(
+        subject_id=subject_id,
+        content_version="cv1",
+        artifact=ArtifactRecord(
+            artifact_digest=digest,
+            rendering={"format": "parquet", "bundle": False, "layout": "frame"},
+            media_type="application/vnd.apache.parquet",
+            move_facts=facts,
+        ),
+    )
+    pool = ConnectionPool(connect=connect_live_as("reference_gate_reader"), size=1)
+    try:
+        gate = LiveDatasetStore(connections=pool)
+        with gate.transaction() as tx:
+            role = tx.fetch_one("SELECT current_user AS role", ())
+        servable = read_servable_version(
+            LiveSnapshotReader(store=gate),
+            subject_id=subject_id,
+            content_version="cv1",
+            now=datetime.now(UTC),
+        )
+    finally:
+        pool.close_all()
+
+    assert role is not None and role["role"] == "reference_gate_reader"
+    assert [location.move_facts for location in servable.servable] == [(facts,)]
+
 
 def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version(live_store):
     subject_id = f"ops_{uuid4().hex}"
@@ -1565,6 +1644,45 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
         )
     ).model_dump(mode="json")
     assert manifest["warnings"] == list(other.warnings)
+
+
+def test_a_run_warning_row_holds_its_reporter_count_beside_warnings_the_dev_image_reads(
+    live_store,
+):
+    """A run warning row stores the `reporting_organisation_count` of its `reporters_summed`
+    warning in a column of its own, so its `warnings` hold only fields the `dev` image's
+    `WarningModel` reads and a rollback serves the row. A read gives the warning its count
+    back."""
+    subject_id = _recipe_frame(live_store)
+    recipes = LiveRecipeStore(store=live_store)
+    replay_key = f"rpk_{uuid4().hex}"
+    record = RecipeRecord(
+        spec_id=subject_id,
+        content_version="ocv1",
+        normal_form_hash="rnf_" + "0" * 32,
+        replay_key=replay_key,
+        body={"replay_key": replay_key},
+    )
+    counted = {**_SUMMED_WARNING, "reporting_organisation_count": 3}
+    warned = RunWarnings(
+        policy_key="c" * 64,
+        overlapping_reporters=frozenset({"provenance/North", "provenance/South"}),
+        summed_reporters=frozenset({frozenset({"provenance/North", "provenance/South"})}),
+        warnings=(counted, {**_SUMMED_WARNING, "code": "other"}),
+    )
+
+    recipes.write_recipe(record, run_warnings=warned)
+
+    with live_store.transaction() as tx:
+        (row,) = tx.fetch_all(
+            "SELECT warnings FROM datasets.frame_run_warning WHERE subject_id = %s",
+            (subject_id,),
+        )
+    for stored in row["warnings"]:
+        DevWarningModel.model_validate(stored)
+    read = recipes.read_recipe_with_warnings(spec_id=subject_id, content_version="ocv1")
+    assert read is not None
+    assert read[1] == [warned]
 
 
 @pytest.mark.parametrize(

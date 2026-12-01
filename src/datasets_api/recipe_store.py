@@ -38,8 +38,12 @@ keyed by the pair and the run's overlap policy (`RunWarnings.policy_key`). `writ
 `run_warnings` writes the run's row in the transaction that writes or matches the recipe, and
 replaces the warnings, reporters and `recorded_at` of a row the key already holds, so a row
 holds the text of the latest run under its key: neither key hashes the message or severity
-the warning catalogue gives. A row holds 1 to `MAX_RUN_WARNINGS` warnings in at most
-`MAX_RUN_WARNING_BYTES` of JSON (`run_warnings_breach`). The analysis runner checks both
+the warning catalogue gives. The `reporting_organisation_count` of a `reporters_summed`
+warning is stored in a column of its own and given back to the warning on read
+(`_stored_warnings`, `_read_warnings`), so the row's `warnings` hold only fields an image
+without the count reads (`0060_frame_run_warning_reporter_count.sql`). A row holds 1 to
+`MAX_RUN_WARNINGS` warnings in at most `MAX_RUN_WARNING_BYTES` of JSON as stored
+(`run_warnings_breach`). The analysis runner checks both
 before it stores anything, and the table's CHECKs refuse a row past either as the store's
 backstop: the write raises `RunWarningsRefused`, and nothing the call wrote is kept. The
 manifest validates each stored warning as a `WarningModel`, so a change of that model's shape
@@ -95,6 +99,7 @@ from datasets_api.root_options import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
+from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
 from dfo_analysis_engine.recipe import (
     RECIPE_SCHEMA_VERSION,
@@ -131,12 +136,50 @@ MAX_RUN_WARNING_BYTES = 16_384
 
 def run_warnings_breach(warnings: Sequence[Mapping[str, object]]) -> str | None:
     """The `datasets.frame_run_warning` CHECK a row of `warnings` breaks, or `None` when it
-    holds 1 to `MAX_RUN_WARNINGS` of them in at most `MAX_RUN_WARNING_BYTES`."""
+    holds 1 to `MAX_RUN_WARNINGS` of them in at most `MAX_RUN_WARNING_BYTES` as stored
+    (`_stored_warnings`)."""
     if not 1 <= len(warnings) <= MAX_RUN_WARNINGS:
         return "frame_run_warning_count"
-    if len(_warnings_json(warnings).encode()) > MAX_RUN_WARNING_BYTES:
+    stored, _count = _stored_warnings(warnings)
+    if len(_warnings_json(stored).encode()) > MAX_RUN_WARNING_BYTES:
         return "frame_run_warning_bytes"
     return None
+
+
+_REPORTER_COUNT = "reporting_organisation_count"
+
+
+def _stored_warnings(
+    warnings: Sequence[Mapping[str, object]],
+) -> tuple[list[Mapping[str, object]], int | None]:
+    """`warnings` as a run warning row's `warnings` column holds them, each without
+    `reporting_organisation_count`, and the count the `reporters_summed` warning states, which
+    the row's own column holds."""
+    count = next(
+        (
+            cast(int, warning[_REPORTER_COUNT])
+            for warning in warnings
+            if warning.get("code") == REPORTERS_SUMMED and warning.get(_REPORTER_COUNT) is not None
+        ),
+        None,
+    )
+    return [
+        {field: value for field, value in warning.items() if field != _REPORTER_COUNT}
+        for warning in warnings
+    ], count
+
+
+def _read_warnings(
+    stored: Sequence[Mapping[str, object]], *, count: int | None
+) -> tuple[Mapping[str, object], ...]:
+    """A run warning row's `warnings`, the `reporters_summed` warning given `count`, the row's
+    `reporting_organisation_count`, when it is set (`_stored_warnings`)."""
+    return tuple(
+        {**warning, _REPORTER_COUNT: count}
+        if count is not None and warning.get("code") == REPORTERS_SUMMED
+        else warning
+        for warning in stored
+    )
 
 
 def _warnings_json(warnings: Sequence[Mapping[str, object]]) -> str:
@@ -828,12 +871,15 @@ def _write_recipe(
 def _write_run_warnings(
     tx: Transaction, record: RecipeRecord, *, run_warnings: RunWarnings, recorded_at: datetime
 ) -> None:
+    stored, count = _stored_warnings(run_warnings.warnings)
     tx.execute(
         "INSERT INTO datasets.frame_run_warning "
         "(subject_id, content_version, policy_key, overlapping_reporters, summed_reporters, "
-        "warnings, recorded_at) VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s) "
+        "warnings, reporting_organisation_count, recorded_at) "
+        "VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s) "
         "ON CONFLICT (subject_id, content_version, policy_key) DO UPDATE SET "
         "warnings = EXCLUDED.warnings, "
+        "reporting_organisation_count = EXCLUDED.reporting_organisation_count, "
         "overlapping_reporters = EXCLUDED.overlapping_reporters, "
         "summed_reporters = EXCLUDED.summed_reporters, "
         "recorded_at = EXCLUDED.recorded_at",
@@ -843,7 +889,8 @@ def _write_run_warnings(
             run_warnings.policy_key,
             json.dumps(sorted(run_warnings.overlapping_reporters)),
             _summed_json(run_warnings.summed_reporters),
-            _warnings_json(run_warnings.warnings),
+            _warnings_json(stored),
+            count,
             recorded_at,
         ),
     )
@@ -1156,8 +1203,8 @@ class LiveRecipeStore:
                 recipe = tx.fetch_one(_READ_RECIPE, (spec_id, content_version))
                 if recipe is not None:
                     rows = tx.fetch_all(
-                        "SELECT policy_key, overlapping_reporters, summed_reporters, warnings "
-                        "FROM datasets.frame_run_warning "
+                        "SELECT policy_key, overlapping_reporters, summed_reporters, warnings, "
+                        "reporting_organisation_count FROM datasets.frame_run_warning "
                         "WHERE subject_id = %s AND content_version = %s "
                         "ORDER BY recorded_at, policy_key",
                         (spec_id, content_version),
@@ -1177,7 +1224,10 @@ class LiveRecipeStore:
                 policy_key=cast(str, row["policy_key"]),
                 overlapping_reporters=frozenset(cast(list[str], row["overlapping_reporters"])),
                 summed_reporters=_stored_sets(row["summed_reporters"]),
-                warnings=tuple(cast(list[Mapping[str, object]], row["warnings"])),
+                warnings=_read_warnings(
+                    cast(list[Mapping[str, object]], row["warnings"]),
+                    count=cast("int | None", row["reporting_organisation_count"]),
+                ),
             )
             for row in rows
         ]

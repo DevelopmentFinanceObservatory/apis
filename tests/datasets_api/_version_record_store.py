@@ -170,6 +170,7 @@ CREATE TABLE datasets.frame_run_warning (
     overlapping_reporters TEXT NOT NULL,
     summed_reporters TEXT NOT NULL,
     warnings TEXT NOT NULL,
+    reporting_organisation_count INTEGER,
     recorded_at TEXT NOT NULL,
     PRIMARY KEY (subject_id, content_version, policy_key),
     FOREIGN KEY (subject_id, content_version) REFERENCES frame_recipe (subject_id, content_version),

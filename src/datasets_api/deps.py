@@ -49,6 +49,7 @@ from datasets_api.generation import (
     register_place_scope_memo,
 )
 from datasets_api.ledger import ByteLedger
+from datasets_api.move_facts import facts_stamp
 from datasets_api.operation_store import LiveOperationStore, OperationStore
 from datasets_api.operations.task_client import (
     TaskClient,
@@ -402,7 +403,10 @@ async def open_deps(
             registry=_given_or(overrides.registry, lambda: LiveSpecRegistry(store=_store())),
             spec_reader=_given_or(overrides.spec_reader, lambda: LiveSpecReader(store=_store())),
             snapshot_reader=_given_or(
-                overrides.snapshot_reader, lambda: LiveSnapshotReader(store=_store())
+                overrides.snapshot_reader,
+                lambda: LiveSnapshotReader(
+                    store=_store(), facts_stamp=lambda: facts_stamp(code_index_source())
+                ),
             ),
             version_writer=_given_or(
                 overrides.version_writer, lambda: LiveVersionRecordWriter(store=_store())
