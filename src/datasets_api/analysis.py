@@ -3814,9 +3814,11 @@ def verify_analysis(
     frame is dropped before the reservation is given back. Each stored frame read beside the
     computed frame runs in a scope of its own beside the reservation, which never waits and
     ends once that read's frame is freed (`admission.stored_read_reserver`), so sequential
-    reads hold one read's bytes at a time. A verification that reads no root takes a
-    reservation of the base (`pricing.ANALYSIS_BASE_BYTES`) only to read a stored frame
-    recording no hash, which reads in a scope beside it. A reservation that cannot be taken
+    reads hold one read's bytes at a time. A verification that reads no root, or whose
+    computation gives no frame, reads the records of the pair it compares with holding nothing,
+    once any reservation of its own has ended, and takes a reservation of the base
+    (`pricing.ANALYSIS_BASE_BYTES`) only to read a stored frame recording no hash, which
+    reads in a scope beside it. A reservation that cannot be taken
     raises as it does, so a verification answers no outcome without the reservation its reads
     need.
 
@@ -3889,14 +3891,7 @@ def verify_analysis(
         except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
             refusal = _refusal_of(refused)
             staged = []
-    if not staged:
-        base = _verification_ask({}, [], bounds=bounds, charge=charge)
-        stored_cv, stored_identity = (
-            (None, None)
-            if named is None
-            else _stored_frame(stores, named, permit=lambda: charge.reserve(base))
-        )
-    else:
+    if staged:
         with charge.reserve(ask):
             try:
                 computed = _computed_again(
@@ -3919,9 +3914,17 @@ def verify_analysis(
                 # back on the way out.
                 del computed
                 return verification
-            stored_cv, stored_identity = (
-                (None, None) if named is None else _stored_frame(stores, named)
-            )
+    # The pair's records are read holding nothing, and a frame it records no hash for is read
+    # under a reservation of the base alone (`pricing`, rules 2 and 3).
+    stored_cv, stored_identity = (
+        (None, None)
+        if named is None
+        else _stored_frame(
+            stores,
+            named,
+            permit=lambda: charge.reserve(_verification_ask({}, [], bounds=bounds, charge=charge)),
+        )
+    )
     if unavailable:
         outcome: VerifyOutcome = "roots_unavailable"
     else:

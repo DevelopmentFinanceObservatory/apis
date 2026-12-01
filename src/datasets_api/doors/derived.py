@@ -251,8 +251,9 @@ def derived_file[T](
     """What `then` makes of the derived frame's file in `options` (`derived.render_derived_file`),
     rendered and handed over under one ledger reservation priced by its format at the most rows
     a derived frame holds (`pricing.derived_render`), whose wait `deadline` bounds. The frame
-    is located first (`derived.locate_derived_frame`), so the refusals its record decides come
-    before the reservation. Nothing here binds the file, so the reservation is given back with
+    is located first (`derived.locate_derived_frame`), so the refusals its record decides and
+    the reads of its recipe and citation come before the reservation, which then waits on the
+    store alone. Nothing here binds the file, so the reservation is given back with
     its bytes freed once `then` keeps none. A `then` that keeps the file hands the reservation
     over with it (`ledger.hand_over_held`). The render stores through a deferred view of the
     artifact store, and the frame file it stored again is inventoried and linked once the

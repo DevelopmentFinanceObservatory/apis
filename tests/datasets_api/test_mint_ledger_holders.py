@@ -38,6 +38,7 @@ from materialise.pipeline import ConcatenatedFrameChunks, MaterialisationResult
 from . import test_serve_groupby_collapse as groupby_fixture
 from ._deps_doubles import settings_with
 from ._graph_doubles import FakeMintGraphReader
+from ._held_io import refuse_held_transactions
 from .test_definition_door import _client as definition_door_client
 from .test_remint_returns_persisted_version import (
     _FACET,
@@ -222,10 +223,12 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
 
     Every store write made under a reservation goes through a `deferred` view of the artifact
     store, so none records its inventory row while the reservation is held: the store refuses
-    one that does (`_DeferringStore`)."""
+    one that does (`_DeferringStore`). No mint reads or writes a record under a reservation
+    either: a database transaction opened under one refuses (`refuse_held_transactions`)."""
     _inside(monkeypatch, serve, "_materialise_scoped", "materialise")
     _inside(monkeypatch, current, "render_and_store", "render")
     _record_lookups(monkeypatch)
+    held = refuse_held_transactions(monkeypatch)
     reads: dict[str, list[_Read]] = {}
     store = _DeferringStore(inventory=LiveArtifactInventory(store=version_store))
 
@@ -234,6 +237,7 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
 
     def answered(response, status: int = 200) -> None:
         assert store.refused == []
+        assert held == []
         assert response.status_code == status, response.text
 
     bundle = ["dcid:HeldBundle"]
@@ -292,6 +296,7 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
         options={"bundle": True, "groupby": {"by": ["recipient"], "op": "sum"}},
     )
     assert store.refused == []
+    assert held == []
     with version_store.transaction() as tx:
         recorded = tx.fetch_all(
             "SELECT content_version FROM datasets.version_record WHERE subject_id = %s",

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import math
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -444,9 +445,14 @@ def test_a_file_renewal_of_any_size_copies_its_object_unread_and_reserves_nothin
 
 # --- Every ask from pricing ----------------------------------------------------------------------
 
-# The calls that ask the ledger for bytes, and where their ask sits: a keyword, or the first
-# positional argument.
-_ASKS = {"bounded_materialise_slot": "charge", "reserve": 0, "try_reserve": 0, "beside": 0}
+# The calls that ask the ledger for bytes, and where their ask sits: the keyword it is passed
+# by, and its position when it can be passed positionally.
+_ASKS: dict[str, tuple[str, int | None]] = {
+    "bounded_materialise_slot": ("charge", None),
+    "reserve": ("ask", 0),
+    "try_reserve": ("ask", 0),
+    "beside": ("extra", 0),
+}
 
 
 def _modules() -> list[tuple[Path, ast.Module]]:
@@ -501,11 +507,12 @@ class _Asks(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         where = _ASKS.get(_name(node.func) or "")
         ask: ast.expr | None = None
-        if isinstance(where, str):
-            ask = next((kw.value for kw in node.keywords if kw.arg == where), None)
-        elif isinstance(where, int) and node.args:
-            ask = node.args[where]
-        if where is not None and ask is not None and not self._priced(ask):
+        if where is not None:
+            keyword, position = where
+            ask = next((kw.value for kw in node.keywords if kw.arg == keyword), None)
+            if ask is None and position is not None and len(node.args) > position:
+                ask = node.args[position]
+        if ask is not None and not self._priced(ask):
             self.unpriced.append(f"{self.path.name}:{node.lineno}: {ast.unparse(node)}")
         self.generic_visit(node)
 
@@ -522,32 +529,91 @@ class _Asks(ast.NodeVisitor):
         if isinstance(node, ast.Attribute) and node.attr == "bytes":
             return self._priced(node.value)
         if isinstance(node, ast.BinOp):
-            return self._priced(node.left)
+            # A priced value less anything is at most its price; any other operation is priced
+            # only when both sides are.
+            if isinstance(node.op, ast.Sub):
+                return self._priced(node.left)
+            return self._priced(node.left) and self._priced(node.right)
         if isinstance(node, ast.Name):
-            return any(self._bound_to_price(scope, node.id) for scope in self.scopes)
+            # The name resolves to the innermost scope that binds it, past any scope that
+            # declares it `nonlocal` or `global`.
+            for scope in reversed(self.scopes):
+                own = list(_own_nodes(scope))
+                if any(
+                    isinstance(stmt, ast.Nonlocal | ast.Global) and node.id in stmt.names
+                    for stmt in own
+                ):
+                    continue
+                if _parameter(scope, node.id) or any(
+                    self._binds_price(child, node.id) is not None for child in own
+                ):
+                    return self._bound_to_price(scope, node.id)
+            return False
         return False
 
     def _bound_to_price(self, scope: ast.AST, name: str) -> bool:
-        """Whether `name` in `scope` is a parameter annotated `Price` or is assigned a price."""
-        arguments = getattr(scope, "args", None)
-        if isinstance(arguments, ast.arguments) and any(
-            argument.arg == name
-            and argument.annotation is not None
-            and "Price" in ast.unparse(argument.annotation)
-            for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
-        ):
-            return True
-        for node in ast.walk(scope):
-            if isinstance(node, ast.Assign):
-                targets, value = node.targets, node.value
-            elif isinstance(node, ast.AnnAssign) and node.value is not None:
-                targets, value = [node.target], node.value
-            else:
-                continue
-            named = any(isinstance(target, ast.Name) and target.id == name for target in targets)
-            if named and self._priced(value):
-                return True
-        return False
+        """Whether `name` in `scope` is a parameter annotated `Price` or is assigned a price,
+        and every other binding of it in `scope` binds a price too: a name rebound to anything
+        else, or bound by a loop, a `with`, an unpacking or an import, is unpriced."""
+        parameter = _parameter(scope, name)
+        priced_parameter = (
+            parameter is not None
+            and parameter.annotation is not None
+            and "Price" in ast.unparse(parameter.annotation)
+        )
+        bindings = [self._binds_price(node, name) for node in ast.walk(scope)]
+        bound = [priced for priced in bindings if priced is not None]
+        return (priced_parameter or bool(bound)) and all(bound)
+
+    def _binds_price(self, node: ast.AST, name: str) -> bool | None:
+        """Whether `node` binds `name` to a price: `None` when it does not bind `name`."""
+        if isinstance(node, ast.Assign | ast.AnnAssign | ast.NamedExpr):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(target, ast.Name) and target.id == name for target in targets):
+                return node.value is not None and self._priced(node.value)
+            if any(_binds(target, name) for target in targets):
+                return False
+            return None
+        if isinstance(node, ast.AugAssign) and _binds(node.target, name):
+            # `name -= x` keeps it within its price; any other operation needs `x` priced.
+            return isinstance(node.op, ast.Sub) or (
+                isinstance(node.op, ast.Add) and self._priced(node.value)
+            )
+        if isinstance(node, ast.For | ast.AsyncFor | ast.comprehension):
+            return False if _binds(node.target, name) else None
+        if isinstance(node, ast.withitem):
+            bound = node.optional_vars
+            return False if bound is not None and _binds(bound, name) else None
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            names = {(alias.asname or alias.name).split(".")[0] for alias in node.names}
+            return False if name in names else None
+        return None
+
+
+def _parameter(scope: ast.AST, name: str) -> ast.arg | None:
+    """The parameter of `scope` named `name`, if it has one."""
+    arguments = getattr(scope, "args", None)
+    if not isinstance(arguments, ast.arguments):
+        return None
+    every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
+    every += [arg for arg in (arguments.vararg, arguments.kwarg) if arg is not None]
+    return next((argument for argument in every if argument.arg == name), None)
+
+
+def _own_nodes(scope: ast.AST) -> Iterator[ast.AST]:
+    """The nodes of `scope`'s own body, past none of the functions, lambdas or classes nested
+    in it."""
+    pending = list(ast.iter_child_nodes(scope))
+    while pending:
+        node = pending.pop()
+        yield node
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            pending.extend(ast.iter_child_nodes(node))
+
+
+def _binds(target: ast.AST, name: str) -> bool:
+    """Whether the assignment target `target` binds `name`, inside an unpacking included."""
+    return any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(target))
 
 
 def test_every_ledger_ask_takes_its_bytes_from_a_price() -> None:
@@ -602,15 +668,73 @@ def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
     assert called == []
 
 
-def test_the_ask_check_catches_an_unpriced_ask(tmp_path: Path) -> None:
-    """The check above fails on a slot whose ask is a bare count."""
-    module = ast.parse(
-        "def f(ledger, n: int):\n"
-        "    with bounded_materialise_slot(ledger, charge=n, wait_seconds=0):\n"
-        "        pass\n"
-        "    held.beside(4)\n"
-    )
+@pytest.mark.parametrize(
+    ("body", "unpriced"),
+    [
+        pytest.param(
+            "    with bounded_materialise_slot(ledger, charge=n, wait_seconds=0):\n"
+            "        pass\n"
+            "    held.beside(4)\n",
+            2,
+            id="bare-counts",
+        ),
+        pytest.param("    held.beside(price.bytes + n)\n", 1, id="priced-plus-unpriced"),
+        pytest.param("    held.beside(n * price.bytes)\n", 1, id="unpriced-times-priced"),
+        pytest.param("    held.beside(price.bytes - n)\n", 0, id="priced-less-anything"),
+        pytest.param("    held.beside(price.bytes + price.bytes)\n", 0, id="priced-plus-priced"),
+        pytest.param("    ledger.reserve(ask=n, caller=c)\n", 1, id="ask-by-keyword"),
+        pytest.param("    held.beside(extra=n)\n", 1, id="extra-by-keyword"),
+        pytest.param("    ledger.try_reserve(ask=price.bytes, caller=c)\n", 0, id="priced-keyword"),
+        pytest.param(
+            "    ask = price.bytes\n    ask = n\n    ledger.reserve(ask, caller=c)\n",
+            1,
+            id="rebound-to-unpriced",
+        ),
+        pytest.param("    price = n\n    held.beside(price.bytes)\n", 1, id="parameter-rebound"),
+        pytest.param(
+            "    ask = price.bytes\n    ask *= n\n    held.beside(ask)\n", 1, id="aug-rebound"
+        ),
+        pytest.param(
+            "    ask = price.bytes\n    for ask in sizes:\n        held.beside(ask)\n",
+            1,
+            id="loop-rebound",
+        ),
+        pytest.param(
+            "    ask = price.bytes\n    ask, other = n, n\n    held.beside(ask)\n",
+            1,
+            id="unpacked-rebound",
+        ),
+        pytest.param(
+            "    ask = price.bytes\n    ask = price.bytes\n    held.beside(ask)\n",
+            0,
+            id="rebound-to-priced",
+        ),
+        pytest.param(
+            "    ask = 0\n"
+            "    def grow(read: Price):\n"
+            "        nonlocal ask\n"
+            "        held.beside(read.bytes + ask)\n"
+            "        ask = read.bytes\n",
+            1,
+            id="nonlocal-bound-unpriced-outside",
+        ),
+        pytest.param(
+            "    ask = 0\n"
+            "    def grow(read: Price):\n"
+            "        nonlocal ask\n"
+            "        held.beside(read.bytes - ask)\n"
+            "        ask = read.bytes\n",
+            0,
+            id="nonlocal-subtracted",
+        ),
+    ],
+)
+def test_the_ask_check_catches_an_unpriced_ask(tmp_path: Path, body: str, unpriced: int) -> None:
+    """The check above fails on an ask that is a bare count, an operation with an unpriced
+    side other than a subtraction from a price, an ask passed by keyword, and a name rebound
+    to an unpriced value, and passes each priced form."""
+    module = ast.parse(f"def f(ledger, n: int, c, sizes, price: Price):\n{body}")
     visitor = _Asks(tmp_path / "probe.py", set(), set())
     visitor.visit(module)
 
-    assert len(visitor.unpriced) == 2
+    assert len(visitor.unpriced) == unpriced, visitor.unpriced
