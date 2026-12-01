@@ -1758,7 +1758,7 @@ _FOLD_MODULES = (
 
 # The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
 _FOLD_FINGERPRINTS = {
-    1: "5213c3acb69a25e77fad8858a70cc836084db8c046fc2d3caf393530ec4a6e41",
+    1: "13223a692a11f0709f58178e794edcc96c212580960aadc2d0e4f28a2a3055d9",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.
