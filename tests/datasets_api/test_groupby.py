@@ -445,25 +445,44 @@ class TestRecordedFoldGroups:
     times the code tuples the kept axes hold, at most the frame's rows."""
 
     @pytest.mark.parametrize(
-        ("by", "rows", "groups"),
+        ("by", "rows", "profile", "resolved", "groups"),
         [
             # One finance code kept, or an undecoded StatVar's empty cell: 2 tuples, times 3
             # providers, 4 recipients and 5 periods. The unit passes through.
-            pytest.param(["crsTypeOfFinance"], 10_000, 120, id="few-groups"),
+            pytest.param(["crsTypeOfFinance"], 10_000, _profile(), _RESOLVED, 120, id="few-groups"),
             # Two purposes and an empty cell are 3 tuples, held to the frame's 2 StatVars.
-            pytest.param(["crsPurpose"], 10_000, 120, id="tuples-at-most-the-stat-vars"),
-            pytest.param(["crsPurpose"], 50, 50, id="many-groups-at-most-the-rows"),
+            pytest.param(
+                ["crsPurpose"],
+                10_000,
+                _profile(),
+                _RESOLVED,
+                120,
+                id="tuples-at-most-the-stat-vars",
+            ),
+            pytest.param(
+                ["crsPurpose"], 50, _profile(), _RESOLVED, 50, id="many-groups-at-most-the-rows"
+            ),
+            # The traced StatVar decodes no code system, so the frame's one StatVar bounds the
+            # tuples: 1, times 3 providers, 4 recipients and 5 periods.
+            pytest.param(
+                ["crsPurpose"],
+                10_000,
+                _profile(stat_vars=1),
+                ("dcid:Unindexed",),
+                60,
+                id="nothing-decoded-at-the-frame-s-stat-vars",
+            ),
         ],
     )
-    def test_the_recorded_counts_bound_the_groups(self, by, rows, groups):
+    def test_the_recorded_counts_bound_the_groups(self, by, rows, profile, resolved, groups):
         index = _index(statvars=(_HEALTH_GRANT, _MALARIA_GRANT))
 
         bounded = recorded_fold_groups(
             by=by,
             levels=None,
             rows=rows,
-            profile=_profile(),
-            resolved_stat_var_refs=_RESOLVED,
+            profile=profile,
+            resolved_stat_var_refs=resolved,
             index=index,
         )
 
@@ -474,9 +493,6 @@ class TestRecordedFoldGroups:
         [
             pytest.param(["crsPurpose"], _profile(periods=None), _RESOLVED, id="no-period-count"),
             pytest.param(["stat_var"], _profile(), _RESOLVED, id="by-keeps-stat-var"),
-            pytest.param(
-                ["crsPurpose"], _profile(stat_vars=1), ("dcid:Unindexed",), id="nothing-decoded"
-            ),
         ],
     )
     def test_records_that_bound_no_count_give_the_rows(self, by, profile, resolved):

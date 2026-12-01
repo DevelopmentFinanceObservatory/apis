@@ -32,8 +32,8 @@ reports the stored frame's `cv_` alone. Its `Replay.outcome` is one of:
   budget, before anything is compared: a stored frame or root stored as a frame1 document past
   `frame1_max_bytes` and a sum past the fold ceiling (`render.FoldPastCeiling`) included. Its
   `detail` names the ceiling kind with the count priced and the cap it passes, `rows` for a
-  frame past the fold ceiling, and the job's budget (`_over_budget`). It says nothing about the
-  recipe, and every run under the same budget refuses alike;
+  frame past the fold ceiling, and the job's budget when one is set (`_over_budget`). It says
+  nothing about the recipe, and every run under the same budget refuses alike;
 - `unavailable`: the run could not compute now, for a transient reason outside the recipe: a
   store that failed (`store_errors.DatasetsStoreUnavailable`, `SpecRegistryStoreError`), or
   any failure a door answers as retryable, backpressure (`MintBackpressure`) included

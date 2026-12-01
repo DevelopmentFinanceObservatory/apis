@@ -515,11 +515,11 @@ def recorded_fold_groups(
     not read. The decode is the render's (`decode.build_decode_plan`) over the resolved
     StatVars, so it leaves no composite's component axes out, which only adds tuples. A
     profile that records a StatVar outside the trace, or records nothing, as one stored before
-    profiles did, is bounded by its StatVars alone.
+    profiles did, is bounded by its StatVars alone, as is one whose traced StatVars decode no
+    code system (`recorded_stat_var_bound`).
 
-    The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var`, when
-    a counted column has no distinct count, and when the trace's StatVars bound the tuples and
-    decode no code system."""
+    The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var` and
+    when a counted column has no distinct count."""
     if _STAT_VAR_COLUMN in by:
         return rows
     tuples = _profiled_stat_vars(profile)
@@ -527,9 +527,8 @@ def recorded_fold_groups(
         return rows
     if profile.stat_vars_within_trace:
         traced = _traced_code_tuples(by, levels=levels, refs=resolved_stat_var_refs, index=index)
-        if traced is None:
-            return rows
-        tuples = min(tuples, traced)
+        if traced is not None:
+            tuples = min(tuples, traced)
     groups = tuples
     for column in profile.columns:
         if column.kind not in ("grain", "role") or column.name == _STAT_VAR_COLUMN:
