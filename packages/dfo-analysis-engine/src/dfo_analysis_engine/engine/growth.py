@@ -292,8 +292,9 @@ def run_growth(
     `change`. See the module docstring for the endpoint and non-finite-base
     policies; see each raised exception's own docstring for its refusal
     condition.
-    `overlapping_reporters` names the member provenances whose accounts overlap, which each
-    row's reporter cell carries on (`columnar.agreed_cells`); a growth rate adds none.
+    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
+    reporter cell carries on those its `window_end` row read, the current period
+    (`columnar.agreed_cells`); a growth rate adds none.
     """
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
@@ -451,6 +452,7 @@ def run_growth(
                 row_cells(windowed, _indices(groups.offsets[index] for index in computed)),
                 row_cells(windowed, _indices(groups.offsets[index + 1] - 1 for index in computed)),
                 overlapping=overlapping_reporters,
+                carried=(1,),
             )
         ),
     }

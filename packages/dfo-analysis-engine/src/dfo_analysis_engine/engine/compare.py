@@ -545,8 +545,9 @@ def run_compare(
     intersected periods, labelling every result row `stat_var`. See the
     module docstring for what a "slice" and "the two sides" mean; see each
     raised exception's own docstring for its refusal condition.
-    `overlapping_reporters` names the member provenances whose accounts overlap, which each
-    row's reporter cell carries on (`columnar.agreed_cells`); a difference adds none.
+    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
+    reporter cell carries on those the left side's row read, the value compared
+    (`columnar.agreed_cells`); a difference adds none.
     """
     left, right = slice_pair(
         left_frame,
@@ -609,6 +610,7 @@ def run_compare(
                         row_cells(left_matched),
                         row_cells(right_matched),
                         overlapping=overlapping_reporters,
+                        carried=(0,),
                     )
                 ),
             },

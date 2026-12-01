@@ -332,7 +332,9 @@ class ShareOfResult:
     `reporters_summed` is the most overlapping reporters
     (`overlapping_reporters`) one side's sum of two or more rows behind a row
     adds together, every one those rows read (`columnar.group_cells`); a
-    ratio itself adds none.
+    ratio itself adds none. Each row's reporter cell carries on the overlapping
+    reporters its numerator read, whose figure the row states; the denominator
+    only divides it.
     `summed_reporters` holds the distinct sets of them each value adding two or
     more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
     `reporter_cells` holds, per row of `frame`, its reporter cell, which names
@@ -660,6 +662,7 @@ def run_share_of(
                         cells_of(numerator_members),
                         cells_of(denominator_members),
                         overlapping=overlapping_reporters,
+                        carried=(0,),
                     )
                 ),
             },

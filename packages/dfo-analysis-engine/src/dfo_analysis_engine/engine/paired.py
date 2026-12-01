@@ -285,8 +285,9 @@ def run_paired_compare(
     """`right_frame` minus `left_frame` for each member and period both hold.
     `on` maps each member column of `right_frame`, the call's `data`, to the
     column of `left_frame` holding the same entities. See the module docstring.
-    `overlapping_reporters` names the member provenances whose accounts overlap, which each
-    row's reporter cell carries on (`columnar.row_members`); a difference adds none."""
+    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
+    reporter cell carries on those the left side's row read, the value compared
+    (`columnar.row_members`); a difference adds none."""
     return _run_paired(
         "compare",
         left_frame,
@@ -455,6 +456,7 @@ def _run_paired(
         row_cells(right.taken(kept)),
         overlapping=overlapping,
         adds=verb == "sum_of",
+        carried=None if verb == "sum_of" else (0,),
     )
     output_frame, reporter_cells = reported(
         frame_keeping_role_types(

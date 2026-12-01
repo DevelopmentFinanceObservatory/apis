@@ -213,7 +213,9 @@ class RankResult:
     `reporters_summed` is, under `sum`, the most overlapping reporters
     (`run_rank`'s `overlapping_reporters`) one kept entity's value of two or
     more rows adds together, every one those rows read
-    (`columnar.group_cells`), and 0 otherwise.
+    (`columnar.group_cells`), and 0 otherwise. Every aggregation carries on
+    the overlapping reporters its rows read; a maximum or minimum is one
+    row's figure, so carrying every row's reporters over-states it.
     `summed_reporters` holds the distinct sets of them each value adding two or
     more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
     `reporter_cells` holds, per row of `frame`, its reporter cell, which names

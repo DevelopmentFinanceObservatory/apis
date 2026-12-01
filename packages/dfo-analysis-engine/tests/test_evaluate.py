@@ -354,6 +354,15 @@ _RATIO = _node(
 )
 
 
+# USA's rows less GBR's, year by year, the compared value USA's.
+_DIFFERENCE = _node(
+    "compare",
+    {"frame_ref": _root(0)},
+    left_entity={"reporter": "dcid:USA"},
+    right_entity={"reporter": "dcid:GBR"},
+)
+
+
 @pytest.mark.parametrize(
     ("tree", "policy", "summed"),
     [
@@ -384,8 +393,26 @@ _RATIO = _node(
         pytest.param(
             _node("aggregate", {"frame_ref": _RATIO}, aggregation="sum", group_by=[]),
             frozenset({_NORTH, _SOUTH}),
-            {frozenset({_NORTH, _SOUTH})},
-            id="two ratios summed",
+            set(),
+            id="two ratios, one numerator in the policy",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _RATIO}, aggregation="sum", group_by=[]),
+            frozenset({_NORTH, _EAST}),
+            {frozenset({_NORTH, _EAST})},
+            id="two ratios, both numerators in the policy",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _DIFFERENCE}, aggregation="sum", group_by=[]),
+            frozenset({_NORTH, _SOUTH}),
+            set(),
+            id="two differences, one compared value in the policy",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _DIFFERENCE}, aggregation="sum", group_by=[]),
+            frozenset({_NORTH, _EAST}),
+            {frozenset({_NORTH, _EAST})},
+            id="two differences, both compared values in the policy",
         ),
     ],
 )
@@ -393,8 +420,10 @@ def test_a_sum_counts_the_reporters_of_the_rows_it_adds_together(
     tree: dict[str, Any], policy: frozenset[str], summed: set[frozenset[str]]
 ) -> None:
     """A sum adding one row to a group adds no accounts, whatever the reporters that row read:
-    USA's mean reads North and East, and a 2020 ratio reads North and South. Summing the two
-    ratios adds North's 2020 rows to South's."""
+    USA's mean reads North and East, and a 2020 ratio reads North and South. A ratio or a
+    difference carries the reporters of the figure it states, USA's, North's in 2020 and
+    East's in 2021, and GBR's South only divides or is subtracted: summing the two years adds
+    North to East."""
     evaluation = evaluate(
         tree,
         {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},

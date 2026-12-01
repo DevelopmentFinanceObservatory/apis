@@ -181,7 +181,9 @@ def unit_column(table: pa.Table, *, count: int) -> pa.ChunkedArray:
 # Within the engine a `reporting_organisation` cell carries two things about its value: the
 # member it shows, the one reporter every row it reads shares (null where they differ, a null
 # counting as one), and, when a run names overlapping reporters, the overlapping reporters whose
-# rows it reads. A cell whose read reporters are at most the one it shows is that reporter alone,
+# figures it adds: those every row of a sum, mean, maximum or minimum read, and those the
+# numerator of a ratio, the left side of a difference or the current period of a growth rate
+# read. A cell whose read reporters are at most the one it shows is that reporter alone,
 # as a root's cell is. Any other cell is the shown member (empty for null), `READ_SEPARATOR`, and
 # the read reporters, sorted and joined by `REPORTER_SEPARATOR`. `reported` turns the cells of a
 # verb's output into the visible column.
@@ -252,13 +254,18 @@ def group_cells(
 
 
 def row_members(
-    *sides: pa.Array | None, overlapping: frozenset[str], adds: bool = False
+    *sides: pa.Array | None,
+    overlapping: frozenset[str],
+    adds: bool = False,
+    carried: Sequence[int] | None = None,
 ) -> GroupCells | None:
     """Per output row of a verb combining `sides` row by row, each one reporter cell per row
     (`row_cells`), its reporter cell and, when `adds`, how many members of `overlapping` it
-    adds together, every one its sides read. A side that is None, one whose rows carry no
-    `reporting_organisation` column, shows null on every row and reads none. None when every
-    side is None."""
+    adds together, every one its sides read. The cell shows the member every side shows, and
+    carries the overlapping reporters the sides at the positions `carried` read, every side's
+    when `carried` is None: those whose figures the value adds. A side that is None, one whose
+    rows carry no `reporting_organisation` column, shows null on every row and reads none.
+    None when every side is None."""
     present = [side for side in sides if side is not None]
     if not present:
         return None
@@ -266,19 +273,30 @@ def row_members(
     filled = [repeated(None, count) if side is None else side for side in sides]
     rows = _arange(count)
     adding = pa.repeat(pa.scalar(True), count) if adds and overlapping and len(sides) >= 2 else None
+    reading = (
+        None
+        if carried is None
+        else pa.concat_arrays(
+            [pa.repeat(pa.scalar(index in carried), count) for index in range(len(filled))]
+        )
+    )
     return _combined(
         pa.concat_arrays([rows] * len(filled)),
         pa.concat_arrays(filled),
         first=rows,
         overlapping=overlapping,
         adding=adding,
+        reading=reading,
     )
 
 
-def agreed_cells(*sides: pa.Array | None, overlapping: frozenset[str]) -> pa.Array | None:
+def agreed_cells(
+    *sides: pa.Array | None, overlapping: frozenset[str], carried: Sequence[int] | None = None
+) -> pa.Array | None:
     """Per output row of a verb combining `sides` row by row without adding them, its reporter
-    cell (`row_members`). None when every side is None."""
-    return cells_of(row_members(*sides, overlapping=overlapping))
+    cell (`row_members`), carrying the read reporters of the sides at `carried`. None when
+    every side is None."""
+    return cells_of(row_members(*sides, overlapping=overlapping, carried=carried))
 
 
 def _arange(count: int) -> pa.Array:
@@ -315,10 +333,12 @@ def _combined(
     first: pa.Array,
     overlapping: frozenset[str],
     adding: pa.Array | None,
+    reading: pa.Array | None = None,
 ) -> GroupCells:
     """The reporter cell of each value whose cells `cells` are, `owners` giving each cell's
     value and `first` each value's first cell, and how many overlapping reporters each value
-    `adding` marks adds together. Every value owns at least one cell."""
+    `adding` marks adds together. A value carries the read reporters of the cells `reading`
+    marks, of every cell when it is None. Every value owns at least one cell."""
     count = len(first)
     zeros = pa.repeat(pa.scalar(0, pa.int64()), count)
     if not count:
@@ -352,10 +372,14 @@ def _combined(
     implicit = array_kernel(
         "and", array_kernel("fill_null", plain, True), _in_set(shown, overlapping)
     )
+    if reading is not None:
+        implicit = array_kernel("and", implicit, reading)
     owner_parts = [owners.filter(implicit)]
     member_parts = [shown.filter(implicit)]
     if reads:
         carried = array_kernel("invert", array_kernel("fill_null", plain, True))
+        if reading is not None:
+            carried = array_kernel("and", carried, reading)
         names = array_kernel(
             "split_pattern",
             array_kernel(

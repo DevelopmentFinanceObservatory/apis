@@ -284,7 +284,10 @@ class AggregateResult:
     (`run_aggregate`'s `overlapping_reporters`) one total of two or more rows
     adds together, every one those rows read (`columnar.group_cells`), and 0
     under any other aggregation: a mean, maximum or minimum of two accounts of
-    one flow counts it once, and a total of one row adds none.
+    one flow counts it once, and a total of one row adds none. Every
+    aggregation carries on the overlapping reporters its rows read, a mean
+    since it is a sum over its rows; a maximum or minimum is one row's figure,
+    so carrying every row's reporters over-states it.
     `summed_reporters` holds the distinct sets of them each total adding two or
     more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
     `reporter_cells` holds, per row of `frame`, its reporter cell, which names

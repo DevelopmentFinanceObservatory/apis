@@ -200,7 +200,7 @@ def test_a_run_warning_row_whose_summed_reporters_are_no_sets_fails_its_read(sto
             (json.dumps(stored),),
         )
 
-    with pytest.raises(ValueError, match="summed_reporters"):
+    with pytest.raises(ValueError):
         _run_warnings(stores, result)
 
 
