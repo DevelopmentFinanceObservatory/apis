@@ -15,14 +15,18 @@ import sys
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pyarrow.parquet as pq
 import pytest
 
 from artifact_store import Tier
-from datasets_api import analysis, current, ledger, move_facts, pricing, render
+from dataset_store.snapshot import StoredArtifactLocation
+from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
 from datasets_api.manifest_models import FactsKey, facts_row
+from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
 from datasets_api.operations import move_facts_refill
 from datasets_api.operations.move_facts_refill import (
@@ -36,11 +40,21 @@ from datasets_api.operations.move_facts_refill import (
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
-from datasets_api.render import FileMoveFacts, RenderedDefinition, render_and_store
-from datasets_api.versions import ArtifactRecord
+from datasets_api.render import (
+    FileMoveFacts,
+    RenderedDefinition,
+    artifact_rendering,
+    render_and_store,
+)
+from datasets_api.version_store import enriched_rendering_key
+from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
 from dc_graph import GraphCapExceededError
+from graph_release.context import bound_release, current_release
+from graph_release.service import Release
 from materialise import formats
+from tests.engine._fake_coverage import build_coverage_index
 
+from ._release_doubles import IndexServingRelease
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _post, _rig
 from .test_render_ahead import _captured_deps
@@ -1314,3 +1328,155 @@ def test_a_render_that_relinks_the_file_leaves_the_queued_refill_to_run(
 
     (refilled,) = _stored_envelopes(store)
     assert refilled["facts"] is not None
+
+
+_PARTY_KIND_FILE = artifact_rendering(
+    MintOptions.model_validate(
+        {"format": "parquet", "layout": "frame", "bundle": False, "columns": ["donor_party_kind"]}
+    ),
+    site=recipe_replay._NO_SITE,
+)
+_SERVING_DIGEST = "d" * 64
+_FILE_DIGEST = "sha256:" + "f" * 64
+
+
+def _party_kind_link(salt: str) -> StoredArtifactLocation:
+    """A link of a bare frame-layout file whose columns name a party kind, keyed under `salt`:
+    the serving digest for a frame with a party role, `NO_PARTY_ROLE` for one without."""
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    return StoredArtifactLocation(
+        artifact_digest=_FILE_DIGEST,
+        rendering_key=enriched_rendering_key(_PARTY_KIND_FILE, salt),
+        rendering=_PARTY_KIND_FILE,
+        media_type="application/vnd.apache.parquet",
+        size_bytes=10,
+        created_at=now,
+        stored_at=now,
+        tier="working",
+        bucket="bucket",
+        object_name="object",
+    )
+
+
+@pytest.mark.parametrize("salt", [_SERVING_DIGEST, NO_PARTY_ROLE])
+def test_a_party_kind_file_is_refilled_under_either_current_key(
+    monkeypatch: pytest.MonkeyPatch, salt: str
+) -> None:
+    """A file whose columns name a party kind is linked under the serving digest's key, or under
+    `NO_PARTY_ROLE`'s when its frame holds no party role (`current_rendering_keys`). The serve
+    queues the refill of a link under either key, and the worker reads the link it names."""
+    link = _party_kind_link(salt)
+    queued: list[str] = []
+    monkeypatch.setattr(
+        move_facts_refill,
+        "ensure_refill",
+        lambda _deps, *, rendering_key, **_: queued.append(rendering_key),
+    )
+    reader = SimpleNamespace(read_artifact_locations=lambda *_: [link])
+    deps = SimpleNamespace(
+        settings=SimpleNamespace(site=recipe_replay._NO_SITE),
+        operation_store=object(),
+        snapshot_reader=reader,
+    )
+    listed = SimpleNamespace(
+        artifact_digest=_FILE_DIGEST,
+        rendering=_PARTY_KIND_FILE,
+        move_facts_stamp=None,
+        move_facts_judged="judged",
+    )
+
+    move_facts_refill.queue_served_refills(
+        cast(Any, deps),
+        subject_id="spec_" + "a" * 32,
+        content_version="cv_" + "1" * 32,
+        artifacts=[cast(Any, listed)],
+        stamp="stamp",
+        enrichment_digest=_SERVING_DIGEST,
+    )
+    target = move_facts_refill.RefillTarget(
+        rendering_key=link.rendering_key, artifact_digest=_FILE_DIGEST, stamp="stamp"
+    )
+    worker = SimpleNamespace(code_index=SimpleNamespace(enrichment_digest=_SERVING_DIGEST))
+
+    assert queued == [link.rendering_key]
+    assert move_facts_refill._refill_link(cast(Any, worker), [link], target=target) is link
+
+
+class _SwappedReleases(IndexServingRelease):
+    """A release service serving `release`, swapped by `serve_release` as a graph release swap
+    does."""
+
+    def __init__(self, release: Release) -> None:
+        super().__init__(release.views.code_index)
+        self._release = release
+
+    def serve_release(self, release: Release) -> None:
+        self._release = release
+
+
+def test_a_file_read_under_another_coverage_release_is_read_again_under_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The facts of a file are keyed by the coverage of the release they were read under
+    (`move_facts.coverage_key`), since the summed read's reporter check reads it. Once a release
+    serving other coverage data is served, a serve of the file finds no row under its key and
+    queues a refill, which reads the facts again against the new release's coverage and
+    stores them beside the earlier release's row."""
+    first = dataclasses.replace(current_release(), service=None)
+    manifest = dataclasses.replace(first.loaded.manifest, import_execution_id="import-later")
+    later = dataclasses.replace(
+        first,
+        loaded=dataclasses.replace(first.loaded, manifest=manifest),
+        views=dataclasses.replace(first.views, coverage=build_coverage_index([], role_names={})),
+    )
+    assert later.imported_data != first.imported_data
+    releases = _SwappedReleases(first)
+    operation_stores: list[LiveOperationStore] = []
+
+    def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
+        operation_stores.append(LiveOperationStore(store=store, backlog_max=20))
+        return operation_stores[-1]
+
+    tasks = FakeTaskClient()
+    client, store, root = _rig(
+        operation_store=operation_store,
+        task_client=tasks,
+        task_creates=InlineTaskCreates(),
+        release=releases,
+    )
+    tree = _aggregate(root, group_by=["recipient"])
+    captured = _captured_deps(monkeypatch)
+    assert _post(client, tree).status_code == 200
+    ((digest, earlier_read),) = _summed_links(store)
+    assert earlier_read["facts"] is not None
+    assert _refill_identities(operation_stores[0], tasks) == []
+
+    releases.serve_release(later)
+    served = _post(client, tree)
+
+    assert served.status_code == 200, served.text
+    assert served.json()["summary"]["move_facts"]["dimensionless"] is None
+    (identity,) = _refill_identities(operation_stores[0], tasks)
+    assert identity["artifact_digest"] == digest
+    assert identity["stamp"] != earlier_read["stamp"]
+    coverage_reads: list[object] = []
+    member_coverage = move_facts_refill.member_coverage
+
+    def read_coverage(index: Any, **kwargs: Any) -> Any:
+        coverage_reads.append(index())
+        return member_coverage(index, **kwargs)
+
+    monkeypatch.setattr(move_facts_refill, "member_coverage", read_coverage)
+    deps = dataclasses.replace(captured[-1], deadline=None)
+    with bound_release(later):
+        run_operation(
+            operation=_claim(operation_stores[0], tasks, final=False),
+            deps=deps,
+            operation_store=operation_stores[0],
+        )
+
+    assert coverage_reads == [later.views.coverage]
+    rows = [row for _digest, row in _summed_links(store)]
+    assert [row["stamp"] for row in rows] == [earlier_read["stamp"], identity["stamp"]]
+    assert rows[0] == earlier_read
+    assert rows[1]["facts"] is not None

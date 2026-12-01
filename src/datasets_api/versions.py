@@ -76,9 +76,8 @@ also carries the party roles it was judged against (`party_role_names`)."""
 def party_role_names() -> tuple[str, ...]:
     """The graph role names `is_party_role` places on a flow axis (`dfo_platform.roles.ROLE_AXES`),
     sorted. A file linked under `NO_PARTY_ROLE` holds none of them, so its key carries them
-    (`version_store.rendering_key_under`): a role the set gains, as spec-kit 8a3b452 placed
-    `financingExtender` on the origin axis, leaves the link matching no request, and the frame
-    renders again with its kind cells. A key salted with a code index digest needs no such salt,
+    (`version_store.rendering_key_under`): a role the set gains leaves the link matching no
+    request, and the frame renders again with its kind cells. A key salted with a code index digest needs no such salt,
     since its frame's party roles were judged parties then too."""
     return tuple(sorted(roles.ROLE_AXES))
 
@@ -98,7 +97,7 @@ the next request renders it again. It also names an analysis root read from a fr
 pair. Change it with any change to those cells, and add the format it replaces to
 `KNOWN_RENDER_FORMATS`."""
 
-KNOWN_RENDER_FORMATS: tuple[str, ...] = (RENDER_FORMAT, "axis_dcid")
+KNOWN_RENDER_FORMATS: tuple[str, ...] = (RENDER_FORMAT, "axis_dcid_party_kind", "axis_dcid")
 """Every render format a frame-layout file has been written in, newest first. A stored recipe's
 root names the format of the file it read (`analysis_roots.frame_ref_under`), and the recipe
 checker reads the file linked under that format's key (`recipe_replay.StoredRootSource`)."""

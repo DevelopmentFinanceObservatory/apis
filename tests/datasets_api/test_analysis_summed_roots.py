@@ -167,13 +167,14 @@ def _rig(
     task_client=None,
     task_creates=None,
     artifact_store=None,
+    release=None,
 ):
     """A client over a minted dataset of two StatVars (one with `sole`), each 2020 value of one
     recipient, its version store, and the root naming that version with no enrichment. With
     `two_axes` its StatVars decode a second summable axis (`_two_axis_code_index`, unless
     `code_index` is given). `operation_store` and `artifact_store` build the client's operation
     and artifact stores over the version store, and `task_client` and `task_creates` are its task
-    client and task create pool."""
+    client and task create pool. `release` is the client's release service."""
     store = FakeVersionRecordDatasetStore()
     if two_axes and code_index is None:
         code_index = _two_axis_code_index()
@@ -192,6 +193,7 @@ def _rig(
         task_client=task_client,
         task_creates=task_creates,
         artifact_store=artifact_store(store) if artifact_store is not None else None,
+        release=release,
     )
     if two_axes:
         spec_id, sidecar = _two_axis_spec_id_and_sidecar()
@@ -3189,6 +3191,18 @@ def test_every_render_format_before_the_serving_one_is_entered_as_earlier() -> N
         "axis_dcid_party_kind",
         "axis_dcid_party_kind_series_filer",
     )
+
+
+def test_every_render_format_a_recipe_root_can_name_is_known() -> None:
+    """A stored recipe's root names the format of the file it read, from `axis_dcid` on, so
+    `KNOWN_RENDER_FORMATS` holds `RENDER_FORMAT` and every earlier format since then, newest
+    first: a format left out reports every recipe recorded under it unreadable."""
+    earlier = versions_module.EARLIER_RENDER_FORMATS
+    since_recipes = earlier[earlier.index("axis_dcid") :]
+    assert (
+        versions_module.RENDER_FORMAT,
+        *reversed(since_recipes),
+    ) == versions_module.KNOWN_RENDER_FORMATS
 
 
 def _implied(root: dict) -> dict:

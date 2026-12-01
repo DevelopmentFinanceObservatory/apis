@@ -123,7 +123,7 @@ from datasets_api.render import (
     states_move_facts,
     states_rendered_move_facts,
 )
-from datasets_api.version_store import enriched_rendering_key
+from datasets_api.version_store import current_rendering_keys, enriched_rendering_key
 from datasets_api.versions import ArtifactRecord
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.trace import stated_five_tuples
@@ -290,9 +290,9 @@ def queue_served_refills(
 ) -> None:
     """Queue the refill of each link of `{subject_id, content_version}` that serves one of
     `artifacts`, a stored version's listed files, that `refill_due` names: a bare frame-layout
-    Parquet file keyed under `enrichment_digest`, the serving index's, with no row stored under
-    `stamp`, the serving index's facts stamp, and the judged digest the listing read
-    (`ensure_refill`). A link of another key is one a later render replaces. The serve states
+    Parquet file keyed under a current key of `enrichment_digest`, the serving index's
+    (`current_rendering_keys`), with no row stored under `stamp`, the serving index's facts
+    stamp, and the judged digest the listing read (`ensure_refill`). A link of another key is one a later render replaces. The serve states
     no facts for the file until the refill stores them. The queue reads the links only when a
     listed file is due, so a version whose files all state a read reads nothing. Every failure
     is logged and swallowed."""
@@ -316,8 +316,8 @@ def queue_served_refills(
         for written in links.values():
             key = FactsKey(stamp=stamp, judged=due[written.artifact_digest])
             if (
-                enriched_rendering_key(written.rendering, enrichment_digest)
-                != written.rendering_key
+                written.rendering_key
+                not in current_rendering_keys(written.rendering, enrichment_digest)
                 or not _states_move_facts(written.rendering, site=site)
                 or facts_row_under(written.move_facts, key) is not None
             ):
@@ -443,18 +443,18 @@ def _refill_link(
     deps: DefinitionDeps, locations: list[StoredArtifactLocation], *, target: RefillTarget
 ) -> StoredArtifactLocation | None:
     """The link `target` names among `locations` when it still links the file `target` names,
-    keyed under the serving index's enrichment digest. A link of another file or key is one a
-    later render replaces."""
+    keyed under a current key of the serving index's enrichment digest. A link of another file
+    or key is one a later render replaces."""
     location = next(
         (link for link in locations if link.rendering_key == target.rendering_key), None
     )
     if location is None or location.artifact_digest != target.artifact_digest:
         return None
-    # A link rendered under the serving index is keyed under its digest, which salts only a
-    # rendering that carries a party kind (`enriched_rendering_key`).
-    if (
-        enriched_rendering_key(location.rendering, deps.code_index.enrichment_digest)
-        != target.rendering_key
+    # A link rendered under the serving index is keyed under its digest, or under
+    # `NO_PARTY_ROLE` for a frame with no party role; either salts only a rendering that carries
+    # a party kind (`current_rendering_keys`).
+    if target.rendering_key not in current_rendering_keys(
+        location.rendering, deps.code_index.enrichment_digest
     ):
         return None
     return location

@@ -889,9 +889,9 @@ class ArtifactEntryModel(BaseModel):
 @dataclass(frozen=True)
 class FactsKey:
     """The key a file's move facts are stored and read under, beside the file's digest
-    (`datasets.move_facts`): `stamp`, the code index's facts stamp (`move_facts.facts_stamp`),
-    and `judged`, the digest of the version's judged inputs the facts read
-    (`move_facts.judged_digest`). A row is final for its key."""
+    (`datasets.move_facts`): `stamp`, the facts stamp of the code index and the release
+    coverage (`move_facts.facts_stamp`), and `judged`, the digest of the version's judged
+    inputs the facts read (`move_facts.judged_digest`). A row is final for its key."""
 
     stamp: str
     judged: str
