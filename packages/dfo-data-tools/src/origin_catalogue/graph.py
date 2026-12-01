@@ -103,6 +103,7 @@ from origin_catalogue.context import (
 from origin_catalogue.frozen_arcs import serves_arcs
 from origin_catalogue.origins import DFO, UN_ID_PREFIX, UN_SYSTEM
 from origin_catalogue.un_mirror import UnArc, wire_arcs
+from origin_catalogue.unit_hold import UnitHold
 
 UN_BASE_URL: Final[str] = "https://unsd-datacommons.gcp.un-icc.cloud/core/api"
 """The UN System Data Commons API root. It needs no token."""
@@ -1532,10 +1533,18 @@ def admit_facets(
         ).admitted
     )
     kept = [facet for facet in facets if facet.provenance_id in admitted]
-    hold = catalogue.unit_hold
-    if hold is None or not kept:
-        return kept
-    held = hold.admit(entity, kept)
+    return held_facets(catalogue.unit_hold, kept, stat_var=stat_var, entity=entity)
+
+
+def held_facets(
+    hold: UnitHold | None, facets: Sequence[Facet], *, stat_var: str, entity: str
+) -> list[Facet]:
+    """The facets of `stat_var` at `entity` that `hold` keeps, in input order, all of them
+    with no hold. A pair holding facets of which the hold keeps none is recorded
+    (`context.note_unit_emptied`)."""
+    if hold is None or not facets:
+        return list(facets)
+    held = hold.admit(stat_var, entity, facets)
     if not held:
         note_unit_emptied(stat_var, entity)
     return held

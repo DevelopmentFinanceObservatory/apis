@@ -18,10 +18,8 @@ from code_index.types import PartyWord
 from dc_sdmx import SdmxCapExceededError
 from entity_resolution import Admission, EntityResolver, Resolution
 from materialise.member_conversion import request_conversion_reader
-from materialise.national_currency import NationalCurrencyHold
 from origin_catalogue import (
     UnitHold,
-    UnitRefHold,
     current_catalogue,
     note_un_unserved,
     recording_un_blocked_places,
@@ -56,6 +54,7 @@ from search.engine.region.candidate_admission import alternates_unevaluated_warn
 from search.engine.region.codes import ALTERNATES_UNEVALUATED, UN_SYSTEM_UNAVAILABLE
 from search.engine.region.composite_answer import CompositeRelaunch, settled_composite
 from search.engine.region.decisions import PartyReadingWithdrawn
+from search.engine.region.facets import identity_unit_hold
 from search.engine.region.phase_answer import _phase_outcome
 from search.engine.region.phase_election import _phase_settle, judge_coverage, log_would_refuse
 from search.engine.region.phase_intake import (
@@ -112,9 +111,8 @@ from search.engine.region.withheld import elected_series, with_withheld_warning
 from search.engine.retrieval.bound_values import RoleClassWalks, elects_within, held_family_memo
 from search.engine.role_text import DoorRole
 from search.engine.shape import Pool, ShapeDraft, is_role_bearing
-from search.engine.source_code import SeriesCodeMembers
+from search.engine.source_code import SeriesCodeMembers, pin_binding
 from search.engine.source_scope import SourceScope
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.models import Entry, EntryPath, Operation, PartScope, RoleAxis, Warning
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope
@@ -560,23 +558,13 @@ def _read_scope(
 
 def _unit_hold(source_code: SeriesCodeMembers | None) -> UnitHold | None:
     """The hold every read of a part admits facets under from its start (`unit_held_reads`):
-    the unit its series code pins (`SeriesCodeMembers.unit`), one unit dcid or each place's
-    national currency, read from the loaded conversion catalogue
-    (`ConversionCatalogue.national_currencies`); none for a part naming no pinning code.
-    Raises a retryable `EngineInfraError` for a national-currency pin with no conversion
-    catalogue loaded."""
+    the unit its series code pins (`SeriesCodeMembers.unit`), held as the identity binding
+    it mints holds it (`facets.identity_unit_hold`, `source_code.pin_binding`); none for a
+    part naming no pinning code. Raises a retryable `EngineInfraError` for a
+    national-currency pin with no conversion catalogue loaded."""
     if source_code is None or source_code.unit is None:
         return None
-    if isinstance(source_code.unit, str):
-        return UnitRefHold(source_code.unit)
-    catalogue = current_conversion_catalogue()
-    if catalogue is None or catalogue.national_currencies is None:
-        raise EngineInfraError(
-            "no conversion catalogue is loaded, so each place's national currency is unread"
-        )
-    return NationalCurrencyHold(
-        codes={place: frozenset({code}) for place, code in catalogue.national_currencies.items()}
-    )
+    return identity_unit_hold(pin_binding(source_code.unit))
 
 
 _SUBJECT_ROLE: Final = "observationAbout"

@@ -447,3 +447,30 @@ def test_a_cluster_currency_answer_serves_what_its_resubmit_serves(svs, bindings
     }
     assert resubmitted.resolved.coverage == spec.resolved.coverage
     assert spec.resolved.coverage.observation_count == 45
+
+
+def _imf_split(place: str, *, usd: bool) -> list[dict]:
+    """The IMF facets at `place`, US dollars from 2017 to 2019 and the national currency from
+    2020 to 2022."""
+    usd_facet, national_facet = _imf(place, usd=True)[::-1]
+    return [_dated(usd_facet, 2017, 2019), _dated(national_facet, 2020, 2022)]
+
+
+def test_a_cluster_answer_states_its_own_currency_s_years_for_a_window_outside_them():
+    """IMF GDP at Kenya runs 2017 to 2019 in US dollars, the GDP cluster's currency, and
+    2020 to 2022 in shillings. The part reads only the US dollar series
+    (`phase_place_materialise._cluster_hold`), so 2021 answers the window gap, naming the
+    years the US dollar series runs, though the shilling series holds 2021."""
+    result = _resolve(
+        {_IMF_GDP_SV: _IMF_GDP_NODE},
+        _IMF_BINDINGS,
+        _KENYA,
+        date_request=DateRequest(window=TimeWindow(start_year=2021, end_year=2021), latest=False),
+        imf_facets=_imf_split,
+    )
+
+    assert result.status == "no_data", result
+    assert result.no_data_reason == "no_observations"
+    fact = result.window_gap_fact
+    assert fact is not None, result
+    assert (fact.code, fact.data_years) == ("year_unavailable", (2017, 2019)), fact

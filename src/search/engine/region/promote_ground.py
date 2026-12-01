@@ -49,7 +49,7 @@ from search.engine.region.facets import (
     FilteredAnswer,
     answer_facets,
     filter_answer,
-    national_currency_admission,
+    national_currency_unservable,
 )
 from search.engine.region.grounding import (
     _build_entity,
@@ -125,6 +125,7 @@ from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import unit_currency, unit_prices
 from search.models import (
     EntityRoleKey,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
     NoDataGate,
@@ -256,10 +257,9 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
     Grounding cites the sources that plan serves, dates each StatVar from it and lists its
     scope members, so a resubmit states what its first answer did. Without elected units,
     the filter matches the one cached during materialisation. A unit bound to each place's
-    national currency holds each place to the currency the loaded conversion catalogue
-    names for it (`facets.in_national_currency`), and refuses `facet_not_available` when no
-    place holds a facet in its own, or `facet_binding_unsupported` for an answer it cannot
-    serve."""
+    national currency was held to it at the read (`resubmit_request.identity_read_scope`),
+    and refuses `facet_binding_unsupported` for an answer it cannot serve
+    (`facets.national_currency_unservable`)."""
     _elected_units = state.elected_units = (
         elected_unit_refs(state.elected_unit) if state.elected_unit is not None else None
     )
@@ -270,17 +270,15 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
         elected_units=_elected_units,
         deadline=state.deadline,
     )
-    catalogue = current_conversion_catalogue()
-    _national = national_currency_admission(
-        state.inp.identity.facets,
-        catalogue.national_currencies if catalogue is not None else None,
-    )
+    unit = (state.inp.identity.facets or {}).get("unit")
     try:
+        if isinstance(unit, IdentityFacetValueNationalCurrency) and (
+            unservable := national_currency_unservable(mat_result.read_plan)
+        ):
+            raise unservable
         _filtered = filter_answer(
             mat_result,
-            FacetAdmission(
-                axes=_facet_filter, elected_units=_elected_units, national_currency=_national
-            ),
+            FacetAdmission(axes=_facet_filter, elected_units=_elected_units),
             date_request=state.date_request,
             coverage_index=state.coverage.index,
         )

@@ -8,8 +8,11 @@ it (`narrow_to_national_currency`).
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Literal, Protocol
 
 from materialise.errors import FacetBindingUnsupportedError, UpstreamResponseError
@@ -172,16 +175,21 @@ def national_currency_facets(
 class NationalCurrencyHold:
     """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping, at each place, its facets
     in its one national currency (`national_currency_facets`). `codes` is the ISO codes of
-    the currencies whose `nationalCurrencyOf` names each place. It is one map per graph
-    generation, so the hold's key and equality leave it out."""
+    the currencies whose `nationalCurrencyOf` names each place. The hold's key carries a
+    digest of `codes`, so a memo keyed on it never serves a read made under another map, as
+    after a conversion catalogue reload."""
 
     codes: Mapping[str, frozenset[str]] = field(compare=False)
 
-    @property
+    @cached_property
     def key(self) -> str:
-        return "national_currency"
+        listed = json.dumps(
+            sorted((place, sorted(held)) for place, held in self.codes.items()),
+            separators=(",", ":"),
+        )
+        return f"national_currency:{hashlib.sha256(listed.encode()).hexdigest()[:16]}"
 
-    def admit(self, entity: str, facets: Sequence[Facet]) -> list[Facet]:
+    def admit(self, stat_var: str, entity: str, facets: Sequence[Facet]) -> list[Facet]:
         own, _ = national_currency_facets(facets, self.codes.get(entity, frozenset()))
         return own
 

@@ -26,8 +26,9 @@ class UnitHold(Protocol):
         graph generation is the same. A memo keyed on the catalogue's scope keys on it too."""
         ...
 
-    def admit(self, entity: str, facets: Sequence[Facet]) -> list[Facet]:
-        """The facets of `facets`, read at `entity`, the pin keeps, in input order."""
+    def admit(self, stat_var: str, entity: str, facets: Sequence[Facet]) -> list[Facet]:
+        """The facets of `facets`, read for `stat_var` at `entity`, the pin keeps, in input
+        order."""
         ...
 
 
@@ -41,7 +42,7 @@ class UnitRefHold:
     def key(self) -> str:
         return f"unit:{self.unit}"
 
-    def admit(self, entity: str, facets: Sequence[Facet]) -> list[Facet]:
+    def admit(self, stat_var: str, entity: str, facets: Sequence[Facet]) -> list[Facet]:
         return [facet for facet in facets if facet.unit == self.unit]
 
 

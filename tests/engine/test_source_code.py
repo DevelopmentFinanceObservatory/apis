@@ -12,7 +12,7 @@ import sys
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -2663,3 +2663,85 @@ def test_a_code_pin_answers_unit_text_whose_currency_the_deployment_default_fill
 
     assert answer.status == "definite", answer
     assert answer.spec.resolved.facets["unit"].ref == "CurrencyUSD"
+
+
+@pytest.mark.parametrize(
+    ("unit", "declared_roles", "refused"),
+    [
+        ("CurrencyUSD", ("observationAbout",), False),
+        (NationalCurrency(role="observationAbout"), ("observationAbout",), False),
+        ("CurrencyUSD", ("donor", "recipient"), True),
+        (NationalCurrency(role="observationAbout"), ("donor", "recipient"), True),
+        (NationalCurrency(role="recipient"), ("observationAbout",), True),
+    ],
+    ids=[
+        "unit-subject",
+        "national-subject",
+        "unit-role-bearing",
+        "national-role-bearing",
+        "national-other-role",
+    ],
+)
+def test_a_unit_pin_refuses_a_shape_its_hold_does_not_reach(
+    unit, declared_roles, refused, monkeypatch
+):
+    """A hold admits facets by place, which a role-bearing read does not reach through, so a
+    part whose code pins a unit refuses `facet_binding_unsupported` on a role-bearing shape,
+    or under a national-currency pin naming a role other than the subject's
+    (`pipeline._phase_unit_hold_shape`). A subject-only shape under either pin reads on."""
+    calls: list[tuple[str, str]] = []
+
+    def _record(_state, code, *, pointer, **_kwargs):
+        calls.append((code, pointer))
+        return "refused"
+
+    monkeypatch.setattr(pipeline, "_unsupported", _record)
+    state = SimpleNamespace(
+        source_code=SeriesCodeMembers(code="NGDP", provenance=_WEO, dcids=(_WEO_GDP,), unit=unit),
+        shape_draft=SimpleNamespace(declared_roles=declared_roles),
+        code_unit=None,
+        var_usage=None,
+    )
+
+    result = asyncio.run(pipeline._phase_unit_hold_shape(cast(ResolveState, state)))
+
+    assert (result is not None) == refused
+    assert calls == ([("facet_binding_unsupported", "/identity/facets/unit")] if refused else [])
+
+
+@pytest.mark.parametrize(
+    ("candidate_places", "emptied"),
+    [(None, False), (["country/GHA"], True), (["country/GHA", "country/KEN"], False)],
+    ids=["elected-places", "candidate-places-emptied", "candidate-place-kept"],
+)
+def test_a_unit_pin_judges_emptied_places_by_the_candidate_it_answers_for(
+    candidate_places, emptied
+):
+    """A part whose code pins a unit refuses `facet_not_available` when the pin emptied
+    every place it reads (`ResolveState.emptied_by_unit_pin`), and for a candidate those are
+    the candidate's places: the hold emptied Ghana and kept Kenya, the elected shape reads
+    Kenya, and a candidate reading Ghana alone was emptied."""
+    from origin_catalogue import bound_catalogue, unit_held_reads
+    from origin_catalogue.context import note_unit_emptied
+    from origin_catalogue.unit_hold import UnitRefHold
+    from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+
+    def _place(dcids):
+        return SimpleNamespace(
+            roles=SimpleNamespace(roles=tuple((dcid, "observationAbout") for dcid in dcids))
+        )
+
+    state = SimpleNamespace(
+        source_code=SeriesCodeMembers(
+            code="NGDPD", provenance=_WEO, dcids=(_WEO_GDP,), unit="CurrencyUSD"
+        ),
+        place=_place(["country/KEN"]),
+    )
+    candidate = (
+        None if candidate_places is None else SimpleNamespace(place=_place(candidate_places))
+    )
+    with bound_catalogue(FakeCatalogue()), unit_held_reads(UnitRefHold("CurrencyUSD")):
+        note_unit_emptied(_WEO_GDP, "country/GHA")
+        judged = ResolveState.emptied_by_unit_pin(cast(ResolveState, state), cast(Any, candidate))
+
+    assert judged is emptied

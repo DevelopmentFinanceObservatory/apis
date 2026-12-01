@@ -58,8 +58,8 @@ from search.engine.region.facets import (
     FilteredAnswer,
     answer_facets,
     cluster_currency_binding,
-    cluster_currency_filter,
     filter_answer,
+    held_cluster_filter,
     narrow_facets_by_sv_to_filter,
 )
 from search.engine.region.grounding import (
@@ -107,7 +107,7 @@ from search.engine.region.phase_place_materialise import (
 from search.engine.region.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
     _unsupported,
-    code_unit_admission,
+    code_unit_unservable,
     national_currency_refusal,
     unit_conversion_refusal,
     withdraw_typed_unit,
@@ -420,15 +420,15 @@ def _answer_unit_filter(
     state: ResolveState, mat_result: Materialised
 ) -> dict[str, FacetAxisFilter] | None:
     """The literal unit filter, else the answer's twin cluster currency
-    (`cluster_currency_filter`) when the request binds no unit and its series code pins
-    none."""
+    (`held_cluster_filter`) when the request binds no unit and its series code pins none.
+    A code's pin narrowed the reads instead (`pipeline._unit_hold`)."""
     if (
         state.unit_facet_filter is not None
         or state.unit_request is not None
         or state.code_unit is not None
     ):
         return state.unit_facet_filter
-    return cluster_currency_filter(mat_result)
+    return held_cluster_filter(mat_result, state.cluster_currency)
 
 
 def _install_filtered_answer(
@@ -540,21 +540,18 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
 
     # Coverage, the headline and the preview's read plan take the same filter once, before
     # any election (`filter_answer`): per-StatVar unit elections for a unit request, else the
-    # literal unit filter, else the twin cluster's currency.
-    # A series code's pin filters to its unit, a national-currency pin holding each place to
-    # its own currency (`phase_shared.code_unit_admission`), and refuses when no place holds
-    # a facet in it.
+    # literal unit filter, else the twin cluster's currency. A series code's pin held the
+    # reads to its unit (`pipeline._unit_hold`), and a national-currency pin refuses a plan
+    # it cannot serve place by place (`phase_shared.code_unit_unservable`).
     if state.unit_request is not None:
         _admission = FacetAdmission(
             elected_units=elected_unit_refs(state.unit_elected_selections or {})
         )
     else:
-        _admission = FacetAdmission(
-            axes=_answer_unit_filter(state, mat_result),
-            national_currency=code_unit_admission(state),
-            pinned=state.code_unit is not None,
-        )
+        _admission = FacetAdmission(axes=_answer_unit_filter(state, mat_result))
     try:
+        if unservable := code_unit_unservable(state, mat_result.read_plan):
+            raise unservable
         _filtered = filter_answer(
             mat_result,
             _admission,
@@ -1180,11 +1177,12 @@ def _answer_facet_bindings(
 def _cluster_currency_bindings(
     state: ResolveState, mat_result: Materialised
 ) -> dict[str, IdentityFacetBinding] | None:
-    """The identity's unit binding for an answer narrowed to its twin cluster's currency
+    """The identity's unit binding for an answer narrowed to its twin cluster's currency,
+    at its read (`ResolveState.cluster_currency`) or after it (`held_cluster_filter`)
     (`cluster_currency_binding`), so a mint of the Spec serves the same facets; else None."""
     if state.unit_facet_filter is not None or state.unit_request is not None:
         return None
-    facet_filter = cluster_currency_filter(mat_result)
+    facet_filter = held_cluster_filter(mat_result, state.cluster_currency)
     if facet_filter is None:
         return None
     narrowed = narrow_facets_by_sv_to_filter(mat_result.facets_by_sv, facet_filter) or {}

@@ -48,8 +48,8 @@ from search.engine.region.facets import (
     FilteredAnswer,
     answer_facets,
     cluster_currency_binding,
-    cluster_currency_filter,
     filter_answer,
+    held_cluster_filter,
     narrow_by_elected_unit,
     narrow_facets_by_sv_to_filter,
 )
@@ -78,7 +78,7 @@ from search.engine.region.option_coverage import (
     role_axis_facts_for_materialised,
     role_served_filter,
 )
-from search.engine.region.phase_shared import code_unit_admission
+from search.engine.region.phase_shared import code_unit_unservable
 from search.engine.region.place_roles import request_named_groups
 from search.engine.region.reading import decide_read_scope, named_entity_data, roles_read
 from search.engine.region.requirements import answer_terms
@@ -170,9 +170,9 @@ class _CandidatePrep:
     scope_types: dict[str, str]
     # Each candidate's unit filter as a twin cluster member (`_twin_unit_filters`), else None.
     twin_unit_filters: list[Mapping[str, FacetAxisFilter] | None]
-    # The elected candidate whose national-currency filtering refused
-    # (`facets.in_national_currency`), so the part refuses as the definite answer does; None
-    # otherwise.
+    # The elected candidate whose facet filtering refused, or whose plan a series code's
+    # national-currency pin cannot serve (`phase_shared.code_unit_unservable`), so the part
+    # refuses as the definite answer does; None otherwise.
     failed: _Candidate | None = None
     # The refusal `failed` raised, which `phase_shared.national_currency_refusal` answers.
     failed_refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None
@@ -182,7 +182,7 @@ def _twin_unit_filters(
     state: ResolveState, candidates: Sequence[_Candidate]
 ) -> list[Mapping[str, FacetAxisFilter] | None]:
     """Each candidate's unit filter as a member of a twin cluster naming a currency
-    (`facets.cluster_currency_filter`), whatever else is on the menu, so a twin answering
+    (`facets.held_cluster_filter`), whatever else is on the menu, so a twin answering
     for an elected shape with no data serves the cluster's currency. Every candidate takes
     None when the request binds a unit or the part's series code pins one, which then decides
     the facets."""
@@ -192,7 +192,10 @@ def _twin_unit_filters(
         or state.code_unit is not None
     ):
         return [None] * len(candidates)
-    return [cluster_currency_filter(cand.mat) for cand in candidates]
+    return [
+        held_cluster_filter(cand.mat, state.cluster_currency if _is_elected(state, i) else None)
+        for i, cand in enumerate(candidates)
+    ]
 
 
 def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]) -> _CandidatePrep:
@@ -285,11 +288,9 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     # The candidate's per-StatVar unit elections for a request-form unit, else the literal
     # unit filter, else its twin's currency.
     _cand_twin_unit_filters = _twin_unit_filters(state, candidates)
-    # A series code's pin filters each candidate to its unit, a national-currency pin holding
-    # each place to its own currency (`phase_shared.code_unit_admission`). A candidate the
-    # filtering refuses is dropped, and when it is the elected one the part refuses with its
-    # refusal.
-    _national = code_unit_admission(state)
+    # A series code's pin held every read to its unit (`pipeline._unit_hold`). A candidate
+    # whose plan a national-currency pin cannot serve, or whose filtering refuses, is
+    # dropped, and when it is the elected one the part refuses with its refusal.
     _cand_filtered: list[FilteredAnswer] = []
     _unserved: set[int] = set()
     _failed: _Candidate | None = None
@@ -300,12 +301,10 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
         if state.unit_request is not None:
             _admission = FacetAdmission(elected_units=elected)
         else:
-            _admission = FacetAdmission(
-                axes=twin_filter or state.unit_facet_filter,
-                national_currency=_national,
-                pinned=state.code_unit is not None,
-            )
+            _admission = FacetAdmission(axes=twin_filter or state.unit_facet_filter)
         try:
+            if unservable := code_unit_unservable(state, cand.mat.read_plan):
+                raise unservable
             _cand_filtered.append(
                 filter_answer(
                     cand.mat,
@@ -1157,8 +1156,8 @@ class _GroundedCandidates:
     """The kept candidates' records (`_GroundedCandidate`) by `spec_id`, one per Spec, in
     candidate order. ``answer_t0`` excludes context preparation from answer timing.
     `failed` is the elected candidate grounding stops at with no record kept, so the part
-    refuses describing it; None otherwise. It fails in one of two ways: its
-    national-currency filtering refused (`facets.in_national_currency`), whose error is
+    refuses describing it; None otherwise. It fails in one of two ways: its facet
+    filtering refused (`phase_shared.code_unit_unservable`), whose error is
     `failed_refusal` and which answers as the definite door does
     (`phase_shared.national_currency_refusal`), or it was read within a composite's
     population that no scope minting the composite states (`reading.decide_read_scope`),

@@ -20,7 +20,7 @@ from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import check_described_arm, check_not_composite, open_within
 from search.engine.region.resubmit_promote import _resolve_standard_promote
-from search.engine.region.resubmit_request import pinned_provenance_scope
+from search.engine.region.resubmit_request import emptied_unit_refusal, identity_read_scope
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import with_un_unavailable_warning
@@ -72,7 +72,7 @@ def composite_mint(
     which its provenance facet and download read, and `read`, the identity the answer's
     rows are read for, with `read_populations`, the roles it binds to a population
     (`CompositeMint.read`). A caller builds it before any read narrows the catalogue to a
-    source scope (`resubmit_request.pinned_provenance_scope`)."""
+    source scope (`resubmit_request.identity_read_scope`)."""
     facts = ScopeFacts(index=get_index(), coverage=coverage)
     document = identity.model_dump(mode="json", exclude_none=True)
     return CompositeMint(
@@ -99,8 +99,10 @@ def resolve_spec_resubmit(
 
     Elect the identity's members as the Datasets mint does, re-read their arcs and
     rebuild the shape. Graph labels replace posted labels. A bound `facets.provenance`
-    scopes every read to its refs before DFO precedence (`pinned_provenance_scope`), as the
-    Datasets mint reads it. `full_read_deadline` bounds a
+    scopes every read to its refs before DFO precedence, and a literal unit or the
+    national-currency form holds every read to that unit (`identity_read_scope`), as the
+    Datasets mint reads them. A unit hold that empties every place the identity names
+    raises `facet_not_available` (422) (`emptied_unit_refusal`). `full_read_deadline` bounds a
     member walk's full read of a deep-root family and every phase after it
     (`_resolve_standard_promote`).
 
@@ -150,7 +152,7 @@ def resolve_spec_resubmit(
         with (
             recording_degraded_reads() as lost,
             recording_un_blocked_places() as un_blocked,
-            pinned_provenance_scope(inp.identity.facets),
+            identity_read_scope(inp.identity.facets) as unit_emptied,
         ):
             result = _resolve_standard_promote(
                 inp,
@@ -176,6 +178,10 @@ def resolve_spec_resubmit(
                 composite=mint,
                 preview_years=_options.preview_years,
             )
+            if result.status == "no_data" and result.no_data_reason == "no_observations":
+                refusal = emptied_unit_refusal(inp.identity, unit_emptied)
+                if refusal is not None:
+                    raise refusal
     except EngineInputError as exc:
         raise _with_nested_identity_pointer(exc) from exc
     result = with_un_unavailable_warning(result, un_blocked)

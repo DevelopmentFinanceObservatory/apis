@@ -23,7 +23,7 @@ from search.engine.departures import measure_not_applied, price_basis_not_applie
 from search.engine.qualifier_match import match_qualifiers
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, ROLE_SCOPE_DEFAULTED
 from search.engine.region.convertibility import served_units
-from search.engine.region.facets import NationalCurrencyAdmission, national_currency_admission
+from search.engine.region.facets import national_currency_unservable
 from search.engine.region.grounding import (
     _build_entity,
     _ground_answer,
@@ -72,11 +72,11 @@ from search.engine.spec_build import (
     build_unsupported_definition,
     pair_slot_drafts,
 )
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.models import (
     CoverageBare,
     GraphRef,
     IdentityFacetBinding,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
     Spec,
@@ -89,6 +89,7 @@ from unit_words.unit_class import classify_unit
 if TYPE_CHECKING:
     from materialise.roles import RoleAxis
     from search.engine.region.candidates import _Candidate
+    from search.engine.retrieval.read_plan import ReadPlan
 
 
 def _grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
@@ -187,17 +188,16 @@ def _unsupported(
     )
 
 
-def code_unit_admission(state: ResolveState) -> NationalCurrencyAdmission | None:
-    """The national-currency admission of a part whose series code pins each place's own
-    currency (`ResolveState.code_unit`, `facets.national_currency_admission`), read from the
-    loaded conversion catalogue's national currencies; None for any other part."""
-    if state.code_unit is None:
+def code_unit_unservable(
+    state: ResolveState, plan: ReadPlan | None
+) -> FacetBindingUnsupportedError | None:
+    """The refusal of a part whose series code pins each place's own currency
+    (`ResolveState.code_unit`) and whose read plan that binding cannot serve
+    (`facets.national_currency_unservable`); None for any other part or plan. The reads
+    already hold each place to its own currency (`pipeline._unit_hold`)."""
+    if not isinstance(state.code_unit, IdentityFacetValueNationalCurrency):
         return None
-    catalogue = current_conversion_catalogue()
-    return national_currency_admission(
-        {"unit": state.code_unit},
-        catalogue.national_currencies if catalogue is not None else None,
-    )
+    return national_currency_unservable(plan)
 
 
 def national_currency_refusal(
@@ -206,12 +206,10 @@ def national_currency_refusal(
     *,
     candidate: _Candidate | None = None,
 ) -> RegionResult:
-    """The answer of a part whose series code's unit filtering refused (`facets.filter_answer`,
-    `facets.in_national_currency`): `facet_not_available` when no place holds a facet in the
-    code's unit, or in its own currency under a national-currency pin,
+    """The answer of a part whose facet filtering refused (`facets.filter_answer`,
+    `code_unit_unservable`): `facet_not_available` when no facet serves,
     `facet_binding_unsupported` for an answer a national-currency binding cannot serve
-    place by place. A place left out beside others with data answers, and its Spec names it
-    unserved (`ResolvedSpec.unserved_entities`), which departs `entity_unavailable`."""
+    place by place."""
     if isinstance(exc, FacetNotAvailableError):
         return state.no_data("facet_not_available", llm_usage=state.var_usage, candidate=candidate)
     return _unsupported(

@@ -21,7 +21,8 @@ from materialise.errors import (
     OverCeilingError,
     UpstreamVersionChangedError,
 )
-from materialise.facets import FacetSelection, NationalCurrency, subject_probe
+from materialise.facets import FacetSelection, subject_probe
+from materialise.national_currency import NationalCurrencyHold
 from materialise.rate_tables import RateTableCache, RateTableInvalidError
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
@@ -32,6 +33,7 @@ from search.engine.region import candidate_grounding as candidate_grounding_modu
 from search.engine.region import candidate_unit_election as candidate_unit_election_module
 from search.engine.region import convertibility as convertibility_module
 from search.engine.region import phase_election as phase_election_module
+from search.engine.region import pipeline as pipeline_module
 from search.engine.region import promote_ground as promote_ground_module
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.candidate_unit_election import (
@@ -39,7 +41,6 @@ from search.engine.region.candidate_unit_election import (
     _candidate_unit_elections,
 )
 from search.engine.region.convertibility import UnitCoverage
-from search.engine.region.facets import NationalCurrencyAdmission
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.spec_id import mint_identity
@@ -908,51 +909,42 @@ def test_a_rate_table_that_fails_to_load_leaves_a_carve_out_answer_as_it_was(mon
 
 
 def _pin_national_currency(monkeypatch, currency: str) -> None:
-    """Hold each candidate to Kenya's national currency `currency`, as a series code pinning
-    each place's own currency does (`phase_shared.code_unit_admission`)."""
-    admission = NationalCurrencyAdmission(
-        binding=NationalCurrency(role="observationAbout"), codes={_KEN: frozenset({currency})}
-    )
-    monkeypatch.setattr(candidate_grounding_module, "code_unit_admission", lambda _state: admission)
+    """Hold every read of the part to Kenya's national currency `currency`, as a series code
+    pinning each place's own currency does (`pipeline._unit_hold`)."""
+    hold = NationalCurrencyHold(codes={_KEN: frozenset({currency})})
+    monkeypatch.setattr(pipeline_module, "_unit_hold", lambda _source_code: hold)
 
 
 @pytest.mark.parametrize(
-    ("currency", "status", "members"),
-    [("GBP", "no_data", []), ("USD", "definite", [_SV_A])],
-    ids=["elected-refused", "alternate-dropped"],
+    ("currency", "members"),
+    [("GBP", [_SV_B]), ("USD", [_SV_A])],
+    ids=["pound", "dollar"],
 )
 def test_a_national_currency_pin_holds_each_candidate_to_its_places_own_currency(
-    monkeypatch, currency, status, members
+    monkeypatch, currency, members
 ):
-    """Under a pin to Kenya's own currency, the USD candidate is elected and the GBP one
-    its alternate. With the pound Kenya's currency the elected candidate holds no facet in
-    it, so the part refuses `facet_not_available`; with the dollar the alternate is
-    dropped and the elected answer stands alone."""
+    """Under a hold to Kenya's own currency each candidate reads only its facets in it, so
+    the one holding none has no data there and drops out, and the other answers alone: the
+    GBP candidate with the pound Kenya's currency, the USD one with the dollar."""
     _pin_national_currency(monkeypatch, currency)
     result = _run(unit_text=None)
-    assert result.status == status, result
+    assert result.status == "definite", result
     assert [item.ref.ref for spec in result.specs for item in spec.resolved.members] == members
-    if status == "no_data":
-        assert result.no_data_reason == "facet_not_available"
 
 
 def test_an_elected_candidate_the_national_currency_binding_cannot_serve_refuses_unsupported(
     monkeypatch,
 ):
-    """An elected candidate whose national-currency filtering raises
-    `FacetBindingUnsupportedError` answers `facet_binding_unsupported`, as the definite door
-    does (`phase_shared.national_currency_refusal`)."""
-    _pin_national_currency(monkeypatch, "USD")
-    real = candidate_grounding_module.filter_answer
+    """An elected candidate whose plan a national-currency pin cannot serve
+    (`phase_shared.code_unit_unservable`) answers `facet_binding_unsupported`, as the
+    definite door does (`phase_shared.national_currency_refusal`)."""
 
-    def _unservable(mat, admission, **kwargs):
-        if admission.national_currency is not None:
-            raise FacetBindingUnsupportedError(
-                "a role-bearing population read in bulk", facet_pointer="/facets/unit"
-            )
-        return real(mat, admission, **kwargs)
+    def _unservable(_state, _plan):
+        return FacetBindingUnsupportedError(
+            "a role-bearing population read in bulk", facet_pointer="/facets/unit"
+        )
 
-    monkeypatch.setattr(candidate_grounding_module, "filter_answer", _unservable)
+    monkeypatch.setattr(candidate_grounding_module, "code_unit_unservable", _unservable)
     result = _run(unit_text=None)
     assert result.status == "unsupported", result
     assert result.unsupported is not None

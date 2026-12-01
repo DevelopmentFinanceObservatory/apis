@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.members import pinned_refs
@@ -18,7 +18,7 @@ from entity_resolution.membership import Membership, MembershipPolicy, UnknownMe
 from entity_resolution.regions import replacing_group_id
 from entity_resolution.shared import shared_memberships
 from materialise import facet_axis_value
-from origin_catalogue import scoped_reads
+from origin_catalogue import UnitEmptied, scoped_reads, unit_held_reads
 from search.engine.axis import classify_axis
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
 from search.engine.config import settings
@@ -27,7 +27,11 @@ from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.named_group import NamedGroup
 from search.engine.place import expand_places
-from search.engine.region.facets import _facet_source_dcid, binding_admits_value
+from search.engine.region.facets import (
+    _facet_source_dcid,
+    binding_admits_value,
+    identity_unit_hold,
+)
 from search.engine.region.grounding import (
     reject_reversed_window,
     requested_window_from_date_request,
@@ -187,6 +191,44 @@ def pinned_provenance_scope(
     return scoped_reads(frozenset(_source_dcids_from_facets_provenance(facets)) or None)
 
 
+_SUBJECT_ROLE = "observationAbout"
+
+
+@contextmanager
+def identity_read_scope(
+    facets: dict[str, IdentityFacetBinding] | None,
+) -> Iterator[UnitEmptied | None]:
+    """Bind a resubmit's reads to what its identity's facets pin, as a Datasets mint of the
+    identity reads them: the provenance refs (`pinned_provenance_scope`), and a literal unit
+    or the national-currency form held at facet admission (`facets.identity_unit_hold`,
+    `origin_catalogue.unit_held_reads`), so availability, window gaps, year spans and the
+    election see only the bound unit's facets. Yields the record of the (StatVar, place)
+    pairs the unit hold emptied, `None` with no hold."""
+    hold = identity_unit_hold((facets or {}).get("unit"))
+    with pinned_provenance_scope(facets), unit_held_reads(hold) as emptied:
+        yield emptied
+
+
+def emptied_unit_refusal(
+    identity: BaseIdentity, emptied: UnitEmptied | None
+) -> EngineInputError | None:
+    """The `facet_not_available` refusal of a resubmit whose unit hold (`identity_read_scope`)
+    emptied every place its identity names: each holds data, none in the bound unit, which
+    for the national-currency form is each place's own currency. None while any named place
+    kept a facet, or for an identity naming no place or holding no unit."""
+    places = identity.entities.get(_SUBJECT_ROLE) or []
+    if emptied is None or not places:
+        return None
+    if not set(places) <= emptied.entities(stat_var for stat_var, _ in emptied.pairs()):
+        return None
+    return EngineInputError(
+        "facet axis 'unit' binds a unit no place holds a facet in: " + ", ".join(sorted(places)),
+        code="facet_not_available",
+        status=422,
+        pointer="/input/facets/unit",
+    )
+
+
 def _accounting_slots_with_translated_provenance(
     slots: list[Slot],
     facets: dict[str, IdentityFacetBinding] | None,
@@ -253,11 +295,12 @@ def _facet_binding_admits(
     """The matching rule for one facet binding over an axis value, `None` for a facet that
     carries no value on the axis.
 
-    Ref, set and null-ref bindings apply `binding_admits_value`. Request-form units use
-    `satisfies`, and a facet without a unit fails them. With `elected_units`, unit admission
-    is handled per StatVar elsewhere, so return `None`. Unbound bindings also return `None`,
-    as does a national-currency unit, which admits facets by place because the answer's
-    read plan holds each place to its own currency (`facets.in_national_currency`).
+    Ref, set and null-ref bindings apply `binding_admits_value`; a literal unit ref has
+    already narrowed the reads (`identity_read_scope`), so its predicate admits every facet
+    they return. Request-form units use `satisfies`, and a facet without a unit fails them.
+    With `elected_units`, unit admission is handled per StatVar elsewhere, so return `None`.
+    Unbound bindings also return `None`, as does a national-currency unit, which the reads
+    hold to each place's own currency (`identity_read_scope`).
     """
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return lambda value, binding=binding: binding_admits_value(binding, value)

@@ -133,11 +133,17 @@ def current_source_scope() -> frozenset[str] | None:
     return None if catalogue is None else catalogue.scope
 
 
+def current_unit_hold() -> UnitHold | None:
+    """The bound catalogue's unit hold (`Catalogue.unit_hold`), or `None` where it holds none
+    or none is bound."""
+    catalogue = _BOUND.get()
+    return None if catalogue is None else catalogue.unit_hold
+
+
 def current_unit_hold_key() -> str | None:
     """The bound catalogue's unit hold key (`UnitHold.key`), or `None` where it holds none or
     none is bound. A memo keyed on the source scope keys on it too."""
-    catalogue = _BOUND.get()
-    hold = None if catalogue is None else catalogue.unit_hold
+    hold = current_unit_hold()
     return None if hold is None else hold.key
 
 
@@ -311,6 +317,7 @@ __all__ = [
     "current_build_id",
     "current_catalogue",
     "current_source_scope",
+    "current_unit_hold",
     "current_unit_hold_key",
     "current_words_build",
     "note_un_blocked_places",

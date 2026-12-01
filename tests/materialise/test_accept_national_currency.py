@@ -241,3 +241,18 @@ def test_each_series_names_its_unit_and_no_total_is_offered_across_them():
         "rollup_not_summable",
         "facet_homogeneity",
     )
+
+
+def test_a_national_currency_hold_keys_on_its_currency_map():
+    """A memo keyed on a national-currency hold (`facet_profile.ProfileKey.unit_hold`,
+    `place_scope._MemoKey`) never serves a read made under another map of each place's
+    currency, as after a conversion catalogue reload: holds over the same map share a key,
+    and a map naming another currency for a place gives another."""
+    from materialise.national_currency import NationalCurrencyHold
+
+    kenya = {"country/KEN": frozenset({"KES"}), "country/USA": frozenset({"USD"})}
+    same = NationalCurrencyHold(codes=dict(reversed(kenya.items())))
+    redenominated = NationalCurrencyHold(codes={**kenya, "country/KEN": frozenset({"USD"})})
+
+    assert NationalCurrencyHold(codes=kenya).key == same.key
+    assert NationalCurrencyHold(codes=kenya).key != redenominated.key

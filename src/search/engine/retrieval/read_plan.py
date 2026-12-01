@@ -47,7 +47,6 @@ from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
 from code_index.shared import get_index
-from materialise.errors import FacetBindingUnsupportedError
 from materialise.facets import (
     FACET_AXES,
     FacetBinding,
@@ -58,8 +57,9 @@ from materialise.facets import (
     subject_probe,
 )
 from materialise.group_facets import elect_probes, is_populated
-from materialise.national_currency import CoverageGap, narrow_to_currencies
+from materialise.national_currency import NationalCurrencyHold
 from materialise.window import RequestedWindow, latest_period, latest_periods
+from origin_catalogue.context import current_unit_hold
 from search.engine import extract as _extract
 from search.engine.clients.graph import Facet
 from search.engine.extract import read_window
@@ -634,7 +634,7 @@ def _member_groups(
     the group serves each of `declared_defaults` it holds. Each member's facets lead with the
     election's ranked top among those it serves (`GroupElection.served`). Under
     `national_currency` the group selects no one unit, as a mint of the binding does, since
-    each place's candidates hold only its own currency (`PairPlan.in_national_currency`)."""
+    each place's candidates hold only its own currency (`plan_standard`)."""
     group = elect_probes(
         probes,
         window=plan_window(years),
@@ -957,66 +957,6 @@ class PairPlan:
             omitted=self.omitted,
             left_out=self.left_out,
             request_filtered=self.request_filtered,
-        )
-
-    def in_national_currency(
-        self, national_currency: NationalCurrency, *, codes: Mapping[str, frozenset[str]]
-    ) -> tuple[PairPlan, tuple[CoverageGap, ...]]:
-        """This plan under a unit bound to each place's national currency, and the places
-        it leaves out by reason. Each place's series keeps only its facets in the one
-        currency `codes` names for it, as a mint narrows its probe
-        (`materialise.national_currency.narrow_to_currencies`), and the group is elected
-        again from the narrowed probes, selecting no one unit (`national_currency`). A place
-        holding no facet in its own currency serves nothing, and the answer names it
-        (`unserved_entities`).
-
-        Raises `FacetBindingUnsupportedError` for a plan the binding cannot serve: a
-        role-bearing or scope-defaulted read, or several members, as a mint refuses a group
-        binding it (`materialise.pipeline`)."""
-        populated = populated_members(self)
-        if self.roles is not None or self.scope or len(populated) > 1:
-            raise FacetBindingUnsupportedError(
-                "a national-currency unit binding serves one subject-only variable at the "
-                f"places a request names; this answer reads {len(populated)} variables"
-                + (" over a default place scope" if self.scope else "")
-                + (" with roles" if self.roles is not None else ""),
-                facet_pointer="/facets/unit",
-            )
-        by_sv: dict[str, dict[str, tuple[Facet, ...]]] = {}
-        for s in self.series:
-            by_sv.setdefault(s.stat_var, {})[s.key[1]] = s.candidates
-        probes: dict[str, MemberProbe] = {}
-        gaps: tuple[CoverageGap, ...] = ()
-        for sv, by_place in by_sv.items():
-            base = self.probes.get(sv) or subject_probe(by_place, list(by_place))
-            probes[sv], member_gaps = narrow_to_currencies(
-                replace(base, by_place=by_place), national_currency, codes=codes
-            )
-            if sv in populated:
-                gaps = member_gaps
-        narrowed = plan_pairs(
-            [
-                replace(s, candidates=probes[s.stat_var].by_place.get(s.key[1], ()))
-                for s in self.series
-            ],
-            members=self.members,
-            years=self.years,
-            roles=self.roles,
-            places=self.places,
-            probes=probes or None,
-            index_sourced=self.index_sourced,
-            declared=self.declared,
-            elect=self.elect,
-            national_currency=national_currency,
-        )
-        return (
-            replace(
-                narrowed,
-                omitted=self.omitted,
-                left_out=self.left_out,
-                request_filtered=self.request_filtered,
-            ),
-            gaps,
         )
 
     def every_date(self) -> PairPlan:
@@ -2317,6 +2257,11 @@ def plan_role_read(
     )
 
 
+# The binding a national-currency hold reads under: it holds subject-only reads alone
+# (`pipeline._phase_unit_hold_shape`, `facets.national_currency_unservable`).
+_HELD_NATIONAL_CURRENCY = NationalCurrency(role="observationAbout")
+
+
 def plan_standard(
     facets_by_series: Mapping[tuple[str, str], Sequence[Facet]],
     *,
@@ -2331,7 +2276,10 @@ def plan_standard(
     `observationAbout`, or with `scope` one facet elected across every place, under the
     defaults the members declare (`declared`). `places` are the places the read was asked
     for, including any holding no facet. A plan at one place reads each variable's whole
-    breadth by `deadline` when a tie needs it (`plan_pairs`)."""
+    breadth by `deadline` when a tie needs it (`plan_pairs`). Under a national-currency
+    unit hold (`materialise.national_currency.NationalCurrencyHold`) each place's facets
+    hold only its own currency, so the group selects no one unit, as a mint of the
+    binding does (`PairPlan.national_currency`)."""
     kept = set(members)
     return plan_pairs(
         (
@@ -2347,4 +2295,9 @@ def plan_standard(
         places=places,
         deadline=deadline,
         declared=declared,
+        national_currency=(
+            _HELD_NATIONAL_CURRENCY
+            if isinstance(current_unit_hold(), NationalCurrencyHold)
+            else None
+        ),
     )

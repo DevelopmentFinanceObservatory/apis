@@ -1006,9 +1006,14 @@ class ResolveState:
     # Parsed unit identity, used only when `bound_unit_outcome` is set.
     unit_request: IdentityUnitRequest | None = None
     # The unit binding the part's series code pins (`source_code.pin_binding`), which the
-    # answer's identity carries and its facets are filtered to, served unconverted
-    # (`phase_place_materialise._bind_code_unit`); None when the code pins none.
+    # answer's identity carries and every read of the part holds (`pipeline._unit_hold`),
+    # served unconverted (`phase_place_materialise._bind_code_unit`); None when the code
+    # pins none.
     code_unit: IdentityFacetBinding | None = None
+    # The twin cluster currency the elected read held its facets to
+    # (`phase_place_materialise._cluster_hold`), which the answer's identity binds
+    # (`phase_answer._cluster_currency_bindings`); None when no cluster hold applied.
+    cluster_currency: str | None = None
     bound_facet_axes: dict[str, FacetBasis] = field(default_factory=dict)
     unit_request_basis: dict[str, RequestBasis] | None = None
     # Per-StatVar unit election from `phase_answer._ground_elected_answer`; later scope and
@@ -1831,19 +1836,20 @@ class ResolveState:
         return shape.named_dataset if isinstance(shape, ShapeDraft) else None
 
     def source_code_no_data(
-        self, reason: str, *, llm_usage: dict | None = None
+        self, reason: str, *, llm_usage: dict | None = None, candidate: _Candidate | None = None
     ) -> RegionResult | None:
         """The ``source_code_not_held`` refusal a no-data result of `reason` becomes for a part
         whose series code named its StatVars (`source_code`), or `None` for any other part and
         reason. Every no-data exit builds its result through this or `no_data`.
 
         A part whose code pins a unit answers ``no_observations`` as ``facet_not_available``
-        when the pin emptied every place it reads (`emptied_by_unit_pin`): each holds data,
-        none in the pinned unit. A place holding no facet at all keeps ``no_observations``."""
+        when the pin emptied every place it reads (`emptied_by_unit_pin`), those `candidate`
+        binds when the candidates door answers with its refusal: each holds data, none in the
+        pinned unit. A place holding no facet at all keeps ``no_observations``."""
         if self.source_code is None:
             return None
-        if reason == "no_observations" and self.emptied_by_unit_pin():
-            return self.no_data("facet_not_available", llm_usage=llm_usage)
+        if reason == "no_observations" and self.emptied_by_unit_pin(candidate):
+            return self.no_data("facet_not_available", llm_usage=llm_usage, candidate=candidate)
         if reason != "variable_not_resolved":
             return None
         refusal = not_held(
@@ -1859,13 +1865,14 @@ class ResolveState:
             llm_usage=llm_usage,
         )
 
-    def emptied_by_unit_pin(self) -> bool:
+    def emptied_by_unit_pin(self, candidate: _Candidate | None = None) -> bool:
         """Whether the series code's unit pin (`pipeline._unit_hold`) left every place the
-        part reads without the facets the code's StatVars hold there
+        part reads, or `candidate` reads, without the facets the code's StatVars hold there
         (`origin_catalogue.unit_emptied_record`). False for a part reading no place or
         under no pin."""
         record = unit_emptied_record()
-        places = self.standard_place_dcids
+        place = self.place if candidate is None else candidate.place
+        places = place_order(dcid for dcid, _role in place.roles.roles)
         if record is None or self.source_code is None or not places:
             return False
         return set(places) <= record.entities(self.source_code.dcids)
@@ -1915,7 +1922,9 @@ class ResolveState:
         the composites a match minted at its own build is minted as, which the part's answer
         (`minted`) is not. `elected_stat_vars` names members without a Spec and raises none.
         """
-        if (refused := self.source_code_no_data(reason, llm_usage=llm_usage)) is not None:
+        if (
+            refused := self.source_code_no_data(reason, llm_usage=llm_usage, candidate=candidate)
+        ) is not None:
             return refused
         if candidate is None:
             _shape, _mat_result, _place = self.shape_draft, self.mat_result, self.place

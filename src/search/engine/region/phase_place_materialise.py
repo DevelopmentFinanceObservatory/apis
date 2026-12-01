@@ -24,6 +24,7 @@ from dfo_platform.executor import submit_with_context
 from dfo_platform.trace import get_trace_id
 from materialise.facets import nominal_currency
 from materialise.roles import RoleAxis, axis_for_role
+from origin_catalogue import unit_held_reads
 from search.engine.bind import SlotBindingDraft, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient, force_full_facets
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -82,6 +83,8 @@ from search.engine.region.decisions import (
     PlaceSetRefusedError,
     PlaceSetTooLargeError,
 )
+from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
+from search.engine.region.facets import CurrencyHold, cluster_currency
 from search.engine.region.grounding import (
     SuggestionRead,
     _suggest_nearest_real,
@@ -1746,12 +1749,9 @@ def _national_currency_of_each(currency: str | None, places: Sequence[str]) -> b
 
 def _bind_code_unit(state: ResolveState, pin: UnitPin) -> None:
     """Bind the part's unit facet to its series code's pin, served unconverted
-    (`source_code.pin_binding`). A unit dcid filters the answer's facets to that unit, as a
-    literal unit ref does; a national currency holds each place to its own currency when
-    the answer is filtered (`facets.national_currency_admission`)."""
+    (`source_code.pin_binding`). Every read of the part already holds the pin's facets
+    (`pipeline._unit_hold`)."""
     state.code_unit = pin_binding(pin)
-    if isinstance(pin, str):
-        state.unit_facet_filter = {"unit": FacetAxisFilter(predicate=lambda f: f.unit == pin)}
 
 
 type _MaterialiseOutcome = Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft
@@ -1766,6 +1766,42 @@ class _ElectedRead:
     place: PlaceContext
     outcome: _MaterialiseOutcome
     reading: ReadingDecision | None
+    cluster_currency: str | None = None
+
+
+def _cluster_hold(
+    state: ResolveState, shape: ShapeDraft, target: PlaceContext | UnsettledPlace
+) -> CurrencyHold | None:
+    """The hold the elected read takes when its StatVars form one twin cluster naming a
+    currency and the facets they hold at the part's places report it beside others
+    (`facets.cluster_currency`), read before the answer is: every read of the answer then
+    sees only facets in that currency, so its window gap, year span and coverage are that
+    currency's. None when the request binds a unit or its series code pins one, for a
+    role-bearing shape, or places not yet bound. The hold keeps the cluster's members to
+    the currency and leaves any other StatVar the read reaches whole (`CurrencyHold`)."""
+    if (
+        state.unit_request is not None
+        or state.unit_facet_filter is not None
+        or state.code_unit is not None
+        or is_role_bearing(shape)
+        or not shape.sv_arc_facts
+        or not isinstance(target, PlaceContext)
+        or target.mode != "bound"
+        or not target.roles.where_dcids
+    ):
+        return None
+    stat_vars = list(shape.sv_arc_facts)
+    clusters = {CLUSTER_BY_MEMBER.get(dcid) for dcid in stat_vars}
+    cluster = clusters.pop() if len(clusters) == 1 else None
+    if cluster is None or cluster.currency is None:
+        return None
+    probe = state.graph.observation_facets_batch(stat_vars, list(target.roles.where_dcids))
+    facets_by_sv = {
+        sv: [facet for facets in by_place.values() for facet in facets]
+        for sv, by_place in probe.items()
+    }
+    currency = cluster_currency(stat_vars, facets_by_sv)
+    return None if currency is None else CurrencyHold(currency, frozenset(cluster.members))
 
 
 def _materialise_task(state: ResolveState) -> asyncio.Task[_ElectedRead]:
@@ -1808,7 +1844,8 @@ def _elected_read(
     that settles on a composite is read once, as a resubmit of the composite reads it. The
     read the sets settle on carries its own election, and the place it was read at stays as
     the request named it: a total the composite binds on an axis the part leaves out enters
-    the read's entities alone (`reading.ReadBinding`).
+    the read's entities alone (`reading.ReadBinding`). A twin cluster's currency holds the
+    read's facets (`_cluster_hold`).
     """
 
     def read(
@@ -1838,8 +1875,15 @@ def _elected_read(
         facts=ElectionFacts(coverage=state.coverage, operations=state.operations),
         read=read,
     )
-    place, outcome = settle_sets(target, reads)
-    return _ElectedRead(place=place, outcome=outcome, reading=reads.settled(place))
+    hold = _cluster_hold(state, shape, target)
+    with unit_held_reads(hold):
+        place, outcome = settle_sets(target, reads)
+    return _ElectedRead(
+        place=place,
+        outcome=outcome,
+        reading=reads.settled(place),
+        cluster_currency=None if hold is None else hold.currency,
+    )
 
 
 class _RelaxedPartRefused(Exception):
@@ -1971,6 +2015,7 @@ async def _run_materialise_task(state: ResolveState) -> _MaterialiseOutcome:
             )
         state.mat_result = mat_result
         state.reading = elected.reading
+        state.cluster_currency = elected.cluster_currency
     finally:
         # Cancel and await unfinished materialisation so cancellation cannot detach it.
         if not materialise_task.done():
