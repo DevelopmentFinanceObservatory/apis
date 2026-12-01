@@ -862,22 +862,19 @@ def _meminfo_total(path: Path) -> int | None:
 def container_memory_limit(
     paths: Sequence[Path] | None = None, meminfo: Path | None = None
 ) -> int | None:
-    """The memory a process may hold in bytes: the smaller of the cgroup limit (`paths`,
-    `CGROUP_MEMORY_LIMITS` when `None`: v2 `memory.max`, then v1 `memory.limit_in_bytes`) and
-    `MemTotal` (`meminfo`, `MEMINFO` when `None`), either alone when the other is unread, or
-    `None` where neither is readable, as on macOS. A cgroup file that is missing, `max` or at
-    least `_CGROUP_UNLIMITED` sets no limit, as under gVisor, where the files can be missing.
-    A 4 GiB Cloud Run job on dev reports cgroup v1 with the exact limit, 4,294,967,296 bytes,
-    and a `MemTotal` of 4,008,864 kB."""
-    known = [
-        limit
-        for limit in (
-            _cgroup_memory_limit(CGROUP_MEMORY_LIMITS if paths is None else paths),
-            _meminfo_total(MEMINFO if meminfo is None else meminfo),
-        )
-        if limit is not None
-    ]
-    return min(known) if known else None
+    """The memory a process may hold in bytes: the cgroup limit (`paths`,
+    `CGROUP_MEMORY_LIMITS` when `None`: v2 `memory.max`, then v1 `memory.limit_in_bytes`),
+    lowered to `MemTotal` (`meminfo`, `MEMINFO` when `None`) where that is smaller. `None` where
+    no cgroup limit is readable, a file missing, `max` or at least `_CGROUP_UNLIMITED`, as on
+    macOS or under gVisor: `MemTotal` alone can then be the whole host, where the limit sits on
+    a parent cgroup. Measured on dev, Cloud Run reports cgroup v1 with the exact limit: a
+    4 GiB job gives `memory.limit_in_bytes` 4,294,967,296 and `MemTotal` 4,008,864 kB, a 4 GiB
+    service 4,294,967,296 and 4,194,304 kB, and a 6 GiB job 6,442,450,944 and 6,067,100 kB."""
+    cgroup = _cgroup_memory_limit(CGROUP_MEMORY_LIMITS if paths is None else paths)
+    if cgroup is None:
+        return None
+    total = _meminfo_total(MEMINFO if meminfo is None else meminfo)
+    return cgroup if total is None else min(cgroup, total)
 
 
 def refuse_ledger_past_memory(

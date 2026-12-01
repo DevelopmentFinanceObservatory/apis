@@ -1,5 +1,5 @@
 """Suite-wide fixtures: response contracts, offline clients, coverage, catalogue, graph
-release, resolvekit."""
+release, resolvekit, and a memory limit no test reads from its machine."""
 
 import contextlib
 import importlib
@@ -212,6 +212,16 @@ def _offline_graph_base(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     if request.node.get_closest_marker("live") or "SEARCH_GRAPH_BASE" in os.environ:
         return
     monkeypatch.setenv("SEARCH_GRAPH_BASE", _OFFLINE_GRAPH_BASE)
+
+
+@pytest.fixture(autouse=True)
+def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Point the memory limit's sources (`datasets_api.config.CGROUP_MEMORY_LIMITS` and
+    `MEMINFO`) at missing files, so no test that starts the live worker or a maintenance task
+    reads the machine it runs on. A test that wants a limit patches its own."""
+    missing = tmp_path / "no-memory-limit"
+    monkeypatch.setattr("datasets_api.config.CGROUP_MEMORY_LIMITS", (missing / "memory.max",))
+    monkeypatch.setattr("datasets_api.config.MEMINFO", missing / "meminfo")
 
 
 @pytest.fixture(autouse=True)

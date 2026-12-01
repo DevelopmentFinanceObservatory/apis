@@ -555,24 +555,28 @@ _V1_UNLIMITED = "9223372036854771712\n"
         ),
         pytest.param(
             {"memory.limit_in_bytes": _V1_UNLIMITED, "meminfo": "MemTotal:  4008864 kB\n"},
-            4_008_864 * 1024,
-            True,
-            id="v1-unlimited-falls-back-to-memtotal",
-        ),
-        pytest.param(
-            {"memory.max": "max\n", "meminfo": "MemTotal:  6291456 kB\nMemFree:  1 kB\n"},
-            6 * 2**30,
+            None,
             False,
-            id="v2-unlimited-falls-back-to-memtotal",
+            id="v1-unlimited-is-unknown-whatever-memtotal",
         ),
         pytest.param(
-            {"meminfo": "MemTotal:  4008864 kB\n"}, 4_008_864 * 1024, True, id="memtotal-only"
+            {"memory.max": "max\n", "meminfo": "MemTotal:  4008864 kB\nMemFree:  1 kB\n"},
+            None,
+            False,
+            id="v2-unlimited-is-unknown-whatever-memtotal",
         ),
+        pytest.param({"meminfo": "MemTotal:  4008864 kB\n"}, None, False, id="memtotal-only"),
         pytest.param(
             {"memory.limit_in_bytes": "6442450944\n", "meminfo": "MemTotal:  4008864 kB\n"},
             4_008_864 * 1024,
             True,
-            id="the-smaller-of-cgroup-and-memtotal",
+            id="memtotal-lowers-the-cgroup-limit",
+        ),
+        pytest.param(
+            {"memory.limit_in_bytes": "6442450944\n", "meminfo": "MemTotal:  6067100 kB\n"},
+            6_067_100 * 1024,
+            False,
+            id="a-6-gib-job-as-measured-loads",
         ),
         pytest.param({}, None, False, id="nothing-readable-is-unknown"),
     ],
@@ -580,11 +584,11 @@ _V1_UNLIMITED = "9223372036854771712\n"
 def test_a_one_holder_ledger_past_the_container_memory_refuses(
     tmp_path, files: dict[str, str], limit: int | None, refused: bool
 ) -> None:
-    """The limit is the smaller of the cgroup limit, v2 then v1, and `MemTotal`, either alone
-    when the other is unread or unlimited. At the 2,000,000-row default the one-holder ledger,
-    3,358 MiB, and the idle process, 1,190 MiB, pass a 4 GiB container and fit a 6 GiB one.
-    With neither source readable the limit is unknown, and the check passes it to the caller to
-    log. The override starts a process the check would refuse."""
+    """The limit is the cgroup limit, v2 then v1, lowered to `MemTotal` where that is smaller.
+    At the 2,000,000-row default the one-holder ledger, 3,358 MiB, and the idle process,
+    1,190 MiB, pass a 4 GiB container and fit a 6 GiB one. With no cgroup limit readable the
+    limit is unknown, whatever `MemTotal` says, and the check passes it to the caller to log.
+    The override starts a process the check would refuse."""
     for name, text in files.items():
         (tmp_path / name).write_text(text)
     paths = (tmp_path / "memory.max", tmp_path / "memory.limit_in_bytes")

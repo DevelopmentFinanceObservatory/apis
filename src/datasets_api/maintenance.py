@@ -2625,8 +2625,9 @@ class FrameSummedOutcome(StrEnum):
     """The record already says what the version's own frame holds
     (`recorded_rendering.own_frame_mode`), so the row is left alone."""
     PAST_FOLD_CEILING = "past_fold_ceiling"
-    """The cut frame is not the version's own, and a recorded groupby would fold its rows, more
-    than the job folds (`render.refuse_past_fold_ceiling`), so no collapse is tried."""
+    """The cut frame is not the version's own, and a recorded groupby would fold it beside the
+    whole base frame, one of which holds more rows than the job folds
+    (`render.refuse_past_fold_ceiling`), so no collapse is tried."""
 
 
 FRAME_SUMMED_PAGE = 100
@@ -2669,10 +2670,11 @@ def _matched_frame_summed(
     trace records (`CUT`), else against a groupby its files record collapsing the cut frame
     (`SUMMED`), else `UNMATCHED`. The cut replays the trace's entries, so a party classified
     otherwise since the mint cuts as it did then. The collapse reads `code_index`. Its process
-    folds one version at a time and holds no ledger, so a cut frame of more than
-    `fold_max_rows` rows, the job's fold ceiling and the rows a collapse folds, as a render
-    counts them (`render._known_frame_rows`), is tried for no collapse (`PAST_FOLD_CEILING`)
-    and logs one `datasets_frame_summed_past_fold_ceiling` line."""
+    folds one version at a time and holds no ledger. The collapse folds the cut frame's rows, as
+    a render counts them (`render._known_frame_rows`), while the base frame is held whole, decoded
+    beside it, and the job's ledger prices one frame of up to `fold_max_rows` rows, its fold
+    ceiling. So where either frame holds more, no collapse is tried (`PAST_FOLD_CEILING`), and
+    one `datasets_frame_summed_past_fold_ceiling` line logs the larger count."""
     # Only a dataset version names a base.
     assert isinstance(version.facts, ManifestFacts)
     trace = version.facts.trace
@@ -2690,16 +2692,18 @@ def _matched_frame_summed(
     for minting in recorded_mintings(renderings):
         if minting.groupby is not None and minting.groupby not in groupbys:
             groupbys.append(minting.groupby)
+    # The base frame is decoded whole and held beside the fold of the cut.
+    held = max(base_frame.num_rows, cut.rows)
     if groupbys:
         try:
-            refuse_past_fold_ceiling(cut.rows, cap=fold_max_rows)
+            refuse_past_fold_ceiling(held, cap=fold_max_rows)
         except FoldPastCeiling:
             emit(
                 "datasets_frame_summed_past_fold_ceiling",
                 severity="WARNING",
                 subject_id=version.subject_id,
                 content_version=version.content_version,
-                rows=cut.rows,
+                rows=held,
                 cap=fold_max_rows,
             )
             return FrameSummedOutcome.PAST_FOLD_CEILING
@@ -2783,8 +2787,8 @@ def run_backfill_frame_summed(
     Rows are read `FRAME_SUMMED_PAGE` at a time in key order. The update holds the row to
     `frame_summed IS NULL`, so a second run, or a row the previous image left, changes no value
     already set. A version that fails is logged with its traceback and left NULL. A version
-    whose cut frame holds more than `fold_max_rows` rows, the job's fold ceiling, is logged
-    and left NULL unless its cut matches (`PAST_FOLD_CEILING`)."""
+    whose base or cut frame holds more than `fold_max_rows` rows, the job's fold ceiling, is
+    logged and left NULL unless its cut matches (`PAST_FOLD_CEILING`)."""
     reader = LiveSnapshotReader(store=store)
     counts = dict.fromkeys(FrameSummedOutcome, 0)
     failed = 0
