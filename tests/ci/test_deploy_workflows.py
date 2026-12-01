@@ -197,20 +197,24 @@ def test_every_name_comes_from_the_environment_variables():
         )
     ]
     # Nine job updates, twelve job executions, two service updates, two reads of the apis
-    # service, and four traffic updates.
+    # service, four traffic updates, and three reads of the verify execution: two of its status and one of its task.
     assert Counter(targets) == {
-        f'"${{{{ vars.{name} }}}}"': count
-        for name, count in {
-            "JOB_DATASETS_MIGRATE": 2,
-            "JOB_PRESENTATION_MIGRATE": 2,
-            "JOB_DATASETS_MAINTENANCE": 5,
-            "JOB_ORIGIN_CATALOGUE": 1,
-            "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
-            "JOB_GRAPH_RELEASE": 4,
-            "JOB_SEARCH_CATALOGUE": 4,
-            "SERVICE_WORKER": 1,
-            "SERVICE_APIS": 7,
-        }.items()
+        "tasks list \\": 1,
+        'describe "${execution}" \\': 2,
+        **{
+            f'"${{{{ vars.{name} }}}}"': count
+            for name, count in {
+                "JOB_DATASETS_MIGRATE": 2,
+                "JOB_PRESENTATION_MIGRATE": 2,
+                "JOB_DATASETS_MAINTENANCE": 5,
+                "JOB_ORIGIN_CATALOGUE": 1,
+                "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
+                "JOB_GRAPH_RELEASE": 4,
+                "JOB_SEARCH_CATALOGUE": 4,
+                "SERVICE_WORKER": 1,
+                "SERVICE_APIS": 7,
+            }.items()
+        },
     }
 
 
@@ -281,11 +285,12 @@ def test_search_catalogue_builds_on_the_new_image_before_traffic_moves():
     assert 'gcloud run jobs update "${{ vars.JOB_SEARCH_CATALOGUE }}"' in update_run
     assert "--image=" in update_run
     assert executions == [build]
-    assert "--async" not in build_run
     run_job, verify_job = build_run.split("gcloud run jobs execute ")[1:]
     assert "--wait" in run_job
+    assert "--async" not in run_job
     assert "--args" not in run_job
-    assert "--wait" in verify_job
+    assert "--async" in verify_job
+    assert "--wait" not in verify_job
     assert "--args=-m,search.catalogue.verify" in verify_job
     assert build_run.lstrip().startswith("set -euo pipefail")
     assert (
@@ -295,6 +300,90 @@ def test_search_catalogue_builds_on_the_new_image_before_traffic_moves():
         < names.index(build)
         < names.index("Stage the new revision with no traffic")
     )
+
+
+# A search catalogue job whose verify executions exit with the codes in `VERIFY_CODES`, in
+# order (`none` is a failure whose task has no exit code). Each `--async` verify start prints
+# a new execution name. An execution newer than all of them, `exec-newer`, is always listed,
+# with no exit code yet, as a scheduled run would be.
+_VERIFY_GCLOUD = """#!/bin/bash
+args="$*"
+echo "$args" >> "$GCLOUD_LOG"
+case "$args" in
+  *"executions list"*) echo exec-newer ;;
+  *"tasks list"*)
+    name="${args#*--execution=}"; name="${name%% *}"
+    code=$(cat "$STATE.$name"); [ "$code" = none ] || echo "$code" ;;
+  *"executions describe"*completionTime*) echo 2026-01-01T00:00:00Z ;;
+  *"executions describe"*succeededCount*)
+    name="${args#*describe }"; name="${name%% *}"
+    [ "$(cat "$STATE.$name")" = 0 ] && echo 1 || echo 0 ;;
+  *"--args=-m,search.catalogue.verify"*)
+    read -r -a codes <<< "$VERIFY_CODES"
+    n=$(cat "$STATE.n" 2>/dev/null || echo 0)
+    echo $((n + 1)) > "$STATE.n"
+    echo "${codes[$n]}" > "$STATE.verify-$n"
+    echo "verify-$n" ;;
+  *"jobs execute"*) echo run >> "$STATE.runs" ;;
+esac
+"""
+
+
+@pytest.mark.parametrize(
+    ("codes", "exit_code", "runs"),
+    [
+        ("0", 0, 1),
+        ("4 0", 0, 2),
+        ("4 4 0", 0, 3),
+        ("4 4 4", 1, 3),
+        ("1", 1, 1),
+        ("3", 1, 1),
+        ("4 5", 1, 2),
+        ("none", 1, 1),
+    ],
+    ids=[
+        "clean",
+        "one-retry",
+        "two-retries",
+        "mismatch-persists",
+        "refused",
+        "no-pointer",
+        "other-after-retry",
+        "no-exit-code",
+    ],
+)
+def test_the_search_catalogue_step_runs_the_job_again_only_when_verify_exits_4(
+    tmp_path: Path, codes: str, exit_code: int, runs: int
+):
+    """A release published after the job's run makes verify exit 4 (`release_mismatch`), and a
+    later run builds it, so the step runs the job and verify again, two more times at most.
+    Another exit stops it at once, and a mismatch after the last round fails the step."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gcloud").write_text(_VERIFY_GCLOUD)
+    (bin_dir / "gcloud").chmod(0o755)
+    log = tmp_path / "gcloud.log"
+    log.touch()
+    script = re.sub(
+        r"\$\{\{[^}]*\}\}", "svc", _named("Build the search catalogue on the new image")["run"]
+    )
+
+    ran = subprocess.run(
+        ["bash", "-c", script],
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GCLOUD_LOG": str(log),
+            "STATE": str(tmp_path / "state"),
+            "VERIFY_CODES": codes,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert ran.returncode == exit_code, ran.stderr
+    assert (tmp_path / "state.runs").read_text().count("run") == runs
+    assert ran.stdout.count("::warning::Verify found") == runs - 1
 
 
 def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_traffic():
