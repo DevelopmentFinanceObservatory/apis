@@ -18,9 +18,10 @@ marks its roots too.
 `render_ahead` renders, from one head of a dataset, each rendering of the dataset's links that
 an analysis root read from any head since `read_since`, latest read first, up to `limit`, and
 skips each one a link already records as rendered from that head under the serving stamp, so a
-second run renders nothing. It renders as a root does (`current.head_rendering`), under a
-ledger reservation, so the render writes the link and its head row with the serving stamp and
-the first reader of that head reads it with no render. The render leaves the new row's `read_at`
+second run renders nothing. A link under a version whose profile's labels were not read records
+nothing, so the run renders it again and the version's record reads them. It renders as a root
+does (`current.head_rendering`), under a ledger reservation, so the render writes the link and
+its head row with the serving stamp and the first reader of that head reads it with no render. The render leaves the new row's `read_at`
 unset, so a rendering nobody reads ages out of the window and is no longer rendered ahead. A
 rendering that mints nothing, as a sum that leaves the frame as it is, is linked under the head
 itself with no head row, and a root reads it from that link (`render_ahead` skips it once
@@ -193,11 +194,16 @@ def _recorded_from(
 ) -> set[str]:
     """The renderings, in `_canonical` form, a link records as made from `head` under `stamp`,
     and every complete rendering of `own`, the files linked under `head` itself, where a
-    rendering that minted nothing from it is linked."""
+    rendering that minted nothing from it is linked. A link under a version whose profile's
+    labels were not read (`HeadVersion.labels_incomplete`) records none, so the render ahead
+    renders it again and its record takes a profile whose labels were read
+    (`version_store._refresh_labelled_profile`)."""
     recorded = {
         _canonical(rendering) for rendering in own if not is_incomplete_rendering(rendering)
     }
     for version in versions:
+        if version.labels_incomplete:
+            continue
         for link in version.links:
             if not is_incomplete_rendering(link.rendering) and (
                 link.rendered_under.get(head) == stamp

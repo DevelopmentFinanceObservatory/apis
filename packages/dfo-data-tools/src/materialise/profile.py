@@ -116,7 +116,9 @@ class OutputProfile:
     one. A column needs more than one distinct value to be a pivot
     candidate, since pivoting on a constant produces nothing useful.
     `enrichments` carries one entry per `(role column, supported field)`
-    pair with `covered > 0`. A pair with zero coverage is omitted. A
+    pair with `covered > 0`. A pair with zero coverage is omitted, except a
+    graph field's in a profile whose graph read failed
+    (`MeasuredProfile.unlabelled`), which lists each such pair at zero. A
     zero-row frame reports its columns with `rows: 0` and empty `pivots`
     and `enrichments`.
     """
@@ -202,6 +204,18 @@ class MeasuredProfile:
         It reads the graph and no frame."""
         refs = sorted({ref for role in self.role_refs for ref in role.refs})
         resolved = enrichment.lookup(refs, deadline=deadline) if refs else {}
+        return self._profile(resolved, unresolved=False)
+
+    def unlabelled(self) -> OutputProfile:
+        """The profile when the graph read of `labelled` failed: every ref of every role column
+        counts as missing each graph field that qualifies the column, so each such pair is
+        listed with nothing covered, and the party kinds come from `parties` as `labelled`
+        reads them. It reads no graph and no frame."""
+        return self._profile({}, unresolved=True)
+
+    def _profile(
+        self, resolved: Mapping[str, Mapping[str, str]], *, unresolved: bool
+    ) -> OutputProfile:
         return OutputProfile(
             schema_version=_SCHEMA_VERSION,
             rows=self.rows,
@@ -217,6 +231,7 @@ class MeasuredProfile:
                     fields=ENRICHMENT_FIELDS,
                     parties=self.parties,
                     datasets=role.datasets,
+                    unresolved=unresolved,
                 )
             ),
         )
@@ -876,6 +891,7 @@ def _enrichment_coverage_for_column(
     fields: Sequence[str],
     parties: Mapping[str, PartyRow],
     datasets: Mapping[object, Collection[object]] | None,
+    unresolved: bool = False,
 ) -> tuple[EnrichmentCoverage, ...]:
     """The coverage of each of `fields` (`ENRICHMENT_FIELDS`) on `role_column`, whose cells
     hold `refs_seen`: a graph field from `resolved`, the lookup shared across role columns,
@@ -884,7 +900,8 @@ def _enrichment_coverage_for_column(
     (`row_party_cell`), and a pivot, which reads the ref once over the datasets the frame
     serves it from (`pivot_party_cell`). `datasets` gives each ref's `provenance` cells,
     `None` where the frame has no such column or no party's kind depends on its dataset; each
-    row then reads no dataset."""
+    row then reads no dataset. With `unresolved`, the graph read failed, so a graph field
+    that covers no ref is listed with every ref missing in place of being left out."""
     refs = sorted({ref for ref in refs_seen if isinstance(ref, str)})
     if not refs:
         return ()
@@ -925,7 +942,7 @@ def _enrichment_coverage_for_column(
         ):
             continue
         covered_refs = [ref for ref in refs if has(ref, field_name)]
-        if not covered_refs:
+        if not covered_refs and not (unresolved and field_name != PARTY_KIND_FIELD):
             continue
         missing_refs = [ref for ref in refs if not has(ref, field_name)]
         truncated = len(missing_refs) > _MAX_NAMED_MISSING_REFS

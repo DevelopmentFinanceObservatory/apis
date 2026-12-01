@@ -669,6 +669,106 @@ def test_a_rebuild_that_judged_nothing_leaves_the_stored_reads(version_store):
     assert (read.trace, read.coverage) == (stored.trace, stored.coverage)
 
 
+def _with_label_coverage(facts: ManifestFacts, *, covered: int) -> ManifestFacts:
+    """`facts` with a profile whose one recipient's label is covered `covered` times."""
+    assert facts.output_profile is not None
+    entry = {
+        "column": "recipient",
+        "field": "label",
+        "entities": 1,
+        "covered": covered,
+        "missing": [] if covered else [["country/KEN", ""]],
+        "truncated": False,
+    }
+    return replace(facts, output_profile={**facts.output_profile, "enrichments": [entry]})
+
+
+def _profile_row(version_store, case: Mapping) -> Mapping:
+    with version_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT output_profile, labels_incomplete, immutable_body "
+            "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s",
+            (case["subject_id"], case["content_version"]),
+        )
+    assert row is not None
+    return row
+
+
+def test_a_version_whose_labels_were_not_read_takes_a_later_write_s_read_profile(version_store):
+    """A version recorded with a profile its label read could not give stays marked through a
+    later write whose read failed too, and takes the profile of a later write whose labels were
+    read, in its column and in `immutable_body`, and drops the marker
+    (`version_store._refresh_labelled_profile`)."""
+    case = golden_cases()["definition"]
+    facts = facts_from_body(case["body"])
+    assert isinstance(facts, ManifestFacts)
+    unread = replace(_with_label_coverage(facts, covered=0), labels_incomplete="deadline")
+    read = _with_label_coverage(facts, covered=1)
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(unread))
+    writer.write_version(
+        VersionWrite(
+            record=record(replace(unread, labels_incomplete="graph_error")), judged_built_at=None
+        )
+    )
+    assert _profile_row(version_store, case)["labels_incomplete"] == "deadline"
+    written = writer.write_version(VersionWrite(record=record(read), judged_built_at=None))
+
+    assert written.created is False
+    stored = written.state.version.facts
+    assert isinstance(stored, ManifestFacts)
+    assert (stored.output_profile, stored.labels_incomplete) == (read.output_profile, None)
+    row = _profile_row(version_store, case)
+    assert row["immutable_body"]["output_profile"] == read.output_profile
+
+
+@pytest.mark.parametrize(
+    ("later_covered", "later_marker"),
+    [(0, "graph_error"), (0, None)],
+    ids=["unread", "read_differently"],
+)
+def test_a_profile_whose_labels_were_read_is_never_replaced(
+    version_store, later_covered: int, later_marker: str | None
+):
+    """A version whose profile's labels were read keeps that profile whatever a later write of
+    it carries, a profile whose read failed or another read one."""
+    case = golden_cases()["definition"]
+    facts = facts_from_body(case["body"])
+    assert isinstance(facts, ManifestFacts)
+    read = _with_label_coverage(facts, covered=1)
+    later = replace(
+        _with_label_coverage(facts, covered=later_covered), labels_incomplete=later_marker
+    )
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(read))
+    before = _profile_row(version_store, case)
+    writer.write_version(VersionWrite(record=record(later), judged_built_at=None))
+
+    row = _profile_row(version_store, case)
+    assert row == before
+    assert (row["output_profile"], row["labels_incomplete"]) == (read.output_profile, None)
+
+
 def test_live_writer_defaults_its_clock_to_the_real_utc_now(version_store):
     before = datetime.now(UTC)
     writer = LiveVersionRecordWriter(store=version_store)

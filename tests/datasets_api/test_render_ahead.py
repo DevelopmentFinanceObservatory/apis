@@ -162,6 +162,35 @@ def test_a_second_render_ahead_from_the_same_head_renders_nothing(
     assert work["_render_stored_rendering"] == 0
 
 
+def test_a_render_ahead_renders_again_a_sum_whose_profile_labels_were_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sum recorded with a profile its label read could not give (`labels_incomplete`) is
+    rendered again from the same head, and its record takes the profile whose labels this
+    render read, so the marker clears and the run after renders nothing."""
+    _, store, spec_id, _, deps, store_new_head = _read_spec_root()
+    head = store_new_head(monkeypatch)
+    assert _ahead(deps, spec_id, head).rendered == 1
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET labels_incomplete = 'deadline' "
+            "WHERE subject_id = %s AND base_content_version = %s",
+            (spec_id, head),
+        )
+
+    again = _ahead(deps, spec_id, head)
+
+    with store.transaction() as tx:
+        markers = tx.fetch_all(
+            "SELECT labels_incomplete FROM datasets.version_record "
+            "WHERE subject_id = %s AND base_content_version = %s",
+            (spec_id, head),
+        )
+    assert (again.due, again.rendered) == (1, 1)
+    assert [row["labels_incomplete"] for row in markers] == [None]
+    assert _ahead(deps, spec_id, head).rendered == 0
+
+
 @pytest.mark.parametrize("unread", ["never_read", "read_before_the_window"])
 def test_a_rendering_no_root_read_in_the_window_is_not_rendered_ahead(
     monkeypatch: pytest.MonkeyPatch, unread: str

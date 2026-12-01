@@ -430,11 +430,14 @@ class ReadRendering:
 class HeadVersion:
     """A version a listing by head names (`VersionLister.list_head_versions`), with every file
     linked under it (`links`), whichever heads each names. `base_content_version` is the base its
-    record keeps, the one it was first recorded from."""
+    record keeps, the one it was first recorded from. `labels_incomplete` says its output
+    profile's labels were not read (`ManifestFacts.labels_incomplete`), so a later write of it
+    reads them (`version_store._refresh_labelled_profile`)."""
 
     content_version: str
     base_content_version: str | None
     links: tuple[HeadLink, ...] = ()
+    labels_incomplete: bool = False
 
 
 @dataclass(frozen=True)

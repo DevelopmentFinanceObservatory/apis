@@ -184,6 +184,7 @@ from datasets_api.serve import (
     bundle_citations,
     derived_statistics_file,
     incomplete_artifact,
+    labelled_profile,
     measured_derived_profile,
     persisted_response,
     raw_fetch_guard,
@@ -590,8 +591,10 @@ def _record_head_hit_derived(
     """Record and return the head-hit derived version `pending` holds
     (`_store_head_hit_derived`).
 
-    Read its output profile's labels first (`MeasuredProfile.labelled`), which decide the
-    response's output options. Link its artifact under its rendering, which is an incomplete
+    Read its output profile's labels first (`serve.labelled_profile`), which decide the
+    response's output options. A read that fails records the profile without them and why, so
+    the call answers and a later write of the version replaces it
+    (`version_store._refresh_labelled_profile`). Link its artifact under its rendering, which is an incomplete
     one when its graph metadata
     reads failed (`incomplete_artifact`). Recording the same pair again is harmless. When the
     derived version is already on record, return it as a repeat mint does
@@ -606,7 +609,13 @@ def _record_head_hit_derived(
     It reads no frame.
     """
     subject_id = pending.subject_id
-    output_profile = pending.profile.labelled(deps.enrichment, deadline=deps.deadline)
+    output_profile, labels_incomplete = labelled_profile(
+        pending.profile,
+        enrichment=deps.enrichment,
+        deadline=deps.deadline,
+        subject_id=subject_id,
+        content_version=pending.content_version,
+    )
     capabilities = build_capabilities(
         capability_version=deps.capability_version,
         build=deps.materialiser_build,
@@ -644,6 +653,7 @@ def _record_head_hit_derived(
             if base is not None and isinstance(base.facts, ManifestFacts)
             else None
         ),
+        labels_incomplete=labels_incomplete,
         record_only_artifacts=[pending.frame_record],
         version_writer=deps.version_writer,
         trace_id=trace_id,

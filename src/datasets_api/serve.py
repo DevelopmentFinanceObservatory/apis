@@ -11,7 +11,8 @@ call that asks for a rendering from the recorded version as it answers a head
    serve then writes the inventory rows the two stores owe in their own transaction
    (`VersionRecordWriter.write_inventory`).
 2. Describe (`describe_version`), holding nothing: read the output profile's labels
-   (`MeasuredProfile.labelled`), read the stored version when the caller's head
+   (`labelled_profile`), recording why when the read fails, so the stored work is still
+   recorded, read the stored version when the caller's head
    names the result, read the citation and the origin findings from the graph, judge the rows
    (`manifest.judged_record`), count the year coverage (`manifest.year_coverage`), assemble the
    manifest and read the description record's labels (`version_descriptions.mint_describers`).
@@ -68,6 +69,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
+from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, cast
 
@@ -157,6 +159,7 @@ from datasets_api.versions import (
     VersionWrite,
     link_digest,
 )
+from dc_graph import GraphDeadlineExceededError, GraphReadError
 from dc_sdmx import SdmxClient
 from materialise import (
     CollectionFacetProbe,
@@ -223,6 +226,11 @@ CANONICAL_FRAME_STORE_FAILED_MARKER = "frame1_store_failed"
 # `content_version` and cited refs. The next render of that version reads again and links a
 # complete artifact beside it on success.
 BUNDLE_LINKED_INCOMPLETE_MARKER = "bundle_linked_incomplete"
+
+# Logs an output profile recorded without its labels because their graph read failed, with the
+# subject, `content_version` and the reason (`LabelsIncomplete`). The next write of that version
+# whose read succeeds replaces the profile (`version_store._refresh_labelled_profile`).
+PROFILE_LABELS_INCOMPLETE_MARKER = "profile_labels_incomplete"
 
 _RAW_FETCH_GUARD_MARGIN = 1.5
 """The 1.5 margin covers rows added between the exact coverage snapshot and live SDMX fetch.
@@ -514,27 +522,79 @@ class BuiltVersion:
     inventory: tuple[InventoryEntry, ...]
 
 
+class LabelsIncomplete(StrEnum):
+    """Why the graph read of an output profile's labels failed (`labelled_profile`), as a
+    version records it (`ManifestFacts.labels_incomplete`)."""
+
+    deadline = "deadline"
+    """The read ran past the call's deadline (`GraphDeadlineExceededError`)."""
+    graph_error = "graph_error"
+    """The graph failed the read (`GraphReadError`)."""
+
+
+def labelled_profile(
+    profile: MeasuredProfile,
+    *,
+    enrichment: EnrichmentLookup,
+    deadline: float | None,
+    subject_id: str,
+    content_version: str,
+) -> tuple[OutputProfile, LabelsIncomplete | None]:
+    """`profile` with its graph fields read through `enrichment` within `deadline`
+    (`MeasuredProfile.labelled`), and `None`. A read that fails gives the profile with every
+    ref missing each graph field (`MeasuredProfile.unlabelled`) and why it failed, logged as
+    `PROFILE_LABELS_INCOMPLETE_MARKER`, so a call whose frame and statistics are stored still
+    records the version and answers. The version records the reason with the profile, and a
+    later write of it whose read succeeds replaces the profile
+    (`version_store._refresh_labelled_profile`)."""
+    try:
+        return profile.labelled(enrichment, deadline=deadline), None
+    except GraphReadError as exc:
+        reason = (
+            LabelsIncomplete.deadline
+            if isinstance(exc, GraphDeadlineExceededError)
+            else LabelsIncomplete.graph_error
+        )
+        logger.warning(
+            "%s spec_id=%s content_version=%s reason=%s",
+            PROFILE_LABELS_INCOMPLETE_MARKER,
+            subject_id,
+            content_version,
+            reason,
+            exc_info=True,
+        )
+        return profile.unlabelled(), reason
+
+
 @dataclass(frozen=True)
 class LabelledVersion(BuiltVersion):
     """A built version whose output profile's labels are read (`_labelled`), the
-    `manifest.MintFacts` the describe and record stages read."""
+    `manifest.MintFacts` the describe and record stages read. `labels_incomplete` says why the
+    read failed, `None` when it did not (`labelled_profile`)."""
 
     output_profile: OutputProfile
+    labels_incomplete: LabelsIncomplete | None
 
 
 def _labelled(
-    built: BuiltVersion, *, enrichment: EnrichmentLookup, deadline: float | None
+    built: BuiltVersion, *, subject_id: str, enrichment: EnrichmentLookup, deadline: float | None
 ) -> LabelledVersion:
     """`built` with its output profile's graph fields read through `enrichment`, within
-    `deadline` (`MeasuredProfile.labelled`). Every build's profile is labelled here, once,
-    holding nothing."""
-    profile = built.output_profile.labelled(enrichment, deadline=deadline)
+    `deadline` (`labelled_profile`). Every build's profile is labelled here, once, holding
+    nothing."""
+    profile, labels_incomplete = labelled_profile(
+        built.output_profile,
+        enrichment=enrichment,
+        deadline=deadline,
+        subject_id=subject_id,
+        content_version=built.content_version,
+    )
     facts = {
         member.name: getattr(built, member.name)
         for member in fields(BuiltVersion)
         if member.name != "output_profile"
     }
-    return LabelledVersion(**facts, output_profile=profile)
+    return LabelledVersion(**facts, output_profile=profile, labels_incomplete=labels_incomplete)
 
 
 @dataclass(frozen=True)
@@ -967,7 +1027,8 @@ def describe_version(
     documented: bool = True,
 ) -> DescribedVersion:
     """Describe `built` for its record, holding no reservation: read its output profile's
-    labels (`_labelled`), then read the stored version when
+    labels (`_labelled`), a failed read giving a profile without them and its reason, so the
+    version is recorded all the same, then read the stored version when
     the caller's head names it (`head_content_version`, `_persisted_state`), the citation of
     the sources its figures come from (`manifest.source_refs_of`), with each source's
     documentation only when `documented` and the version is not on record, and the origin
@@ -985,7 +1046,9 @@ def describe_version(
     year coverage. A documentation read that fails is recorded on the citation, so the next
     render of the version reads again.
     """
-    labelled = _labelled(built, enrichment=deps.enrichment, deadline=deps.deadline)
+    labelled = _labelled(
+        built, subject_id=stored.spec_id, enrichment=deps.enrichment, deadline=deps.deadline
+    )
     with (
         pinned_provenance_scope(stored.identity)
         if labelled.component_runs is None
@@ -1199,6 +1262,7 @@ def _base_record(
         record_only_artifacts=artifacts,
         incomplete_after=None if judged is None else judged.entries,
         incomplete_after_built_at=None if judged is None else judged.built_at,
+        labels_incomplete=described.built.labels_incomplete,
     )
     record = replace(record, describer=describer)
     persisted = described.persisted
@@ -1222,15 +1286,24 @@ def _base_record(
 def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> ManifestFacts:
     """`stored` with what a build of the same frame reads again (`rebuilt`): the members its
     trace resolved (`resolved_stat_vars`) and the rows its coverage counts (`rows`), each where
-    `rebuilt` states it. A rebuild exists to replace what the stored record cannot serve, such
-    as a trace written before traces carried the members, and the write stores both on the
-    version (`version_store._refresh_rebuilt_reads`)."""
+    `rebuilt` states it, and its output profile with whether its labels were read
+    (`labels_incomplete`). A rebuild exists to replace what the stored record cannot serve, such
+    as a trace written before traces carried the members, and the write stores the members and
+    rows on the version (`version_store._refresh_rebuilt_reads`), and the profile when the
+    stored one's labels were not read and this build's were
+    (`version_store._refresh_labelled_profile`)."""
     trace, coverage = dict(stored.trace), dict(stored.coverage)
     if "resolved_stat_vars" in rebuilt.trace:
         trace["resolved_stat_vars"] = rebuilt.trace["resolved_stat_vars"]
     if "rows" in rebuilt.coverage:
         coverage["rows"] = rebuilt.coverage["rows"]
-    return replace(stored, trace=trace, coverage=coverage)
+    return replace(
+        stored,
+        trace=trace,
+        coverage=coverage,
+        output_profile=rebuilt.output_profile,
+        labels_incomplete=rebuilt.labels_incomplete,
+    )
 
 
 def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) -> ManifestFacts:

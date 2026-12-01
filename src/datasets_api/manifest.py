@@ -9,7 +9,9 @@ read-side change.
 
 A version stores its `OutputProfile` and leaves out artifacts and deployment-specific
 `output_options`. Reads derive options from the stored profile and current capabilities
-(`stored_output_profile`). A version without a profile returns `output_options=None`. A converted
+(`stored_output_profile`). A version without a profile returns `output_options=None`. A profile
+whose label read failed (`ManifestFacts.labels_incomplete`) counts every ref as missing each
+graph field, so its options offer those fields as `partial` with nothing covered. A converted
 definition also stores one conversion record per series (`materialise.series_conversion`), off the
 wire and outside the content-version preimage, and `stored_series_conversions` reads them. A
 definition also stores whether the mint's default place scope was plural
@@ -1225,6 +1227,7 @@ def manifest_facts(
     default_scope: Sequence[str] | None = None,
     incomplete_after: Sequence[Mapping[str, object]] | None = None,
     incomplete_after_built_at: datetime | None = None,
+    labels_incomplete: str | None = None,
 ) -> ManifestFacts:
     """The facts a definition version stores for `manifest`: every manifest member but
     `artifacts`, `output_options` and `content_version` (the record's own column), with
@@ -1236,8 +1239,9 @@ def manifest_facts(
     stores `None`. `default_scope`, the places of the mint's default place scope
     (`MaterialisationResult.default_scope`), stores whether it holds more than one place, so
     the worldwide total alone and a bound place store `False`; `None` stores `None`.
-    `incomplete_after` and `incomplete_after_built_at` are stored as given
-    (`ManifestFacts.incomplete_after`, `ManifestFacts.incomplete_after_built_at`).
+    `incomplete_after`, `incomplete_after_built_at` and `labels_incomplete` are stored as given
+    (`ManifestFacts.incomplete_after`, `ManifestFacts.incomplete_after_built_at`,
+    `ManifestFacts.labels_incomplete`).
     """
     dumped = manifest.model_dump(
         mode="json", include={"definition", "coverage", "trace", "warnings"}
@@ -1258,6 +1262,7 @@ def manifest_facts(
         default_scope_plural=len(default_scope) > 1 if default_scope is not None else None,
         incomplete_after=None if incomplete_after is None else list(incomplete_after),
         incomplete_after_built_at=incomplete_after_built_at,
+        labels_incomplete=labels_incomplete,
     )
 
 
@@ -1463,6 +1468,7 @@ def definition_version_record(
     code_index_stamp: str | None = None,
     incomplete_after: Sequence[Mapping[str, object]] | None = None,
     incomplete_after_built_at: datetime | None = None,
+    labels_incomplete: str | None = None,
 ) -> VersionRecord:
     """The version record of a definition materialisation, linking `artifacts` and
     `record_only_artifacts`. A derived version stores the raw version it was rendered from as
@@ -1474,7 +1480,8 @@ def definition_version_record(
     judged it. With the `held_back` runs of `manifest.coverage` they are the version's judged
     record, which a later write refreshes together (`version_store._refresh_judged_record`).
     A derived version's runs are its base call's, since runs are stated whatever the window.
-    Only a raw version stores the per-series conversion records. A derived version's rows are
+    `labels_incomplete` says why the graph read of the profile's labels failed, `None` when it
+    did not (`ManifestFacts.labels_incomplete`). Only a raw version stores the per-series conversion records. A derived version's rows are
     not those series, and the observations door, their reader, serves raw versions alone.
 
     Each of `artifacts`, rendered by this call, is linked under the key its `enrichment_stamp`
@@ -1493,6 +1500,7 @@ def definition_version_record(
             default_scope=materialisation.default_scope,
             incomplete_after=incomplete_after,
             incomplete_after_built_at=incomplete_after_built_at,
+            labels_incomplete=labels_incomplete,
         ),
         artifacts=tuple(
             ArtifactRecord(
@@ -1576,6 +1584,7 @@ def record_collapsed_head_version(
     code_index_stamp: str,
     incomplete_after: Sequence[Mapping[str, object]] | None = None,
     incomplete_after_built_at: datetime | None = None,
+    labels_incomplete: str | None = None,
     record_only_artifacts: Sequence[ArtifactRecord] = (),
     version_writer: VersionRecordWriter = NULL_VERSION_RECORD_WRITER,
     trace_id: str | None = None,
@@ -1589,7 +1598,9 @@ def record_collapsed_head_version(
     collapsed frame's, `code_index_stamp` the stamp of the code index and render format it was
     rendered under (`versions.rendering_stamp`), `incomplete_after` its record
     (`collapsed_incomplete_after`), and `incomplete_after_built_at` the `built_at` of the build
-    that judged the base's. The `held_back` runs of `manifest.coverage` are the base's, which
+    that judged the base's, and `labels_incomplete` why the graph read of `output_profile`'s
+    labels failed (`ManifestFacts.labels_incomplete`). The `held_back` runs of
+    `manifest.coverage` are the base's, which
     a write of a version already on record stores with `incomplete_after`
     (`version_store._refresh_judged_record`). The artifacts in `manifest`
     are linked as `definition_version_record` links its `artifacts`. `ON CONFLICT DO NOTHING`
@@ -1607,6 +1618,7 @@ def record_collapsed_head_version(
             output_profile=output_profile,
             incomplete_after=incomplete_after,
             incomplete_after_built_at=incomplete_after_built_at,
+            labels_incomplete=labels_incomplete,
         ),
         artifacts=tuple(
             ArtifactRecord(

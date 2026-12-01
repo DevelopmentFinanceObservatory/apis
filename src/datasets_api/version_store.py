@@ -10,7 +10,9 @@ same version: a published frame's `continuations` (`_write_description`), and th
 and member nouns of a dataset version's `coverage` (`_fill_year_coverage`). A later write of a
 version, dataset or computed, also replaces its judged record, the `incomplete_after` and a
 dataset version's `coverage.held_back` runs judged with it, with the one that write judged,
-unless an older catalogue build judged it than the stored one's (`_refresh_judged_record`).
+unless an older catalogue build judged it than the stored one's (`_refresh_judged_record`), and
+replaces an output profile whose labels the graph read could not give with one whose labels were
+read (`_refresh_labelled_profile`).
 Every version insert goes through `_insert_version`, which also writes the version's description
 record (`datasets.description_record`) in the same transaction when the record carries a
 `VersionDescriber` (`_record_description`), so a failed record insert rolls the version row back.
@@ -321,7 +323,8 @@ def _insert_version(
     rendered from (`base_content_version`). `True` when this call created the row.
     `judged_built_at` is the build that judged this write's own record (`VersionWrite`), which
     orders the reads a rebuild stores on a version already on record
-    (`_refresh_rebuilt_reads`)."""
+    (`_refresh_rebuilt_reads`). A version already on record whose profile's labels were not
+    read takes `record`'s profile when its labels were (`_refresh_labelled_profile`)."""
     inserted_row = tx.fetch_one(
         _INSERT_VERSION_SQL,
         (
@@ -354,6 +357,7 @@ def _insert_version(
         _fill_year_coverage(tx, record)
         _refresh_judged_record(tx, record)
         _refresh_rebuilt_reads(tx, record, judged_built_at=judged_built_at)
+        _refresh_labelled_profile(tx, record)
     if record.describer is not None:
         _record_description(tx, record, created=created, now=now)
     return created
@@ -524,6 +528,36 @@ def _refresh_rebuilt_reads(
             "WHERE subject_id = %s AND content_version = %s",
             (refreshed, refreshed, *key),
         )
+
+
+def _refresh_labelled_profile(tx: Transaction, record: VersionRecord) -> None:
+    """Store `record`'s output profile on its version, already on record, when the stored
+    profile's labels were not read (`ManifestFacts.labels_incomplete`) and `record`'s were, and
+    clear the stored marker. The `output_profile` column and the `output_profile` of
+    `immutable_body` take the profile, and every other key of the body is kept as it stands,
+    under the version's link lock, as `_fill_year_coverage` writes them. A stored profile with
+    no marker is never replaced, and a `record` whose labels were not read either changes
+    nothing, so only a read of the labels moves a profile. The frame is the same, so the
+    profiles differ only in what the graph read gives.
+    """
+    facts = record.facts
+    if (
+        not isinstance(facts, ManifestFacts)
+        or facts.output_profile is None
+        or facts.labels_incomplete is not None
+    ):
+        return
+    key = (record.subject_id, record.content_version)
+    lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
+    profile = json.dumps(dict(facts.output_profile))
+    tx.execute(
+        "UPDATE datasets.version_record SET output_profile = %s::jsonb, "
+        "labels_incomplete = NULL, "
+        "immutable_body = CASE WHEN jsonb_typeof(immutable_body) = 'object' "
+        "THEN jsonb_set(immutable_body, '{output_profile}', %s::jsonb) ELSE immutable_body END "
+        "WHERE subject_id = %s AND content_version = %s AND labels_incomplete IS NOT NULL",
+        (profile, profile, *key),
+    )
 
 
 def _record_description(
@@ -1029,8 +1063,9 @@ class LiveVersionLister:
         self, subject_id: str, *, head_content_version: str
     ) -> list[HeadVersion]:
         """The subject's versions that link a file made from `head_content_version` or are
-        recorded as derived from it, newest first, each with every file linked under it and the
-        heads that link records, read in one transaction. Links are read without their
+        recorded as derived from it, newest first, each with every file linked under it, the
+        heads that link records and whether its profile's labels were read, read in one
+        transaction. Links are read without their
         locations, since an expired file still says which heads made the version."""
         failure: str | None = None
         sqlstate: str | None = None
@@ -1040,7 +1075,7 @@ class LiveVersionLister:
         try:
             with self._store.transaction() as tx:
                 rows = tx.fetch_all(
-                    "SELECT content_version, base_content_version "
+                    "SELECT content_version, base_content_version, labels_incomplete "
                     "FROM datasets.version_record WHERE subject_id = %s "
                     "AND (base_content_version = %s OR content_version IN ("
                     "SELECT content_version FROM datasets.version_artifact_head "
@@ -1103,6 +1138,7 @@ class LiveVersionLister:
                 content_version=(content_version := cast(str, row["content_version"])),
                 base_content_version=cast("str | None", row["base_content_version"]),
                 links=tuple(linked.get(content_version, ())),
+                labels_incomplete=row["labels_incomplete"] is not None,
             )
             for row in rows
         ]
