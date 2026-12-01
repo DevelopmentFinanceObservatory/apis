@@ -43,7 +43,13 @@ its render once its Parquet footer gives its rows, the object included. The scop
 bytes back once the frame is hashed and freed (`admission.stored_read_reserver`). It never
 waits for those bytes: when they are not free it refuses retryable `service_unavailable` (503),
 and when the two frames together pass the caller's class cap it refuses `over_ceiling`
-(`bytes`).
+(`bytes`). That scope opens after the publish label read shrank the reservation
+(`version_descriptions.publish_describer`), so the holder grows after it shrinks: it is the
+last of the listed exceptions to the rule that a holder never does (`pricing`, rule 3). Reading
+the pair before the shrink would split the version row and its description into two
+transactions, which breaks the rollback of a failed description insert. The exception ends when
+the comparison of a pair recorded without the hash is deleted, once
+`datasets-maintenance backfill-frame1 --verify` reads zero on prod.
 A matching repeat links this call's canonical frame and frame file to the pair where the one
 linked there has no servable location (`LiveVersionRecordWriter.record_artifact`), so republishing
 a frame past working-tier retention makes it servable again, and a pair published before it stored
