@@ -135,6 +135,7 @@ from datasets_api.versions import (
     holds_party_role,
     link_stamp,
     log_description_build_failure,
+    party_role_names,
     sums,
 )
 from description.facts import DescriptionRecord
@@ -159,7 +160,13 @@ def rendering_key(rendering: Mapping[str, object]) -> str:
     frame-layout file's keyed beside `RENDER_FORMAT` (`holds_frame_cells`) and a summing
     rendering's beside `SUM_RULE` (`sums`), so a file whose cells an earlier format wrote, or
     whose sums an earlier rule added, matches no request."""
-    return rendering_key_under(rendering, None, render_format=RENDER_FORMAT, sum_rule=SUM_RULE)
+    return rendering_key_under(
+        rendering,
+        None,
+        render_format=RENDER_FORMAT,
+        sum_rule=SUM_RULE,
+        party_roles=party_role_names(),
+    )
 
 
 def _json_key(keyed: Mapping[str, object]) -> str:
@@ -178,7 +185,11 @@ def enriched_rendering_key(rendering: Mapping[str, object], enrichment_digest: s
     selects an artifact by, never holds it.
     """
     return rendering_key_under(
-        rendering, enrichment_digest, render_format=RENDER_FORMAT, sum_rule=SUM_RULE
+        rendering,
+        enrichment_digest,
+        render_format=RENDER_FORMAT,
+        sum_rule=SUM_RULE,
+        party_roles=party_role_names(),
     )
 
 
@@ -188,16 +199,21 @@ def rendering_key_under(
     *,
     render_format: str | None,
     sum_rule: str | None,
+    party_roles: Sequence[str] | None,
 ) -> str:
     """The key a file of `rendering` rendered under `enrichment_digest` is linked under when
-    frame-layout files are written in `render_format` (`versions.RENDER_FORMAT`) and sums are
-    added by `sum_rule` (`versions.SUM_RULE`), as `enriched_rendering_key` keys it. `None` for
-    either is the key a file had before keys carried it: no `render_format` or `sum_rule`
-    member. Only a frame-layout file's key (`holds_frame_cells`) depends on `render_format`, and
-    only a summing rendering's (`sums`) on `sum_rule`."""
+    frame-layout files are written in `render_format` (`versions.RENDER_FORMAT`), sums are
+    added by `sum_rule` (`versions.SUM_RULE`) and the flow's party roles are `party_roles`
+    (`versions.party_role_names`), as `enriched_rendering_key` keys it. `None` for any of them
+    is the key a file had before keys carried it: no `render_format`, `sum_rule` or
+    `party_roles` member. Only a frame-layout file's key (`holds_frame_cells`) depends on
+    `render_format`, only a summing rendering's (`sums`) on `sum_rule`, and only a key salted
+    with `NO_PARTY_ROLE` on `party_roles`."""
     salted: dict[str, object] = {"rendering": dict(rendering)}
     if enrichment_digest is not None and carries_party_kind(rendering):
         salted["enrichment_digest"] = enrichment_digest
+        if enrichment_digest == NO_PARTY_ROLE and party_roles is not None:
+            salted["party_roles"] = list(party_roles)
     if render_format is not None and holds_frame_cells(rendering):
         salted["render_format"] = render_format
     if sum_rule is not None and sums(rendering):

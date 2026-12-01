@@ -12,6 +12,7 @@ from __future__ import annotations
 import gzip
 import json
 from dataclasses import replace
+from types import MappingProxyType
 
 import httpx
 import pytest
@@ -26,10 +27,13 @@ from datasets_api.version_store import (
     LiveHeadStore,
     LiveVersionLister,
     LiveVersionRecordWriter,
+    current_rendering_keys,
     enriched_rendering_key,
+    rendering_key,
 )
-from datasets_api.versions import carries_party_kind
+from datasets_api.versions import carries_party_kind, enrichment_stamp, link_digest
 from dc_sdmx import SdmxClient
+from dfo_platform import roles
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
@@ -365,3 +369,34 @@ def test_a_rendering_carries_party_cells_when_its_layout_or_a_party_field_token_
     rendering, carries
 ):
     assert carries_party_kind(rendering) is carries
+
+
+_EXTENDER = "financingExtender"
+_EXTENDER_KINDS = {**_PARQUET, "layout": "frame", "columns": [f"{_EXTENDER}_party_kind"]}
+
+
+def test_a_file_linked_party_free_under_an_earlier_party_role_set_is_not_served_now(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Before spec-kit 8a3b452 placed `financingExtender` on a flow axis, a frame whose one
+    role was the extender held no party role, so its kind file was linked under `NO_PARTY_ROLE`
+    with empty kind cells. That link answers no lookup under today's roles; the digest-salted
+    and unsalted keys are the same under both."""
+    digest = "d" * 64
+    earlier = {role: axis for role, axis in roles.ROLE_AXES.items() if role != _EXTENDER}
+    with monkeypatch.context() as before:
+        before.setattr(roles, "ROLE_AXES", MappingProxyType(earlier))
+        stamp = enrichment_stamp(
+            _EXTENDER_KINDS, role_columns=[_EXTENDER], enrichment_digest=digest
+        )
+        assert stamp is None
+        linked = enriched_rendering_key(_EXTENDER_KINDS, link_digest(_EXTENDER_KINDS, stamp=stamp))
+        keys_before = current_rendering_keys(_EXTENDER_KINDS, digest)
+        unsalted_before = rendering_key(_EXTENDER_KINDS)
+
+    keys_now = current_rendering_keys(_EXTENDER_KINDS, digest)
+
+    assert linked == keys_before[1]
+    assert linked not in keys_now
+    assert keys_now[0] == keys_before[0]
+    assert rendering_key(_EXTENDER_KINDS) == unsalted_before

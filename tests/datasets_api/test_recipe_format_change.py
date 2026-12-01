@@ -30,7 +30,11 @@ def _keys_under(store: FakeVersionRecordDatasetStore, render_format: str) -> set
         rows = tx.fetch_all("SELECT rendering FROM datasets.version_artifact")
     return {
         version_store.rendering_key_under(
-            row["rendering"], None, render_format=render_format, sum_rule=versions.SUM_RULE
+            row["rendering"],
+            None,
+            render_format=render_format,
+            sum_rule=versions.SUM_RULE,
+            party_roles=None,
         )
         for row in rows
         if versions.holds_frame_cells(row["rendering"])
