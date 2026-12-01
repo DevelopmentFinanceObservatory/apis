@@ -5,6 +5,7 @@ running once per bind call that elects a shape, the drafts a moved election keep
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -14,7 +15,9 @@ from dataclasses import replace
 from typing import cast
 
 import httpx
+import httpx2
 import pytest
+from pydantic import SecretStr
 
 from code_index.shared import get_index
 from entity_resolution import Admission, EntityResolver
@@ -27,7 +30,14 @@ from search.engine.bind import (
     bind_universal,
     rank_elected,
 )
-from search.engine.binders import BindRequest, BindResult, GeminiBinder, JevBinder, gemini_decision
+from search.engine.binders import (
+    BindRequest,
+    BindResult,
+    GeminiBinder,
+    JevBinder,
+    gemini_decision,
+    jev_client,
+)
 from search.engine.binders.base import PolicyContractError
 from search.engine.binders.election import held_on_move, reelect
 from search.engine.binders.gemini import (
@@ -39,11 +49,22 @@ from search.engine.binders.gemini_decision import DecisionAnswers
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool
 from search.engine.binders.house_policy import context_of as policy_context_of
 from search.engine.binders.house_policy import shape_facts as policy_shape_facts
-from search.engine.binders.jev_client import JevResponse, JevUsage
+from search.engine.binders.jev_client import (
+    CircuitBreaker,
+    JevError,
+    JevResponse,
+    JevUsage,
+    build_client,
+)
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
+from search.engine.clients.llm import UNCOUNTED_CALLS, SupportsLLM
+from search.engine.clients.loop_local import LoopLocal
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.degraded_reads import recording_degraded_reads
+from search.engine.degraded_reads import (
+    DegradedReads,
+    note_degraded_read,
+    recording_degraded_reads,
+)
 from search.engine.errors import LLMOutputRefused
 from search.engine.frame import Frame, door_frame
 from search.engine.interpret import Recall
@@ -52,6 +73,7 @@ from search.engine.quantity import NamedDenominator
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_election, phase_rank_bind
 from search.engine.region.admissibility import rule_four_verdicts
+from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _phase_bind
 from search.engine.region.state import ResolveState
 from search.engine.role_text import DoorRole
@@ -1670,6 +1692,110 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
             assert ceiling == settings.jev_ceiling_s
         else:
             assert ceiling is not None and ceiling < left
+
+
+def test_a_move_call_cut_while_waiting_for_a_slot_bills_nothing(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, search_settings
+):
+    """Jev's one slot is held by a call that stalls, so the move call on a part Jev bound
+    waits for it until the part's deadline, sooner than Jev's own ceiling, cuts it. No
+    request went out, so the call fails as ``slot_wait``: the part keeps the CRS, bills no
+    call, and the answer is marked degraded."""
+    settings = search_settings(
+        TYPESAFE_API_KEY=SecretStr("test-key"), jev_max_concurrency=1, jev_ceiling_s=5.0
+    )
+    release: list[asyncio.Event] = []
+    arrived: list[str] = []
+
+    async def stall(request: httpx2.Request) -> httpx2.Response:
+        arrived.append(request.url.path)
+        await release[0].wait()
+        return httpx2.Response(503)
+
+    transport = httpx2.MockTransport(stall)
+    monkeypatch.setattr(jev_client, "_CLIENT", build_client(settings, transport=transport))
+    monkeypatch.setattr(jev_client, "_BREAKER", CircuitBreaker())
+    monkeypatch.setattr(jev_client, "_SEMAPHORES", LoopLocal())
+    monkeypatch.setattr(phase_rank_bind, "_jev_of", lambda _state: JevBinder())
+    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
+
+    async def run() -> None:
+        release.append(asyncio.Event())
+        holder = asyncio.create_task(
+            jev_client.ask(
+                {"query": "held"},
+                {"held": {"type": "noul", "instructions": "Is it held?"}},
+                settings=settings,
+            )
+        )
+        while not arrived:
+            await asyncio.sleep(0.01)
+        state.deadline = time.monotonic() + 0.7
+        try:
+            assert await _phase_bind(state) is None
+            # Only the holder's request reached Jev while the move call waited.
+            assert len(arrived) == 1
+        finally:
+            release[0].set()
+            with contextlib.suppress(JevError):
+                await holder
+
+    with recording_degraded_reads() as lost:
+        asyncio.run(run())
+
+    (line,) = _seat_lines(caplog)
+    assert line["verdict"] == "keep"
+    assert line["decision"]["error"] == "slot_wait"
+    assert not {UNCOUNTED_CALLS, "jev_input_tokens"} & set(state.var_usage or {})
+    assert lost.reads
+
+
+@pytest.mark.parametrize(
+    ("second", "reads"),
+    [
+        pytest.param(None, ["first run"], id="nothing-joins-so-the-phase-runs-once"),
+        pytest.param("derived", ["derivation", "second run", "first run"], id="a-derived-seat"),
+        pytest.param("recalled", ["derivation", "second run", "first run"], id="a-recalled-seat"),
+        pytest.param("none", ["derivation", "second run", "first run"], id="no-seat"),
+        pytest.param("raise", ["derivation", "second run", "first run"], id="a-raising-run"),
+    ],
+)
+def test_every_record_the_phase_keeps_apart_reaches_the_part(
+    monkeypatch: pytest.MonkeyPatch, second: str | None, reads: list[str]
+):
+    """A part that seats no menu runs the prune again with the house rule's derived shapes
+    (`_phase_prune_and_rank`). The first run, the derivation and the second run each lose a
+    read into a record of their own, and on every way the phase ends, the second run
+    seating a derived shape, a recalled shape or nothing, or raising, each lost read
+    reaches the part, so no cache stores an answer a fuller read might have changed."""
+    runs: list[int] = []
+
+    async def prune_and_rank(state, *, query_text, held, quantity_reads):
+        runs.append(len(runs))
+        note_degraded_read("first run" if len(runs) == 1 else "second run")
+        if len(runs) == 2 and second == "raise":
+            raise PartyReadingWithdrawn()
+        seated = {"derived": [_DAC2A], "recalled": [_CRS]}.get(second or "", [])
+        state.capped_shapes = seated if len(runs) == 2 else []
+
+    async def derive(state, *, query_text):
+        if second is None:
+            return [], DegradedReads()
+        with recording_degraded_reads(detached=True) as lost:
+            note_degraded_read("derivation")
+        return [_DAC2A], lost
+
+    monkeypatch.setattr(phase_rank_bind, "_house_picks", lambda _state: {"crs": _CRS})
+    monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", prune_and_rank)
+    monkeypatch.setattr(phase_rank_bind, "_house_shapes_without_election", derive)
+    state = _state([_CRS], llm=_StubLLM(_reply(0)))
+
+    with recording_degraded_reads() as lost, contextlib.suppress(PartyReadingWithdrawn):
+        asyncio.run(phase_rank_bind._phase_prune_and_rank(state))
+
+    assert len(runs) == (1 if second is None else 2)
+    assert sorted(lost.reads) == sorted(reads)
 
 
 _DAC1_AID_TYPE = SlotKeyDraft(axis="how", property_dcid="dac1AidType", label="aid type")

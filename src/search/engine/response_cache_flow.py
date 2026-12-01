@@ -61,8 +61,13 @@ from search.engine.response_cache_keys import (
     to_entry,
 )
 from search.engine.response_cache_memo import PartMemo
-from search.engine.role_text import DoorRole, every_member_axis, role_contradicted
-from search.engine.stated_scope import intake_key_document
+from search.engine.role_text import (
+    DoorRole,
+    every_member_axis,
+    parsed_role_query,
+    role_contradicted,
+)
+from search.engine.stated_scope import intake_key_document, without_scope_phrases
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.written_phrase import written_phrase
 from search.models import (
@@ -233,6 +238,25 @@ class _Final:
         return to_entry(self.entry)
 
 
+def _folded(text: str) -> str:
+    """`text` with its whitespace folded to single spaces, as the keyed texts are held."""
+    return " ".join(text.split())
+
+
+def _parsed_texts(parsed: ParsedInput, stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
+    """The texts a parsed request's layer-2 key holds (`parsed_key`), whitespace folded:
+    each part's role query (`role_text.parsed_role_query`), as posted and less the
+    provider phrases a part's stated scope reads (`stated_scope.without_scope_phrases`),
+    as the part's pass reads it (`fanout`). The key holds the parts and the scopes, so
+    every such text; it leaves out the user's message and the carried entries, so a text
+    read from them is none of these."""
+    texts = {parsed_role_query(part) for part in parsed.parts}
+    texts |= {
+        without_scope_phrases(text, intake) for text in set(texts) for intake in stated_scopes
+    }
+    return frozenset(_folded(text) for text in texts if text)
+
+
 class CacheScope:
     """One request's access to the two-layer response cache.
 
@@ -252,12 +276,16 @@ class CacheScope:
     extraction alone. A binder that reads the query's own text
     (`Binder.reads_query_text`) skips the extraction-keyed lookup (`lookup_parsed`),
     and layer 1, which keys on the query, serves its repeats. Each key records the request
-    text it holds as it is built: a single-variable raw-text request's whole text
-    (`Layer2Signals.query_text_value_source`), a parsed request's whole input, and no text
-    for a raw-text request of several parts. A request whose answer asked a model about a
-    text of its own the key does not hold (`degraded_reads.note_words_read`, the house
-    move's questions over a part's `role_query`) abandons its layer-2 lease, so neither the
-    key nor a follower of another wording takes an answer that wording would not give
+    texts it holds as it is built: a single-variable raw-text request's query as its
+    exclusions leave it, the text `ResolveState.query_text` holds
+    (`Layer2Signals.query_text_value_source`); each part's role query of a parsed request,
+    as posted and less the provider phrases its stated scope reads (`_parsed_texts`),
+    whose key leaves out the user's message and the carried entries but for the scope they
+    state; and no text for a raw-text request of several parts. A request whose answer
+    asked a model about a text of its own the key does not hold
+    (`degraded_reads.note_words_read`, the house move's questions over a part's
+    `query_text` or `role_query`) abandons its layer-2 lease, so neither the key nor a
+    follower of another wording takes an answer that wording would not give
     (`_publish`). A follower of the same wording joined the leader on layer 1, which a
     raw-text request looks up first.
     `fallbacks` is the request's record of calls its binder served from a fallback
@@ -362,10 +390,9 @@ class CacheScope:
         self._layer1_lease: Lease | None = None
         self._layer2_lease: Lease | None = None
         self._layer2_key: str | None = None
-        # The request text the layer-2 key holds whole, whitespace folded, and whether it
-        # holds the whole input, set as the key is built (`_unkeyed_words`).
-        self._keyed_text: str | None = None
-        self._keys_input = False
+        # The request texts the layer-2 key holds, whitespace folded, set as the key is
+        # built (`_unkeyed_words`).
+        self._keyed_texts: frozenset[str] = frozenset()
         # The second samples of this request's reads, closed by `release`.
         self._samples = SecondSamples()
         self._agreements: tuple[AnyAgreement, ...] = ()
@@ -543,7 +570,7 @@ class CacheScope:
         )
         self._layer2_key = key
         if signals.query_text_value_source is not None:
-            self._keyed_text = " ".join(signals.query_text_value_source.split())
+            self._keyed_texts = frozenset({_folded(signals.query_text_value_source)})
         value, self._layer2_lease = await self._acquire(key)
         if value is None:
             return None
@@ -561,8 +588,7 @@ class CacheScope:
         if not self.active:
             return None
         assert self._scope is not None
-        # The key holds the whole input, so every text a part reads from it.
-        self._keys_input = True
+        self._keyed_texts = _parsed_texts(parsed, stated_scopes)
         value, self._layer2_lease = await self._acquire(
             parsed_key(
                 parsed=parsed,
@@ -795,13 +821,9 @@ class CacheScope:
 
     def _unkeyed_words(self) -> list[str]:
         """The texts of the request a model call read (`DegradedReads.words`) that the
-        layer-2 key does not hold: none on a parsed request, whose key holds its whole
-        input, and on a raw-text request each but the whole text a single-variable key
-        holds."""
-        if self._keys_input:
-            return []
+        layer-2 key does not hold, whitespace folded."""
         return [
-            text for text in self._request_reads.words if " ".join(text.split()) != self._keyed_text
+            text for text in self._request_reads.words if _folded(text) not in self._keyed_texts
         ]
 
     def _reading_agreed(self) -> bool:

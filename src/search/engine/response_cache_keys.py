@@ -5,7 +5,8 @@ includes request options, the engine fingerprint, day, graph generation,
 coverage stamp, and conversion catalogue revision; token changes invalidate
 both layers.
 Layer 1 adds the normalised query; layer 2 adds the effective extraction
-and raw-text signals, or a parsed request's whole input. The part memo keys a
+and raw-text signals, or a parsed request's input with the scope each part states in
+place of the user's message and carried entries (`parsed_key`). The part memo keys a
 resubmitted identity on its whole payload, the engine options and the same stamps.
 The `l1_`, `l2_` and `m_` prefixes separate keys.
 Entry encoding and storability checks also live here.

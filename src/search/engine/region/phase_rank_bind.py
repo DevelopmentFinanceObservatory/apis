@@ -987,13 +987,14 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     (`_house_dataset_step`).
 
     Until the first run seats a menu, the events it sends wait (`_HeldEvents`) and the
-    reads it swallows go to a record of its own: both reach the part when the run stands,
-    and neither does when the phase runs again. A second run that seats no menu leaves the
-    part with the first run's refusal, its events and its reads, and hands on its own lost
-    and cut reads (`degraded_reads.carry`), so the refusal is marked degraded and stored
-    nowhere when the second run lost one. The derivation's record
-    reaches the part only where a shape it derived takes a seat on the second run's menu. The second run reuses the first run's quantity read where
-    its request is unchanged, and the part's usage counts each read once
+    reads it swallows go to a record of its own, as do the second run's and the
+    derivation's. The events reach the part when the run stands and never when the phase
+    runs again. Every record reaches the part (`degraded_reads.carry`): whole where the
+    answer stands on its run or on a shape it derived, and as its lost, cut and words reads
+    alone where the answer passes over it, so a read any of them lost marks the answer
+    degraded and no cache stores it. A second run that seats no menu leaves the part with
+    the first run's refusal and events. The second run reuses the first run's quantity
+    read where its request is unchanged, and the part's usage counts each read once
     (`_read_stated_quantity`).
     """
     query_text = state.query_text
@@ -1010,7 +1011,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
                 state, query_text=query_text, held=held, quantity_reads=quantity_reads
             )
         seated = (
-            ([], None)
+            ([], DegradedReads())
             if state.capped_shapes or saved is None
             else await _house_shapes_without_election(state, query_text=query_text)
         )
@@ -1040,27 +1041,31 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
                 state, query_text=query_text, held=again, quantity_reads=quantity_reads
             )
     except BaseException:
+        carry(first, consulted=False)
+        carry(derived, consulted=False)
         carry(second)
         await again.release()
         raise
     if not state.capped_shapes:
         # The derived shapes seated no menu either, so the part answers as the first run
         # did: its state, refusal, events and swallowed reads, with the usage of both runs
-        # and the lost and cut reads of the second, a reading the answer passed over.
+        # and the lost and cut reads of the second run and the derivation, readings the
+        # answer passed over.
         again.drop()
         usage = state.var_usage
         _rewind(state, first_state)
         state.var_usage = usage
         carry(first)
+        carry(derived, consulted=False)
         carry(second, consulted=False)
         await _send_held(state.emit, first_events)
         return refused if refused is None else replace(refused, llm_usage=usage)
-    carry(second)
-    # The derivation's swallowed reads reach the part only where a derived shape takes a
-    # seat on the menu the second run seats.
+    # The answer stands on the second run, and on the derivation where a shape it derived
+    # takes a seat on that run's menu.
     seated_ids = {shape.shape_id for shape in state.capped_shapes}
-    if derived is not None and any(shape.shape_id in seated_ids for shape in added):
-        carry(derived)
+    carry(first, consulted=False)
+    carry(derived, consulted=any(shape.shape_id in seated_ids for shape in added))
+    carry(second)
     return result
 
 
@@ -1381,10 +1386,13 @@ def _house_picks(state: ResolveState) -> dict[FiveTuple, ShapeDraft]:
 
 async def _house_shapes_without_election(
     state: ResolveState, *, query_text: str | None
-) -> tuple[list[ShapeDraft], DegradedReads | None]:
+) -> tuple[list[ShapeDraft], DegradedReads]:
     """The shapes of the dataset the house rule names for a part that seated no menu, to
     join its recalled shapes, and the record of the reads their derivation swallowed
-    (`_derived_house_shapes`); none, and None, when nothing joins.
+    (`_derived_house_shapes`); none, and an empty record, when nothing joins. A
+    five-tuple whose derivation gives no shape the rules admit hands on its record's lost,
+    cut and words reads (`degraded_reads.carry`), since a read it lost may have kept a
+    shape from joining.
 
     Nothing joins when the part's leading reading, the first shape recall holds, is no
     house default dataset's (`CodeIndex.house_defaults`): "what share of Kenya's debt is
@@ -1422,7 +1430,8 @@ async def _house_shapes_without_election(
         )
         if kept:
             return kept, lost
-    return [], None
+        carry(lost, consulted=False)
+    return [], DegradedReads()
 
 
 def _house_rows_without_election(
@@ -6569,64 +6578,68 @@ async def _house_dataset_step(
         state, seat, [menu[i] for i in on_menu], output.bindings, query_text=query_text
     )
     lost = DegradedReads()
-    if candidate is None and rows:
-        derived, lost = await _derive_house_shapes(state, seat.shape, rows)
-        found.extend(shape.shape_id for shape in derived)
-        candidate, reading = _standing(
-            state,
-            seat,
-            [shape for shape in derived if same_reading(seat.shape, shape)],
-            output.bindings,
-            query_text=query_text,
-        )
-    if candidate is None or reading is None:
-        _log_house_dataset_seat(record)
-        return output
-    standing = candidate.shape
-    record["standing"] = standing.shape_id
-    jev = _jev_of(state)
-    judged = await _judge_move(
-        state,
-        seat.shape,
-        candidate,
-        variable=request.variable,
-        query_text=request.query_text,
-        jev=jev,
-    )
-    record["move_slots"] = [prop for prop, _label in _house_move_slots(seat.shape, standing)]
-    record["verdict"] = _move_verdict(judged)
-    if judged is not None:
-        record["nouls"] = judged.nouls
-        if (call := judged.call()) is not None:
-            record["decision"] = call
-        state.var_usage = sum_usage(state.var_usage, judged.usage())
-    if record["verdict"] != "move":
-        _log_house_dataset_seat(record)
-        return output
-    record["added"] = standing.shape_id
-    decision = state.bind_decision
-    record["binder"] = jev.name if jev is not None else decision.binder if decision else None
     try:
-        moved = _take_seat(
+        if candidate is None and rows:
+            derived, lost = await _derive_house_shapes(state, seat.shape, rows)
+            found.extend(shape.shape_id for shape in derived)
+            candidate, reading = _standing(
+                state,
+                seat,
+                [shape for shape in derived if same_reading(seat.shape, shape)],
+                output.bindings,
+                query_text=query_text,
+            )
+        if candidate is None or reading is None:
+            _log_house_dataset_seat(record)
+            return output
+        standing = candidate.shape
+        record["standing"] = standing.shape_id
+        jev = _jev_of(state)
+        judged = await _judge_move(
             state,
-            output,
-            standing,
-            read=candidate.read,
-            source=seat.index,
-            fired=("default_dataset",),
-            drafts=held_on_move(seat.shape, standing, output.bindings),
-            reading=reading,
-            series=series,
+            seat.shape,
+            candidate,
+            variable=request.variable,
+            query_text=request.query_text,
+            jev=jev,
         )
-    except PolicyContractError:
-        # A breach refuses the part (`_phase_bind`); its seat line still counts the step.
-        record["error"] = "policy_contract"
+        record["move_slots"] = [prop for prop, _label in _house_move_slots(seat.shape, standing)]
+        record["verdict"] = _move_verdict(judged)
+        if judged is not None:
+            record["nouls"] = judged.nouls
+            if (call := judged.call()) is not None:
+                record["decision"] = call
+            state.var_usage = sum_usage(state.var_usage, judged.usage())
+        if record["verdict"] != "move":
+            _log_house_dataset_seat(record)
+            return output
+        record["added"] = standing.shape_id
+        decision = state.bind_decision
+        record["binder"] = jev.name if jev is not None else decision.binder if decision else None
+        try:
+            moved = _take_seat(
+                state,
+                output,
+                standing,
+                read=candidate.read,
+                source=seat.index,
+                fired=("default_dataset",),
+                drafts=held_on_move(seat.shape, standing, output.bindings),
+                reading=reading,
+                series=series,
+            )
+        except PolicyContractError:
+            # A breach refuses the part (`_phase_bind`); its seat line still counts the step.
+            record["error"] = "policy_contract"
+            _log_house_dataset_seat(record)
+            raise
+        record["moved"] = True
         _log_house_dataset_seat(record)
-        raise
-    record["moved"] = True
-    carry(lost)
-    _log_house_dataset_seat(record)
-    return moved
+        return moved
+    finally:
+        # The derivation's reads reach the part whether or not D takes its seat: a read it
+        # lost may have kept a shape from standing (`degraded_reads.carry`).
+        carry(lost, consulted=record["moved"] is True)
 
 
 def _standing(
@@ -6879,10 +6892,9 @@ async def _derived_house_shapes(
     """The shapes the families of the index rows `rows` derive, in one derivation
     (`phase_intake._derive_pool`), scored as `pick`, with their held families read, none
     when derivation fails, which it logs and notes as a lost read of the part's
-    (`note_degraded_read`); and the reads the derivation swallowed, in a
-    record of its own, which the caller carries to the part only where a derived shape
-    joins its answer (`degraded_reads.carry`), as the UN leg's
-    (`phase_intake._un_shapes`)."""
+    (`note_degraded_read`); and the reads the derivation swallowed, in a record of its own,
+    which the caller carries to the part whole where a derived shape joins its answer and
+    as its lost, cut and words reads alone where none does (`degraded_reads.carry`)."""
     with recording_degraded_reads(detached=True) as lost:
         derived = await _derive_held_house_shapes(state, pick, rows)
     if derived is None:

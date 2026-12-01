@@ -1784,30 +1784,35 @@ def test_a_part_run_again_reads_its_quantity_once(
 
 
 @pytest.mark.parametrize(
-    ("query", "variable", "answers", "degraded"),
+    ("query", "variable", "answers"),
     [
-        pytest.param("ODA from France to Kenya", "ODA", {}, True, id="the-move-carries-its-reads"),
+        pytest.param("ODA from France to Kenya", "ODA", {}, id="the-election-moves"),
         pytest.param(
             "climate ODA to Kenya",
             "climate ODA",
             {"narrow|crsPurpose": 0.8},
-            False,
-            id="a-refused-move-does-not",
+            id="the-decision-model-refuses-the-move",
+        ),
+        pytest.param(
+            "ODA from the United States to Kenya, imputed multilateral",
+            "ODA",
+            {},
+            id="no-derived-shape-stands",
         ),
     ],
 )
-def test_the_derivation_s_lost_reads_reach_the_answer_only_with_the_move(
+def test_the_derivation_s_lost_reads_mark_the_answer_degraded_whether_or_not_it_moves(
     monkeypatch: pytest.MonkeyPatch,
     decisions: _Decisions,
     query: str,
     variable: str,
     answers: dict[str, float],
-    degraded: bool,
 ) -> None:
-    """A read the derivation of DAC2a's shape loses marks the answer degraded only where
-    the election moves to that shape: "climate ODA to Kenya", which the decision model
-    reads as narrowing the CRS purpose, stays on the CRS, whose answer stands on no
-    derived read."""
+    """A read the derivation of DAC2a's shape loses marks the answer degraded where the
+    election moves to that shape, and where it stays on the CRS: "climate ODA to Kenya",
+    which the decision model reads as narrowing the CRS purpose, and imputed multilateral
+    ODA, aid type 106, which no derived shape holds. A shape the lost read kept from the
+    derivation might have moved the answer, so no cache stores it."""
     decisions.answers = answers
     derive = phase_rank_bind._derive_pool
 
@@ -1819,14 +1824,14 @@ def test_the_derivation_s_lost_reads_reach_the_answer_only_with_the_move(
 
     result, _menu = _resolve(
         query,
-        ["France", "Kenya"] if "France" in query else ["Kenya"],
+        [place for place in ("France", "United States", "Kenya") if place in query],
         variable=variable,
         recalled=((_CRS_SV, 0.9),),
         query_text=query,
         binder=_PickingBinder(),
     )
 
-    assert result.degraded is degraded
+    assert result.degraded is True
 
 
 _CRS_SLOTS_DAC2A_LACKS = (
@@ -2357,7 +2362,7 @@ def test_a_derived_house_shape_is_judged_on_the_codes_the_part_pins_in_its_vocab
 
 
 @pytest.mark.parametrize(
-    ("query", "variable", "recalled", "binds", "degraded"),
+    ("query", "variable", "recalled", "binds", "derives"),
     [
         pytest.param(
             "bilateral ODA to Kenya",
@@ -2372,30 +2377,39 @@ def test_a_derived_house_shape_is_judged_on_the_codes_the_part_pins_in_its_vocab
             "ODA",
             (_CRS_SV, _DAC1_SV),
             0,
-            False,
+            True,
             id="the-prune-refuses-the-derived-shape",
+        ),
+        pytest.param(
+            "bilateral ODA to Kenya",
+            "bilateral ODA",
+            (_DAC1_SV,),
+            0,
+            False,
+            id="the-derivation-gives-no-shape",
         ),
     ],
 )
-def test_a_part_with_no_election_carries_the_derivation_s_lost_reads_only_with_its_seat(
+def test_a_part_with_no_election_carries_the_derivation_s_lost_reads_on_every_outcome(
     monkeypatch: pytest.MonkeyPatch,
     query: str,
     variable: str,
     recalled: tuple[str, ...],
     binds: int,
-    degraded: bool,
+    derives: bool,
 ) -> None:
     """A part that seats no menu derives DAC2a's shape and runs the prune again with it. A
     read the derivation lost marks the answer degraded where DAC2a's shape takes a seat,
-    as for "bilateral ODA to Kenya", and not where the second prune refuses it: with the
-    CRS excluded, "imputed multilateral" names DAC2a aid type 106, which the derived shape
-    does not hold, and the part refuses on DAC1's donor totals, which no derived read
-    touched."""
+    as for "bilateral ODA to Kenya"; where the second prune refuses it, as with the CRS
+    excluded "imputed multilateral" names DAC2a aid type 106, which the derived shape does
+    not hold; and where the derivation gives no shape, so the phase runs once. A shape the
+    lost read kept out might have answered, so no cache stores the answer."""
     derive = phase_rank_bind._derive_pool
 
     async def losing(state, pool, *, timings):
         note_degraded_read("house dataset probe")
-        return await derive(state, pool, timings=timings)
+        shapes = await derive(state, pool, timings=timings)
+        return shapes if derives else []
 
     monkeypatch.setattr(phase_rank_bind, "_derive_pool", losing)
 
@@ -2411,7 +2425,7 @@ def test_a_part_with_no_election_carries_the_derivation_s_lost_reads_only_with_i
     )
 
     assert [_datasets(svs) for svs in menu] == ([{_DAC2A}] if binds else [])
-    assert result.degraded is degraded
+    assert result.degraded is True
 
 
 def test_a_part_with_no_election_reads_the_next_five_tuple_where_the_first_derives_nothing(
@@ -2563,7 +2577,7 @@ def test_a_part_whose_derived_shapes_seat_no_menu_answers_the_first_run_s_refusa
     with monkeypatch.context() as patched:
 
         async def nothing(state, *, query_text):
-            return [], None
+            return [], DegradedReads()
 
         patched.setattr(phase_rank_bind, "_house_shapes_without_election", nothing)
         first = resolve()

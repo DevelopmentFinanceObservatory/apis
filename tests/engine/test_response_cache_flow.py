@@ -2268,10 +2268,26 @@ def test_an_answer_that_read_words_its_key_lacks_serves_no_other_wording():
 
 
 _PARSED_GDP = ParsedInput(parts=[ParsedPart(variable_text="gdp of india")])
+_PARSED_ODA = ParsedInput(
+    parts=[ParsedPart(variable_text="ODA to Kenya")],
+    user_message="ODA to Kenya including imputed multilateral",
+)
+_PARSED_ODA_SCOPED = ParsedInput(
+    parts=[ParsedPart(variable_text="ODA to Kenya including imputed multilateral")]
+)
 
 
-async def _parsed_lookup(scope: CacheScope) -> ResolveResponse | None:
-    return await scope.lookup_parsed_input(_PARSED_GDP)
+async def _parsed_lookup(
+    scope: CacheScope, parsed: ParsedInput = _PARSED_GDP
+) -> ResolveResponse | None:
+    return await scope.lookup_parsed_input(
+        parsed,
+        stated_scopes=part_scope_intakes(
+            message=parsed.user_message,
+            part_texts=[part.variable_text for part in parsed.parts],
+            carried=(),
+        ),
+    )
 
 
 @pytest.mark.parametrize(
@@ -2280,29 +2296,43 @@ async def _parsed_lookup(scope: CacheScope) -> ResolveResponse | None:
         pytest.param("raw", "total population india", True, id="a-single-part-s-whole-text"),
         pytest.param("raw", "population india", False, id="a-text-the-single-part-key-lacks"),
         pytest.param("several", "total population india", False, id="a-part-of-several"),
-        pytest.param("parsed", "gdp of india", True, id="a-parsed-request"),
+        pytest.param("parsed", "gdp  of india", True, id="a-parsed-part-s-role-query"),
+        pytest.param("parsed", "gdp of india in 2020", False, id="a-text-no-parsed-part-holds"),
+        pytest.param(
+            "parsed-message",
+            "ODA to Kenya including imputed multilateral",
+            False,
+            id="the-user-s-message",
+        ),
+        pytest.param("parsed-message", "ODA to Kenya", True, id="a-part-beside-its-message"),
+        pytest.param("parsed-scoped", "ODA to Kenya", True, id="a-part-less-its-scope-phrase"),
     ],
 )
 def test_layer_2_keeps_an_answer_that_read_only_words_its_key_holds(
     door: str, read: str, kept: bool
 ) -> None:
-    """Each layer-2 key records the request text it holds as it is built: a single-part
-    raw-text request's whole text, a parsed request's whole input, and no text for a
-    raw-text request of several parts (`CacheScope._unkeyed_words`). An answer whose model
-    calls read only words its key holds is stored, so an exact repeat hits layer 2; one
-    that read a text its key lacks is not."""
+    """Each layer-2 key records the request texts it holds as it is built: a single-part
+    raw-text request's query as its exclusions leave it, each part's role query of a
+    parsed request, as posted and less the provider phrases its scope reads, and no text for a raw-text request of several parts
+    (`CacheScope._unkeyed_words`). A parsed request's key leaves out the user's message,
+    which states only the scope it keys. An answer whose model calls read only words its
+    key holds is stored, so an exact repeat hits layer 2; one that read a text its key
+    lacks is not."""
     base = _base_response()
     query = "total population india"
     extraction = {**_population_india_extraction(), "query_text": query if door == "raw" else None}
+    parsed = {"parsed-message": _PARSED_ODA, "parsed-scoped": _PARSED_ODA_SCOPED}.get(
+        door, _PARSED_GDP
+    )
     request = (
-        ResolveRequest(input=_PARSED_GDP)
-        if door == "parsed"
+        ResolveRequest(input=parsed)
+        if door.startswith("parsed")
         else ResolveRequest(input=RawTextInput(query=query))
     )
 
     async def lookup(scope: CacheScope) -> ResolveResponse | None:
-        if door == "parsed":
-            return await _parsed_lookup(scope)
+        if door.startswith("parsed"):
+            return await _parsed_lookup(scope, parsed)
         return await scope.lookup_parsed(query=query, **extraction)
 
     async def run() -> ResolveResponse | None:
@@ -2322,8 +2352,8 @@ def test_layer_2_keeps_an_answer_that_read_only_words_its_key_holds(
 def test_identical_requests_that_read_their_words_run_the_pipeline_once(door: str) -> None:
     """Three identical requests arrive together, and the answer reads the request's own
     words. A raw-text request of several parts, whose layer-2 key lacks them, joins its
-    leader on layer 1, which it looks up first. A parsed request's key holds its whole
-    input, so its followers take the leader's layer-2 answer. Either way the pipeline runs
+    leader on layer 1, which it looks up first. A parsed request's key holds its part's
+    role query, so its followers take the leader's layer-2 answer. Either way the pipeline runs
     once."""
     base = _base_response()
     query = "total population india"
@@ -2340,7 +2370,8 @@ def test_identical_requests_that_read_their_words_run_the_pipeline_once(door: st
 
         async def one() -> None:
             nonlocal runs
-            scope = _make_scope(cache, request=request, request_reads=DegradedReads(words=[query]))
+            read = "gdp of india" if door == "parsed" else query
+            scope = _make_scope(cache, request=request, request_reads=DegradedReads(words=[read]))
             if door == "parsed":
                 hit = await _parsed_lookup(scope)
             else:

@@ -8,8 +8,9 @@ concurrency slot, every chunk, and the one retry. Every failure leaves as `JevEr
 the ceiling cuts fails as ``timeout`` when a request it cut took its slot at once and was
 sent, as ``queued_timeout`` when every cut request that was sent had waited for its slot,
 and as ``slot_wait`` when no cut request was sent. A caller with less time left may pass a
-shorter ceiling, and a call it cuts fails as ``deadline_cut``, since the caller's deadline
-spent the time Jev would have had. A ceiling that fires after every request has answered
+shorter ceiling, and a call it cuts with a request sent at once fails as ``deadline_cut``,
+since the caller's deadline spent the time Jev would have had; a cut it shares with a wait
+for a slot keeps its kind. A ceiling that fires after every request has answered
 cuts nothing outstanding, so the call returns those answers.
 
 A circuit breaker shared by the process opens after `BREAKER_FAILURES` consecutive calls
@@ -367,11 +368,11 @@ async def _ask_chunks(
 ) -> list[SystemOneResponse]:
     """Every chunk's response, sent concurrently under one deadline `ceiling` seconds
     away. The first failed chunk cancels the rest and fails the call. A passed deadline
-    fails it under the kind of the requests it cut (`_cut_kind`), or as ``deadline_cut``
-    where `ceiling` is shorter than `Settings.jev_ceiling_s`, unless every chunk had already
-    answered, when it returns them: a loop stalled past the deadline can run a response
-    before the deadline's timer, and one chunk's answer without the others' completes
-    nothing."""
+    fails it under the kind of the requests it cut (`_cut_kind`), a ``timeout`` as
+    ``deadline_cut`` where `ceiling` is shorter than `Settings.jev_ceiling_s`, unless every
+    chunk had already answered, when it returns them: a loop stalled past the deadline can
+    run a response before the deadline's timer, and one chunk's answer without the others'
+    completes nothing."""
     client = _client(settings)
     semaphore = semaphores.get(lambda: asyncio.Semaphore(slots))
     attempts = [_Attempt() for _ in chunks]
@@ -398,7 +399,11 @@ async def _ask_chunks(
         cut = [a for a, task in zip(attempts, tasks, strict=True) if not _answered(task)]
         if tasks and not cut:
             return [task.result() for task in tasks]
-        kind = "deadline_cut" if ceiling < settings.jev_ceiling_s else _cut_kind(cut)
+        kind = _cut_kind(cut)
+        if kind == "timeout" and ceiling < settings.jev_ceiling_s:
+            # A cut by the caller's shorter ceiling says nothing of Jev's health; binds call
+            # Jev at its full ceiling, and their cuts open the breaker if Jev hangs.
+            kind = "deadline_cut"
         raise JevError(None, kind) from exc
     except ExceptionGroup as group:
         first = group.exceptions[0]
