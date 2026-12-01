@@ -355,8 +355,8 @@ def _reject_inexpressible_unit(facets: dict[str, IdentityFacetBinding] | None) -
     if (unheld := unit_binding_unheld(unit_binding)) is not None:
         raise EngineInputError(
             unheld.detail or str(unheld),
-            code=unheld.code,
-            status=unheld.status,
+            code="facet_binding_unsupported",
+            status=422,
             pointer="/input/identity/facets/unit",
         )
     if isinstance(unit_binding, IdentityFacetValueRequest) and not _unit_request_expressible(

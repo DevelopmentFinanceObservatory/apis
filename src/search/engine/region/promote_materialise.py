@@ -65,10 +65,10 @@ def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> 
     ):
         return
     with unit_lifted_reads():
-        _raise_role_candidate_refusal(state, draft)
+        _raise_role_candidate_refusal(state, draft.sv_dcids)
 
 
-def _raise_role_candidate_refusal(state: _PromoteState, draft: NoDataDraft) -> None:
+def _raise_role_candidate_refusal(state: _PromoteState, sv_dcids: list[str]) -> None:
     """Refuse a missing role-bearing facet, judged against globally admitted candidate
     facets at the read's role tuples."""
     from search.engine.facet_refusals import candidate_facet_refusal
@@ -88,7 +88,7 @@ def _raise_role_candidate_refusal(state: _PromoteState, draft: NoDataDraft) -> N
     lifetime_candidates_by_sv = {
         sv: published(datasets, sv, lifetime)
         for sv, lifetime in role_bearing_facet_candidates_of(
-            stat_vars=list(draft.sv_dcids),
+            stat_vars=list(sv_dcids),
             role_bindings=state.place.roles.resolved_entities,
             coverage=state.coverage.index,
         ).items()

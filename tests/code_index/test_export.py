@@ -3061,12 +3061,18 @@ def test_export_source_codes_refuses_a_pin_the_graph_contradicts(pins, units, ro
             {"Weo_Gdp": {"provenance/Other": {("country/KEN", "CurrencyKES")}}},
             _NATIONAL_CURRENCIES,
         ),
+        # A place naming several currencies has no own currency, as Search and a mint read it.
+        (
+            {"Weo_Gdp": {_WEO: {("country/ZWE", "CurrencyUSD")}}},
+            {"country/ZWE": ["USD", "ZWL"]},
+        ),
     ],
     ids=[
         "kenya-only-usd-and-eur",
         "places-publish-usd-against-their-own-currency",
         "no-national-currency-read",
         "matching-facet-under-another-provenance",
+        "matching-place-names-several-currencies",
     ],
 )
 def test_export_source_codes_refuses_a_national_pin_no_place_publishes_in_its_currency(

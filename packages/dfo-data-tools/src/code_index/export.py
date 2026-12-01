@@ -1641,6 +1641,13 @@ def _nominal_currency(ref: str | None) -> str | None:
     return None
 
 
+def _holds_own_currency(unit: str | None, currencies: Collection[str]) -> bool:
+    """Whether `unit` is money in a place's own currency: the one code `nationalCurrencyOf`
+    names for the place (`currencies`). A place naming several has none, as Search and a
+    mint exclude it (`materialise.national_currency`)."""
+    return len(currencies) == 1 and _nominal_currency(unit) in currencies
+
+
 def _check_national_currency_pins(
     members: Mapping[tuple[str, str], set[str]],
     pins: Mapping[tuple[str, str], UnitPin],
@@ -1652,8 +1659,8 @@ def _check_national_currency_pins(
     """Raises `ExportRefused` with `SOURCE_CODE_UNIT_DRIFT` for a national-currency pin whose
     code's StatVars hold no facet in a currency besides the ones its sibling codes pin, whose
     code's StatVars hold at no place a facet in the place's own currency
-    (`national_currencies`), or whose code names a StatVar that declares a role besides
-    `observationAbout` (`_check_source_code_units`)."""
+    (`national_currencies`, `_holds_own_currency`), or whose code names a StatVar that
+    declares a role besides `observationAbout` (`_check_source_code_units`)."""
     unnative: list[tuple[str, str]] = []
     nowhere_native: list[tuple[str, str]] = []
     role_bearing: list[tuple[str, str, str]] = []
@@ -1677,7 +1684,7 @@ def _check_national_currency_pins(
         if not currencies - pinned - {None}:
             unnative.append((provenance, code))
         elif not any(
-            _nominal_currency(unit) in national_currencies.get(place, ())
+            _holds_own_currency(unit, national_currencies.get(place, ()))
             for dcid in dcids
             for place, unit in place_units.get(dcid, {}).get(provenance, ())
         ):

@@ -2680,21 +2680,24 @@ def test_a_national_currency_pin_on_another_role_binds_no_hold():
 
 
 @pytest.mark.parametrize(
-    ("members", "scope", "roles", "failed"),
+    ("members", "held", "scope", "roles", "failed"),
     [
-        (("A", "B"), False, None, ["reads 2 variables"]),
-        (("A",), True, None, ["reads over a default place scope"]),
-        (("A",), False, SimpleNamespace(), ["binds roles beyond observationAbout"]),
-        (("A",), False, None, []),
+        (("A", "B"), ("A", "B"), False, None, ["reads 2 variables"]),
+        # A mint counts the resolved members, so one holding no facet still counts.
+        (("A", "B"), ("A",), False, None, ["reads 2 variables"]),
+        (("A",), ("A",), True, None, ["reads over a default place scope"]),
+        (("A",), ("A",), False, SimpleNamespace(), ["binds roles beyond observationAbout"]),
+        (("A",), ("A",), False, None, []),
     ],
-    ids=["several-variables", "default-scope", "roles", "served"],
+    ids=["several-variables", "several-variables-one-held", "default-scope", "roles", "served"],
 )
 def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
-    members, scope, roles, failed
+    members, held, scope, roles, failed
 ):
     """`facets.national_currency_unservable` names each condition the plan fails and no
     other, so a scope-defaulted read of one variable never reads "reads 1 variables". The
-    detail is the one place the conditions are stated."""
+    detail is the one place the conditions are stated. `held` are the members holding a
+    facet in the read."""
     from search.engine.region.facets import national_currency_unservable
     from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
     from search.engine.retrieval.read_plan import PairPlan, PlanSeries
@@ -2716,7 +2719,7 @@ def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
                     ),
                 ),
             )
-            for member in members
+            for member in held
         ),
         scope=scope,
         roles=cast(Any, roles),

@@ -594,12 +594,14 @@ def national_currency_unservable(plan: ReadPlan | None) -> FacetBindingUnsupport
     """The refusal of an answer whose unit binds each place's national currency and whose
     read plan the binding cannot serve, as a mint refuses a group binding it
     (`materialise.pipeline`): a role-bearing read, one over a default place scope, or one
-    serving several variables. None for a plan the binding serves, or no plan."""
+    resolving to several variables. A mint counts the definition's resolved members before
+    any facet narrows them, so a plan reads every member it was built over (`members`),
+    held facets or not. None for a plan the binding serves, or no plan."""
     if plan is None:
         return None
-    populated = populated_members(plan)
+    members = plan.members
     failed = [
-        *([f"reads {len(populated)} variables"] if len(populated) > 1 else []),
+        *([f"reads {len(members)} variables"] if len(members) > 1 else []),
         *(
             ["reads over a default place scope"]
             if isinstance(plan, PairPlan) and plan.scope
