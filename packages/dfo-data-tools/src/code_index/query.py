@@ -46,7 +46,8 @@ from code_index.types import (
     party_ancestors,
     party_kind,
 )
-from dfo_platform.roles import RoleAxis
+from dfo_platform.columns import UNKNOWN_ROLE_NOUN, role_noun
+from dfo_platform.roles import RoleAxis, axis_for_role
 from statvar_members import FiveTuple
 
 _NO_IMPLIED: Mapping[str, str] = MappingProxyType({})
@@ -953,6 +954,32 @@ class CodeIndex:
             return (dcid,)
         own = (dcid,) if row is not None and row.publishes(axis, datasets) else ()
         return tuple(sorted((*own, *below)))
+
+    def reads_party_closure(self, group: str | None, refs: Collection[str]) -> bool:
+        """Whether a role binding `refs` for `group` reads the group's party through its
+        closure (`party_closure`): every one of `refs` is `group` or a party below it
+        (`party_descendants`), and one is below it. On IATI "the UK" binds the Foreign,
+        Commonwealth and Development Office. A group of countries, whose members sit under no
+        party, reads no closure."""
+        if group is None or group not in self.parties:
+            return False
+        below = frozenset(self.party_descendants(group)[1:])
+        return any(ref in below for ref in refs) and all(
+            ref in below or ref == group for ref in refs
+        )
+
+    def declared_role_noun(self, datasets: Collection[str], axis: RoleAxis) -> str:
+        """The noun of the role the StatVars of `datasets` declare on `axis`
+        (`dfo_platform.columns.role_noun`): "agency" for IATI's `financingExtender`.
+        `UNKNOWN_ROLE_NOUN` where they declare no role there or more than one."""
+        roles = {
+            role
+            for row in self.statvars
+            if any(dataset in row.datasets for dataset in datasets)
+            for role in row.observation_properties
+            if axis_for_role(role) == axis
+        }
+        return role_noun(roles.pop()) if len(roles) == 1 else UNKNOWN_ROLE_NOUN
 
     def whole_set(self, phrase: str) -> WholeTotalSet | None:
         """The whole total set a `phrase` names, compared under `fold_text`, or `None`."""

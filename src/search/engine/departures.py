@@ -78,7 +78,7 @@ from search.models import (
 )
 from search.render.labels import join_labels
 from search.scope.edits import counted_bilateral_source
-from search.scope.region import declared_role_noun, is_residual, reads_party_closure
+from search.scope.region import is_residual
 from unit_words.currency_nouns import currency_noun
 
 if TYPE_CHECKING:
@@ -408,13 +408,13 @@ class _Closure:
 
 
 def _party_closure(spec: Spec, role: str, group: str | None) -> _Closure | None:
-    """The closure `spec` reads `group` through on `role` (`scope.region.reads_party_closure`):
+    """The closure `spec` reads `group` through on `role` (`CodeIndex.reads_party_closure`):
     on IATI "the UK" binds the Foreign, Commonwealth and Development Office. A party is named
     by its code index label, else its graph name. `None` for a group read as its members."""
     axis = role_key_axis(role)
     index = get_index()
     entities = [entity for entity in spec.resolved.entities if entity.role == role]
-    if axis is None or not reads_party_closure(group, [e.ref for e in entities], index):
+    if axis is None or not index.reads_party_closure(group, [e.ref for e in entities]):
         return None
     publishing = [
         dataset
@@ -427,7 +427,7 @@ def _party_closure(spec: Spec, role: str, group: str | None) -> _Closure | None:
             index.parties[entity.ref].label or entity.label or entity.ref for entity in entities
         ),
         sources=tuple(index.datasets[dataset].label for dataset in publishing),
-        noun=declared_role_noun(publishing, axis, index),
+        noun=index.declared_role_noun(publishing, axis),
     )
 
 
