@@ -519,17 +519,17 @@ def recorded_fold_groups(
 
     The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var`, when
     a counted column has no distinct count, and when the trace's StatVars bound the tuples and
-    decode no code system (`recorded_stat_var_bound`)."""
+    decode no code system."""
     if _STAT_VAR_COLUMN in by:
         return rows
-    tuples = recorded_stat_var_bound(
-        profile,
-        traced=lambda: _traced_code_tuples(
-            by, levels=levels, refs=resolved_stat_var_refs, index=index
-        ),
-    )
+    tuples = _profiled_stat_vars(profile)
     if tuples is None:
         return rows
+    if profile.stat_vars_within_trace:
+        traced = _traced_code_tuples(by, levels=levels, refs=resolved_stat_var_refs, index=index)
+        if traced is None:
+            return rows
+        tuples = min(tuples, traced)
     groups = tuples
     for column in profile.columns:
         if column.kind not in ("grain", "role") or column.name == _STAT_VAR_COLUMN:
@@ -543,17 +543,25 @@ def recorded_fold_groups(
 def recorded_stat_var_bound(
     profile: OutputProfile | None, *, traced: Callable[[], int | None]
 ) -> int | None:
-    """The most StatVars a version's frame holds, or the most code tuples they decode to, as
-    its records bound them: its stored output `profile`'s distinct count of `stat_var`, and at
-    most `traced()`, what the StatVars its trace resolved give, only where the build recorded
-    every StatVar of the frame among the trace's (`OutputProfile.stat_vars_within_trace`). A
-    frame holding a StatVar outside its trace holds more than the trace's, so a profile that
-    records one, or records nothing, is bounded by its own count alone. `None` where the
-    records bound none: no profile, no distinct count of `stat_var`, or a trace whose StatVars
-    give none."""
+    """The most StatVars a version's frame holds as its records bound them: its stored output
+    `profile`'s distinct count of `stat_var`, and at most `traced()`, the count of the StatVars
+    its trace resolved, only where the build recorded every StatVar of the frame among the
+    trace's (`OutputProfile.stat_vars_within_trace`) and the trace names them. A frame holding
+    a StatVar outside its trace holds more than the trace's, so a profile that records one, or
+    records nothing, is bounded by its own count alone, as is one whose trace names none.
+    `None` where the records bound none: no profile, or no distinct count of `stat_var`."""
+    counted = _profiled_stat_vars(profile)
+    if counted is None or profile is None or not profile.stat_vars_within_trace:
+        return counted
+    bound = traced()
+    return counted if bound is None else min(counted, bound)
+
+
+def _profiled_stat_vars(profile: OutputProfile | None) -> int | None:
+    """The stored output `profile`'s distinct count of `stat_var`, `None` without one."""
     if profile is None:
         return None
-    counted = next(
+    return next(
         (
             column.distinct
             for column in profile.columns
@@ -561,12 +569,6 @@ def recorded_stat_var_bound(
         ),
         None,
     )
-    if counted is None:
-        return None
-    if not profile.stat_vars_within_trace:
-        return counted
-    bound = traced()
-    return None if bound is None else min(counted, bound)
 
 
 def _traced_code_tuples(

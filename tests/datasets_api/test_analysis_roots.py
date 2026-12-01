@@ -524,27 +524,36 @@ def _profile(stat_vars: int | None, *, within: bool | None) -> OutputProfile:
     )
 
 
+_TRACED = [{"ref": "dcid:A"}, {"ref": "dcid:B"}]
+
+
 @pytest.mark.parametrize(
-    ("profile", "groups", "per_row"),
+    ("profile", "resolved", "groups", "per_row"),
     [
-        pytest.param(_profile(3, within=None), 120_000, 825, id="unsaid-counts-the-frame"),
-        pytest.param(_profile(3, within=False), 120_000, 825, id="outside-counts-the-frame"),
-        pytest.param(_profile(3, within=True), 80_000, 504, id="within-counts-the-trace"),
-        pytest.param(_profile(1, within=True), 40_000, 504, id="within-at-most-the-frame"),
-        pytest.param(_profile(None, within=None), None, 825, id="no-count"),
-        pytest.param(None, None, 825, id="no-profile"),
+        pytest.param(_profile(3, within=None), _TRACED, 120_000, 825, id="unsaid-counts-the-frame"),
+        pytest.param(
+            _profile(3, within=False), _TRACED, 120_000, 825, id="outside-counts-the-frame"
+        ),
+        pytest.param(_profile(3, within=True), _TRACED, 80_000, 504, id="within-counts-the-trace"),
+        pytest.param(_profile(1, within=True), _TRACED, 40_000, 504, id="within-at-most-the-frame"),
+        pytest.param(
+            _profile(3, within=True), None, 120_000, 825, id="within-untraced-counts-the-frame"
+        ),
+        pytest.param(_profile(None, within=None), _TRACED, None, 825, id="no-count"),
+        pytest.param(None, _TRACED, None, 825, id="no-profile"),
     ],
 )
 def test_a_root_s_groups_count_the_trace_s_stat_vars_only_where_the_frame_holds_no_other(
-    profile: OutputProfile | None, groups: int | None, per_row: int
+    profile: OutputProfile | None, resolved: list | None, groups: int | None, per_row: int
 ) -> None:
     """A version of 200 recipients and 200 donors whose trace resolved two StatVars bounds a
     root at 80,000 groups, a reducer's low-cardinality figure, only where its build recorded
     every StatVar of the frame among the trace's. A frame holding a third outside it holds
-    120,000 groups, so without that word the root counts the frame's StatVars, and with no
-    count it bounds none (`groupby.recorded_stat_var_bound`)."""
+    120,000 groups, so without that word the root counts the frame's StatVars, as it does
+    where the trace names no StatVars, and with no count it bounds none
+    (`groupby.recorded_stat_var_bound`)."""
     manifest = SimpleNamespace(
-        trace={"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]},
+        trace={} if resolved is None else {"resolved_stat_vars": resolved},
         coverage=SimpleNamespace(
             dimensions=[
                 SimpleNamespace(label="recipient", count=200),

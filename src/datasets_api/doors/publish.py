@@ -1080,10 +1080,14 @@ def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
     """
     cap = pricing.class_cap(ledger, caller=caller)
     if publish_charge(0) > cap:
+        held_to = (
+            "the cap a background publish is held to"
+            if caller is CallerClass.background
+            else f"the {caller} class's cap"
+        )
         detail = (
-            f"the {caller} class may hold {cap} bytes on this instance, less than the "
-            f"{publish_charge(0)} bytes any publish reserves; this instance admits no publish "
-            "from it"
+            f"{held_to} is {cap} bytes on this instance, less than the {publish_charge(0)} "
+            f"bytes any publish reserves; this instance admits no {caller} publish"
         )
         raise CapacityOverCeiling(
             detail, detail=detail, ceiling_kind="publish_body_decoded_bytes", cap=0
