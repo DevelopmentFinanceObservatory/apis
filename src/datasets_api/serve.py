@@ -1187,8 +1187,9 @@ def _base_record(
     call's judged record (`_judged_facts`), which the write stores on the version unless an
     older build judged it than the one that judged the stored record
     (`VersionRecordWriter.write_version`), and every stored body takes the reads this call's
-    build made of the frame again (`_with_rebuilt_reads`), which the write stores too only when
-    this call judged the record itself (`VersionWrite.judged_built_at`)."""
+    build made of the frame again (`_with_rebuilt_reads`), which the write stores too unless
+    the stored record was judged by a later build than this call's own judgement, or this call
+    judged none (`VersionWrite.judged_built_at`)."""
     judged = described.judged
     record = definition_version_record(
         manifest=described.manifest,

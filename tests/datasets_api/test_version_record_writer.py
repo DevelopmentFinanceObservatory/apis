@@ -640,8 +640,8 @@ def test_a_rebuild_judged_by_an_older_build_leaves_the_stored_reads(version_stor
 def test_a_rebuild_that_judged_nothing_leaves_the_stored_reads(version_store):
     """An instance bound to a stale catalogue judges nothing, so its write carries the stored
     judgement and its build (`serve._judged_facts`). Its row count does not move the stored
-    one: only the build that judged this write's own record orders the reads
-    (`VersionWrite.judged_built_at`), and this write's is `None`."""
+    one, which a known build judged: only the build that judged this write's own record
+    orders the reads (`VersionWrite.judged_built_at`), and this write's is `None`."""
     case = golden_cases()["definition"]
     facts = facts_from_body(case["body"])
     assert isinstance(facts, ManifestFacts)

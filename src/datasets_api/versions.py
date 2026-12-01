@@ -263,9 +263,9 @@ class VersionWrite:
     `judged_built_at` is the `built_at` of the catalogue build that judged this call's own
     record (`manifest.JudgedIncompleteAfter.built_at`), `None` when this call judged none. It is
     kept apart from `record`'s `incomplete_after_built_at`, which a version on record keeps from
-    its stored judgement when this call judged none. Only a write judged by a known build, no
-    older than the stored judgement's, stores the reads its build made of the frame again on a
-    version already on record (`version_store._refresh_rebuilt_reads`).
+    its stored judgement when this call judged none. On a version already on record whose
+    stored judgement names a build, only a write judged by that build or a later one stores the
+    reads its build made of the frame again (`version_store._refresh_rebuilt_reads`).
     """
 
     record: VersionRecord

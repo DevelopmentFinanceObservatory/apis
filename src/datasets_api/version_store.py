@@ -484,13 +484,15 @@ def _refresh_rebuilt_reads(
 
     Writers are ordered as `_refresh_judged_record` orders them, by the catalogue build that
     judged each write, here the build that judged this call's own record (`judged_built_at`,
-    `VersionWrite.judged_built_at`), never the stored judgement `record` may carry: a write
-    judged by no known build, or by an older build than the stored judgement's, leaves the
-    stored reads standing, so an instance still bound to the previous build during a rollout,
-    or one whose catalogue judged nothing, cannot write its reads back over a newer image's.
+    `VersionWrite.judged_built_at`, `None` when it judged none), never the stored judgement
+    `record` may carry: against a stored judgement of a known build, a write judged by no known
+    build or by an older one leaves the stored reads standing, so an instance still bound to
+    the previous build during a rollout, or one whose catalogue judged nothing, cannot write
+    its reads back over a newer image's. A version no known build judged has no order to keep,
+    so any rebuild of it stores its reads.
     """
     facts = record.facts
-    if not isinstance(facts, ManifestFacts) or judged_built_at is None:
+    if not isinstance(facts, ManifestFacts):
         return
     key = (record.subject_id, record.content_version)
     lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
