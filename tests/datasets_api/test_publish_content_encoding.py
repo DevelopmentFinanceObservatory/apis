@@ -1592,31 +1592,6 @@ def test_the_fastapi_adapter_reads_the_installed_fastapi() -> None:
     assert publish._missing_body_error()["loc"] == ("body",)
 
 
-def test_a_publish_whose_ledger_release_raises_still_frees_its_seat(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The seat goes back by its own path when the job ends, so a reservation release that
-    raises fails the publish and leaves no work seat held."""
-
-    def failing_release(self: Reservation) -> None:
-        raise ValueError("the ledger was given back more than it granted")
-
-    monkeypatch.setattr(Reservation, "release", failing_release)
-    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
-    client, deps = _client_and_deps()
-
-    response = client.post(
-        _PUBLISH_ROUTE, content=gzip.compress(_body_bytes()), headers={**_GZIP, **_AUTH_HEADERS}
-    )
-
-    assert response.status_code == 500
-    deadline = time.monotonic() + 10
-    while _seats_held(deps)[CallerClass.outside] and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert _seats_held(deps) == dict.fromkeys(CallerClass, 0)
-    assert deps.work_executor.semaphore.acquire_leaving(deps.work_executor.pool_size - 1)
-
-
 def test_the_event_loop_serves_other_requests_while_a_publish_parses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

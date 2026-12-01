@@ -587,6 +587,21 @@ def test_only_pricing_builds_a_price() -> None:
     assert built == []
 
 
+def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
+    """`config.stored_render_bytes` prices a render from a stored frame. A caller outside
+    `pricing.py` and `config.py`, which defines it and derives the row bounds from it, would
+    build a price of its own."""
+    called = [
+        f"{path.relative_to(_SRC)}:{node.lineno}"
+        for path, module in _modules()
+        if path.name not in {"pricing.py", "config.py"}
+        for node in ast.walk(module)
+        if isinstance(node, ast.Call) and _name(node.func) == "stored_render_bytes"
+    ]
+
+    assert called == []
+
+
 def test_the_ask_check_catches_an_unpriced_ask(tmp_path: Path) -> None:
     """The check above fails on a slot whose ask is a bare count."""
     module = ast.parse(

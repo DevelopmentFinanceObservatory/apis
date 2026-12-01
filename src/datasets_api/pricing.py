@@ -13,13 +13,48 @@ ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
 outside class's cap here, and one whose price fits that cap but not its own declines at the
 reservation, since a foreground caller could run it.
 
-A holder waits only on the store reads and writes of the bytes it prices: before it waits on a
-client or the graph it shrinks to the bytes that outlive the wait (`ledger.shrink_held`) or
-gives them back. An enrichment read inside a render keeps its whole price, since every byte
-the render priced is still live while it reads.
+Every holder keeps six rules:
+
+1. Every ask comes from this module, computed from records before the holder reads a frame
+   byte.
+2. A reservation is the priced peak of one phase. A phase contains no wait except the store
+   reads and writes of its bytes and the fetches that produce them.
+3. Graph, client and ledger waits sit between holders. A slot body returns a value that
+   references no frame, and the code after the slot reads the graph and writes records. A
+   holder never grows after it shrinks.
+4. A capacity refusal propagates. It is never read as a comparison verdict.
+5. A serving path reads no frame to learn a fact a record can hold.
+6. A give-back never blocks, never raises into its caller and never runs ledger code inside
+   ledger code (`ledger.ByteLedger`).
+
+Rule 3 has these exceptions, and no others:
+
+- Materialisation's own SDMX and graph reads (`serve._materialise_scoped`), the empty-probe
+  refusal checks included. They produce the rows the build charge prices and interleave with
+  the fetch, so they cannot move.
+- Enrichment label reads inside `render.render_and_store`. The refs come from the frame being
+  rendered, and every priced byte is live.
+- The publish label read (`version_descriptions.publish_describer`) and the observations
+  preview's assembly, whose graph reads run under the series it keeps
+  (`observations_retained_bytes`). Each shrinks to bytes that stay live, and nothing grows
+  afterwards.
+- A derived version recorded under a caller's reservation (`current.head_rendering` with
+  `frame`, from `analysis_roots`), where the caller owns the holder. Before its label read it
+  shrinks to the frame it read and the derived frame, their shared buffers counted once
+  (`render.distinct_buffer_bytes`), and the derived statistics file.
+- The publish door's comparison of a pair recorded without a frame hash (`doors.publish`). Its
+  stored read grows a scope beside the publish's reservation after `publish_describer` shrank
+  it, so the holder grows after it shrinks. Reading the pair before the shrink would split the
+  version row and its description into two transactions, which breaks the rollback of a
+  failed description insert. The exception ends when the hashless comparison is deleted, once
+  `datasets-maintenance backfill-frame1 --verify` reads zero on prod.
+
+The prices:
 
 - A build, rebuild or refresh reserves the build charge (`build`), which the row ceiling
-  bounds.
+  bounds, while it materialises and stores the canonical frame and statistics
+  (`serve.build_version`). It describes and records the version holding nothing, and a
+  rendering the call asks for renders from the stored frame as a head hit does.
 - A render from a stored frame reserves `STORED_RENDER_BASE_BYTES` and
   `STORED_RENDER_BYTES_PER_ROW` a recorded row, with `ARROW_FOLD_BYTES_PER_ROW` a row for a
   fold, and a frame1 document at least its decode (`render`).
