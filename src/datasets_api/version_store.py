@@ -346,6 +346,7 @@ def _insert_version(
     if not created:
         _fill_year_coverage(tx, record)
         _refresh_judged_record(tx, record)
+        _refresh_rebuilt_reads(tx, record)
     if record.describer is not None:
         _record_description(tx, record, created=created, now=now)
     return created
@@ -450,6 +451,50 @@ def _refresh_judged_record(tx: Transaction, record: VersionRecord) -> None:
         "WHERE subject_id = %s AND content_version = %s",
         (coverage, coverage, *key),
     )
+
+
+def _refresh_rebuilt_reads(tx: Transaction, record: VersionRecord) -> None:
+    """Store on `record`'s version, already on record, the reads of the frame that a rebuild
+    makes again: the members its trace resolved (`resolved_stat_vars`) and the rows its
+    coverage counts (`rows`), each where `record` states it and the stored record differs. A
+    rebuild of the same frame reads both afresh, so a record written before traces carried the
+    members, or one whose row count misstates the frame, stops refusing the renders it reads
+    them for (`current.plan_stored_render`) once its version is rebuilt. The `trace` and
+    `coverage` columns and the same keys of `immutable_body` take the refreshed values, and
+    every other key is kept as it stands, under the version's link lock, as
+    `_fill_year_coverage` writes them.
+    """
+    facts = record.facts
+    if not isinstance(facts, ManifestFacts):
+        return
+    key = (record.subject_id, record.content_version)
+    lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
+    row = tx.fetch_one(
+        "SELECT trace, coverage FROM datasets.version_record "
+        "WHERE subject_id = %s AND content_version = %s",
+        key,
+    )
+    if row is None:
+        return
+    for column, member, rebuilt in (
+        ("trace", "resolved_stat_vars", facts.trace),
+        ("coverage", "rows", facts.coverage),
+    ):
+        stored = row[column]
+        if member not in rebuilt or not isinstance(stored, Mapping):
+            continue
+        stored = cast("Mapping[str, object]", stored)
+        value = _as_stored(rebuilt[member])
+        if stored.get(member) == value:
+            continue
+        refreshed = json.dumps({**stored, member: value})
+        tx.execute(
+            f"UPDATE datasets.version_record SET {column} = %s::jsonb, "
+            "immutable_body = CASE WHEN jsonb_typeof(immutable_body) = 'object' "
+            f"THEN jsonb_set(immutable_body, '{{{column}}}', %s::jsonb) ELSE immutable_body END "
+            "WHERE subject_id = %s AND content_version = %s",
+            (refreshed, refreshed, *key),
+        )
 
 
 def _record_description(

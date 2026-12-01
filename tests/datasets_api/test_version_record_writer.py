@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -532,6 +533,58 @@ def test_live_writer_does_not_rewrite_an_already_recorded_versions_facts(version
     assert record_row["input_content_versions"] == ["cv_first"]
     assert [row["artifact_digest"] for row in artifact_rows] == ["sha256:aaa", "sha256:ccc"]
     assert describer.described == [FrameLineage(input_content_versions=["cv_first"])]
+
+
+def _without_resolved_stat_vars(facts: ManifestFacts) -> ManifestFacts:
+    return replace(
+        facts,
+        trace={key: value for key, value in facts.trace.items() if key != "resolved_stat_vars"},
+    )
+
+
+def _misstating_rows(facts: ManifestFacts) -> ManifestFacts:
+    return replace(facts, coverage={**facts.coverage, "rows": 1_048_576})
+
+
+@pytest.mark.parametrize(
+    "stored_as", [_without_resolved_stat_vars, _misstating_rows], ids=["no_members", "rows"]
+)
+def test_a_rebuild_written_over_its_version_stores_the_reads_it_made_again(
+    version_store, stored_as: Callable[[ManifestFacts], ManifestFacts]
+):
+    """A version on record whose trace states no `resolved_stat_vars`, or whose coverage
+    misstates its rows, takes both from a rebuild of the same frame written over it, in its
+    columns and in `immutable_body`, so it reads back as the rebuild wrote it."""
+    case = golden_cases()["definition"]
+    rebuilt = facts_from_body(case["body"])
+    assert isinstance(rebuilt, ManifestFacts)
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(stored_as(rebuilt)))
+    written = writer.write_version(VersionWrite(record=record(rebuilt)))
+
+    with version_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT immutable_body FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (case["subject_id"], case["content_version"]),
+        )
+    assert written.created is False
+    assert written.state.version.facts == rebuilt
+    assert row is not None
+    assert (row["immutable_body"]["trace"], row["immutable_body"]["coverage"]) == (
+        case["body"]["trace"],
+        case["body"]["coverage"],
+    )
 
 
 def test_live_writer_defaults_its_clock_to_the_real_utc_now(version_store):

@@ -1130,10 +1130,11 @@ def _base_record(
     """The version record of `described`, linking `artifacts` and described by `describer`.
     It takes the stored body when the version is on record (`DescribedVersion.persisted`),
     else this call's. A stored body whose year coverage was never counted
-    (`year_coverage_counted`) takes this call's year members, and every stored body takes this
+    (`year_coverage_counted`) takes this call's year members, every stored body takes this
     call's judged record (`_judged_facts`), which the write stores on the version unless an
     older build judged it than the one that judged the stored record
-    (`VersionRecordWriter.write_version`)."""
+    (`VersionRecordWriter.write_version`), and every stored body takes the reads this call's
+    build made of the frame again (`_with_rebuilt_reads`), which the write stores too."""
     judged = described.judged
     record = definition_version_record(
         manifest=described.manifest,
@@ -1159,7 +1160,22 @@ def _base_record(
             cast("Sequence[Mapping[str, object]]", stored_runs or []),
         )
         facts = replace(facts, coverage=coverage)
-    return replace(record, facts=_judged_facts(facts, judged))
+    assert isinstance(record.facts, ManifestFacts)
+    return replace(record, facts=_judged_facts(_with_rebuilt_reads(facts, record.facts), judged))
+
+
+def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> ManifestFacts:
+    """`stored` with what a build of the same frame reads again (`rebuilt`): the members its
+    trace resolved (`resolved_stat_vars`) and the rows its coverage counts (`rows`), each where
+    `rebuilt` states it. A rebuild exists to replace what the stored record cannot serve, such
+    as a trace written before traces carried the members, and the write stores both on the
+    version (`version_store._refresh_rebuilt_reads`)."""
+    trace, coverage = dict(stored.trace), dict(stored.coverage)
+    if "resolved_stat_vars" in rebuilt.trace:
+        trace["resolved_stat_vars"] = rebuilt.trace["resolved_stat_vars"]
+    if "rows" in rebuilt.coverage:
+        coverage["rows"] = rebuilt.coverage["rows"]
+    return replace(stored, trace=trace, coverage=coverage)
 
 
 def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) -> ManifestFacts:
