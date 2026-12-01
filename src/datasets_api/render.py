@@ -361,11 +361,7 @@ class DerivedVersion:
     `party_totals_left_out` holds the trace entries of the totals the cut left out
     (`PartyTotalsCut.trace_entries`), empty when none. `adds` says whether a collapse added
     StatVars together (`GroupbyCollapseRendering.adds`). `groupby` is the groupby that summed a
-    collapse, whose `codes` select the StatVars it adds, `None` for a cut alone. `held_tables`
-    are the tables its frame holds in memory between passes: a collapse's whole frame, and none
-    for a cut, which each pass cuts afresh from the frame the render read. Their bytes are
-    counted beside the frame the render read by `distinct_buffer_bytes`, since a collapse can
-    share buffers with it."""
+    collapse, whose `codes` select the StatVars it adds, `None` for a cut alone."""
 
     frame_chunks: Callable[[], Iterator[Frame]]
     role_columns: tuple[str, ...]
@@ -377,29 +373,6 @@ class DerivedVersion:
     party_totals_left_out: tuple[PartyTotalsLeftOutModel, ...]
     adds: bool = True
     groupby: GroupbyOptions | None = None
-    held_tables: tuple[pa.Table, ...] = ()
-
-
-def distinct_buffer_bytes(*tables: pa.Table) -> int:
-    """The bytes `tables` hold in memory together, each buffer counted once however many of
-    them reference it, as `pa.Table.get_total_buffer_size` counts one table's: a derived frame
-    can share buffers with the frame it was rendered from, so the sum of each table's own size
-    counts those twice. A dictionary column counts its dictionary's buffers too."""
-    sizes: dict[int, int] = {}
-    for table in tables:
-        for column in table.columns:
-            for chunk in column.chunks:
-                _add_buffers(chunk, sizes)
-    return sum(sizes.values())
-
-
-def _add_buffers(array: pa.Array, sizes: dict[int, int]) -> None:
-    """Add each buffer `array` and its children reference to `sizes`, keyed by address."""
-    for buffer in array.buffers():
-        if buffer is not None:
-            sizes[buffer.address] = max(sizes.get(buffer.address, 0), buffer.size)
-    if pa.types.is_dictionary(array.type):
-        _add_buffers(cast(pa.DictionaryArray, array).dictionary, sizes)
 
 
 class FrameMode(StrEnum):
@@ -3596,7 +3569,6 @@ def _derived_version(
             party_totals_left_out=left_out,
             adds=collapse.adds,
             groupby=groupby,
-            held_tables=(frame.table,),
         )
     if cut is None or cut_version is None:
         return None

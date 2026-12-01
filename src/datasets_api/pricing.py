@@ -38,10 +38,6 @@ Rule 3 has these exceptions, and no others:
   preview's assembly, whose graph reads run under the series it keeps
   (`observations_retained_bytes`). Each shrinks to bytes that stay live, and nothing grows
   afterwards.
-- A derived version recorded under a caller's reservation (`current.head_rendering` with
-  `frame`, from `analysis_roots`), where the caller owns the holder. Before its label read it
-  shrinks to the frame it read and the derived frame, their shared buffers counted once
-  (`render.distinct_buffer_bytes`), and the derived statistics file.
 - The publish door's comparison of a pair recorded without a frame hash (`doors.publish`). Its
   stored read grows a scope beside the publish's reservation after `publish_describer` shrank
   it, so the holder grows after it shrinks. Reading the pair before the shrink would split the

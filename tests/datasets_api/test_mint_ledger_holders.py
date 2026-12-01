@@ -30,7 +30,6 @@ from artifact_store import Tier
 from datasets_api import current, serve
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.ledger import holding
-from datasets_api.render import distinct_buffer_bytes
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import ParquetFrameChunks
@@ -436,24 +435,3 @@ def test_serve_imports_nothing_from_the_ledger_at_run_time():
 
     assert ledger_imports, "serve names the ledger's type for its deps"
     assert run_time == []
-
-
-def test_buffers_two_tables_share_count_once_and_a_dictionary_counts_its_values():
-    """A collapse can hold columns of the frame it was rendered from, so the bytes the two hold
-    together count each shared buffer once (`render.distinct_buffer_bytes`), where adding each
-    table's own size counts them twice. A dictionary column's values are bytes it holds too."""
-    values = pa.array([1.0, 2.0, 3.0])
-    names = pa.array(["a", "b", "a"]).dictionary_encode()
-    frame = pa.table({"value": values, "name": names})
-    derived = pa.table({"value": values, "total": pa.array([6.0, 6.0, 6.0])})
-
-    together = distinct_buffer_bytes(frame, derived)
-
-    assert distinct_buffer_bytes(frame) == frame.get_total_buffer_size()
-    assert (
-        together
-        == frame.get_total_buffer_size()
-        + pa.table({"total": derived["total"]}).get_total_buffer_size()
-    )
-    assert together < frame.get_total_buffer_size() + derived.get_total_buffer_size()
-    assert distinct_buffer_bytes(pa.table({"name": names})) > names.indices.get_total_buffer_size()
