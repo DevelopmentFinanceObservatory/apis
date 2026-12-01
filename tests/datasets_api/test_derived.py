@@ -4,11 +4,14 @@ app factory and live store SQL."""
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import csv
 import hashlib
 import io
 import json
 import zipfile
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -379,12 +382,34 @@ def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
     assert "sha256:" + hashlib.sha256(response.content).hexdigest() == member["artifact"]["digest"]
 
 
+async def _on_the_loop(open_: Callable[[], None]) -> None:
+    open_()
+
+
+@pytest.mark.parametrize(
+    ("opened_in", "refused"),
+    [
+        pytest.param(lambda open_: open_(), True, id="handing-context"),
+        # The send runs on the event loop, in a context of its own.
+        pytest.param(
+            lambda open_: contextvars.Context().run(asyncio.run, _on_the_loop(open_)),
+            True,
+            id="event-loop",
+        ),
+        # Another request's work, on a worker thread in a context of its own, holds none.
+        pytest.param(lambda open_: contextvars.Context().run(open_), False, id="another-request"),
+    ],
+)
 def test_no_transaction_runs_while_handed_bytes_are_held(
     refused_held_transactions: list[str],
+    opened_in: Callable[[Callable[[], None]], None],
+    refused: bool,
 ) -> None:
-    """The guard every test runs under (`_held_io`) refuses a transaction opened while the
-    context holds bytes its reservation handed over to a send, past the slot's end, and admits
-    one once they are given back: the code holding them writes no record (`pricing`, rule 7)."""
+    """The guard every test runs under (`_held_io`) refuses a transaction opened while bytes a
+    reservation handed over to a send are held past the slot's end, in the context that handed
+    them over or on the event loop the send runs on, and admits one once they are given back:
+    the code holding them writes no record (`pricing`, rule 7). Another request's work holds
+    none of them, and opens one."""
     settings = DatasetsBuildSettings.from_env()
     ledger = build_ledger(settings)
     store = FakeVersionRecordDatasetStore()
@@ -398,14 +423,21 @@ def test_no_transaction_runs_while_handed_bytes_are_held(
             ledger, charge=pricing.build(settings.materialise_build_charge_bytes), wait_seconds=0
         ):
             handed = hand_over_held(body, keep=1)
-        with pytest.raises(HeldTransactionRefused), store.transaction():
-            pass
+
+        def open_transaction() -> None:
+            with store.transaction():
+                pass
+
+        if refused:
+            with pytest.raises(HeldTransactionRefused):
+                opened_in(open_transaction)
+        else:
+            opened_in(open_transaction)
         handed()
-        with store.transaction():
-            pass
+        opened_in(open_transaction)
     finally:
         store.close()
-    assert len(refused_held_transactions) == 1
+    assert len(refused_held_transactions) == int(refused)
     refused_held_transactions.clear()
 
 
