@@ -172,7 +172,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from types import MappingProxyType
-from typing import Annotated, Any, Literal, Protocol, Self, cast
+from typing import Annotated, Any, Literal, Protocol, Self
 
 import rfc8785
 from dfo_client_contract.analysis_summary import (
@@ -224,14 +224,7 @@ from datasets_api.doors.publish import (
     write_frame_recipe,
 )
 from datasets_api.ledger import ByteLedger
-from datasets_api.manifest_models import (
-    ROOTS_READ,
-    MoveFactsModel,
-    RecordRead,
-    derived_frame_facts,
-    linked_move_facts,
-    shared_move_facts,
-)
+from datasets_api.manifest_models import RecordRead, derived_frame_facts
 from datasets_api.mint_models import (
     PARTY_TOTALS,
     GroupbyOptions,
@@ -312,6 +305,7 @@ from dfo_analysis_engine.rolling import (
     anchor_populations,
     canonical_populations,
 )
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.config import PublicSiteSettings
 from dfo_platform.problem import Refusal
 from dfo_platform.roles import role_key_axis
@@ -992,9 +986,7 @@ class ResolvedRoot:
     a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
     `carried` is what the move facts of its rendering state about its measure and periods
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
-    as every fact unknown. `facts_links` are the digests of the links of its version whose
-    stored facts it carries, or would once they are read (`linked_carried`), empty where its
-    rendering states none."""
+    as every fact unknown."""
 
     frame: FrameRef
     dataset: FrameRef
@@ -1011,7 +1003,6 @@ class ResolvedRoot:
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
     carried: CarriedFacts | None = field(default=None, compare=False)
-    facts_links: tuple[str, ...] = field(default=(), compare=False)
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -3203,119 +3194,6 @@ def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] 
     }
 
 
-def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:
-    """What a root's move facts `facts` state about its measure and periods, `None` when it
-    has none."""
-    if facts is None:
-        return None
-    return CarriedFacts(
-        additive_across_entities=facts.additive_across_entities,
-        dimensionless=facts.dimensionless,
-        complete_through=facts.periods.complete_through,
-    )
-
-
-def roots_read(roots: Sequence[ResolvedRoot]) -> list[list[object]]:
-    """What a run read of its roots' facts, in its roots' order: `[spec_id, content_version,
-    facts, links]` for each, `facts` the three a root carries (`ResolvedRoot.carried`), each
-    null where the root's read stated none, and `links` the digests of the links they were
-    read from (`ResolvedRoot.facts_links`). A derived frame's record holds it
-    (`manifest_models.ROOTS_READ`), and the record's facts are a function of it, so a record
-    whose reads state every fact another's do states what a run of those reads computes."""
-    return [
-        [
-            root.dataset.spec_id,
-            root.dataset.content_version,
-            asdict(root.carried or CarriedFacts()),
-            list(root.facts_links),
-        ]
-        for root in roots
-    ]
-
-
-def linked_carried(
-    locations: Sequence[StoredArtifactLocation],
-    *,
-    subject_id: str,
-    links: Sequence[str],
-    stamp: str,
-) -> CarriedFacts | None:
-    """What a root whose facts are read from the files of `links`, digests among `locations`,
-    the links of one version of `subject_id`, carries under `stamp`, the serving index's facts
-    stamp: the facts the file's link stores (`manifest_models.linked_move_facts`), as the root's
-    artifact entry states them, or those every file of several states (`shared_move_facts`),
-    as its manifest does; `None` when a file is no longer linked or none states facts. Facts
-    are read from a file's bytes, so a file linked under several keys states those any of its
-    links stores."""
-    read: list[tuple[Mapping[str, object], MoveFactsModel | None]] = []
-    for digest in links:
-        linked = [location for location in locations if location.artifact_digest == digest]
-        if not linked:
-            return None
-        facts = (
-            linked_move_facts(
-                location.move_facts, subject_id=subject_id, artifact_digest=digest, stamp=stamp
-            )
-            for location in linked
-        )
-        read.append((linked[0].rendering, next((f for f in facts if f is not None), None)))
-    if not read:
-        return None
-    return carried_facts(read[0][1] if len(read) == 1 else shared_move_facts(read))
-
-
-def _parsed_reads(reads: object) -> list[tuple[str, str, Mapping[str, object], list[str]]] | None:
-    """`reads`, a record's `ROOTS_READ` (`roots_read`), `None` when it is not one this build
-    reads."""
-    if not isinstance(reads, list):
-        return None
-    parsed: list[tuple[str, str, Mapping[str, object], list[str]]] = []
-    for read in cast("list[object]", reads):
-        if not isinstance(read, list) or len(read) != 4:
-            return None
-        spec_id, content_version, facts, links = cast("list[object]", read)
-        if not (
-            isinstance(spec_id, str)
-            and isinstance(content_version, str)
-            and isinstance(facts, Mapping)
-            and isinstance(links, list)
-            and all(isinstance(link, str) for link in cast("list[object]", links))
-        ):
-            return None
-        parsed.append(
-            (
-                spec_id,
-                content_version,
-                cast("Mapping[str, object]", facts),
-                cast("list[str]", links),
-            )
-        )
-    return parsed
-
-
-def reads_behind(
-    reads: object,
-    *,
-    locations: Callable[[str, str], Sequence[StoredArtifactLocation]],
-    stamp: str,
-) -> bool:
-    """Whether `reads`, what a run read of its roots' facts (`roots_read`), differs from what a
-    run reading the same links carries now (`linked_carried`) under `stamp`, the serving index's
-    facts stamp, each version's links read through `locations`; true for `reads` this build
-    does not read. Under one stamp a link's facts move only from unknown to known, so a record
-    is behind at most three times for each root it read."""
-    parsed = _parsed_reads(reads)
-    if parsed is None:
-        return True
-    for spec_id, content_version, facts, links in parsed:
-        now = linked_carried(
-            locations(spec_id, content_version), subject_id=spec_id, links=links, stamp=stamp
-        )
-        if asdict(now or CarriedFacts()) != dict(facts):
-            return True
-    return False
-
-
 def derived_facts_stamp(index: CodeIndex) -> str:
     """The stamp a derived frame's move facts record is written and read under: the facts
     stamp of `index` (`move_facts.facts_stamp`), the answer format and the engine's execution
@@ -3428,17 +3306,14 @@ def compute_analysis(
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
     trace_id: str | None = None,
-    stores_answer: bool = False,
 ) -> Computed:
     """Compute `request`'s tree as `run_analysis` does, storing nothing. `maintenance
-    diff-recipes` compares what this computes with a stored frame. `stores_answer` expands
-    derived roots under the gates of a run that stores its answer (`plan_roots`), as the
-    reconcile of a derived frame's record does (`operations.derived_facts_reconcile`).
+    diff-recipes` compares what this computes with a stored frame.
 
     Raises:
         As `run_analysis`.
     """
-    working, roots = plan_roots(request, source=source, bounds=bounds, stores_answer=stores_answer)
+    working, roots = plan_roots(request, source=source, bounds=bounds)
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
     working, resolved = merged_roots(working, resolved, roots)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
@@ -3656,29 +3531,22 @@ def answer_prepared(
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
     trace_id: str | None = None,
-    recorded: Callable[[FrameRef, list[list[object]]], None] | None = None,
 ) -> dict[str, Any]:
     """The body `run_prepared`'s result answers (`AnalysisResult.body`), made under `permit`,
-    so every frame the run read or computed is freed before `permit` is given back. Once the
-    body is built and `permit` given back, `recorded`, when given, is called with the pair the
-    run computed and what it read of its roots' facts (`roots_read`), the read its record
-    states.
+    so every frame the run read or computed is freed before `permit` is given back.
 
     Raises:
         As `run_prepared`.
     """
-    body, ref, reads = _run_prepared(
+    return _run_prepared(
         prepared,
         source=source,
         stores=stores,
         bounds=bounds,
         permit=permit,
         trace_id=trace_id,
-        then=lambda result, body: (body, result.evaluation.ref, roots_read(result.roots)),
+        then=lambda _result, body: body,
     )
-    if recorded is not None:
-        recorded(ref, reads)
-    return body
 
 
 def _run_prepared[T](
@@ -3784,14 +3652,14 @@ def _recorded_facts(
 ) -> RecordRead | None:
     """Write the record of the move facts of `computed`'s frame, its top step's summary facts,
     on the link of the frame file `stored` names, under the derived stamp, in place of what the
-    link holds, a read of none for a result stating none, and record the root versions the run
-    read (`VersionRecordWriter.store_derived_facts`), with what the run read of its roots' facts
-    (`roots_read`), unless the link holds a record whose run read every fact this one did
-    (`manifest_models.record_reads_cover`); return the record as the
-    link holds it after the call (`manifest_models.derived_frame_facts`), `None` when it holds
-    none this build reads. A failed write is logged and returns `None`: the frame stands, the answer
-    states no move facts, and the next request of the answer misses on the record it reads
-    unread (`_record_stands`), so its run writes the record again.
+    link holds, a read of none for a result stating none
+    (`VersionRecordWriter.store_derived_facts`); return the record as the link holds it after
+    the write (`manifest_models.derived_frame_facts`), `None` when it holds none this build
+    reads. The last run to write wins. Logs one `datasets_analysis_facts_record` line: `weak`
+    with `unread`, the roots whose facts the run read none of (`ResolvedRoot.carried`), when
+    there is any, else `full`. A failed write is logged and returns `None`: the frame stands,
+    the answer states no move facts, and the next request of the answer misses on the record it
+    reads unread (`_record_stands`), so its run writes the record again.
     """
     ref = stored.ref
     try:
@@ -3803,9 +3671,7 @@ def _recorded_facts(
                 "artifact_digest": stored.artifact_digest,
                 "stamp": stores.facts_stamp,
                 "facts": computed.evaluation.summary.get("move_facts"),
-                ROOTS_READ: roots_read(computed.roots),
             },
-            roots=[(root.dataset.spec_id, root.dataset.content_version) for root in computed.roots],
         )
     except DatasetsStoreUnavailable:
         logger.warning(
@@ -3815,6 +3681,24 @@ def _recorded_facts(
             exc_info=True,
         )
         return None
+    unread = sum(1 for root in computed.roots if root.carried is None)
+    outcome = "weak" if unread else "full"
+    logger.info(
+        "datasets_analysis_facts_record outcome=%s spec_id=%s content_version=%s unread=%d",
+        outcome,
+        ref.spec_id,
+        ref.content_version,
+        unread,
+        extra={
+            JSON_FIELDS_ATTR: {
+                "event": "datasets_analysis_facts_record",
+                "outcome": outcome,
+                "spec_id": ref.spec_id,
+                "content_version": ref.content_version,
+                "unread": unread,
+            }
+        },
+    )
     return derived_frame_facts(
         held,
         subject_id=ref.spec_id,

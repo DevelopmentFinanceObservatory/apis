@@ -790,14 +790,6 @@ def shared_move_facts(
     return stated[0]
 
 
-def shared_facts_links(artifacts: Iterable[ArtifactEntryModel]) -> tuple[str, ...]:
-    """The digests of the listed files whose links state move facts, the bare frame-layout
-    Parquet files, across which `Manifest.move_facts` is shared (`shared_move_facts`)."""
-    return tuple(
-        artifact.artifact_digest for artifact in artifacts if _states_move_facts(artifact.rendering)
-    )
-
-
 FILE_FACTS_CONTEXT = "file_move_facts"
 """The serialization context key under which each artifact entry states its own
 `move_facts` (`ArtifactEntryModel`). The snapshot door dumps with it set."""
@@ -1013,12 +1005,6 @@ class RecordRead:
     facts: Mapping[str, object] | None
 
 
-ROOTS_READ = "roots_read"
-"""The member of a derived frame's record holding what the run that wrote it read of its roots'
-facts (`analysis.roots_read`), by which `VersionRecordWriter.store_derived_facts` keeps a record
-read from facts no older than the writing run's (`record_reads_cover`)."""
-
-
 def derived_frame_facts(
     stored: Mapping[str, object] | None,
     *,
@@ -1043,62 +1029,6 @@ def derived_frame_facts(
     if read is None:
         return None
     return RecordRead(facts=cast("Mapping[str, object]", facts))
-
-
-def record_reads_cover(
-    held: object, incoming: Mapping[str, object], *, subject_id: str, artifact_digest: str
-) -> bool:
-    """Whether `held`, the record a derived frame's link of `artifact_digest` stores, is one
-    this build reads under `incoming`'s stamp (`derived_frame_facts`), at least as strong as
-    `incoming` and read from facts no older. At least as strong: it states facts where
-    `incoming` does, and checked ones where `incoming`'s are checked. No older: its run read
-    every root fact `incoming`'s run read (`ROOTS_READ`), the same roots in the same order and
-    each fact `incoming`'s run read stated the same in `held`'s. A root's facts under one stamp
-    move only from unknown to known, so such a record states what a run of `incoming`'s reads
-    computes, or what a run that read more does."""
-    stamp = incoming.get("stamp")
-    if not isinstance(held, Mapping) or not isinstance(stamp, str):
-        return False
-    read = derived_frame_facts(
-        cast("Mapping[str, object]", held),
-        subject_id=subject_id,
-        artifact_digest=artifact_digest,
-        stamp=stamp,
-    )
-    facts = incoming.get("facts")
-    if read is None or (
-        isinstance(facts, Mapping)
-        and (
-            read.facts is None
-            or (read.facts.get("checked", True) is False and facts.get("checked", True) is True)
-        )
-    ):
-        return False
-    held_reads = held.get(ROOTS_READ)
-    reads = incoming.get(ROOTS_READ)
-    if (
-        not isinstance(held_reads, list)
-        or not isinstance(reads, list)
-        or len(held_reads) != len(reads)
-    ):
-        return False
-    for held_read, read in zip(held_reads, reads, strict=True):
-        if not (
-            isinstance(held_read, list)
-            and isinstance(read, list)
-            and len(held_read) == len(read) == 4
-            and held_read[:2] == read[:2]
-            and isinstance(held_read[2], Mapping)
-            and isinstance(read[2], Mapping)
-        ):
-            return False
-        held_facts = cast("Mapping[str, object]", held_read[2])
-        facts = cast("Mapping[str, object]", read[2])
-        if any(
-            value is not None and held_facts.get(name) != value for name, value in facts.items()
-        ):
-            return False
-    return True
 
 
 class ColumnOptionModel(BaseModel):

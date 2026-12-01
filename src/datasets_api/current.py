@@ -80,7 +80,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, TypeGuard, cast
+from typing import TypeGuard, cast
 
 from artifact_store import ArtifactSink, ArtifactStore, StoredArtifact, Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
@@ -238,9 +238,6 @@ from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader, StoredDefinition
 from statvar_members import MemberEnumerator
 
-if TYPE_CHECKING:
-    from datasets_api.recipe_store import RecipeReader
-
 logger = logging.getLogger(__name__)
 
 
@@ -322,9 +319,6 @@ class DefinitionDeps:
     # every such rebuild as an operation (`submit_over_budget`), for a caller that has spent
     # its inline work (`analysis_roots.settle_heads`).
     inline_rebuilds: bool = True
-    # Reads a derived frame's recipe for a worker run that computes the frame again
-    # (`operations.derived_facts_reconcile`). `None` reads none, so such a run computes nothing.
-    recipe_reader: RecipeReader | None = None
 
 
 # Loads the stored manifest that answers a call from the head at the given content version.

@@ -143,9 +143,6 @@ _DATASET_STORE = {
     "0056_version_root_reads.sql": (
         "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
     ),
-    "0057_derived_root_read.sql": (
-        "315955816c2e50649dd18e384d5ad40ed19ffa09b9ca5003394ef63c67b54d41"
-    ),
 }
 
 _PRESENTATION_STORE = {

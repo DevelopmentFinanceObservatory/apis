@@ -17,14 +17,9 @@ import pytest
 
 from artifact_store import Tier
 from datasets_api import analysis, current, render, serve
-from datasets_api.analysis import derived_facts_stamp
 from datasets_api.manifest_models import deferred_move_facts
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
-from datasets_api.operations import derived_facts_reconcile, move_facts_refill
-from datasets_api.operations.derived_facts_reconcile import (
-    PAIR_MARKER,
-    reconcile_target,
-)
+from datasets_api.operations import move_facts_refill
 from datasets_api.operations.move_facts_refill import (
     MAX_REFILL_ATTEMPTS,
     REFILL_MARKER,
@@ -36,7 +31,6 @@ from datasets_api.operations.move_facts_refill import (
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
-from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import FileMoveFacts, RenderedDefinition, render_and_store
 from datasets_api.versions import ArtifactRecord
 from materialise import formats
@@ -131,38 +125,14 @@ def _counting_renders(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     return renders
 
 
-def _drain_reconciles(
-    operations: LiveOperationStore, tasks: FakeTaskClient, deps: Any
-) -> list[dict[str, Any]]:
-    """Run each reconcile operation queued, and each it queues, until none is pending; return
-    the request identity of each run."""
-    ran: list[dict[str, Any]] = []
-    while queued := [
-        (operation, submission)
-        for operation_id, submission in tasks.enqueued
-        if (operation := operations.get(operation_id)) is not None
-        and operation.state == "pending"
-        and reconcile_target(operation.request_identity) is not None
-    ]:
-        operation, submission = queued[0]
-        claimed = operations.claim(
-            operation.id, submission_count=submission, lease_seconds=60, final_delivery=False
-        )
-        assert claimed is not None
-        run_operation(operation=claimed, deps=deps, operation_store=operations)
-        ran.append(dict(claimed.request_identity))
-    return ran
-
-
 def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The deferred read queues one refill. The worker stores the facts with the link from the
-    stored frame and the file, rendering nothing, and queues the reconcile of the frames read
-    from the root, which brings the analysis's record up to them, so the next analysis over the
-    root states the facts its root now carries from the record, computing nothing."""
+    stored frame and the file, rendering nothing, and the next analysis over the root, whose
+    stored record no longer stands against them, computes again and states the facts its root
+    now carries."""
     client, store, tree, first, deps, operations, tasks = _deferred_rig(monkeypatch)
-    deps = dataclasses.replace(deps, recipe_reader=LiveRecipeStore(store=store))
     assert [envelope.get("deferred") for envelope in _stored_envelopes(store)] == [
         {"attempts": 0, "graph": False}
     ]
@@ -178,102 +148,19 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     assert envelope["facts"] is not None
     done = operations.get(claimed.id)
     assert done is not None and done.state == "done"
-    pair = first["ref"]["members"][0]
-    ran = _drain_reconciles(operations, tasks, deps)
-    assert {
-        "subject_id": pair["spec"]["spec_id"],
-        "content_version": pair["content_version"],
-        PAIR_MARKER: derived_facts_stamp(deps.code_index),
-    } in ran
     evaluations = _counting_evaluations(monkeypatch)
     again = _post(client, tree)
     assert again.status_code == 200, again.text
-    # The reconciled record stands against the facts the root carries now, so the stored
-    # answer answers, computing nothing, with those facts.
-    assert evaluations == []
+    # The record written while the root's facts were absent does not stand against them.
+    assert len(evaluations) == 1
     assert again.json()["ref"] == first["ref"]
     assert again.json()["summary"]["move_facts"]["dimensionless"] is False
     with store.transaction() as tx:
         tx.execute("DELETE FROM datasets.analysis_answer", ())
     recomputed = _post(client, tree)
     assert recomputed.status_code == 200, recomputed.text
-    assert len(evaluations) == 1
+    assert len(evaluations) == 2
     assert again.json() == recomputed.json()
-
-
-def _reconcile_queues(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """Each root version a write queues the reconcile of its readers for, with a read stating
-    facts a root carries, from here on."""
-    queued: list[tuple[str, str]] = []
-
-    def recorded(_deps: Any, *, spec_id: str, content_version: str, facts: object) -> None:
-        if derived_facts_reconcile.states_carried(facts):
-            queued.append((spec_id, content_version))
-
-    monkeypatch.setattr(derived_facts_reconcile, "queue_reconcile_readers", recorded)
-    return queued
-
-
-def _queueing_rig() -> tuple[Any, ...]:
-    """A summed root's client, version store and root, whose writes queue operations."""
-    return _rig(
-        operation_store=lambda store: LiveOperationStore(store=store, backlog_max=20),
-        task_client=FakeTaskClient(),
-        task_creates=InlineTaskCreates(),
-    )
-
-
-def _reads_stating_carried_facts(store: FakeVersionRecordDatasetStore) -> set[tuple[str, str]]:
-    """Each version a link of which stores a read stating facts a root carries."""
-    with store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT subject_id, content_version, move_facts FROM datasets.version_artifact "
-            "WHERE move_facts IS NOT NULL",
-            (),
-        )
-    return {
-        (row["subject_id"], row["content_version"])
-        for row in rows
-        if derived_facts_reconcile.states_carried(row["move_facts"].get("facts"))
-    }
-
-
-@pytest.mark.parametrize("path", ["mint", "head_hit", "head_hit_derived"])
-def test_each_render_that_links_a_read_of_facts_queues_the_reconcile_of_its_version(
-    monkeypatch: pytest.MonkeyPatch, path: str
-) -> None:
-    """A mint's render (`serve`), a head hit's render of a rendering of the version itself, and
-    a head hit's render of a version derived from it (`current`) each queue the reconcile of
-    the readers of the version whose link now stores the read, once per write."""
-    queued = _reconcile_queues(monkeypatch)
-    client, store, root = _queueing_rig()
-    spec_id = root["spec_id"]
-    if path == "mint":
-        assert queued == [(spec_id, root["content_version"])]
-    elif path == "head_hit":
-        queued.clear()
-        with store.transaction() as tx:
-            (minted,) = [
-                row
-                for row in tx.fetch_all(
-                    "SELECT artifact_digest, rendering FROM datasets.version_artifact", ()
-                )
-                if row["rendering"].get("layout") == "frame"
-            ]
-            tx.execute(
-                "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest = %s",
-                ("2000-01-01T00:00:00+00:00", minted["artifact_digest"]),
-            )
-        served = client.get(f"/api/datasets/{spec_id}?format=parquet&bundle=false&layout=frame")
-        assert served.status_code == 200, served.text
-        assert queued == [(spec_id, root["content_version"])]
-    else:
-        queued.clear()
-        assert _post(client, _aggregate(root, group_by=[])).status_code == 200
-        ((subject_id, content_version),) = queued
-        assert subject_id == spec_id
-        assert content_version != root["content_version"]
-    assert set(queued) <= _reads_stating_carried_facts(store)
 
 
 def test_the_refill_reads_the_facts_the_render_would_have_read(

@@ -9,6 +9,7 @@ head names the raw version and the cut is a version of its own recorded from it.
 from __future__ import annotations
 
 import dataclasses
+import logging
 import threading
 import time
 from collections.abc import Iterator
@@ -47,6 +48,7 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.calls import CarriedFacts
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.timings import count
 from spec_registry.identity import recompute_identity
 
@@ -1093,29 +1095,41 @@ def test_a_record_that_no_longer_stands_is_recomputed_and_rewritten(
     assert link["move_facts"]["facts"] == stated
 
 
-@pytest.mark.parametrize("weaker", ["null", "unchecked"])
-def test_a_weaker_record_from_equal_reads_is_replaced(
-    monkeypatch: pytest.MonkeyPatch, weaker: str
+@pytest.mark.parametrize(("deferred", "outcome", "unread"), [(False, "full", 0), (True, "weak", 1)])
+def test_each_record_write_logs_whether_a_root_was_read_without_facts(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    deferred: bool,
+    outcome: str,
+    unread: int,
 ) -> None:
-    """A record whose run read the same root facts as a run computing now, but states none or
-    unchecked ones, keeps nothing over that run's checked facts: the link holds the new
-    record."""
+    """A run that writes its record logs one `datasets_analysis_facts_record` line: `weak`,
+    with the count of roots whose facts it read none of, when its root's link stores a deferred
+    read, else `full`."""
     rig = _Rig(monkeypatch)
-    first = _post(rig)
-    facts = _states_one_record(rig, first)
-    assert facts is not None and facts.get("checked", True) is True
-    member = first.json()["ref"]["members"][0]
-    link = _pair_link(rig, member)
-    record = link["move_facts"]
-    planted = None if weaker == "null" else {**record["facts"], "checked": False}
-    _store_link(rig, link, {**record, "facts": planted})
-    with rig.store.transaction() as tx:
-        tx.execute("DELETE FROM datasets.analysis_answer", ())
+    if deferred:
+        root = _root_link(rig)
+        _store_link(
+            rig,
+            root,
+            deferred_move_facts(
+                artifact_digest=root["artifact_digest"],
+                stamp=facts_stamp(_code_index()),
+                attempts=0,
+                graph=False,
+            ),
+        )
+    caplog.set_level(logging.INFO, logger="datasets_api.analysis")
 
-    again = _post(rig)
+    assert _post(rig).status_code == 200
 
-    assert _states_one_record(rig, again) == facts
-    assert _pair_link(rig, member)["move_facts"] == record
+    (fields,) = [
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, None))
+        and fields.get("event") == "datasets_analysis_facts_record"
+    ]
+    assert (fields["outcome"], fields["unread"]) == (outcome, unread)
 
 
 def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_it(
@@ -1147,24 +1161,62 @@ def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_i
     assert _pair_link(rig, first.json()["ref"]["members"][0])["move_facts"]["facts"] == stated
 
 
+def _null_beside_a_sibling(rig: _Rig) -> None:
+    """Link the cut file under a sibling rendering key storing its facts, and leave the root's
+    own key storing a stamped null read of the same bytes."""
+    root = _root_link(rig)
+    sibling = {**root, "rendering_key": f"{root['rendering_key']}-sibling"}
+    with rig.store.transaction() as tx:
+        tx.execute(
+            f"INSERT INTO datasets.version_artifact ({', '.join(sibling)}) "
+            f"VALUES ({', '.join(['%s'] * len(sibling))})",
+            tuple(sibling.values()),
+        )
+    _store_link(
+        rig,
+        root,
+        {
+            "artifact_digest": root["artifact_digest"],
+            "stamp": facts_stamp(_code_index()),
+            "facts": None,
+        },
+    )
+
+
 @pytest.mark.parametrize(
-    ("step", "aged", "stored"),
+    ("step", "aged", "stored", "sibling"),
     [
-        (_UNSUMMED, False, False),
-        (_SUMMED, False, False),
-        (_UNSUMMED, True, True),
-        (_SUMMED, True, True),
+        (_UNSUMMED, False, False, False),
+        (_SUMMED, False, False, False),
+        (_UNSUMMED, True, True, False),
+        (_SUMMED, True, True, False),
+        (_UNSUMMED, False, False, True),
+        (_UNSUMMED, True, True, True),
     ],
-    ids=["pinned", "summed", "deferred-at-keying", "summed-deferred-at-keying"],
+    ids=[
+        "pinned",
+        "summed",
+        "deferred-at-keying",
+        "summed-deferred-at-keying",
+        "null-beside-sibling",
+        "null-beside-sibling-deferred-at-keying",
+    ],
 )
 def test_a_repeat_computes_nothing(
-    monkeypatch: pytest.MonkeyPatch, step: dict[str, Any], aged: bool, stored: bool
+    monkeypatch: pytest.MonkeyPatch,
+    step: dict[str, Any],
+    aged: bool,
+    stored: bool,
+    sibling: bool,
 ) -> None:
     """Keying resolves roots with renders deferred and the run resolves them as it reads them,
     so the record a run writes must stand against the roots a repeat keys, or every repeat
-    computes again: for a pinned root, a summed root, and a root whose file aged out, kept
-    deferred at keying."""
+    computes again: for a pinned root, a summed root, a root whose file aged out, kept
+    deferred at keying, and a root whose own key stores a stamped null read while a sibling
+    key of the same bytes stores their facts."""
     rig = _Rig(monkeypatch)
+    if sibling:
+        _null_beside_a_sibling(rig)
     if aged:
         rig.age_rendered_files()
     first = rig.stored(step) if stored else rig.pinned(step)

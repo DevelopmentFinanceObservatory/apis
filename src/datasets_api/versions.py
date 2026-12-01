@@ -380,26 +380,13 @@ class VersionRecordWriter(Protocol):
         content_version: str,
         artifact_digest: str,
         move_facts: Mapping[str, object],
-        roots: Sequence[tuple[str, str]],
     ) -> Mapping[str, object] | None:
         """Store `move_facts`, the record the run that computed the derived version
         `{subject_id, content_version}` wrote of its frame (`analysis.derived_facts_stamp`),
         with the version's link of `artifact_digest`, its frame file, in place of whatever the
-        link stores, a record of none included, and record that the version was computed from
-        `roots`, each the `(spec_id, content_version)` of a root version the run read
-        (`datasets.derived_root_read`). A link storing a record at least as strong, whose run
-        read every root fact this call's run read (`manifest_models.record_reads_cover`), is
-        left as it is, and the call logs `superseded`; the roots are recorded either way. Return
-        what the link stores after the call, `None` when the version links no such file or the
-        link stores nothing."""
-        ...
-
-    def derived_readers(
-        self, *, spec_id: str, content_version: str, limit: int
-    ) -> list[tuple[str, str]]:
-        """The derived versions, each `(subject_id, content_version)`, whose computing run read
-        the root version `{spec_id, content_version}` (`store_derived_facts`), the most
-        recently computed first, at most `limit` of them."""
+        link stores, a record of none included, so the last run to write wins. Return what the
+        link stores after the call, `None` when the version links no such file or the link
+        stores nothing."""
         ...
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
@@ -449,15 +436,9 @@ class NullVersionRecordWriter:
         content_version: str,
         artifact_digest: str,
         move_facts: Mapping[str, object],
-        roots: Sequence[tuple[str, str]],
     ) -> Mapping[str, object] | None:
         # Nothing is linked, so no link stores the record.
         return None
-
-    def derived_readers(
-        self, *, spec_id: str, content_version: str, limit: int
-    ) -> list[tuple[str, str]]:
-        return []
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.

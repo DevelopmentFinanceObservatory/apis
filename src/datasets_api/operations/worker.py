@@ -47,11 +47,7 @@ and completes naming that head, with no family; it serves nothing. A renewal ope
 read of a working-tier file near the end of its retention queues (`operations.renewal`), renews
 that file and completes naming the version that links it. A move facts refill, which a render
 that deferred a file's move facts queues (`operations.move_facts_refill`), reads and stores
-those facts with no render and completes naming the version that links the file. A derived
-facts reconcile, which a refill or a render that gives a version's link facts queues for that
-version (`operations.derived_facts_reconcile`), queues one for each derived frame read from it
-whose record is behind, which computes the frame again under a background reservation and
-writes the record of its move facts; each completes naming its version.
+those facts with no render and completes naming the version that links the file.
 """
 
 from __future__ import annotations
@@ -75,18 +71,7 @@ from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.snapshot import rendering_servable
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
-from datasets_api.operation_store import Operation, OperationBacklogFull, OperationStore
-from datasets_api.operations.derived_facts_reconcile import (
-    PAIR_MARKER,
-    READERS_MARKER,
-    Held,
-    PairOutcome,
-    ReadersOutcome,
-    reconcile_pair,
-    reconcile_readers,
-    reconcile_target,
-    requeue_if_moved,
-)
+from datasets_api.operation_store import Operation, OperationStore
 from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
@@ -243,18 +228,6 @@ def run_operation(
         _run_move_facts_refill(
             operation,
             target=refill,
-            deps=deps,
-            store=operation_store,
-            is_final_attempt=is_final_attempt,
-        )
-        return
-    if (reconcile := reconcile_target(operation.request_identity)) is not None:
-        if deadline is not None:
-            deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
-        _run_derived_reconcile(
-            operation,
-            marker=reconcile[0],
-            stamp=reconcile[1],
             deps=deps,
             store=operation_store,
             is_final_attempt=is_final_attempt,
@@ -541,10 +514,8 @@ def _run_move_facts_refill(
     store the facts of the link it names, then complete the row naming the version that links
     it, with no family. A read deferred again hands the row back to Cloud Tasks
     (`_release_for_retry`), which delivers it after its backoff; on the last delivery the read
-    settles a stamped null and the row completes. A store failure, a full materialise slot or
-    a full backlog, as when the reconcile of the version's readers finds no room
-    (`derived_facts_reconcile.queue_reconcile_readers`), before the last delivery releases the
-    row the same way; on the last delivery, and for any
+    settles a stamped null and the row completes. A store failure or a full materialise slot
+    before the last delivery releases the row the same way; on the last delivery, and for any
     other failure, it fails the row retryable, which a later deferred render queues again. A
     worker serving another code index than the row's stamp names (`RefillOutcome.OTHER_INDEX`)
     fails it retryable too, leaving the link's deferred read in place: a completed row would
@@ -570,10 +541,7 @@ def _run_move_facts_refill(
             subject_id,
             exc_info=True,
         )
-        if (
-            isinstance(exc, (DatasetsStoreUnavailable, MintBackpressure, OperationBacklogFull))
-            and not is_final_attempt
-        ):
+        if isinstance(exc, (DatasetsStoreUnavailable, MintBackpressure)) and not is_final_attempt:
             _release_for_retry(operation, store=store, exc=exc)
         store.fail(
             operation.id,
@@ -604,89 +572,6 @@ def _run_move_facts_refill(
         family=UNKNOWN_FAMILY,
         basis=basis,
     )
-
-
-def _run_derived_reconcile(
-    operation: Operation,
-    *,
-    marker: str,
-    stamp: str,
-    deps: DefinitionDeps,
-    store: OperationStore,
-    is_final_attempt: bool,
-) -> None:
-    """Run a derived facts reconcile (`operations.derived_facts_reconcile`): a root version's,
-    which queues the reconcile of each derived frame read from it whose record is behind, or a
-    pair's, which brings that record up to what its roots' links hold. It completes the row
-    naming the version, with no family, and then queues again what it found or wrote whose
-    reads fell behind since (`derived_facts_reconcile.requeue_if_moved`). Before the last
-    delivery any failure, a reservation the ledger declined, and a worker serving another
-    stamp than the row names, as during a deploy, hand the row back to Cloud Tasks, which
-    delivers it again after its backoff. On the last delivery a decline completes the row,
-    leaving the record for the pair's next analysis request, and a failure or another stamp
-    fails it retryable, which a later write to a root the pair read resets."""
-    identity = operation.request_identity
-    subject_id = request_identity_subject_id(identity)
-    content_version = str(identity["content_version"])
-    held: Held
-    try:
-        if marker == READERS_MARKER:
-            readers, held = reconcile_readers(
-                spec_id=subject_id, content_version=content_version, stamp=stamp, deps=deps
-            )
-            declined = False
-            other_stamp = readers is ReadersOutcome.OTHER_STAMP
-        else:
-            outcome, held = reconcile_pair(
-                subject_id=subject_id, content_version=content_version, stamp=stamp, deps=deps
-            )
-            declined = outcome is PairOutcome.DECLINED
-            other_stamp = outcome is PairOutcome.OTHER_STAMP
-        basis = family_basis(deps)
-    except Exception as exc:
-        logger.warning(
-            "Datasets operation %r (subject_id=%r): reconciling derived move facts failed",
-            operation.id,
-            subject_id,
-            exc_info=True,
-        )
-        if not is_final_attempt:
-            _release_for_retry(operation, store=store, exc=exc)
-        store.fail(
-            operation.id,
-            attempt=operation.attempt_count,
-            refusal_code="internal_error",
-            retryable=True,
-        )
-        return
-    if other_stamp:
-        if not is_final_attempt:
-            _release_for_retry(
-                operation,
-                store=store,
-                exc=RuntimeError("the worker serves another derived stamp than the row names"),
-            )
-        store.fail(
-            operation.id,
-            attempt=operation.attempt_count,
-            refusal_code="internal_error",
-            retryable=True,
-        )
-        return
-    if declined and not is_final_attempt:
-        _release_for_retry(
-            operation, store=store, exc=RuntimeError("the ledger declined the reconcile")
-        )
-    store.complete(
-        operation.id,
-        attempt=operation.attempt_count,
-        subject_id=subject_id,
-        content_version=content_version,
-        confirmed_at=deps.now(),
-        family=UNKNOWN_FAMILY,
-        basis=basis,
-    )
-    requeue_if_moved(deps, held=held)
 
 
 def _run_render_ahead(
@@ -778,9 +663,8 @@ def _release_for_retry(operation: Operation, *, store: OperationStore, exc: Exce
 
 
 def operation_kind(operation: Operation) -> str:
-    """`renewal`, `render_ahead`, `move_facts_refill`, `reconcile_readers`, `reconcile_pair`, or
-    `definition` for every other operation (mints, exports and head checks), read from the
-    request identity's marker without parsing it, for log lines."""
+    """`renewal`, `render_ahead`, `move_facts_refill`, or `definition` for every other operation (mints, exports and
+    head checks), read from the request identity's marker without parsing it, for log lines."""
     identity = operation.request_identity
     if RENEW_MARKER in identity:
         return "renewal"
@@ -788,10 +672,6 @@ def operation_kind(operation: Operation) -> str:
         return "render_ahead"
     if REFILL_MARKER in identity:
         return "move_facts_refill"
-    if READERS_MARKER in identity:
-        return "reconcile_readers"
-    if PAIR_MARKER in identity:
-        return "reconcile_pair"
     return "definition"
 
 

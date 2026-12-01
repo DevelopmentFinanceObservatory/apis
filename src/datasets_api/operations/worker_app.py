@@ -107,7 +107,6 @@ from datasets_api.operations.worker import (
 )
 from datasets_api.profile_breadth import open_profile_breadth
 from datasets_api.publish_models import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
-from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import (
     LiveHeadStore,
@@ -196,7 +195,6 @@ def _live_deps_factory(
         head_store=LiveHeadStore(store=store),
         snapshot_reader=LiveSnapshotReader(store=store),
         version_lister=LiveVersionLister(store=store),
-        recipe_reader=LiveRecipeStore(store=store),
         materialise_ledger=materialise_ledger,
         rebuilds=RebuildFlights(),
         head_recheck_interval=timedelta(seconds=_settings.head_recheck_seconds),

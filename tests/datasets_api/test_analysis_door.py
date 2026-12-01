@@ -1725,8 +1725,7 @@ def test_a_stored_answer_whose_record_lacks_a_member_is_a_miss(
 ) -> None:
     """A record on the frame file's link whose facts lack `sum_all`, which a default would read
     as a passing check, is unread, so the run computes the answer again, rewrites the record and
-    states whole facts. The unreadable record keeps nothing over the rewrite, though its run
-    read the same roots' facts."""
+    states whole facts."""
     stores = Stores()
     roots = _carrying(stores)
     with _client(stores, roots, monkeypatch) as client:

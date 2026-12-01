@@ -158,14 +158,6 @@ CREATE TABLE datasets.analysis_answer (
     facts_basis TEXT,
     recorded_at TEXT NOT NULL
 );
-CREATE TABLE datasets.derived_root_read (
-    root_subject_id TEXT NOT NULL,
-    root_content_version TEXT NOT NULL,
-    subject_id TEXT NOT NULL,
-    content_version TEXT NOT NULL,
-    recorded_at TEXT NOT NULL,
-    PRIMARY KEY (root_subject_id, root_content_version, subject_id, content_version)
-);
 CREATE TABLE datasets.export (
     export_id TEXT PRIMARY KEY,
     subject_id TEXT NOT NULL,
