@@ -38,6 +38,7 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.pricing import class_cap, stored_render_charge
+from datasets_api.render import refuse_past_fold_ceiling
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_platform.config import env_validation_errors
 from graph_release.context import bound_release
@@ -469,6 +470,15 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices() -> None:
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
     assert _render_outcomes(worker, ledger) == {"fits"}
+
+
+def test_the_worker_folds_every_summing_groupby_admitted_async() -> None:
+    """The worker's default fold ceiling is at least `async_max_rows`, so a summing groupby
+    admission queues cannot pass the fold ceiling of the run that builds it."""
+    settings = DatasetsBuildSettings()
+
+    assert settings.worker_groupby_fold_max_rows >= settings.async_max_rows
+    refuse_past_fold_ceiling(settings.async_max_rows, cap=settings.worker_groupby_fold_max_rows)
 
 
 _REQUIRED_SETTINGS_ENV = {

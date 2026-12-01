@@ -142,13 +142,14 @@ DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
 )
 # `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` where the environment sets none: the fold ceiling of
 # the operations worker and the maintenance job, which hold one frame at a time
-# (`ByteLedger.single`) on a 4 GiB instance. Their ledger admits a render of the 2,000,000 rows
-# `async_max_rows` allows that folds this many to one group a row (`single_holder_bytes`):
-# 96 MiB, 160 bytes a row and 1,550 a folded row, 2,766 MiB. The worker idles at about
-# 1,190 MiB on dev, the median of its hourly fifth-percentile memory over two weeks, so the two
-# come to 3,956 MiB of the instance's 4,096. Folding all 2,000,000 rows would price the render
-# at 3,358 MiB, 4,548 MiB with the idle process.
-DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS = 1_600_000
+# (`ByteLedger.single`) on a 6 GiB instance (the `infra` repository's
+# `infra/stacks/apis/datasets_worker.tf`). It equals the 2,000,000 rows `async_max_rows` admits,
+# so a summing groupby admitted async folds on the worker. Their ledger admits a render of that
+# many rows that folds them all to one group a row (`single_holder_bytes`): 96 MiB, plus
+# 2,000,000 rows at 160 bytes and 2,000,000 folded rows at 1,550, 3,358 MiB. The worker idles at
+# about 1,190 MiB on dev, the median of its hourly fifth-percentile memory over two weeks, so the
+# two come to 4,548 MiB of the instance's 6,144.
+DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS = 2_000_000
 
 
 class DatasetsConfigError(Exception):

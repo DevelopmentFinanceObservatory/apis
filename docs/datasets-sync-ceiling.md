@@ -177,7 +177,7 @@ Setting `DFO_WORKER_SURFACE` (truthy: `1`/`true`) swaps the whole app compositio
 ASGI app carrying exactly one route, `POST /internal/datasets/operations/{operation_id}/run`
 (`datasets_api.operations.worker_app.build_worker_app`), with no Search or public Datasets routes.
 The worker's Cloud Run service takes internal-only ingress. The deployed worker runs at Cloud Run
-concurrency 1 on 2 vCPU and 4 GiB, with up to four instances (the `infra` repository's
+concurrency 1 on 2 vCPU and 6 GiB, with up to four instances (the `infra` repository's
 `infra/stacks/apis/datasets_worker.tf`), so the app builds one `DefinitionDeps` at startup and runs
 each dispatch's materialisation on a worker thread.
 
