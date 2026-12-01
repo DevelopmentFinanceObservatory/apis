@@ -34,6 +34,7 @@ from datasets_api.doors.publish import (
     publish_decoded_cap,
 )
 from datasets_api.ledger import ByteLedger, CallerClass, admitting_as
+from datasets_api.maintenance import _job_budget_bytes
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
@@ -45,6 +46,7 @@ from graph_release.context import bound_release
 from graph_release.service import Release
 from materialise.errors import OverCeilingError
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
+from presentation_api.app import presentation_surface
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 
@@ -464,40 +466,47 @@ _WORKER_FOLD = "DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS"
 
 
 @pytest.mark.parametrize(
-    ("env", "refused"),
+    ("env", "worker_rows"),
     [
-        pytest.param({}, False, id="defaults"),
-        pytest.param({_ASYNC_ROWS: "3000000"}, True, id="async-rows-raised-alone"),
-        pytest.param({_WORKER_FOLD: "1600000"}, True, id="worker-fold-lowered-alone"),
-        pytest.param({_ASYNC_ROWS: "3000000", _WORKER_FOLD: "3000000"}, False, id="both-raised"),
+        pytest.param({}, 2_000_000, id="defaults"),
+        pytest.param({_ASYNC_ROWS: "2500000"}, 2_500_000, id="unset-worker-follows-async-rows"),
+        pytest.param(
+            {_ASYNC_ROWS: "3000000", _WORKER_FOLD: "3000000"}, 3_000_000, id="both-raised"
+        ),
+        pytest.param({_WORKER_FOLD: "1600000"}, None, id="worker-fold-below-async-rows"),
+        pytest.param(
+            {_ASYNC_ROWS: "3000000", _WORKER_FOLD: "2000000"},
+            None,
+            id="async-rows-past-worker-fold",
+        ),
     ],
 )
 def test_a_one_holder_ledger_fits_every_render_its_process_prices(
-    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], refused: bool
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], worker_rows: int | None
 ) -> None:
-    """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows`
-    on a one-holder ledger of `single_holder_bytes`, which fits every render up to
-    `async_max_rows` rows, so none refuses on its rows. The settings refuse a worker fold
-    ceiling below `async_max_rows`, in the API's load and the worker's, so the worker folds
-    every frame of up to the rows async admission allows an estimate. A frame past them, which
-    an estimate does not rule out, still refuses `rows` at the fold after its fetch."""
+    """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows`,
+    `async_max_rows` when unset, on a one-holder ledger of `single_holder_bytes`, which fits
+    every render up to `async_max_rows` rows, so none refuses on its rows. A worker fold
+    ceiling set below `async_max_rows` refuses where it is folded under, at worker start and in
+    a maintenance task's budget, and the serving and Presentation surfaces load with it. A
+    frame past `async_max_rows`, which an estimate does not rule out, still refuses `rows` at
+    the fold after its fetch."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
-    if refused:
-        for load in (
-            DatasetsBuildSettings.from_env,
-            lambda: datasets_surface(registry=LiveSpecRegistry(store=FakeDatasetStore())),
-            build_worker_app,
-        ):
-            with pytest.raises(DatasetsConfigError, match=rf"{_WORKER_FOLD}\b.*{_ASYNC_ROWS}"):
-                load()
-        return
     settings = DatasetsBuildSettings.from_env()
+    if worker_rows is None:
+        datasets_surface(registry=LiveSpecRegistry(store=FakeDatasetStore()))
+        presentation_surface()
+        for start in (build_worker_app, _job_budget_bytes):
+            with pytest.raises(DatasetsConfigError, match=rf"{_WORKER_FOLD}\b.*{_ASYNC_ROWS}"):
+                start()
+        return
     worker = settings.model_copy(
-        update={"groupby_fold_max_rows": settings.worker_groupby_fold_max_rows}
+        update={"groupby_fold_max_rows": settings.one_holder_fold_max_rows()}
     )
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
+    assert settings.worker_groupby_fold_max_rows == worker_rows
     assert _render_outcomes(worker, ledger) == {"fits"}
 
 

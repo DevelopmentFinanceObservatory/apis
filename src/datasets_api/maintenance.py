@@ -1141,7 +1141,8 @@ def _job_budget_bytes() -> int:
     within the job's instance, well past the flat charge a serving read decodes within.
 
     Raises:
-        DatasetsConfigError: A Datasets setting does not load.
+        DatasetsConfigError: A Datasets setting does not load, or `worker_groupby_fold_max_rows`
+            is set below `async_max_rows` (`DatasetsBuildSettings.one_holder_fold_max_rows`).
         ValueError: `DFO_PUBLIC_SITE_URL`, which the settings read, does not load.
     """
     return DatasetsBuildSettings.from_env().single_holder_bytes

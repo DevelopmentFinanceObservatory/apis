@@ -140,19 +140,16 @@ DEFAULT_FRAME1_DECODE_MAX_BYTES = frame1_decode_fitting(DEFAULT_FLAT_CHARGE_BYTE
 DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
     DEFAULT_BUDGET_BYTES - DEFAULT_STUDIO_RESERVE_BYTES
 )
-# `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` where the environment sets none: the fold ceiling of
-# the operations worker and the maintenance job, which hold one frame at a time
-# (`ByteLedger.single`) on a 6 GiB instance (the `infra` repository's
-# `infra/stacks/apis/datasets_worker.tf`). It equals the default `async_max_rows`, 2,000,000, and
-# the settings refuse a lower one, so the worker folds every frame of up to the rows async
-# admission allows an estimate. An estimate does not bound the frame: the raw-fetch guard
-# admits 1.5 times it and uncovered members are unpriced, so a frame that grows past the
-# ceiling still refuses `rows` at the fold, after its fetch. Their ledger admits a render of
-# 2,000,000 rows that folds them all to one group a row (`single_holder_bytes`): 96 MiB, plus
-# 2,000,000 rows at 160 bytes and 2,000,000 folded rows at 1,550, 3,358 MiB. The worker idles at
-# about 1,190 MiB on dev, the median of its hourly fifth-percentile memory over two weeks, so the
-# two come to 4,548 MiB of the instance's 6,144.
-DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS = 2_000_000
+# `DATASETS_ASYNC_MAX_ROWS` where the environment sets none, and with it the operations worker's
+# fold ceiling (`DatasetsBuildSettings.worker_groupby_fold_max_rows`). The worker and the
+# maintenance job hold one frame at a time (`ByteLedger.single`) on a 6 GiB instance (the `infra`
+# repository's `infra/stacks/apis/datasets_worker.tf`). Their ledger admits a render of 2,000,000
+# rows that folds them all to one group a row (`single_holder_bytes`): 96 MiB, plus 2,000,000
+# rows at 160 bytes and 2,000,000 folded rows at 1,550, 3,358 MiB. The worker idles at about
+# 1,190 MiB on dev, the median of its hourly fifth-percentile memory over two weeks, so the two
+# come to 4,548 MiB of the instance's 6,144. At 3,000,000 rows the ledger is 4,988 MiB, which
+# with the idle process passes 6 GiB.
+DEFAULT_ASYNC_MAX_ROWS = 2_000_000
 
 
 class DatasetsConfigError(Exception):
@@ -237,7 +234,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     sync_budget_requests: int = Field(default=40, ge=1)
 
     # Async row/request ceilings keep worker time below roughly 300 seconds on 2 vCPU.
-    async_max_rows: int = Field(default=2_000_000, ge=1)
+    async_max_rows: int = Field(default=DEFAULT_ASYNC_MAX_ROWS, ge=1)
     async_max_requests: int = Field(default=800, ge=1)
 
     # Read executor threads: snapshot, observations, operations polls, members, pin, register,
@@ -282,9 +279,15 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # instead.
     groupby_fold_max_rows: int = Field(default=DEFAULT_GROUPBY_FOLD_MAX_ROWS, ge=1)
 
-    # The operations worker's fold ceiling (`operations.worker_app`). The worker holds one frame
-    # at a time, so no ledger class cap bounds it. It must be at least `async_max_rows`.
-    worker_groupby_fold_max_rows: int = Field(default=DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS, ge=1)
+    # The operations worker's and the maintenance job's fold ceiling (`operations.worker_app`).
+    # Each holds one frame at a time, so no ledger class cap bounds it. Unset, it is
+    # `async_max_rows` (`_derive_worker_fold_ceiling`), so the worker folds every frame of up to
+    # the rows async admission allows an estimate. An estimate does not bound the frame: the
+    # raw-fetch guard admits 1.5 times it and uncovered members are unpriced, so a frame that
+    # grows past the ceiling still refuses `rows` at the fold, after its fetch. A process that
+    # folds under it refuses to start with it set below `async_max_rows`
+    # (`one_holder_fold_max_rows`).
+    worker_groupby_fold_max_rows: int = Field(default=DEFAULT_ASYNC_MAX_ROWS, ge=1)
 
     # The deadline of a definition GET, `/options` call, or frame refresh, taken as a mint's is.
     # On a head hit it also covers on-demand rendering and storage.
@@ -646,28 +649,50 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
             )
         return self
 
-    @model_validator(mode="after")
-    def _check_worker_folds_async_admissions(self) -> DatasetsBuildSettings:
-        """Require the worker's fold ceiling to cover `async_max_rows`, so a summing groupby
-        whose estimate async admission allows does not refuse at the fold on its estimated
-        rows."""
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_worker_fold_ceiling(cls, data: object) -> object:
+        """Fill an unset `worker_groupby_fold_max_rows` with `async_max_rows`, so raising the
+        async ceiling raises the worker's fold ceiling with it. An async ceiling that is no
+        integer is left to its own field's error."""
+        if not isinstance(data, dict) or "worker_groupby_fold_max_rows" in data:
+            return data
+        rows = data.get("async_max_rows", DEFAULT_ASYNC_MAX_ROWS)
+        if not isinstance(rows, int | str):
+            return data
+        try:
+            return {**data, "worker_groupby_fold_max_rows": int(rows)}
+        except ValueError:
+            return data
+
+    def one_holder_fold_max_rows(self) -> int:
+        """`worker_groupby_fold_max_rows`, the rows a process that folds under it, the operations
+        worker or the maintenance job, folds. Only those processes call it, so a serving surface
+        loads whatever the two hold.
+
+        Raises:
+            DatasetsConfigError: It is set below `async_max_rows`, so an operation admitted on
+                its estimate could refuse at the fold on its estimated rows."""
         if self.worker_groupby_fold_max_rows < self.async_max_rows:
-            raise ValueError(
+            raise DatasetsConfigError(
                 "DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS must be >= DATASETS_ASYNC_MAX_ROWS "
                 f"({self.async_max_rows}), so the operations worker folds every summing groupby "
                 f"async admission allows, got {self.worker_groupby_fold_max_rows}"
             )
-        return self
+        return self.worker_groupby_fold_max_rows
 
     @property
     def single_holder_bytes(self) -> int:
         """The budget of a ledger that admits one holder at a time (`ledger.ByteLedger.single`),
         the operations worker's and a maintenance run's: the largest charge such a process
         prices, a build, the flat charge, or a render of a stored frame of `async_max_rows`
-        rows that folds up to `worker_groupby_fold_max_rows` of them, so every render up to
-        `async_max_rows` rows fits it."""
+        rows that folds up to `one_holder_fold_max_rows` of them, so every render up to
+        `async_max_rows` rows fits it.
+
+        Raises:
+            DatasetsConfigError: `worker_groupby_fold_max_rows` is set below `async_max_rows`."""
         render = stored_render_bytes(
-            self.async_max_rows, folds=True, fold_max_rows=self.worker_groupby_fold_max_rows
+            self.async_max_rows, folds=True, fold_max_rows=self.one_holder_fold_max_rows()
         )
         return max(self.materialise_build_charge_bytes, self.materialise_flat_charge_bytes, render)
 

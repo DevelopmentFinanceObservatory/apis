@@ -218,6 +218,17 @@ execution is therefore enforced against the data the run fetches once the worker
 `current.serve_current`, so a current head that holds the request's rendering answers with no fetch,
 and a rebuild advances the head.
 
+The worker checks its estimate against its own `DATASETS_ASYNC_MAX_ROWS`, which its fold ceiling,
+`DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS`, covers: unset, the fold ceiling is that async ceiling, and
+set below it the worker refuses to start. So the worker builds no frame estimated past what it
+folds. The API and the worker each read their own environment, and no process compares the
+two. An operation the API admits past the worker's async ceiling fails `over_ceiling`
+(`operation_rows`, not retryable) at the worker's estimate check, before any fetch, so the
+mismatch costs a queued operation refused at once. An estimate does not bound the frame: the
+raw-fetch guard admits 1.5 times it and uncovered members are unpriced, so a summing groupby
+whose frame grows past the fold ceiling still refuses `over_ceiling` (`rows`) at the fold, after
+its fetch.
+
 Each finished chunk adds to the running total in memory
 (`datasets_api.operations.worker._FencedProgress`), so a build holding a ledger reservation writes
 no record. A writer thread, started before the build and stopped after it, writes `rows_written`

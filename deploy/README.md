@@ -258,7 +258,7 @@ Each execution writes one JSON line per event to the job's logs, which Cloud Log
 
 ### Worker memory before the 2,000,000-row fold ceiling
 
-The infra change that runs the operations worker and the maintenance job at 6 GiB (`infra/stacks/apis/datasets_worker.tf` and `infra/stacks/apis/datasets_maintenance_job.tf` in the `infra` repository) reaches an environment before the first apis image whose `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` defaults to 2,000,000. That image sizes their one-holder ledger at 3,358 MiB, which beside the worker's idle 1,190 MiB comes to 4,548 MiB: it fits 6 GiB and not 4 GiB, where a fold of 2,000,000 rows would take the instance past its memory. Check the memory both services run at in the environment (`gcloud run services describe` for the worker, `gcloud run jobs describe` for the job) before promoting the image there.
+The infra change that runs the worker service and the maintenance job at 6 GiB (`infra/stacks/apis/datasets_worker.tf` and `infra/stacks/apis/datasets_maintenance_job.tf` in the `infra` repository) reaches an environment before the first apis image whose `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` defaults to 2,000,000. That image sizes their one-holder ledger at 3,358 MiB, which beside the worker's idle 1,190 MiB comes to 4,548 MiB. That fits 6,144 MiB, and 4,548 MiB exceeds 4,096 MiB, so at 4 GiB a fold of 2,000,000 rows takes the instance past its memory. Check the memory both services run at in the environment (`gcloud run services describe` for the worker, `gcloud run jobs describe` for the job) before promoting the image there.
 
 ### Rollback floor for account callers
 

@@ -171,10 +171,14 @@ def _live_deps_factory(
     one frame at a time (`ByteLedger.single`), the worker's and a maintenance run's, in place
     of the serving surface's `groupby_fold_max_rows`, which the settings keep within a ledger
     class cap. The copy skips that check, which bounds a shared ledger alone.
+
+    Raises:
+        DatasetsConfigError: `worker_groupby_fold_max_rows` is set below `async_max_rows`
+            (`DatasetsBuildSettings.one_holder_fold_max_rows`).
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _settings = _settings.model_copy(
-        update={"groupby_fold_max_rows": _settings.worker_groupby_fold_max_rows}
+        update={"groupby_fold_max_rows": _settings.one_holder_fold_max_rows()}
     )
     return partial(
         DefinitionDeps,
@@ -310,9 +314,11 @@ def build_worker_app(
     `DFO_TASKS_QUEUE` if it is set, and otherwise transient failures answer 503. Injected `deps` serve every run as given. Deps the lifespan builds
     take the code index each run reads under its bindings, since it can change between runs.
     The lifespan reads it once under the served release, so a missing or malformed index fails
-    startup, and keeps none.
+    startup, and keeps none. A `worker_groupby_fold_max_rows` set below `async_max_rows` fails
+    construction (`DatasetsBuildSettings.one_holder_fold_max_rows`).
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
+    _settings.one_holder_fold_max_rows()
     _max_attempts = max_attempts if max_attempts is not None else _settings.operation_max_attempts
     _retry_delay_seconds = (
         retry_delay_seconds
