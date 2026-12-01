@@ -31,7 +31,7 @@ A run:
    raised, timed out or had its preview read fail once more. When a run
    still fails in the engine, the job logs `search_catalogue_job_failed`
    at `ERROR` and exits 1 without publishing or recording a refusal, so
-   the next scheduled run builds again. A line that fails presence or any
+   the next run builds again. A line that fails presence or any
    other run, including one the engine refused as input, drops out and
    logs `search_catalogue_line_dropped` at `WARNING`;
 7. refuses to publish when fewer than `FLOOR` lines pass, logging
