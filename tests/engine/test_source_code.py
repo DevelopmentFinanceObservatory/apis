@@ -87,6 +87,7 @@ from search.models import (
     ResubmitIdentityEntry,
     SourceMention,
 )
+from search.models.identity import IdentityBindingSet
 from series_coverage.schema import FacetMetadata, RoleNames
 from statvar_members import MemberEnumerator
 from tests.code_index.support import INDEX_FIXTURE, load_index
@@ -697,6 +698,32 @@ def test_a_code_part_never_answers_from_another_provenance(monkeypatch):
 
     assert answer.status == "no_data", answer
     assert answer.no_data.reason == "no_observations"
+
+
+@pytest.mark.parametrize(
+    ("refs", "refused"),
+    [([_IDS], False), ([], True)],
+    ids=["binds-the-codes-provenance", "binds-no-ref"],
+)
+def test_a_spec_whose_provenance_binding_holds_no_ref_is_not_within_the_code(
+    refs, refused, monkeypatch
+):
+    monkeypatch.setattr(pipeline, "elects_within", lambda _identity, _dcids: True)
+    binding = IdentityBindingSet.model_construct(state="set", refs=refs)
+    spec = SimpleNamespace(
+        spec_id="spec",
+        definition=SimpleNamespace(identity=SimpleNamespace(facets={"provenance": binding})),
+    )
+    code = SeriesCodeMembers(code=_DEGG, provenance=_IDS, dcids=("sv/a",))
+    refusal = object()
+    state = SimpleNamespace(
+        source_code=code, no_data=lambda reason, llm_usage=None: (refusal, reason)
+    )
+    result = SimpleNamespace(specs=[spec], llm_usage=None)
+
+    assert (
+        pipeline._within_source_code(cast(Any, result), cast(Any, state)) is not result
+    ) is refused
 
 
 @pytest.mark.parametrize(

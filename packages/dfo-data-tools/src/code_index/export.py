@@ -2662,6 +2662,9 @@ SOURCE_CODE_UNIT_CONFLICT = "source_code_unit_conflict"
 different units (`verify_one_unit_per_dataset_code`)."""
 
 
+_UNPINNED = "(unpinned)"
+
+
 def verify_one_unit_per_dataset_code(
     source_codes: Sequence[Mapping], members: Mapping[str, Sequence[str]]
 ) -> None:
@@ -2669,16 +2672,22 @@ def verify_one_unit_per_dataset_code(
     member provenances) that pin a series code to pin it to one unit. `CodeIndex` reads a
     code's pin by dataset (`CodeIndex.source_code_unit`), so two pins would leave the unit a
     code names to row order. Raises `ExportRefused` with code `SOURCE_CODE_UNIT_CONFLICT`,
-    its `rows` each the dataset, the code and its units, sorted. A provenance no dataset
+    its `rows` each the dataset, the code and its units, sorted. A member that holds the code
+    without a pin counts as its own unit, shown as `(unpinned)`, since the dataset's pin
+    would otherwise hold that member to a unit it never declared. A provenance no dataset
     lists is its own dataset."""
     dataset_of = {provenance: dataset for dataset, held in members.items() for provenance in held}
     units: dict[tuple[str, str], set[str]] = defaultdict(set)
     for row in source_codes:
-        if (unit := row.get("unit")) is not None:
-            dataset = dataset_of.get(row["provenance"], row["provenance"])
-            units[dataset, row["code"]].add(
-                unit if isinstance(unit, str) else json.dumps(unit, sort_keys=True)
-            )
+        unit = row.get("unit")
+        dataset = dataset_of.get(row["provenance"], row["provenance"])
+        units[dataset, row["code"]].add(
+            _UNPINNED
+            if unit is None
+            else unit
+            if isinstance(unit, str)
+            else json.dumps(unit, sort_keys=True)
+        )
     conflicts = sorted(
         (dataset, code, *sorted(held)) for (dataset, code), held in units.items() if len(held) > 1
     )

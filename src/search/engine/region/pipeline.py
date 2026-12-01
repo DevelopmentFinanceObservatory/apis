@@ -713,7 +713,7 @@ def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResu
     for spec in result.specs:
         served = answer_provenances([spec])
         if not elects_within(spec.definition.identity, code.dcids) or (
-            served is not None and not served <= filing
+            served is not None and (not served or not served <= filing)
         ):
             logger.info(
                 "source code %s: spec %s serves StatVars outside the code's, ones the code "

@@ -2822,9 +2822,9 @@ _NATIONAL_PIN = {"national_currency": {"role": "observationAbout"}}
     ("south_unit", "members", "refused"),
     [
         pytest.param("CurrencyUSD", {"Ledger": ("p/North", "p/South")}, False, id="same-unit"),
-        pytest.param(None, {"Ledger": ("p/North", "p/South")}, False, id="one-member-pins"),
         pytest.param("CurrencyEUR", {}, False, id="two-plain-tables"),
         pytest.param(_NATIONAL_PIN, {"Ledger": ("p/North", "p/South")}, True, id="two-units"),
+        pytest.param(None, {"Ledger": ("p/North", "p/South")}, True, id="one-member-pins"),
     ],
 )
 def test_an_export_pins_a_code_of_one_dataset_to_one_unit(
@@ -2839,18 +2839,18 @@ def test_an_export_pins_a_code_of_one_dataset_to_one_unit(
     if not refused:
         verify_one_unit_per_dataset_code(rows, members)
         return
+    south_held = (
+        "(unpinned)"
+        if south_unit is None
+        else json.dumps(south_unit, sort_keys=True)
+        if isinstance(south_unit, dict)
+        else south_unit
+    )
     with pytest.raises(ExportRefused, match="Ledger") as refusal:
         verify_one_unit_per_dataset_code(rows, members)
     assert (refusal.value.code, refusal.value.rows) == (
         SOURCE_CODE_UNIT_CONFLICT,
-        (
-            (
-                "Ledger",
-                "LEDGER.CD",
-                "CurrencyUSD",
-                '{"national_currency": {"role": "observationAbout"}}',
-            ),
-        ),
+        (("Ledger", "LEDGER.CD", *sorted(["CurrencyUSD", south_held])),),
     )
 
 
