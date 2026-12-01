@@ -353,20 +353,26 @@ def test_settling_files_each_version_under_the_definition_its_posted_id_serves_n
 ) -> None:
     """A posted id that a registry change moved to another served definition since keying is
     settled as that definition, and its version is filed under that definition's id, so the
-    next key reads it for the definition it was read from and none other."""
+    next key reads it for the definition it was read from and none other. Keying named that
+    definition too, so it is judged and settled once."""
     moved = "spec_" + "b" * 32
     _served(monkeypatch, **{_SPEC: moved})
     settles: list[str] = []
+    judged: list[str] = []
 
     def settle(*, stored: Any, **_: object) -> str:
         settles.append(stored.spec_id)
         return _CV
 
+    def judge(*, stored: Any, **kwargs: Any) -> JudgedHead:
+        judged.append(stored.spec_id)
+        return _judged_cold(**kwargs)
+
     monkeypatch.setattr(analysis_roots, "settle_head", settle)
-    monkeypatch.setattr(analysis_roots, "judge_head", _judged_cold)
+    monkeypatch.setattr(analysis_roots, "judge_head", judge)
 
     settled = analysis_roots.settle_heads(
-        {_SPEC: _SPEC},
+        {_SPEC: _SPEC, moved: moved},
         # `settle_heads` reads the inline rebuilds setting before it settles any head.
         deps=SimpleNamespace(  # ty: ignore[invalid-argument-type]
             settings=DatasetsBuildSettings.from_env()
@@ -374,7 +380,7 @@ def test_settling_files_each_version_under_the_definition_its_posted_id_serves_n
         trace_id=None,
     )
 
-    assert settles == [moved]
+    assert (judged, settles) == ([moved], [moved])
     assert settled == {moved: _CV}
 
 
