@@ -79,7 +79,10 @@ def _fact(axis: RoleAxis, members: tuple[str, ...] | frozenset[str]) -> RoleAxis
 def _warning(axis: RoleAxis, members: tuple[str, ...] | frozenset[str]) -> str:
     mat: Any = SimpleNamespace(
         sv_dcids=[_SV],
-        discovered_scope=SimpleNamespace(axis=axis),
+        discovered_scope=SimpleNamespace(
+            axis=axis, role_name="creditor" if axis == "origin" else "financingRecipient"
+        ),
+        member_facts=None,
         scope_member_dcids=sorted(members),
         also_defaulted_axis=None,
         open_origin_dcids=None,
@@ -165,7 +168,7 @@ def test_every_surface_counts_91_members_of_which_10_are_residual() -> None:
             (*_CREDITORS, _UNIDENTIFIED),
             (41, 1),
             "40 creditors and 1 unspecified creditor",
-            "all 40 providers and 1 unspecified provider",
+            "all 40 creditors and 1 unspecified creditor",
             id="creditors-beside-a-residual",
         ),
         pytest.param(
@@ -173,7 +176,7 @@ def test_every_surface_counts_91_members_of_which_10_are_residual() -> None:
             (_UNIDENTIFIED,),
             (1, 1),
             "1 unspecified creditor",
-            "1 unspecified provider",
+            "1 unspecified creditor",
             id="creditor-residual-alone",
         ),
     ],

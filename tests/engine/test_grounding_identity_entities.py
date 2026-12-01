@@ -87,7 +87,7 @@ def test_requested_window_from_date_request_still_passes_through_well_formed():
 def _discovered_scope(axis: EntityRoleKey, member_count: int) -> DiscoveredScope:
     return DiscoveredScope(
         axis=axis,
-        role_name="debtor" if axis == "destination" else "creditor",
+        role_name="financingRecipient" if axis == "destination" else "financingProvider",
         member_dcids=[f"country/{i}" for i in range(member_count)],
         filters={},
     )
@@ -139,9 +139,33 @@ def test_role_scope_defaulted_message_distinguishes_small_and_large_scopes():
     assert "200 recipients" in large
 
 
-def test_role_scope_defaulted_message_uses_the_origin_axis_noun_and_count():
-    message = _unqualified(_discovered_scope("origin", 2))
-    assert message == "No provider was named, so the answer covers both providers with data."
+@pytest.mark.parametrize(
+    ("role_names", "expected"),
+    [
+        ({}, "No provider was named, so the answer covers both providers with data."),
+        (
+            {"origin": "financingProvider"},
+            "No provider was named, so the answer covers both providers with data.",
+        ),
+        (
+            {"origin": "financingExtender", "destination": "financingRecipient"},
+            "No agency was named, so the answer covers both agencies with data.",
+        ),
+        (
+            {"origin": "creditor", "destination": "debtor"},
+            "No creditor was named, so the answer covers both creditors with data.",
+        ),
+    ],
+    ids=["generic", "crs", "iati", "ids"],
+)
+def test_role_scope_defaulted_message_uses_the_origin_role_noun_and_count(
+    role_names: dict[str, str], expected: str
+):
+    """The open origin reads as the frame's column for the role declared on it does."""
+    message = role_scope_defaulted_message(
+        "origin", member_count=2, bound_dcids=[], label_of=_RecordingLabels(), role_names=role_names
+    )
+    assert message == expected
 
 
 _DESTINATION_BASE = "No recipient was named, so the answer covers both recipients with data"
@@ -496,7 +520,7 @@ def test_role_scope_defaulted_warnings_counts_parties_beside_their_totals(totals
         *[dcid for dcid, row in index.items() if row.kind_over("destination") == "party"][:parties],
     ]
     discovered = DiscoveredScope(
-        axis="destination", role_name="debtor", member_dcids=members, filters={}
+        axis="destination", role_name="financingRecipient", member_dcids=members, filters={}
     )
     warnings = role_scope_defaulted_warnings(
         _materialised(discovered_scope=discovered, scope_member_dcids=members),
@@ -509,20 +533,45 @@ def test_role_scope_defaulted_warnings_counts_parties_beside_their_totals(totals
     ]
 
 
-def test_role_scope_defaulted_warnings_names_the_open_origin_on_the_bound_destination_carrier():
+class _DeclaredRoles:
+    """Member facts that declare `roles`, the only fact the role-scope warning reads."""
+
+    def __init__(self, *roles: str) -> None:
+        self._roles = roles
+
+    def read_declared_roles(self) -> tuple[str, ...]:
+        return self._roles
+
+
+@pytest.mark.parametrize(
+    ("roles", "noun"),
+    [
+        ((), "provider"),
+        (("financingProvider", "financingRecipient"), "provider"),
+        (("financingExtender", "financingRecipient"), "agency"),
+    ],
+    ids=["no-member-facts", "crs", "iati"],
+)
+def test_role_scope_defaulted_warnings_names_the_open_origin_on_the_bound_destination_carrier(
+    roles: tuple[str, ...], noun: str
+):
     """The bound-destination arm (#664): open_origin_dcids set, no discovered
     scope. The unqualified axis message is the one the builder returns, since
-    this path carries no DiscoveredScope and so no member count."""
+    this path carries no DiscoveredScope and so no member count. The origin is named
+    by the noun of the role the members declare on it."""
+    sv = "TESTFIXTURE/GroundingIdentityEntities/Flow"
     warnings = role_scope_defaulted_warnings(
-        _materialised(open_origin_dcids=frozenset({"country/FRA", "country/DEU"})),
+        _materialised(
+            open_origin_dcids=frozenset({"country/FRA", "country/DEU"}),
+            member_facts={sv: _DeclaredRoles(*roles)} if roles else None,
+        ),
         boundary_roles=[("country/KEN", "destination")],
         label_of=_EchoLabels(),
     )
 
-    assert [w.code for w in warnings] == ["role_scope_defaulted"]
+    assert [(w.code, w.params) for w in warnings] == [("role_scope_defaulted", {"axis": "origin"})]
     assert (
-        warnings[0].message
-        == "No provider was named, so the answer covers every provider with data."
+        warnings[0].message == f"No {noun} was named, so the answer covers every {noun} with data."
     )
 
 
