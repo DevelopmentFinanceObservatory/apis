@@ -121,10 +121,25 @@ UNHELD_PARTY: Final[str] = "country/TJK"
 """A country with no `Node` row, which therefore no kept edge names."""
 
 MIXER_PARTIES: Final[Mapping[str, dict[str, tuple[str, ...]]]] = {
-    "country/KGZ": {"typeOf": ("Country",), "name": ("Kyrgyzstan",), "dacCode": ()},
-    "country/TJK": {"typeOf": ("Country",), "name": ("Tajikistan",), "dacCode": ()},
+    "country/KGZ": {
+        "typeOf": ("Country",),
+        "name": ("Kyrgyzstan",),
+        "dacCode": (),
+        "parentEntity": (),
+    },
+    "country/TJK": {
+        "typeOf": ("Country",),
+        "name": ("Tajikistan",),
+        "dacCode": (),
+        "parentEntity": (),
+    },
     **{
-        f"country/{iso3}": {"typeOf": ("Country",), "name": (name,), "dacCode": ()}
+        f"country/{iso3}": {
+            "typeOf": ("Country",),
+            "name": (name,),
+            "dacCode": (),
+            "parentEntity": (),
+        }
         for iso3, name in (
             ("ARE", "United Arab Emirates"),
             ("CIV", "Côte d'Ivoire"),

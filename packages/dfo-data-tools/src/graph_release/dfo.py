@@ -15,9 +15,10 @@ of the base Data Commons graph, which it holds as placeholder `Node` rows (types
 `Country`, the dcid as name) or not at all. A party is release-held only when `edges` carries
 its `typeOf` and `name` arcs, and its donor codes are then the `dacCode` edges it has, if any.
 The builder reads every other party (`base_party_ids`) from the mixer once, with its `typeOf`,
-`name` and `dacCode` arcs (`read_base_parties`), and stores the answer as the `base_parties`
-part. `export_parties` reads the release first and `base_parties` for the rest; every other
-block reads the release alone.
+`name`, `dacCode` and `parentEntity` arcs and every `parentEntity` ancestor's
+(`read_base_parties`), and stores the answer as the `base_parties` part. `export_parties` reads
+the release first and `base_parties` for the rest, so a base party's parent reaches the code
+index (`PartyRow.parent`); every other block reads the release alone.
 Every part serialises deterministically, so a rebuild from the stored parts gives the same
 bytes with no mixer call.
 """
@@ -25,7 +26,7 @@ bytes with no mixer call.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
@@ -69,10 +70,12 @@ GRAPH_ENDPOINT: Final[str] = "graph_release"
 _TYPE_OF: Final[str] = "typeOf"
 _NAME: Final[str] = "name"
 _DAC_CODE: Final[str] = "dacCode"
+_PARENT_ENTITY: Final[str] = "parentEntity"
 _PARTY_PROPERTIES: Final[tuple[str, ...]] = (_NAME, _TYPE_OF)
 """The arcs that make a party release-held (`_release_held`)."""
-_BASE_PARTY_PROPERTIES: Final[tuple[str, ...]] = (_DAC_CODE, _NAME, _TYPE_OF)
-"""The arcs `read_base_parties` reads for a party the release does not hold."""
+_BASE_PARTY_PROPERTIES: Final[tuple[str, ...]] = (_DAC_CODE, _NAME, _PARENT_ENTITY, _TYPE_OF)
+"""The arcs `read_base_parties` reads for a party the release does not hold and for each of its
+`parentEntity` ancestors."""
 _PARTY_AXES: Final[Mapping[str, RoleAxis]] = {
     DONOR_COLUMN: "origin",
     RECIPIENT_COLUMN: "destination",
@@ -194,9 +197,12 @@ class MissingBaseParties(LookupError):
 
 
 def read_base_parties(party_ids: Sequence[str], *, graph: ArcReader) -> bytes:
-    """Each party's `typeOf`, `name` and `dacCode` as `graph` answers them, as JSON with sorted
-    keys and sorted values. Raises `MissingBaseParties` when `graph` holds no node for a party. A
-    read error propagates."""
+    """Each party's `typeOf`, `name`, `dacCode` and `parentEntity` as `graph` answers them, and
+    the same arcs of every node on the parties' `parentEntity` chains, as JSON with sorted keys
+    and sorted values. The ancestors let `export_parties` walk a chain through a node no dataset
+    publishes up to a party that one does. Raises `MissingBaseParties` when `graph` holds no node
+    for a party; an ancestor `graph` holds no node for is left out, ending its chain. A read
+    error propagates."""
     ids = sorted(set(party_ids))
     found = graph.node_arcs_many(ids, properties=list(_BASE_PARTY_PROPERTIES))
     answered = {party: arcs for party in ids if (arcs := found.get(party)) is not None}
@@ -204,6 +210,14 @@ def read_base_parties(party_ids: Sequence[str], *, graph: ArcReader) -> bytes:
         raise MissingBaseParties(
             f"the mixer holds no node for {len(missing)} base party(ies): {missing[:5]}"
         )
+    read = set(ids)
+    frontier = _parents_outside(answered.values(), read)
+    while frontier:
+        read.update(frontier)
+        found = graph.node_arcs_many(frontier, properties=list(_BASE_PARTY_PROPERTIES))
+        ancestors = {node: arcs for node in frontier if (arcs := found.get(node)) is not None}
+        answered.update(ancestors)
+        frontier = _parents_outside(ancestors.values(), read)
     document = {
         party: {prop: sorted(set(arcs.get(prop, ()))) for prop in _BASE_PARTY_PROPERTIES}
         for party, arcs in answered.items()
@@ -211,6 +225,11 @@ def read_base_parties(party_ids: Sequence[str], *, graph: ArcReader) -> bytes:
     return (json.dumps(document, sort_keys=True, ensure_ascii=False, indent=1) + "\n").encode(
         "utf-8"
     )
+
+
+def _parents_outside(arcs: Iterable[Mapping[str, Sequence[str]]], read: set[str]) -> list[str]:
+    """The `parentEntity` targets of `arcs` not in `read`, sorted."""
+    return sorted({parent for node in arcs for parent in node.get(_PARENT_ENTITY, ())} - read)
 
 
 def build_dfo_parts(inputs: DfoInputs, base_parties: bytes) -> DfoParts:

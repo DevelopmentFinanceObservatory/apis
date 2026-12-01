@@ -349,6 +349,34 @@ def test_dfo_parts_read_a_base_partys_donor_code_from_the_mixer() -> None:
     assert rows[UNHELD_PARTY] == ("party", "official")
 
 
+def test_dfo_parts_give_a_base_party_its_parent_through_an_unpublished_mixer_node() -> None:
+    # Only the mixer answers either party, and the chain runs through a node no dataset
+    # publishes, as the Foreign, Commonwealth and Development Office's would through a ministry.
+    answers = {
+        **MIXER_PARTIES,
+        UNHELD_PARTY: {**MIXER_PARTIES[UNHELD_PARTY], "parentEntity": ("Ministry",)},
+        "Ministry": {"typeOf": ("Organization",), "parentEntity": (PLACEHOLDER_PARTY,)},
+    }
+
+    class Mixer:
+        def node_arcs_many(self, dcids, *, properties):
+            return {
+                dcid: {prop: answers[dcid].get(prop, ()) for prop in properties} for dcid in dcids
+            }
+
+    base = read_base_parties(sorted(MIXER_PARTIES), graph=Mixer())
+    built = build_dfo_parts(dfo_inputs(slice_platform_parts(), SLICE_DECLARATIONS), base)
+
+    index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
+    assert json.loads(base)["Ministry"]["parentEntity"] == [PLACEHOLDER_PARTY]
+    assert index.parties[UNHELD_PARTY].parent == PLACEHOLDER_PARTY
+    assert "Ministry" not in index.parties
+    assert index.party_closure(PLACEHOLDER_PARTY, axis="destination", datasets=(_CRS,)) == (
+        PLACEHOLDER_PARTY,
+        UNHELD_PARTY,
+    )
+
+
 def test_dfo_parts_carry_the_ratio_base_shape_slot_defaults_and_broad_readings() -> None:
     """The code index the release serves reads the declarations back, and a dataset that
     declares no ratio base writes no key."""
