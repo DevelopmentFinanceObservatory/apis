@@ -616,7 +616,7 @@ _IDS_IMF_CREDIT = "Amount_FinancialFlow_Disbursement_DebtInstrument_Nominal"
 # total by creditor type and a lender's series keyed on the financing resource. The fixture
 # index lists every IDS row of the five-tuple, the total's by-creditor twin included, so the
 # walk elects over them (`code_index.members.listed_group`).
-_IDS_DISBURSEMENT_NODES = {
+_IDS_TWINNED_NODES = {
     _IDS_BILATERAL: _node(
         "Disbursements on external debt, bilateral creditors",
         _RECIPIENT,
@@ -649,7 +649,7 @@ def test_ids_disbursements_elect_the_twinned_totals_for_a_recipient_alone(
     what they share in place of the lender's series the sample was named by. The catalogue
     holds a family of the five-tuple, as the dev build's mixes CRS and IDS rows, and the
     fake graph labels no property or value."""
-    nodes = _IDS_DISBURSEMENT_NODES
+    nodes = _IDS_TWINNED_NODES
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row(_WDI, BASE)],
