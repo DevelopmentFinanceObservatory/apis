@@ -348,8 +348,10 @@ class JevBinder:
         of their own, and the call. The engine asks the house move's questions so
         (`phase_rank_bind._judge_move`). The call takes `Settings.jev_ceiling_s`, or the
         time left before `deadline` (`time.monotonic`) where that is less
-        (`deadline.call_ceiling`), and a request that shorter ceiling cuts after it went
-        out fails as ``deadline_cut``, which the binder's breaker does not count.
+        (`deadline.call_ceiling`). A call that shorter ceiling cuts with a request sent
+        without waiting for its slot fails as ``deadline_cut``, which the binder's breaker
+        does not count; one cut while its requests waited for a slot keeps its kind
+        (``slot_wait``, ``queued_timeout``).
 
         Raises:
             JevFailure: The request gave no answer, or too little time was left to send it

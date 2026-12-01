@@ -38,6 +38,7 @@ from search.engine.binders import (
     gemini_decision,
     jev_client,
 )
+from search.engine.binders import jev as jev_module
 from search.engine.binders.base import PolicyContractError
 from search.engine.binders.election import held_on_move, reelect
 from search.engine.binders.gemini import (
@@ -63,6 +64,7 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.degraded_reads import (
     DegradedReads,
     note_degraded_read,
+    note_unsettled_scope,
     recording_degraded_reads,
 )
 from search.engine.errors import LLMOutputRefused
@@ -1698,30 +1700,38 @@ def test_a_move_call_cut_while_waiting_for_a_slot_bills_nothing(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, search_settings
 ):
     """Jev's one slot is held by a call that stalls, so the move call on a part Jev bound
-    waits for it until the part's deadline, sooner than Jev's own ceiling, cuts it. No
-    request went out, so the call fails as ``slot_wait``: the part keeps the CRS, bills no
-    call, and the answer is marked degraded."""
+    waits for it until its shorter ceiling, the time left before the part's deadline,
+    cuts it. No request went out, so the call fails as ``slot_wait``: the part keeps the
+    CRS, bills no call, and the answer is marked degraded.
+
+    The time left is pinned at 0.3 s (`deadline.call_ceiling`), under Jev's 5 s ceiling,
+    and the part's deadline sits a minute away, so neither depends on how long the bind
+    takes under load. Every wait is bounded, so a fault fails the test and never hangs."""
     settings = search_settings(
         TYPESAFE_API_KEY=SecretStr("test-key"), jev_max_concurrency=1, jev_ceiling_s=5.0
     )
-    release: list[asyncio.Event] = []
-    arrived: list[str] = []
+    events: dict[str, asyncio.Event] = {}
+    requests = 0
 
     async def stall(request: httpx2.Request) -> httpx2.Response:
-        arrived.append(request.url.path)
-        await release[0].wait()
+        nonlocal requests
+        requests += 1
+        events["arrived"].set()
+        await events["release"].wait()
         return httpx2.Response(503)
 
     transport = httpx2.MockTransport(stall)
     monkeypatch.setattr(jev_client, "_CLIENT", build_client(settings, transport=transport))
     monkeypatch.setattr(jev_client, "_BREAKER", CircuitBreaker())
     monkeypatch.setattr(jev_client, "_SEMAPHORES", LoopLocal())
+    monkeypatch.setattr(jev_module, "call_ceiling", lambda ceiling, deadline: min(ceiling, 0.3))
     monkeypatch.setattr(phase_rank_bind, "_jev_of", lambda _state: JevBinder())
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
+    state.deadline = time.monotonic() + 60.0
 
     async def run() -> None:
-        release.append(asyncio.Event())
+        events.update(arrived=asyncio.Event(), release=asyncio.Event())
         holder = asyncio.create_task(
             jev_client.ask(
                 {"query": "held"},
@@ -1729,16 +1739,15 @@ def test_a_move_call_cut_while_waiting_for_a_slot_bills_nothing(
                 settings=settings,
             )
         )
-        while not arrived:
-            await asyncio.sleep(0.01)
-        state.deadline = time.monotonic() + 0.7
         try:
-            assert await _phase_bind(state) is None
+            await asyncio.wait_for(events["arrived"].wait(), timeout=5.0)
+            assert await asyncio.wait_for(_phase_bind(state), timeout=10.0) is None
             # Only the holder's request reached Jev while the move call waited.
-            assert len(arrived) == 1
+            assert requests == 1
         finally:
-            release[0].set()
-            with contextlib.suppress(JevError):
+            events["release"].set()
+            holder.cancel()
+            with contextlib.suppress(asyncio.CancelledError, JevError):
                 await holder
 
     with recording_degraded_reads() as lost:
@@ -1751,30 +1760,41 @@ def test_a_move_call_cut_while_waiting_for_a_slot_bills_nothing(
     assert lost.reads
 
 
+_ALL_THREE = ["derivation", "second run", "first run"]
+
+
 @pytest.mark.parametrize(
-    ("second", "reads"),
+    ("second", "reads", "stands_on"),
     [
-        pytest.param(None, ["first run"], id="nothing-joins-so-the-phase-runs-once"),
-        pytest.param("derived", ["derivation", "second run", "first run"], id="a-derived-seat"),
-        pytest.param("recalled", ["derivation", "second run", "first run"], id="a-recalled-seat"),
-        pytest.param("none", ["derivation", "second run", "first run"], id="no-seat"),
-        pytest.param("raise", ["derivation", "second run", "first run"], id="a-raising-run"),
+        pytest.param(None, ["first run"], {"first run"}, id="nothing-joins-so-the-phase-runs-once"),
+        pytest.param("raise-first", ["first run"], {"first run"}, id="a-raising-first-run"),
+        pytest.param("derived", _ALL_THREE, {"derivation", "second run"}, id="a-derived-seat"),
+        pytest.param("recalled", _ALL_THREE, {"second run"}, id="a-recalled-seat"),
+        pytest.param("none", _ALL_THREE, {"first run"}, id="no-seat"),
+        pytest.param("raise", _ALL_THREE, {"second run"}, id="a-raising-run"),
     ],
 )
 def test_every_record_the_phase_keeps_apart_reaches_the_part(
-    monkeypatch: pytest.MonkeyPatch, second: str | None, reads: list[str]
+    monkeypatch: pytest.MonkeyPatch, second: str | None, reads: list[str], stands_on: set[str]
 ):
     """A part that seats no menu runs the prune again with the house rule's derived shapes
     (`_phase_prune_and_rank`). The first run, the derivation and the second run each lose a
-    read into a record of their own, and on every way the phase ends, the second run
-    seating a derived shape, a recalled shape or nothing, or raising, each lost read
-    reaches the part, so no cache stores an answer a fuller read might have changed."""
+    read and consult an unsettled scope, each named for its record, into a record of their
+    own. On every way the phase ends, the first run raising, or the second run seating a
+    derived shape, a recalled shape or nothing, or raising, each lost read reaches the
+    part, so no cache stores an answer a fuller read might have changed. Only the records
+    the answer stands on hand on their unsettled scopes: the run that answers, and the
+    derivation where a shape it derived takes a seat."""
     runs: list[int] = []
+
+    def note(record: str) -> None:
+        note_degraded_read(record)
+        note_unsettled_scope(record)
 
     async def prune_and_rank(state, *, query_text, held, quantity_reads):
         runs.append(len(runs))
-        note_degraded_read("first run" if len(runs) == 1 else "second run")
-        if len(runs) == 2 and second == "raise":
+        note("first run" if len(runs) == 1 else "second run")
+        if (len(runs), second) in {(1, "raise-first"), (2, "raise")}:
             raise PartyReadingWithdrawn()
         seated = {"derived": [_DAC2A], "recalled": [_CRS]}.get(second or "", [])
         state.capped_shapes = seated if len(runs) == 2 else []
@@ -1783,7 +1803,7 @@ def test_every_record_the_phase_keeps_apart_reaches_the_part(
         if second is None:
             return [], DegradedReads()
         with recording_degraded_reads(detached=True) as lost:
-            note_degraded_read("derivation")
+            note("derivation")
         return [_DAC2A], lost
 
     monkeypatch.setattr(phase_rank_bind, "_house_picks", lambda _state: {"crs": _CRS})
@@ -1794,8 +1814,9 @@ def test_every_record_the_phase_keeps_apart_reaches_the_part(
     with recording_degraded_reads() as lost, contextlib.suppress(PartyReadingWithdrawn):
         asyncio.run(phase_rank_bind._phase_prune_and_rank(state))
 
-    assert len(runs) == (1 if second is None else 2)
+    assert len(runs) == (1 if second in {None, "raise-first"} else 2)
     assert sorted(lost.reads) == sorted(reads)
+    assert lost.unsettled == stands_on
 
 
 _DAC1_AID_TYPE = SlotKeyDraft(axis="how", property_dcid="dac1AidType", label="aid type")

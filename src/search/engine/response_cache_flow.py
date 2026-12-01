@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
@@ -243,18 +243,21 @@ def _folded(text: str) -> str:
     return " ".join(text.split())
 
 
+def _held_texts(texts: Iterable[str], stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
+    """`texts`, each as given and less the provider phrases a part's stated scope reads
+    (`stated_scope.without_scope_phrases`), as the part's pass reads it (`fanout`),
+    whitespace folded. A key that holds the texts and the scopes holds every such text."""
+    given = set(texts)
+    stripped = {without_scope_phrases(text, intake) for text in given for intake in stated_scopes}
+    return frozenset(_folded(text) for text in given | stripped if text)
+
+
 def _parsed_texts(parsed: ParsedInput, stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
-    """The texts a parsed request's layer-2 key holds (`parsed_key`), whitespace folded:
-    each part's role query (`role_text.parsed_role_query`), as posted and less the
-    provider phrases a part's stated scope reads (`stated_scope.without_scope_phrases`),
-    as the part's pass reads it (`fanout`). The key holds the parts and the scopes, so
-    every such text; it leaves out the user's message and the carried entries, so a text
-    read from them is none of these."""
-    texts = {parsed_role_query(part) for part in parsed.parts}
-    texts |= {
-        without_scope_phrases(text, intake) for text in set(texts) for intake in stated_scopes
-    }
-    return frozenset(_folded(text) for text in texts if text)
+    """The texts a parsed request's layer-2 key holds (`parsed_key`): each part's role
+    query (`role_text.parsed_role_query`) as `_held_texts` reads it. The key leaves out
+    the user's message and the carried entries, so a text read from them is none of
+    these."""
+    return _held_texts((parsed_role_query(part) for part in parsed.parts), stated_scopes)
 
 
 class CacheScope:
@@ -276,13 +279,14 @@ class CacheScope:
     extraction alone. A binder that reads the query's own text
     (`Binder.reads_query_text`) skips the extraction-keyed lookup (`lookup_parsed`),
     and layer 1, which keys on the query, serves its repeats. Each key records the request
-    texts it holds as it is built: a single-variable raw-text request's query as its
-    exclusions leave it, the text `ResolveState.query_text` holds
-    (`Layer2Signals.query_text_value_source`); each part's role query of a parsed request,
-    as posted and less the provider phrases its stated scope reads (`_parsed_texts`),
-    whose key leaves out the user's message and the carried entries but for the scope they
-    state; and no text for a raw-text request of several parts. A request whose answer
-    asked a model about a text of its own the key does not hold
+    texts it holds as it is built, each as posted and less the provider phrases its stated
+    scope reads (`_held_texts`): a single-variable raw-text request's query as its
+    exclusions leave it (`Layer2Signals.query_text_value_source`), which with those
+    phrases gone is the text `ResolveState.query_text` holds; each part's role query of a
+    parsed request (`_parsed_texts`), whose key leaves out the user's message and the
+    carried entries but for the scope they state; and no text for a raw-text request of
+    several parts. A request whose answer asked a model about a text of its own the key
+    does not hold
     (`degraded_reads.note_words_read`, the house move's questions over a part's
     `query_text` or `role_query`) abandons its layer-2 lease, so neither the key nor a
     follower of another wording takes an answer that wording would not give
@@ -570,7 +574,7 @@ class CacheScope:
         )
         self._layer2_key = key
         if signals.query_text_value_source is not None:
-            self._keyed_texts = frozenset({_folded(signals.query_text_value_source)})
+            self._keyed_texts = _held_texts([signals.query_text_value_source], stated_scopes)
         value, self._layer2_lease = await self._acquire(key)
         if value is None:
             return None
