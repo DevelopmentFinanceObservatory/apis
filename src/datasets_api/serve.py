@@ -52,8 +52,11 @@ materialising and passes its `content_version`, or `None`, for compare-and-set, 
 `serve_definition` returns the head it wrote (`ServedDefinition`).
 
 `ServeDeps.deadline` bounds every SDMX, graph and metadata read of a serve. `ServeDeps.work_deadline`
-bounds a whole worker run. A serve checks it before it stores the canonical frame and before the
-version record, and raises `WorkDeadlinePassed` once it has passed, so no write starts after it.
+bounds a whole worker run. A serve checks it before it stores the canonical frame, after it writes
+the inventory rows of what it stored, and before the version record, and raises
+`WorkDeadlinePassed` once it has passed. The inventory rows are written whatever the deadline
+says, since their bytes are stored, so a run past its deadline leaves nothing it stored
+uninventoried and starts no other write.
 """
 
 from __future__ import annotations
@@ -1110,8 +1113,9 @@ def serve_definition(
     anything is fetched. The build returns a `BuiltVersion`, which holds no frame, so the frame
     is freed before the reservation is given back, and the describe and record stages, which
     wait on the graph and the store, hold nothing. The inventory rows the build's stores owe are
-    written before the describe stage (`_record_inventory`), so a describe or record stage that
-    raises leaves the stored bytes inventoried.
+    written before the describe stage, whatever the work deadline says (`_record_inventory`), so
+    a work deadline that passed during the build, or a describe or record stage that raises,
+    leaves the stored bytes inventoried.
     """
     with bounded_materialise_slot(
         deps.materialise_ledger,
@@ -1159,14 +1163,15 @@ def serve_definition(
 
 def _record_inventory(built: BuiltVersion, *, subject_id: str, deps: ServeDeps) -> None:
     """Write the inventory rows `built`'s stores owe in their own transaction
-    (`VersionRecordWriter.write_inventory`), for `subject_id`. The version write links them."""
-    if not built.inventory:
-        return
-    _check_work_deadline(deps, "recording the stored frame and statistics")
-    with phase("record"):
-        deps.version_writer.write_inventory(
-            built.inventory, subject_id=subject_id, content_version=built.content_version
-        )
+    (`VersionRecordWriter.write_inventory`), for `subject_id`, whatever the work deadline says,
+    since the bytes are already stored, then check the deadline. The version write links
+    them."""
+    if built.inventory:
+        with phase("record"):
+            deps.version_writer.write_inventory(
+                built.inventory, subject_id=subject_id, content_version=built.content_version
+            )
+    _check_work_deadline(deps, "describing the version")
 
 
 def _base_record(

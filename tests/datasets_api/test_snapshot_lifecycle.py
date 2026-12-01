@@ -404,13 +404,15 @@ class _DeferredRecordingView:
         return _DeferredRecordingView(self._store, batch=batch)
 
 
+@pytest.mark.parametrize("fails", ["describe", "work_deadline"])
 def test_a_describe_that_raises_leaves_the_stored_frame_and_statistics_inventoried(
-    version_store, monkeypatch: pytest.MonkeyPatch
+    version_store, monkeypatch: pytest.MonkeyPatch, fails: str
 ):
     """The inventory rows a build's stores owe are written once its reservation ends and before
-    the describe stage (`serve._record_inventory`), so a describe that raises leaves the canonical
-    frame and statistics inventoried, linked under no version, and the reconciliation sweep
-    reports neither object as orphaned."""
+    the describe stage, whatever the work deadline says (`serve._record_inventory`), so a
+    describe that raises, or a work deadline that passed once the build ended, leaves the
+    canonical frame and statistics inventoried, linked under no version, and the reconciliation
+    sweep reports neither object as orphaned."""
     dataset_store = FakeDatasetStore()
     artifact_store = _InventoryRecordingArtifactStore(
         inventory=LiveArtifactInventory(store=version_store)
@@ -427,10 +429,28 @@ def test_a_describe_that_raises_leaves_the_stored_frame_and_statistics_inventori
         coverage=_coverage_service(),
     )
 
-    def raising_describe(*args, **kwargs):
-        raise RuntimeError("the describe stage failed")
+    if fails == "describe":
 
-    monkeypatch.setattr(serve_module, "describe_version", raising_describe)
+        def raising_describe(*args, **kwargs):
+            raise RuntimeError("the describe stage failed")
+
+        monkeypatch.setattr(serve_module, "describe_version", raising_describe)
+    else:
+        built: list[bool] = []
+        build = serve_module.build_version
+
+        def timed_build(*args, **kwargs):
+            result = build(*args, **kwargs)
+            built.append(True)
+            return result
+
+        def passed_once_built(deps, step: str) -> None:
+            # The run's work deadline passes as its build ends.
+            if built:
+                raise serve_module.WorkDeadlinePassed(f"the work deadline passed before {step}")
+
+        monkeypatch.setattr(serve_module, "build_version", timed_build)
+        monkeypatch.setattr(serve_module, "_check_work_deadline", passed_once_built)
 
     resp = client.post("/api/datasets", json=_body(format="csv", bundle=False))
 
