@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from code_index.declarations import CONCEPT_GROUPS
 from search.engine.bind import (
     SlotBindingDraft,
     _UniversalBindOutput,
@@ -33,6 +34,49 @@ def holds_mentioned_values(
     flows" keeps every flow type."""
     return holds_drafted_values(chosen, shape, mentioned_drafts(bindings)) and (
         holds_requested_slots(chosen, shape, bindings)
+    )
+
+
+def holds_named_values(
+    chosen: ShapeDraft, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
+) -> bool:
+    """Whether `shape` holds each value of `bindings` the phrase names as
+    `holds_mentioned_values` reads it, a value on a property `shape` has no slot for held
+    through a declared equivalent code (`holds_by_concept`). "ODA" drafted on the CRS type
+    of flow is held by a DAC2a shape whose aid type slot holds DAC2a 206."""
+    slots = _slot_property_dcids(shape)
+    mentioned = mentioned_drafts(bindings)
+    return (
+        holds_drafted_values(chosen, shape, [d for d in mentioned if d.property_dcid in slots])
+        and all(holds_by_concept(d, shape) for d in mentioned if d.property_dcid not in slots)
+        and holds_requested_slots(chosen, shape, bindings)
+    )
+
+
+def holds_an_equivalent(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> bool:
+    """Whether `shape` holds, through a declared equivalent code (`holds_by_concept`), a
+    value the phrase names that `bindings` bind on a property it has no slot for."""
+    slots = _slot_property_dcids(shape)
+    return any(
+        holds_by_concept(draft, shape)
+        for draft in mentioned_drafts(bindings)
+        if draft.property_dcid not in slots
+    )
+
+
+def holds_by_concept(draft: SlotBindingDraft, shape: ShapeDraft) -> bool:
+    """Whether `shape`'s slots hold, for each value `draft` binds, a code of another code
+    system that `code_index.declarations.CONCEPT_GROUPS` declares as naming the same
+    concept at the same scope."""
+    taxonomy = shape.slot_taxonomy or {}
+    held = {(key.rsplit(":", 1)[-1], code) for key, codes in taxonomy.items() for code in codes}
+    return bool(draft.value_dcids) and all(
+        any(
+            (draft.property_dcid, value) in group
+            and any(member in held for member in group if member[0] != draft.property_dcid)
+            for group in CONCEPT_GROUPS
+        )
+        for value in draft.value_dcids
     )
 
 
@@ -82,10 +126,12 @@ def reelect(
     grounded on the new shape (`bind.grounded_drafts`) as the reply wrote them
     (`_UniversalBindOutput.drafted`), so a set the old shape narrowed is narrowed on the new
     shape's values alone. The pool admitted the new shape only if it
-    holds each value the phrase names (`holds_mentioned_values`), and a move to one that
-    does not raises `PolicyContractError`. The check reads `output`'s drafts on its elected
-    shape, or the shape and drafts `judged` names, the ones the pool admitted the new shape
-    on. An unplaced phrase leaves `unplaced` when the
+    holds each value the phrase names (`holds_named_values`), and a move to one that does
+    not raises `PolicyContractError`. The check reads `output`'s drafts on its elected
+    shape, or the shape and drafts `judged` names, the ones the pool admitted the new
+    shape on. A draft on a property the new shape has no slot for leaves when the new
+    shape holds a declared equivalent of its values (`holds_by_concept`), since the new
+    shape measures them already. An unplaced phrase leaves `unplaced` when the
     new shape admits a qualifier read from its words (`admitted_qualifiers`, each menu
     shape's own, as the bind request carries them), since that shape's vocabulary reads it.
     An output the policies leave as it was is returned as it is."""
@@ -104,7 +150,7 @@ def reelect(
     if moved:
         shape = shapes[elected]
         chosen, drafts = judged or (shapes[old], output.bindings)
-        if not holds_mentioned_values(chosen, shape, drafts):
+        if not holds_named_values(chosen, shape, drafts):
             raise PolicyContractError(
                 f"house policies moved the election to {shape.shape_id!r}, which does not "
                 "hold a value the phrase names"
@@ -115,11 +161,14 @@ def reelect(
         kept = [
             draft
             for draft in written
-            if draft.evidence != "sole_option"
-            or (
-                draft.property_dcid in slots
-                and reads_bound_values_alike(shapes[old], shape, [draft])
+            if (
+                draft.evidence != "sole_option"
+                or (
+                    draft.property_dcid in slots
+                    and reads_bound_values_alike(shapes[old], shape, [draft])
+                )
             )
+            and (draft.property_dcid in slots or not holds_by_concept(draft, shape))
         ]
         update["bindings"] = grounded_drafts(kept, shape)
         admitted = admitted_qualifiers[elected] if admitted_qualifiers else ()
