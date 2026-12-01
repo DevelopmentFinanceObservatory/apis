@@ -640,7 +640,7 @@ def _slot_defaults(shapes: Sequence[ShapeDraft], texts: Sequence[str | None]) ->
     A code system declaring several defaults gives the first whose `when_named` word one of
     `texts` names, as `bind_repair.apply_declared_defaults` tries them, and otherwise its
     last, the one tried once no other fires (`CodeSystemDeclaration.defaults`): IATI's
-    "disbursements" gives type 3, and "funding" spending."""
+    "disbursements" gives the disbursements parent, and so does "funding"."""
     vocabulary = frozenset().union(*(shape_vocabulary(shape) for shape in shapes))
     index = get_index()
     declarations = index.declarations
@@ -1401,7 +1401,7 @@ def _without_unasked_opt_in(state: ResolveState, shapes: Sequence[ShapeDraft]) -
     other table reads, so IATI stays. "ODA to Kenya" names the CRS flow type, a property
     the CRS family holds, so IATI leaves. A phrase of amount words alone (`AMOUNT_WORDS`)
     names the quantity every table counts and no breakdown, so "health spending" and
-    "health expenditure", which read IATI's spending parent and type 4 on its shape, leave
+    "health expenditure", which read IATI's disbursements parent and type 4 on its shape, leave
     IATI out. A part naming a source keeps every shape its
     scope allows. An excluding part keeps the rule as it stands without the exclusion,
     so excluding a table opens no opt-in one, as `code_index.members.eligible_among`
@@ -1942,7 +1942,7 @@ def _rival_held_qualifiers(state: ResolveState) -> tuple[ResolvedQualifier, ...]
     "climate ODA" on ONE Data Climate Finance, which notes that its figures count other
     official flows too. A term of amount words alone (`_names_an_amount`) names no
     breakdown: "spending" on a CRS shape is the CRS's own amount, though IATI's shape
-    reads its spending parent there. A shape the index does not carry has no family to
+    reads its disbursements parent there. A shape the index does not carry has no family to
     compare, and a term no rival records keeps the handling of the checks beside this one.
     """
     index = get_index()

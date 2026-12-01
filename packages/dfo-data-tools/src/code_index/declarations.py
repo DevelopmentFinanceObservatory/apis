@@ -140,9 +140,12 @@ DAC2A_IMPUTED_MULTILATERAL_ODA = "DAC2aAidType106"
 CLIMATE_FINANCE = "ClimateChangePolicyObjective"
 IATI_DISBURSEMENT = "IATITransactionType3"
 IATI_EXPENDITURE = "IATITransactionType4"
-# DFO's parent of IATI's disbursements and expenditure, which the graph does not hold yet
-# (`DeclaredParent`).
-IATI_SPENDING = "IATITransactionTypeSpending"
+IATI_REIMBURSEMENT = "IATITransactionType7"
+IATI_EQUITY = "IATITransactionType8"
+# DFO's parent of IATI transaction types 3, 4, 7 and 8, the types whose StatVars state
+# `financialFlowType: Disbursement`, which the graph does not hold yet (`DeclaredParent`). Its
+# sum is the disbursement the CRS reports.
+IATI_DISBURSEMENTS_ALL = "IATITransactionTypeDisbursements"
 
 # The stacked composites of a donor's bilateral flows and its imputed share of multilateral
 # spending (`COMPOSITES`): one over the CRS and ONE's imputed multilateral table, one over
@@ -335,9 +338,9 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
     # Every IATI StatVar states the IATI transaction type its figures record: an outgoing
     # commitment (2), a disbursement (3), an expenditure (4), a reimbursement (7), a purchase
     # of equity (8) or a credit guarantee (10). The types are distinct transactions, so a sum
-    # across them adds no amount twice. Spending (`IATI_SPENDING`) is the parent of
-    # disbursements and expenditure, so a part binding it reads both types' StatVars and
-    # sums them.
+    # across them adds no amount twice. `IATI_DISBURSEMENTS_ALL` is the parent of types 3, 4, 7
+    # and 8, the four that state `financialFlowType: Disbursement`, so a part binding it reads
+    # their StatVars and sums them, the disbursement the CRS reports.
     CodeSystemConfig(
         code_system="iatiTransactionType",
         enum_dcid="IATITransactionTypeEnum",
@@ -351,38 +354,43 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         # expenditure "gross disbursements". A bound type names the measure by its short name.
         bound_code_names_measure=True,
         # "disbursements" names the CRS measure, so it is no synonym of type 3, and a part
-        # saying it binds type 3 through this default. A part naming no transaction type
-        # counts spending.
+        # saying it binds the disbursements parent through this default, as does a part naming
+        # no transaction type. Type 3 alone takes IATI's own words ("transaction type 3").
         defaults=(
             DeclaredDefault(
-                code=IATI_DISBURSEMENT,
+                code=IATI_DISBURSEMENTS_ALL,
                 when_bound_under=(),
                 when_named=("disbursement", "disbursements", "disbursed"),
             ),
             DeclaredDefault(
-                code=IATI_SPENDING,
+                code=IATI_DISBURSEMENTS_ALL,
                 when_bound_under=(),
                 when_open=True,
                 note=(
-                    "No transaction type was named, so the answer counts spending:"
-                    " disbursements (type 3) and expenditure (type 4)."
+                    "No transaction type was named, so the answer counts disbursements:"
+                    " IATI transaction types 3, 4, 7 and 8, the sum comparable to the CRS."
                 ),
             ),
         ),
-        # The export writes this parent while the graph holds no spending node. A graph node of
-        # the same dcid over types 3 and 4 takes its place, and one over other children is
-        # refused (`export.DECLARED_PARENT_IN_GRAPH`). IATI gives spending no code, so a
-        # graph node of it carries none (`uncoded`).
-        uncoded=frozenset({IATI_SPENDING}),
+        # The export writes this parent while the graph holds no disbursements node. A graph
+        # node of the same dcid over types 3, 4, 7 and 8 takes its place, and one over other
+        # children is refused (`export.DECLARED_PARENT_IN_GRAPH`). IATI gives the sum no
+        # code, so a graph node of it carries none (`uncoded`).
+        uncoded=frozenset({IATI_DISBURSEMENTS_ALL}),
         declared_parents=(
             DeclaredParent(
-                dcid=IATI_SPENDING,
-                name="spending (IATI Transaction Type)",
-                children=(IATI_DISBURSEMENT, IATI_EXPENDITURE),
+                dcid=IATI_DISBURSEMENTS_ALL,
+                name="disbursements of types 3, 4, 7 and 8 (IATI Transaction Type)",
+                children=(
+                    IATI_DISBURSEMENT,
+                    IATI_EXPENDITURE,
+                    IATI_REIMBURSEMENT,
+                    IATI_EQUITY,
+                ),
                 definition=(
-                    "Disbursements and expenditure together: the outgoing funds an"
-                    " organisation places at a recipient's disposal or spends on goods and"
-                    " services for an activity."
+                    "The CRS-comparable disbursement: disbursements, expenditure,"
+                    " reimbursements and purchases of equity together, the four IATI"
+                    " transaction types that record funds placed at a recipient's disposal."
                 ),
             ),
         ),
@@ -1322,15 +1330,15 @@ CODE_SYNONYMS: Mapping[str, tuple[str, ...]] = {
     # `financialFlowType`), and a code synonym of the same text ties with the measure value
     # in every vocabulary, so "commitments to Kenya" would read a flow. Every IATI commitment
     # is an outgoing commitment, so its five-tuple pins type 2 (`CodeIndex.dataset_pins`), and
-    # "disbursements" binds type 3 through the system's declared default. "spending" and
-    # "spend" name the spending parent and "equity" type 8, on an IATI shape alone
+    # "disbursements" binds the disbursements parent through the system's declared default.
+    # "spending" and "spend" name that parent too and "equity" type 8, on an IATI shape alone
     # (`CODE_SYNONYMS_WITHIN_VOCABULARY`).
     "IATITransactionType2": ("outgoing commitment",),
     "IATITransactionType4": ("expenditure",),
     "IATITransactionType7": ("reimbursement",),
     "IATITransactionType8": ("purchase of equity", "equity"),
     "IATITransactionType10": ("credit guarantee",),
-    IATI_SPENDING: ("spending", "spend"),
+    IATI_DISBURSEMENTS_ALL: ("spending", "spend"),
 }
 
 # Code synonyms that name their code only on a shape of its own code system. Such a shape
@@ -1352,7 +1360,7 @@ CODE_SYNONYMS_WITHIN_VOCABULARY: Mapping[str, frozenset[str]] = {
     # a CRS question on equity investment.
     "IATITransactionType4": frozenset({"expenditure"}),
     "IATITransactionType8": frozenset({"equity"}),
-    IATI_SPENDING: frozenset({"spending", "spend"}),
+    IATI_DISBURSEMENTS_ALL: frozenset({"spending", "spend"}),
 }
 
 # Names a question uses for a code that no matcher reads, exported as `CodeRow.also_called`.
@@ -1477,12 +1485,12 @@ CODE_SHORT_NAMES: Mapping[str, str] = {
     # An IATI transaction type bound alone is the answer's measure label
     # (`CodeSystemConfig.bound_code_names_measure`), so each short name is a noun naming a measure.
     "IATITransactionType2": "outgoing commitments",
-    "IATITransactionType3": "disbursements",
+    "IATITransactionType3": "type 3 disbursements",
     "IATITransactionType4": "expenditure",
     "IATITransactionType7": "reimbursements",
     "IATITransactionType8": "purchases of equity",
     "IATITransactionType10": "credit guarantees",
-    IATI_SPENDING: "spending",
+    IATI_DISBURSEMENTS_ALL: "disbursements",
     # Finance types read after "as" in a heading ("to Nigeria as grants").
     "CRSTypeOfFinance0": "non-flow items",
     "CRSTypeOfFinance1": "gross national income",
