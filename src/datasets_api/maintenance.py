@@ -55,7 +55,7 @@ documents past the serving cap that the cap exists to retire, and leaves one pas
 unread as `unconvertible`. It then records the frame hash of every other
 version recording none whose canonical frame a read could serve, such as one an earlier run
 converted, reading the frame only when its Parquet footer counts no more rows than a decode
-within the flat charge holds (`DATASETS_MATERIALISE_FLAT_CHARGE_BYTES`). Last it records the
+within the same budget holds (`_job_decode_rows`). Last it records the
 StatVars of every version whose trace counts no observations, whose StatVars no read recorded,
 and whose stored frame a read could serve, reading that frame's `stat_var` column within the
 same row bound (`analysis_roots.frame_stat_vars`), so an analysis read takes them from records
@@ -306,19 +306,26 @@ the analysis runner (`recipe_replay.replay_recipe`) and compares the result fram
 output digest with the stored frame's. It writes nothing to any store: roots are read only where
 their version already holds the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
 and nothing is published, pinned or recorded. Each recipe's stored frame, roots and computed
-frame are read inside one reservation of `DATASETS_MATERIALISE_FLAT_CHARGE_BYTES`
-(`_frame_permit`), and `record-recipe-golden` reads each case inside one too. That ledger is
-the task's own and admits one holder, and the task replays one recipe at a time, so the
-reservation never waits and bounds nothing: the task holds one recipe's frames at a time
-because it is serial, and each frame1 read stays within the decode bound.
+frame are read inside one reservation of the job's budget, the one-holder ledger it sizes from
+its own instance (`_job_budget_bytes`, `DatasetsBuildSettings.single_holder_bytes`, 2,467 MiB
+at the defaults), through `_frame_permit`, and `record-recipe-golden` reads each case inside
+one too. That ledger is the task's own and admits one holder, and the task replays one recipe
+at a time, so the reservation never waits: the task holds one recipe's frames at a time
+because it is serial. Every frame1 document it reads, the stored frame's and each root's, is
+bounded by the largest one whose decode fits that budget (`config.frame1_decode_fitting`), so
+a document past the serving decode cap still replays.
 It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 stored, computed, detail}`, and one `datasets_recipes_diffed` line holding the count of each
-outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `frame_unreadable`,
-`unavailable`, as `recipe_replay` defines them) per family (`compare`,
+outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `over_job_budget`,
+`frame_unreadable`, `unavailable`, as `recipe_replay` defines them) per family (`compare`,
 `sum_of`, `other`) and in total. It exits 1 when any recipe differs or could not be computed
-now (`unavailable`: a capacity refusal, backpressure or a store failure), with that line at
-`ERROR` severity. It reads the settings `sweep` reads.
+now (`unavailable`: a store failure, backpressure or another failure a rerun can get past),
+with that line at `ERROR` severity. A recipe past the job budget (`over_job_budget`, its
+`detail` naming the bytes priced and the budget) fails every run alike, so it is counted and
+fails nothing: with no failure the line is at `WARNING` severity while that count is above 0.
+Read the count after each run. It reads the settings `sweep` reads and the Datasets build
+settings.
 
 `record-recipe-golden --out DIR [--limit N] [--max-bytes B] [--origin NAME]` writes up to `N`
 (default 50) recipes whose roots and stored frame it can read, with those frames, into `DIR`, one
@@ -470,8 +477,8 @@ from datasets_api.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,
     DatasetsSettings,
-    Frame1DecodeSettings,
     check_pool_covers_holders,
+    frame1_decode_fitting,
     stored_render_rows_fitting,
 )
 from datasets_api.current import DefinitionDeps
@@ -1089,7 +1096,7 @@ def _canonical_frame_sha256(
     """The frame hash (`dfo_frame_grammar.frame_sha256`, as a publish computes it) of the
     canonical frame the first of `copies` whose object reads holds. The frame's rows are read
     from its Parquet footer first, and a frame past `max_rows`, the most rows a decode within
-    the flat charge holds, is refused before any cell is decoded.
+    the job's budget holds (`_job_decode_rows`), is refused before any cell is decoded.
 
     Raises:
         ArtifactNotFoundError, ArtifactIntegrityError: No copy's object reads, as the last
@@ -1108,7 +1115,7 @@ def _canonical_frame_sha256(
         if rows is not None and rows > max_rows:
             raise OverCeilingError(
                 f"canonical frame {copy.artifact_digest} holds {rows} rows, past the "
-                f"{max_rows} a decode within the flat charge holds",
+                f"{max_rows} a decode within the job's budget holds",
                 ceiling_kind="rows",
                 count=rows,
                 cap=max_rows,
@@ -1120,15 +1127,11 @@ def _canonical_frame_sha256(
     raise unread
 
 
-def _flat_decode_rows() -> int:
-    """The most rows of a canonical frame whose decode fits the process's flat charge
-    (`Frame1DecodeSettings.materialise_flat_charge_bytes`), as a render that folds none holds
-    them (`config.stored_render_rows_fitting`)."""
-    return stored_render_rows_fitting(
-        Frame1DecodeSettings.from_env().materialise_flat_charge_bytes,
-        folds=False,
-        fold_max_rows=0,
-    )
+def _job_decode_rows(budget: int) -> int:
+    """The most rows of a canonical frame whose decode fits `budget`, the job's one-holder
+    ledger (`_job_budget_bytes`), as a render that folds none holds them
+    (`config.stored_render_rows_fitting`)."""
+    return stored_render_rows_fitting(budget, folds=False, fold_max_rows=0)
 
 
 def _job_budget_bytes() -> int:
@@ -1142,6 +1145,16 @@ def _job_budget_bytes() -> int:
         ValueError: `DFO_PUBLIC_SITE_URL`, which the settings read, does not load.
     """
     return DatasetsBuildSettings.from_env().single_holder_bytes
+
+
+def _configured_job_budget(task: str) -> int | None:
+    """`_job_budget_bytes`, or `None` with one `ERROR` `datasets_maintenance_failed` line
+    naming `task` when a setting it reads does not load."""
+    try:
+        return _job_budget_bytes()
+    except (DatasetsConfigError, ValueError) as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task=task, error=str(exc))
+        return None
 
 
 def _unconvertible(location: StoredArtifactLocation, *, budget: int) -> bool:
@@ -1224,7 +1237,7 @@ class Unreadable(StrEnum):
     object_missing = "object_missing"
     """No stored copy a read could serve has its object in its bucket."""
     past_decode_bound = "past_decode_bound"
-    """The version records more rows than a decode within the flat charge holds."""
+    """The version records more rows than a decode within the job's budget holds."""
 
 
 def _unhashable(
@@ -1540,8 +1553,8 @@ def run_backfill_frame1(
 
     It then records the frame hash of every version still recording none whose canonical frame
     a read could serve (`_hashless_frames`), a version converted before conversions recorded
-    it among them, read from its canonical frame within `max_rows`, `_flat_decode_rows` unless
-    given (`_canonical_frame_sha256`), with the same guard. A version the verify lists as
+    it among them, read from its canonical frame within `max_rows`, the rows a decode within
+    the budget holds (`_job_decode_rows`) unless given (`_canonical_frame_sha256`), with the same guard. A version the verify lists as
     unhashable (`_unhashable`) is left unread with the verify's `WARNING`
     `datasets_frame1_backfill_unhashable` line, since no run changes it. A version that fails
     emits `datasets_frame1_backfill_failed` with `step` `hash`, those of the conversion
@@ -1572,8 +1585,8 @@ def run_backfill_frame1(
     are the verify's. With `verify` it writes nothing and returns the count of
     the versions a run can still convert, hash or record StatVars for (`_verify_frame1`),
     within `max_rows` as the run reads, so the job fails while any remain."""
-    rows = _flat_decode_rows() if max_rows is None else max_rows
     budget = _job_budget_bytes() if budget_bytes is None else budget_bytes
+    rows = _job_decode_rows(budget) if max_rows is None else max_rows
     if verify:
         return _verify_frame1(
             store, artifact_store=artifact_store, now=now(), max_rows=rows, budget=budget
@@ -1765,12 +1778,8 @@ def _record_stat_vars(
 
 
 def _backfill_frame1(dry_run: bool, verify: bool) -> int:
-    try:
-        budget = _job_budget_bytes()
-    except (DatasetsConfigError, ValueError) as exc:
-        emit(
-            "datasets_maintenance_failed", severity="ERROR", task="backfill-frame1", error=str(exc)
-        )
+    budget = _configured_job_budget("backfill-frame1")
+    if budget is None:
         return 1
     return _run_over_artifacts(
         "backfill-frame1",
@@ -2978,12 +2987,13 @@ def _replay_source(
     )
 
 
-def _frame_permit(settings: Frame1DecodeSettings) -> Callable[[], Reservation]:
+def _frame_permit(budget: int) -> Callable[[], Reservation]:
     """The reservation a maintenance run holds while it reads and computes one recipe's
-    frames: the whole of a ledger of the task's own that admits one holder
-    (`pricing.serial`). The task replays one recipe at a time, so the reservation never waits
-    and bounds no memory: the task holds one recipe's frames at a time because it is serial."""
-    ledger = ByteLedger.single(settings.materialise_flat_charge_bytes)
+    frames: the whole of a ledger of the task's own that admits one holder, `budget` bytes
+    (`_job_budget_bytes`, `pricing.serial`). The task replays one recipe at a time, so the
+    reservation never waits and bounds no memory: the task holds one recipe's frames at a time
+    because it is serial."""
+    ledger = ByteLedger.single(budget)
 
     def permit() -> Reservation:
         price = pricing.serial(ledger)
@@ -2997,17 +3007,25 @@ def _frame_permit(settings: Frame1DecodeSettings) -> Callable[[], Reservation]:
 
 
 def run_diff_recipes(
-    *, store: DatasetStore, artifact_store: ArtifactStore, report: TextIO, now: Clock = utc_now
+    *,
+    store: DatasetStore,
+    artifact_store: ArtifactStore,
+    report: TextIO,
+    budget_bytes: int | None = None,
+    now: Clock = utc_now,
 ) -> int:
-    """Replay every stored recipe, one at a time, each inside `_frame_permit`, write each one
-    that is not equal to `report` and emit the count of each outcome (`equal`, `differs`,
-    `roots_unreadable`, `over_ceiling`, `frame_unreadable`, `unavailable`). Return how many
+    """Replay every stored recipe, one at a time, each inside `_frame_permit` of `budget_bytes`
+    (`_job_budget_bytes` unless given), its frame1 reads bounded by the largest document whose
+    decode fits it (`config.frame1_decode_fitting`), write each one that is not equal to
+    `report` and emit the count of each outcome (`equal`, `differs`, `roots_unreadable`,
+    `over_ceiling`, `over_job_budget`, `frame_unreadable`, `unavailable`). Return how many
     differ or could not be computed now (`unavailable`), the line's severity `ERROR` when any
-    did: a run that compared nothing for want of capacity or a store proves nothing."""
+    did, since a run that compared nothing for want of a store proves nothing, else `WARNING`
+    when any recipe is past the job budget, which no rerun changes."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
-    settings = Frame1DecodeSettings.from_env()
-    frame1_max_bytes = settings.frame1_decode_max_bytes
-    permit = _frame_permit(settings)
+    budget = _job_budget_bytes() if budget_bytes is None else budget_bytes
+    frame1_max_bytes = frame1_decode_fitting(budget)
+    permit = _frame_permit(budget)
     recipes = LiveRecipeStore(store=store)
     for spec_id, content_version in stored_recipe_pairs(store):
         record = recipes.read_recipe(spec_id=spec_id, content_version=content_version)
@@ -3021,15 +3039,22 @@ def run_diff_recipes(
                 store, artifact_store=artifact_store, now=now, frame1_max_bytes=frame1_max_bytes
             ),
             permit=permit,
+            budget_bytes=budget,
         )
         counts[replay.family][replay.outcome] += 1
         if replay.outcome is not ReplayOutcome.EQUAL:
             report.write(json.dumps(replay.as_json(), sort_keys=True) + "\n")
     totals = {outcome: sum(by[outcome] for by in counts.values()) for outcome in ReplayOutcome}
     failures = totals[ReplayOutcome.DIFFERS] + totals[ReplayOutcome.UNAVAILABLE]
+    if failures:
+        severity = "ERROR"
+    elif totals[ReplayOutcome.OVER_JOB_BUDGET]:
+        severity = "WARNING"
+    else:
+        severity = "INFO"
     emit(
         "datasets_recipes_diffed",
-        severity="ERROR" if failures else "INFO",
+        severity=severity,
         **{outcome.value: count for outcome, count in totals.items()},
         families={
             family: {outcome.value: count for outcome, count in by.items()}
@@ -3040,8 +3065,13 @@ def run_diff_recipes(
 
 
 def _diff_recipes(report: Path) -> int:
+    budget = _configured_job_budget("diff-recipes")
+    if budget is None:
+        return 1
     with report.open("w", encoding="utf-8") as sink:
-        return _run_over_artifacts("diff-recipes", partial(run_diff_recipes, report=sink))
+        return _run_over_artifacts(
+            "diff-recipes", partial(run_diff_recipes, report=sink, budget_bytes=budget)
+        )
 
 
 def run_record_recipe_golden(
@@ -3052,14 +3082,17 @@ def run_record_recipe_golden(
     limit: int,
     max_bytes: int,
     origin: str,
+    budget_bytes: int | None = None,
     now: Clock = utc_now,
 ) -> None:
     """Write up to `limit` readable recipes with their frames under `out`, one case each,
-    labelled `origin`, one at a time, each inside `_frame_permit`."""
+    labelled `origin`, one at a time, each inside `_frame_permit` of `budget_bytes`
+    (`_job_budget_bytes` unless given), its frame1 reads bounded as `run_diff_recipes` bounds
+    them."""
     outcomes = dict.fromkeys(CaseOutcome, 0)
-    settings = Frame1DecodeSettings.from_env()
-    frame1_max_bytes = settings.frame1_decode_max_bytes
-    permit = _frame_permit(settings)
+    budget = _job_budget_bytes() if budget_bytes is None else budget_bytes
+    frame1_max_bytes = frame1_decode_fitting(budget)
+    permit = _frame_permit(budget)
     for spec_id, content_version in stored_recipe_pairs(store):
         if outcomes[CaseOutcome.WRITTEN] >= limit:
             break
@@ -3096,9 +3129,19 @@ def run_record_recipe_golden(
 
 
 def _record_recipe_golden(out: Path, limit: int, max_bytes: int, origin: str) -> int:
+    budget = _configured_job_budget("record-recipe-golden")
+    if budget is None:
+        return 1
     return _run_over_artifacts(
         "record-recipe-golden",
-        partial(run_record_recipe_golden, out=out, limit=limit, max_bytes=max_bytes, origin=origin),
+        partial(
+            run_record_recipe_golden,
+            out=out,
+            limit=limit,
+            max_bytes=max_bytes,
+            origin=origin,
+            budget_bytes=budget,
+        ),
     )
 
 

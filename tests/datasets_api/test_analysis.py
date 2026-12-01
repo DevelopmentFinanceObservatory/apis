@@ -49,7 +49,7 @@ from datasets_api.manifest_models import ArtifactEntryModel
 from datasets_api.output_digest import output_digest
 from datasets_api.pricing import Price, stored_frame_read_bytes
 from datasets_api.recipe_store import ReplayedFrame
-from datasets_api.render import CANONICAL_FRAME_RENDERING
+from datasets_api.render import CANONICAL_FRAME_RENDERING, Frame1PastDecodeBound
 from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.evaluate import RootFrame, evaluate
@@ -512,16 +512,15 @@ def test_a_run_of_a_stored_replay_key_answers_the_stored_frame_in_every_field(
 
 
 @pytest.mark.parametrize("refusal", ["decode-cap", "capacity"])
-def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
+def test_a_replayed_pair_refused_for_capacity_keeps_its_replay_key(
     monkeypatch: pytest.MonkeyPatch, refusal: str
 ) -> None:
     """A stored frame recorded before frame hashes is named by reading it
     (`render.linked_stored_frame`). When its only copy is a frame1 document recorded past the
-    decode cap, no instance can read it, which its links say: the document is never
-    requested, the replay key's pair gives up the key, and the run publishes under its own
-    pair, which takes it. The same pair recorded within the cap, read beside a run whose own
-    charge fills its class's cap, refuses for capacity (`ledger.CapacityOverCeiling`) before
-    any request, and keeps the key."""
+    decode cap, the read refuses `Frame1PastDecodeBound` before the document is requested;
+    recorded within the cap and read beside a run whose own charge fills its class's cap, it
+    refuses `CapacityOverCeiling` before any request. Either way the run refuses, publishes
+    nothing, and the replay key stays with the stored pair, since no comparison ran."""
     stores = Stores()
     first = _run(stores, _PER_PERSON)
     stored = first.evaluation.ref
@@ -542,26 +541,20 @@ def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
     roots = source(stores)
     prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
 
-    def run():
-        return run_prepared(
+    with pytest.raises(OverCeilingError) as refused:
+        run_prepared(
             prepared,
             source=roots,
             stores=dataclasses.replace(stores.analysis(), ledger=ledger),
             permit=_filling_permit(ledger),
         )
 
+    expected = Frame1PastDecodeBound if refusal == "decode-cap" else CapacityOverCeiling
+    assert type(refused.value) is expected
+    assert refused.value.ceiling_kind == "bytes"
     replays = stores.analysis().recipe_store
-    if refusal == "decode-cap":
-        moved = run()
-        assert moved.created
-        assert moved.evaluation.ref == _ELSEWHERE
-        assert replays.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(_ELSEWHERE))
-    else:
-        with pytest.raises(OverCeilingError) as refused:
-            run()
-        assert type(refused.value) is CapacityOverCeiling
-        assert refused.value.ceiling_kind == "bytes"
-        assert replays.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(stored))
+    assert replays.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(stored))
+    assert replays.read_recipe(**pair(_ELSEWHERE)) is None
     assert requested == []
 
 
