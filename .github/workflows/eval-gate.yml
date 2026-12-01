@@ -7,7 +7,11 @@ name: Eval gate
 # parallel runners. Each shard builds an environment in each tree, stages the
 # deployed graph release and origin catalogue build
 # (scripts/stage_eval_data.py, read as the eval reader service account;
-# it stages the release and catalogue root each tree's own format reads),
+# it stages the release and catalogue root each tree's own format reads, and
+# each tree rebuilds the release's DFO layer, the declarations, base parties
+# and code index, with its own DFO code under head's copied rebuild script,
+# reading the base parties from the graph at DATASETS_GRAPH_BASE_URL, so each
+# app serves the code index its tree builds),
 # migrates one Postgres database per tree with that tree's dataset_store
 # migrations, serves both trees with the
 # eval profile and the Datasets surface on two ports, and runs
@@ -320,7 +324,8 @@ jobs:
           # The Datasets surface, for its members door. Each app reads its own
           # database (DATASET_STORE_DATABASE, set per app below) as the runtime
           # role over plain TCP. The graph and SDMX roots are the graph service's
-          # API, as in sdmx-live.yml. The eval reads only the members door, which
+          # API, as in sdmx-live.yml; stage_eval_data.py reads each tree's base
+          # parties from the same graph root. The eval reads only the members door, which
           # writes nothing, so the buckets, the worker and the task queue name
           # nothing that exists, and a write or enqueue fails.
           DFO_DATASETS_SURFACE: "1"
@@ -344,17 +349,21 @@ jobs:
 
           rc=0
           staged="$(uv run python scripts/stage_eval_data.py \
-            --checkout . --checkout "$BASE_DIR" --dest "$RUNNER_TEMP/eval-data" \
+            --head . --base "$BASE_DIR" --dest "$RUNNER_TEMP/eval-data" \
             --release-uri "$DEPLOYED_RELEASE_URI" \
             --catalogue-uri "$DEPLOYED_CATALOGUE_URI")" || rc=$?
           if [ "$rc" -eq 3 ]; then
-            echo "::error::A format root or release format one of the trees reads has no deployed build; see the log above."
+            echo "::error::A format root or release format one of the trees reads has no deployed build, the graph could not answer a tree's base parties, or the base tree could not rebuild the release's DFO layer; see the log above."
             echo 3 > "$out/code"
             exit 0
+          elif [ "$rc" -eq 4 ]; then
+            echo "::error::The head tree could not rebuild the release's DFO layer (graph_release/rebuild.py); see the log above."
+            exit 1
           elif [ "$rc" -ne 0 ]; then
             exit "$rc"
           fi
-          # GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI, for both apps and the driver.
+          # GRAPH_RELEASE_URI (head's rebuilt release, for the head app and the
+          # driver), BASE_GRAPH_RELEASE_URI (base's) and ORIGIN_CATALOGUE_URI.
           while IFS="=" read -r name uri; do export "$name=$uri"; done <<< "$staged"
 
           # One database per tree, migrated by that tree's own migrations. The
@@ -391,6 +400,7 @@ jobs:
             > "$out/head-app.log" 2>&1 &
           head_pid=$!
           (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
+            GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
             RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" exec uv run uvicorn \
             --factory dfo_apis.app:create_app --host 127.0.0.1 --port "$BASE_PORT") \
             > "$out/base-app.log" 2>&1 &
