@@ -910,7 +910,7 @@ _IATI_COMMITMENT = "IATITransactionType2"
 _IATI_DISBURSEMENT = "IATITransactionType3"
 _IATI_EXPENDITURE = "IATITransactionType4"
 _IATI_EQUITY = "IATITransactionType8"
-_IATI_SPENDING = "IATITransactionTypeSpending"
+_IATI_DISBURSEMENTS_ALL = "IATITransactionTypeDisbursements"
 
 
 def _iati_shape(*codes: str) -> ShapeDraft:
@@ -947,16 +947,20 @@ def _transaction_type(value: str | None = None) -> SlotBindingDraft:
 
 
 class TestIatiTransactionTypeDefaults:
-    """IATI declares two defaults, tried in order: "disbursements" binds type 3, and a part
-    naming no transaction type binds spending, the parent of types 3 and 4 that no StatVar
-    holds, and states the note naming them."""
+    """IATI declares two defaults, tried in order: "disbursements" binds the disbursements
+    parent of types 3, 4, 7 and 8 that no StatVar holds, and a part naming no transaction type
+    binds the same parent and states the note naming the types."""
 
     @pytest.mark.parametrize(
         ("variable", "bound", "noted"),
         [
-            pytest.param("funding", _IATI_SPENDING, True, id="no-type-named-spending"),
-            pytest.param("disbursements", _IATI_DISBURSEMENT, False, id="disbursements-type-3"),
-            pytest.param("amounts disbursed", _IATI_DISBURSEMENT, False, id="disbursed-type-3"),
+            pytest.param("funding", _IATI_DISBURSEMENTS_ALL, True, id="no-type-named-spending"),
+            pytest.param(
+                "disbursements", _IATI_DISBURSEMENTS_ALL, False, id="disbursements-parent"
+            ),
+            pytest.param(
+                "amounts disbursed", _IATI_DISBURSEMENTS_ALL, False, id="disbursed-parent"
+            ),
         ],
     )
     def test_an_open_slot_on_a_disbursement_shape_takes_the_first_default_to_fire(
@@ -976,7 +980,7 @@ class TestIatiTransactionTypeDefaults:
     def test_a_named_type_or_a_shape_holding_neither_child_takes_no_default(self):
         """Expenditure binds type 4 and keeps it, and a commitment shape, whose slot holds type
         2 alone, takes neither default, while the same open slot on a disbursement shape
-        takes spending."""
+        takes the disbursements parent."""
         index = get_index()
         disbursements = _iati_shape(_IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
         expenditure = QualifierMatch(
@@ -1006,20 +1010,20 @@ class TestIatiTransactionTypeDefaults:
 
         assert ([b.value_dcids for b in named], named_fired) == ([[_IATI_EXPENDITURE]], [])
         assert commitments == ([_transaction_type()], [])
-        assert [b.value_dcids for b in opened] == [[_IATI_SPENDING]]
+        assert [b.value_dcids for b in opened] == [[_IATI_DISBURSEMENTS_ALL]]
 
     @pytest.mark.parametrize(
         ("variable", "bound"),
         [
             pytest.param(
                 "disbursements and expenditure",
-                [_IATI_EXPENDITURE, _IATI_DISBURSEMENT],
-                id="and-joins-type-3",
+                [_IATI_EXPENDITURE, _IATI_DISBURSEMENTS_ALL],
+                id="and-joins-parent",
             ),
             pytest.param(
                 "expenditure & disbursements",
-                [_IATI_EXPENDITURE, _IATI_DISBURSEMENT],
-                id="ampersand-joins-type-3",
+                [_IATI_EXPENDITURE, _IATI_DISBURSEMENTS_ALL],
+                id="ampersand-joins-parent",
             ),
             pytest.param("expenditure on disbursements", [_IATI_EXPENDITURE], id="no-connective"),
             pytest.param("expenditure", [_IATI_EXPENDITURE], id="no-trigger-word"),
@@ -1029,8 +1033,8 @@ class TestIatiTransactionTypeDefaults:
         self, variable: str, bound: list[str]
     ):
         """ "expenditure" binds type 4, and "disbursements" joined to it by a union
-        connective adds type 3, the code its default binds, beside it, as a named code and
-        no fired default. A default word the match does not join adds nothing."""
+        connective adds the disbursements parent, the code its default binds, beside it, as a
+        named code and no fired default. A default word the match does not join adds nothing."""
         index = get_index()
         shape = _iati_shape(_IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
         expenditure = QualifierMatch(
@@ -1058,7 +1062,7 @@ class TestIatiTransactionTypeDefaults:
                 "disbursements",
                 [_IATI_EXPENDITURE],
                 (),
-                [_IATI_DISBURSEMENT],
+                [_IATI_DISBURSEMENTS_ALL],
                 id="unnamed-expenditure",
             ),
             pytest.param(
@@ -1072,24 +1076,25 @@ class TestIatiTransactionTypeDefaults:
                 "disbursements and commitments",
                 [_IATI_DISBURSEMENT, _IATI_COMMITMENT],
                 (),
-                [_IATI_DISBURSEMENT, _IATI_COMMITMENT],
+                [_IATI_DISBURSEMENTS_ALL, _IATI_COMMITMENT],
                 id="union-default-word-first",
             ),
             pytest.param(
                 "commitments and disbursements",
                 [_IATI_COMMITMENT, _IATI_DISBURSEMENT],
                 (),
-                [_IATI_COMMITMENT, _IATI_DISBURSEMENT],
+                [_IATI_COMMITMENT, _IATI_DISBURSEMENTS_ALL],
                 id="union-default-word-last",
             ),
         ],
     )
-    def test_disbursements_replace_a_type_beside_type_3_the_question_does_not_name(
+    def test_disbursements_replace_a_type_under_or_beside_the_parent_the_question_does_not_name(
         self, variable: str, reply: list[str], named: tuple[str, ...], bound: list[str]
     ):
-        """ "disbursements" names type 3, so a reply's expenditure (type 4), beside it under
-        spending, gives way to type 3 unless the question names expenditure. A reply's set
-        is its reading of a union, so both legs stay in either order."""
+        """ "disbursements" names the disbursements parent, so a reply's expenditure (type 4),
+        a type under it, gives way to the parent unless the question names expenditure. A
+        reply's set is its reading of a union, so a leg beside the parent stays and a leg
+        under it reads the parent, in either order."""
         index = get_index()
         shape = _iati_shape(_IATI_COMMITMENT, _IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
         reply_binding = SlotBindingDraft(
@@ -1111,14 +1116,16 @@ class TestIatiTransactionTypeDefaults:
 
         assert [b.value_dcids for b in repaired] == [bound]
         assert [(f.default.code, f.replaced, f.replaced_beside) for f in defaulted] == (
-            [(_IATI_DISBURSEMENT, (), (_IATI_EXPENDITURE,))] if bound != reply else []
+            [(_IATI_DISBURSEMENTS_ALL, (), tuple(v for v in reply if v not in bound))]
+            if bound != reply
+            else []
         )
 
     @pytest.mark.parametrize(
         ("variable", "value"),
         [
-            pytest.param("disbursements", _IATI_DISBURSEMENT, id="named-default"),
-            pytest.param("funding", _IATI_SPENDING, id="open-default"),
+            pytest.param("disbursements", _IATI_DISBURSEMENTS_ALL, id="named-default"),
+            pytest.param("funding", _IATI_DISBURSEMENTS_ALL, id="open-default"),
         ],
     )
     def test_the_frame_states_the_default_the_part_fires(self, variable: str, value: str):

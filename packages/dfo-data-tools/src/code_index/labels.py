@@ -400,8 +400,8 @@ def bound_code_label(
     the code's. `bound` maps each property to the refs its binding or row holds.
 
     IATI's transaction types share one gross disbursement partition, so a series of
-    expenditure (type 4) reads "expenditure", and one of spending reads "spending". Search's
-    spec label and measure alternatives, the candidate fold, Datasets' family label and the
+    expenditure (type 4) reads "expenditure", and one of the disbursements parent reads
+    "disbursements". Search's spec label and measure alternatives, the candidate fold, Datasets' family label and the
     description's measure all name a measure this way. Where `members`, a partition's
     StatVar dcids, is given, one of them must hold the code or a code under it, so a sibling
     partition that holds none of it keeps its own label. `match` is returned unchanged where

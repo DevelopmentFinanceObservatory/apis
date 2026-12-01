@@ -242,7 +242,7 @@ def test_groundedness_names_the_path_of_a_fabricated_reference(where: str):
     assert f"{path}={fabricated}" in result.detail
 
 
-_SPENDING = "IATITransactionTypeSpending"
+_DISBURSEMENTS = "IATITransactionTypeDisbursements"
 
 
 @pytest.mark.parametrize(
@@ -255,7 +255,7 @@ _SPENDING = "IATITransactionTypeSpending"
 def test_groundedness_grounds_a_declared_parent_code_by_its_declaration(
     bound_under: str, verdict: Verdict
 ):
-    """The graph holds no node of IATI's declared spending parent. Bound in its own code
+    """The graph holds no node of IATI's declared disbursements parent. Bound in its own code
     system it is grounded by the declaration and left out of the graph read; bound under
     another property it is read, and the graph does not hold it."""
     response = panel("crs-032")
@@ -263,11 +263,11 @@ def test_groundedness_grounds_a_declared_parent_code_by_its_declaration(
     i, _ = first_value_slot(resolved)
     slot = resolved["slots"][i]
     slot["key"]["property"]["ref"] = bound_under
-    slot["binding"]["value"]["ref"]["ref"] = _SPENDING
-    graph = KnownGraph(frozenset({_SPENDING}))
+    slot["binding"]["value"]["ref"]["ref"] = _DISBURSEMENTS
+    graph = KnownGraph(frozenset({_DISBURSEMENTS}))
     result = CHECKS["groundedness"](make_case({"definite": {}}), response, ctx_with(graph=graph))
     assert result.verdict == verdict, result.detail
-    assert (_SPENDING in graph.calls[0]) == (verdict == FAIL)
+    assert (_DISBURSEMENTS in graph.calls[0]) == (verdict == FAIL)
 
 
 def test_groundedness_walks_candidates_and_equivalent_readings():
