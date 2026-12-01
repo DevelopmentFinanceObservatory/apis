@@ -16,7 +16,9 @@ Waiters are granted in arrival order within their class. A waiting ask can move 
 in its place while its `lift` answers true, and back once it answers false
 (`ByteLedger.reserve`), as a shared rebuild does while a Studio caller waits on it
 (`admission.RebuildFlights.turn`). The class an ask is granted in holds until it is given
-back. An outside waiter that cannot have its bytes blocks only the
+back, except that a lifted ask granted as Studio moves back to its own class once its lift
+lapses, when its bytes fit there then (`Reservation.unlift`); one that does not fit keeps
+Studio's bytes until it ends. An outside waiter that cannot have its bytes blocks only the
 outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since
 any later grant would take from the bytes it waits on. An ask above its class's cap raises
 `AskAboveCap`: no holder may hold more than its class may, so a caller prices its work
@@ -160,13 +162,18 @@ class Reservation:
     `ask` is the bytes it holds outside any scope: what it was granted, less what it shrank by
     (`shrink_to`). The scopes open beside it (`beside`) hold `beside_bytes` more. `kind` names
     the holder it was priced for (`pricing.PriceKind`), as the slot that took it records it
-    (`admission.bounded_materialise_slot`), for the log."""
+    (`admission.bounded_materialise_slot`), for the log. `lifted_from` is the class a lifted
+    ask was asked as, while it holds Studio's bytes in its place (`unlift`).
+
+    A move between classes (`unlift`) runs on another thread than the holder's, so every change
+    to the class, the bytes held or the holder count runs under the ledger's lock."""
 
     ledger: ByteLedger
     ask: int
     caller: CallerClass
     exclusive: bool
     kind: str = "bytes"
+    lifted_from: CallerClass | None = None
     beside_bytes: int = field(default=0, init=False)
     _released: bool = field(default=False, init=False)
     _token: Token[Reservation | None] | None = field(default=None, init=False)
@@ -190,10 +197,11 @@ class Reservation:
                 negative `keep`.
         """
         if self._handed is None:
-            self.shrink_to(min(keep, self.ask))
-            self._handed = weakref.finalize(owner, self.release)
-            self._holder = False
-            self.ledger._leave_holders(self.caller)
+            with self.ledger._cond:
+                self.shrink_to(min(keep, self.ask))
+                self._handed = weakref.finalize(owner, self.release)
+                self._holder = False
+                self.ledger._leave_holders(self.caller)
         return self._handed
 
     @property
@@ -203,14 +211,24 @@ class Reservation:
 
     def release(self) -> None:
         """Give the bytes back. A second call raises `ValueError`."""
-        if self._released:
-            raise ValueError("reservation released twice")
-        self._released = True
-        if self._holder:
-            self.ledger._give(self.ask, caller=self.caller, exclusive=self.exclusive)
-        else:
-            # A handed-over reservation left the holders when it was handed over.
-            self.ledger._return(self.ask, caller=self.caller)
+        with self.ledger._cond:
+            if self._released:
+                raise ValueError("reservation released twice")
+            self._released = True
+            if self._holder:
+                self.ledger._give(self.ask, caller=self.caller, exclusive=self.exclusive)
+            else:
+                # A handed-over reservation left the holders when it was handed over.
+                self.ledger._return(self.ask, caller=self.caller)
+
+    def unlift(self) -> bool:
+        """Move a reservation granted as Studio for a lifted ask back to the class it was asked
+        as (`lifted_from`), its bytes, those of its scopes and its holder with it, when they
+        fit that class now beside what is held (`ByteLedger.reserve`'s `lift`), and return
+        whether it holds its own class's bytes now. One that does not fit keeps Studio's bytes
+        and its work runs on: nothing is taken from a running holder. A reservation never
+        lifted, or released, answers true and changes nothing."""
+        return self.ledger._unlift(self)
 
     @contextmanager
     def beside(self, extra: int) -> Iterator[None]:
@@ -224,26 +242,28 @@ class Reservation:
             MintBackpressure: The bytes are not free now, or another ask is queued.
             ValueError: The reservation is exclusive or released, or `extra` is negative.
         """
-        if self.exclusive or self._released or extra < 0:
-            raise ValueError("only a held, shared reservation opens a scope beside it")
-        cap = self.ledger.cap(self.caller)
-        total = self.ask + self.beside_bytes + extra
-        if total > cap:
-            detail = (
-                f"holding {extra} bytes beside the {total - extra} held takes {total} bytes, "
-                f"more than the {cap} this caller may hold on this instance"
-            )
-            raise CapacityOverCeiling(
-                detail, detail=detail, ceiling_kind="bytes", count=total, cap=cap
-            )
-        if not self.ledger._add(extra, caller=self.caller):
-            raise MintBackpressure()
-        self.beside_bytes += extra
+        with self.ledger._cond:
+            if self.exclusive or self._released or extra < 0:
+                raise ValueError("only a held, shared reservation opens a scope beside it")
+            cap = self.ledger.cap(self.caller)
+            total = self.ask + self.beside_bytes + extra
+            if total > cap:
+                detail = (
+                    f"holding {extra} bytes beside the {total - extra} held takes {total} "
+                    f"bytes, more than the {cap} this caller may hold on this instance"
+                )
+                raise CapacityOverCeiling(
+                    detail, detail=detail, ceiling_kind="bytes", count=total, cap=cap
+                )
+            if not self.ledger._add(extra, caller=self.caller):
+                raise MintBackpressure()
+            self.beside_bytes += extra
         try:
             yield
         finally:
-            self.beside_bytes -= extra
-            self.ledger._return(extra, caller=self.caller)
+            with self.ledger._cond:
+                self.beside_bytes -= extra
+                self.ledger._return(extra, caller=self.caller)
 
     def shrink_to(self, kept: int) -> None:
         """Keep `kept` of the bytes held outside any scope and give the rest back now, granting
@@ -253,10 +273,11 @@ class Reservation:
             ValueError: The reservation is exclusive or released, or `kept` is negative or more
                 than it holds outside any scope.
         """
-        if self.exclusive or self._released or not 0 <= kept <= self.ask:
-            raise ValueError("a held, shared reservation shrinks to at most what it holds")
-        returned, self.ask = self.ask - kept, kept
-        self.ledger._return(returned, caller=self.caller)
+        with self.ledger._cond:
+            if self.exclusive or self._released or not 0 <= kept <= self.ask:
+                raise ValueError("a held, shared reservation shrinks to at most what it holds")
+            returned, self.ask = self.ask - kept, kept
+            self.ledger._return(returned, caller=self.caller)
 
     def __enter__(self) -> Self:
         self._token = _held.set(self)
@@ -489,8 +510,35 @@ class ByteLedger:
 
     def _reservation(self, waiter: _Waiter) -> Reservation:
         return Reservation(
-            ledger=self, ask=waiter.ask, caller=waiter.caller, exclusive=waiter.exclusive
+            ledger=self,
+            ask=waiter.ask,
+            caller=waiter.caller,
+            exclusive=waiter.exclusive,
+            lifted_from=waiter.lifted_from,
         )
+
+    def _unlift(self, reservation: Reservation) -> bool:
+        """`Reservation.unlift`: move `reservation`'s bytes and holder from Studio back to the
+        class it was asked as when they fit there as a grant of that class would
+        (`_bytes_fit`, the holders other than Studio's), and grant nothing, since the move
+        frees no byte."""
+        with self._cond:
+            own = reservation.lifted_from
+            if own is None or reservation._released:
+                return True
+            held = reservation.ask + reservation.beside_bytes
+            self._held[CallerClass.studio] -= held
+            fits = self._bytes_fit(held, own) and (
+                not reservation._holder or self._non_studio_holders < self._non_studio_holder_cap
+            )
+            if not fits:
+                self._held[CallerClass.studio] += held
+                return False
+            self._held[own] += held
+            if reservation._holder:
+                self._non_studio_holders += 1
+            reservation.caller, reservation.lifted_from = own, None
+            return True
 
     def try_reserve(self, ask: int, *, caller: CallerClass) -> Reservation | None:
         """Reserve `ask` bytes without waiting, only while no ask is queued, and return the

@@ -97,6 +97,11 @@ logger = logging.getLogger(__name__)
 
 _STAT_VAR_PREFIX = "dcid:"
 
+LEDGER_LIFT_KEPT = "datasets_ledger_lift_kept"
+"""The event of the line a shared rebuild's leader logs when its lift lapsed after its grant
+and its bytes did not fit its own class, so it keeps the Studio bytes it was granted
+(`_Flight.leading`)."""
+
 LEDGER_NESTED_SCOPE = "datasets_ledger_nested_scope"
 """The event of the line `bounded_materialise_slot` logs for a slot entered inside a held
 reservation, which it prices as a scope beside that reservation."""
@@ -213,9 +218,13 @@ def bounded_materialise_slot(
     while a Studio caller waits on that rebuild (`ByteLedger.reserve`'s `lift`): it asks as
     Studio when one waits as it asks, moves to the Studio class in its place in the queue
     within one `STALE_CHECK_SECONDS` slice of one starting to wait, and moves back to its own
-    class within one slice of the last one leaving. The class the ledger grants it holds
-    until the slot ends. So the Studio caller's wait on the rebuild is a wait on the Studio
-    reserve, and a rebuild no Studio caller waits on any longer asks no Studio bytes.
+    class within one slice of the last one leaving. Once granted as Studio, its bytes move
+    back to its own class when the last Studio caller leaves, or at once when none waits by
+    the grant, if they fit there then (`ledger.Reservation.unlift`). Bytes that do not fit
+    stay Studio's until the slot ends, with one `datasets_ledger_lift_kept` line, since a
+    running build keeps what it holds. So the Studio caller's wait on the rebuild is a wait
+    on the Studio reserve, and a rebuild no Studio caller waits on any longer holds no Studio
+    bytes that its own class has room for.
 
     A slot entered while the context holds a reservation on `ledger` takes no reservation of
     its own: it holds its charge beside the held one for the block, without waiting
@@ -275,8 +284,14 @@ def bounded_materialise_slot(
         if not still_served:
             raise refusal()
         _label_grant(ledger, reservation)
+        leading = (
+            flight.leading(reservation)
+            if flight is not None and reservation.lifted_from is not None
+            else nullcontext()
+        )
         try:
-            yield reservation
+            with leading:
+                yield reservation
         finally:
             _label_rss("rss_release_bytes")
 
@@ -403,6 +418,8 @@ class _Flight:
     finished: threading.Event = field(default_factory=threading.Event)
     _studio_waiters: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    # The leader's reservation granted as Studio, until its lift lapses (`leading`).
+    _granted: Reservation | None = None
 
     def is_lifted(self) -> bool:
         """Whether a Studio caller waits on the rebuild now."""
@@ -410,7 +427,8 @@ class _Flight:
 
     @contextmanager
     def studio_waiting(self) -> Iterator[None]:
-        """Count a Studio caller waiting on the rebuild for the block."""
+        """Count a Studio caller waiting on the rebuild for the block. The last one to leave
+        lapses the lift of a reservation the leader was granted as Studio (`leading`)."""
         with self._lock:
             self._studio_waiters += 1
         try:
@@ -418,6 +436,45 @@ class _Flight:
         finally:
             with self._lock:
                 self._studio_waiters -= 1
+                if self._studio_waiters == 0:
+                    self._lapse()
+
+    @contextmanager
+    def leading(self, reservation: Reservation) -> Iterator[None]:
+        """Bind `reservation`, the leader's grant as Studio for its lifted ask, for the block,
+        so the lift lapses when the last Studio caller leaves, or at once when none waits now
+        (`_lapse`)."""
+        with self._lock:
+            self._granted = reservation
+            if self._studio_waiters == 0:
+                self._lapse()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._granted = None
+
+    def _lapse(self) -> None:
+        """Move the leader's Studio grant back to its own class (`ledger.Reservation.unlift`),
+        or log one `datasets_ledger_lift_kept` line when it does not fit there and keeps it.
+        Called holding `_lock`. It runs once for a grant: a Studio caller who arrives later
+        does not lift the grant again."""
+        granted, self._granted = self._granted, None
+        if granted is None or granted.unlift():
+            return
+        logger.info(
+            "ledger lift kept kind=%s bytes=%d",
+            granted.kind,
+            granted.ask + granted.beside_bytes,
+            extra={
+                JSON_FIELDS_ATTR: {
+                    "event": LEDGER_LIFT_KEPT,
+                    "kind": granted.kind,
+                    "held_bytes": granted.ask + granted.beside_bytes,
+                    "asked_as": None if granted.lifted_from is None else granted.lifted_from.value,
+                }
+            },
+        )
 
 
 # The rebuild the request in context leads, bound for the body of its `RebuildFlights.turn`.

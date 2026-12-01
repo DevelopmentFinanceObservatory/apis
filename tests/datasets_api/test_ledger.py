@@ -18,7 +18,12 @@ import httpx
 import pytest
 
 from datasets_api import pricing
-from datasets_api.admission import LEDGER_NESTED_SCOPE, RebuildFlights, bounded_materialise_slot
+from datasets_api.admission import (
+    LEDGER_LIFT_KEPT,
+    LEDGER_NESTED_SCOPE,
+    RebuildFlights,
+    bounded_materialise_slot,
+)
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell, build_ledger
 from datasets_api.door_executor import ClassSeats
@@ -1103,6 +1108,79 @@ def test_an_outside_rebuild_returns_to_its_class_when_its_studio_caller_leaves()
     finally:
         outside_filler.release()
         leader.join(timeout=10)
+    assert leader_error == []
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+
+
+@pytest.mark.parametrize(("outside_held", "fits"), [(_UNIT, True), (2 * _UNIT, False)])
+def test_a_rebuild_granted_as_studio_returns_to_its_class_when_its_studio_caller_leaves(
+    caplog: pytest.LogCaptureFixture, outside_held: int, fits: bool
+) -> None:
+    """A Studio caller waits on an outside caller's rebuild, so the leader is granted its bytes
+    as Studio, and then leaves at its deadline while the rebuild runs. With room in the outside
+    class the leader's bytes move there and the Studio reserve is free again. With the outside
+    class full they stay Studio's, the build runs on, and one line says the lift was kept.
+    Either way every byte goes back to the class that holds it when the build ends."""
+    ledger = _three_unit_ledger()
+    filler = ledger.try_reserve(outside_held, caller=_OUTSIDE)
+    assert filler is not None
+    flights = RebuildFlights()
+    entered, go, granted, done = (threading.Event() for _ in range(4))
+    leader_error: list[BaseException] = []
+
+    def lead() -> None:
+        try:
+            with admitting_as(_OUTSIDE), flights.turn(_SUBJECT, deadline=None, wait_seconds=5):
+                entered.set()
+                assert go.wait(timeout=5)
+                with bounded_materialise_slot(
+                    ledger, charge=pricing.build(ledger.build_charge), wait_seconds=5
+                ):
+                    granted.set()
+                    assert done.wait(timeout=10)
+        except BaseException as exc:
+            leader_error.append(exc)
+
+    leader = threading.Thread(target=contextvars.copy_context().run, args=(lead,))
+    leader.start()
+    joiner = threading.Thread(
+        target=contextvars.copy_context().run,
+        args=(_studio_joins, flights),
+        kwargs={"deadline": time.monotonic() + 1.0},
+    )
+    try:
+        assert entered.wait(timeout=5)
+        with caplog.at_level(logging.INFO, logger="datasets_api.admission"):
+            joiner.start()
+            assert _within(lambda: flights._running[_SUBJECT].is_lifted())
+            go.set()
+            assert granted.wait(timeout=5)
+            assert ledger.held_by_class() == {
+                _STUDIO: _UNIT,
+                _OUTSIDE: outside_held,
+                _BACKGROUND: 0,
+            }
+            joiner.join(timeout=5)
+            assert not joiner.is_alive()
+            held = ledger.held_by_class()
+        kept = [
+            getattr(record, JSON_FIELDS_ATTR)
+            for record in caplog.records
+            if getattr(record, JSON_FIELDS_ATTR, {}).get("event") == LEDGER_LIFT_KEPT
+        ]
+        if fits:
+            assert held == {_STUDIO: 0, _OUTSIDE: 2 * _UNIT, _BACKGROUND: 0}
+            assert kept == []
+        else:
+            assert held == {_STUDIO: _UNIT, _OUTSIDE: 2 * _UNIT, _BACKGROUND: 0}
+            assert [(line["held_bytes"], line["asked_as"]) for line in kept] == [
+                (_UNIT, _OUTSIDE.value)
+            ]
+    finally:
+        go.set()
+        done.set()
+        leader.join(timeout=10)
+        filler.release()
     assert leader_error == []
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
