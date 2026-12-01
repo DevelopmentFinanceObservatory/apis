@@ -360,19 +360,23 @@ class _StoredFrame:
 @dataclass(frozen=True, kw_only=True)
 class DerivedFrameSource:
     """Where the derived version's stored frame is read from (`locate_derived_frame`): its
-    location and the version's servable locations."""
+    location, the version's servable locations, and the citation of its stored recipe's roots
+    (`recipe_citation`), each read from records before the frame is."""
 
     spec_id: str
     content_version: str
     location: StoredArtifactLocation
     servable: Sequence[StoredArtifactLocation]
+    citation: CitationModel
 
 
 def locate_derived_frame(
     *, spec_id: str, content_version: str, reads: DerivedReads
 ) -> DerivedFrameSource:
     """The stored frame of the derived version, located from its record before any byte is
-    read, so a caller makes these refusals before it takes a ledger reservation.
+    read, with the citation of its stored recipe's roots (`recipe_citation`), so a caller makes
+    these refusals and these record reads before it takes a ledger reservation (`pricing`,
+    rules 2 and 3).
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
@@ -386,11 +390,13 @@ def locate_derived_frame(
     if location is None:
         raise ArtifactExpired(id=spec_id, content_version=content_version)
     refuse_frame1_past_decode_bound(location, max_bytes=reads.frame1_max_bytes)
+    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
     return DerivedFrameSource(
         spec_id=spec_id,
         content_version=content_version,
         location=location,
         servable=stored.servable,
+        citation=recipe_citation(reads.snapshot_reader, record),
     )
 
 
@@ -518,8 +524,9 @@ def render_derived_file(
     code_index: CodeIndex,
 ) -> DerivedFile:
     """The derived frame's file in `options`' format, alone or in a bundle, from the frame
-    `source` locates (`locate_derived_frame`). A bundle's composite notes read the serving
-    code index, `code_index`. A bare Parquet file whose stored copy is gone is stored again
+    `source` locates (`locate_derived_frame`), citing the sources `source` carries, so the
+    render reads no record. A bundle's composite notes read the serving code index,
+    `code_index`. A bare Parquet file whose stored copy is gone is stored again
     through `reads.artifact_store`, the caller's deferred view, and named in
     `DerivedFile.stored_again` for the caller to link (`link_frame_file`). See the module
     docstring.
@@ -532,8 +539,7 @@ def render_derived_file(
     frame = _read_stored_frame(source, reads=reads)
     table, prepared_at = frame.table, frame.stored_on
     rows, columns = table.num_rows, len(table.columns)
-    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
-    citation = recipe_citation(reads.snapshot_reader, record).sources_by_ref()
+    citation = source.citation.sources_by_ref()
     provenance_refs = _provenance_refs(table)
     sources = tuple(
         source_provenance(

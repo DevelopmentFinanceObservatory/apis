@@ -38,7 +38,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
-from datasets_api.ledger import CallerClass, Reservation
+from datasets_api.ledger import CallerClass, Reservation, holding
 from datasets_api.pricing import Price, PriceKind, stored_frame_read_bytes
 from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
@@ -1733,7 +1733,8 @@ def test_verify_reports_a_refused_computation_as_different(
 ) -> None:
     """The computation is refused, its output past the rows the publish door stores or the
     engine declining a pinned root that now holds other data: the answer does not reproduce,
-    and the refusal is recorded, so the probe reads a result."""
+    and the refusal is recorded, so the probe reads a result. The stored pair's records are
+    read once the verification's reservation has ended (`pricing`, rules 2 and 3)."""
     stores = Stores()
     roots = source(stores)
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
@@ -1743,8 +1744,17 @@ def test_verify_reports_a_refused_computation_as_different(
         else:
             roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
         writes = _writes(stores)
+        held_file = analysis._held_file
+        held_at_read: list[bool] = []
+
+        def recorded(*args: Any, **kwargs: Any) -> Any:
+            held_at_read.append(holding())
+            return held_file(*args, **kwargs)
+
+        monkeypatch.setattr(analysis, "_held_file", recorded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
+    assert held_at_read == [False]
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["outcome"] == "different"

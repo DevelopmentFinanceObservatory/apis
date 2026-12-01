@@ -50,6 +50,7 @@ from ._analysis_doubles import (
 from ._app_factories import make_client
 from ._deps_doubles import closable_ledgers
 from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
+from ._held_io import refuse_held_transactions
 from ._render_inputs import SITE
 from .conftest import FakeDatasetStore
 
@@ -218,12 +219,16 @@ def test_a_derived_root_alone_recomputes_its_recipe_under_its_own_ids(
 def test_the_file_route_writes_the_frame_in_each_format(
     monkeypatch: pytest.MonkeyPatch, query: str, media_type: str | None
 ) -> None:
+    """Each format renders under its reservation reading no record there: the recipe and the
+    citation a file names its sources from are read before it (`pricing`, rules 2 and 3)."""
     stores = Stores()
     member = _stored(stores)
+    held = refuse_held_transactions(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_path(member, f"/file?{query}"))
 
+    assert held == []
     assert response.status_code == 200, response.text
     if media_type is not None:
         assert response.headers["content-type"].startswith(media_type)
@@ -357,12 +362,13 @@ def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
             deleted += 1
     assert deleted == 1
     refused = _refuse_held_inventory_writes(monkeypatch)
+    held = refuse_held_transactions(monkeypatch)
     renders, lookups = _held_lookups(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_path(member, "/file?format=parquet&bundle=false&layout=frame"))
 
-    assert refused == []
+    assert refused == [] and held == []
     assert renders == [True]
     assert True not in lookups
     assert response.status_code == 200, response.text
@@ -739,10 +745,11 @@ def test_the_digest_link_renews_a_file_past_retention_whose_bytes_are_gone(
         for key in [key for key in bucket.objects if hex_digest in str(key)]:
             del bucket.objects[key]
     refused = _refuse_held_inventory_writes(monkeypatch)
+    held = refuse_held_transactions(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_link(member), follow_redirects=False)
 
-    assert refused == []
+    assert refused == [] and held == []
     assert response.status_code == 302, response.text
     assert hex_digest in response.headers["location"]
