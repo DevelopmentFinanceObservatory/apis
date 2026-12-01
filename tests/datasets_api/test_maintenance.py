@@ -28,7 +28,7 @@ from dataset_store.snapshot import (
     LiveSnapshotReader,
     StoredArtifactLocation,
 )
-from datasets_api import maintenance
+from datasets_api import maintenance, pricing
 from datasets_api.allowance import (
     BUDGET_KEY,
     AllowanceKind,
@@ -1389,6 +1389,94 @@ def test_backfill_counts_an_unreadable_frame1_as_failed_and_converts_the_rest(ca
         for line in lines
         if line["event"] == "datasets_frame1_backfill_failed"
     ] == ["cv_b"]
+
+
+def test_backfill_skips_a_frame1_whose_decode_passes_the_job_budget_and_converts_the_rest(
+    capsys,
+):
+    """A frame1 document whose decode (`pricing.frame1_decode_bytes`) passes the job's budget is
+    priced from its recorded size and left unread with a `WARNING` line, as the verify and the
+    dry run count it apart as `unconvertible` without failing, and the run converts the rest."""
+    store = FakeVersionRecordDatasetStore()
+    try:
+        artifact_store = LiveArtifactStore(
+            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
+            inventory=LiveArtifactInventory(store=store),
+            client=FakeGCSClient(),
+        )
+        large = build_frame(
+            role_keys=("recipient",),
+            rows=[
+                {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": recipient,
+                    "time_period": "2020",
+                    "value": 1.0,
+                    "unit": {"currency": "EUR", "prices": "constant", "base_year": 2024},
+                }
+                for recipient in ("country/KEN", "country/TGO", "country/UGA")
+            ],
+        )
+        for content_version, data in (
+            ("cv_a", None),
+            ("cv_large", _frame1_bytes(large)),
+            ("cv_c", None),
+        ):
+            _record_frame1_version(
+                store,
+                artifact_store,
+                content_version=content_version,
+                value=1.0,
+                pinned=True,
+                data=data,
+            )
+        reader = LiveSnapshotReader(store=store)
+        decodes = {
+            content_version: pricing.frame1_decode_bytes(location)
+            for content_version in ("cv_a", "cv_large", "cv_c")
+            for location in reader.read_artifact_locations("spec_backfill", content_version)
+            if location.tier == Tier.working
+        }
+        budget = max(decodes["cv_a"], decodes["cv_c"])
+        assert decodes["cv_large"] > budget
+        backfill = partial(
+            maintenance.run_backfill_frame1,
+            store=store,
+            artifact_store=artifact_store,
+            budget_bytes=budget,
+        )
+        before = backfill(verify=True)
+        backfill(dry_run=True)
+        failed = backfill()
+        after = backfill(verify=True)
+        converted = [
+            content_version
+            for content_version in ("cv_a", "cv_large", "cv_c")
+            if any(
+                location.rendering == CANONICAL_FRAME_RENDERING
+                for location in reader.read_artifact_locations("spec_backfill", content_version)
+            )
+        ]
+    finally:
+        store.close()
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (before, failed, after) == (2, 0, 0)
+    assert converted == ["cv_a", "cv_c"]
+    assert [
+        (line["content_version"], line["severity"], line["decode_bytes"], line["budget_bytes"])
+        for line in lines
+        if line["event"] == "datasets_frame1_backfill_unconvertible"
+    ] == [("cv_large", "WARNING", decodes["cv_large"], budget)] * 3
+    assert [
+        (line["versions"], line["unconvertible"])
+        for line in lines
+        if line["event"]
+        in ("datasets_frame1_backfill_verified", "datasets_frame1_backfill_planned")
+    ] == [(2, 1), (2, 1), (0, 1)]
+    (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
+    assert (run["converted"], run["unconvertible"], run["failed"]) == (2, 1, 0)
+    assert not [line for line in lines if line["event"] == "datasets_frame1_backfill_failed"]
 
 
 def _frame1_bytes(frame) -> bytes:
