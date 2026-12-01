@@ -7,9 +7,9 @@ and `ocv_` content version, as a format 2 ref's member names it.
   each root's read left out (`party_totals_left_out`, absent when none), the citation of their
   sources, the periods its rolling steps resolved to, `left_out`, every series a step of
   the recipe dropped for a data gap, and `move_facts`, the facts the analysis route stated
-  over the frame, read from its stored answer and stated again under the facts its recipe's
-  roots carry now, resolved from records by a source that renders nothing, reads no frame and
-  writes nothing (`recipe_root_source`); null when it stated none or they cannot be restated.
+  over the frame, read from its stored answer and stated again under the facts the links its
+  roots read carry now, with no root resolved and no frame read; null in the cases
+  `DerivedManifest.move_facts` lists.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/files/{digest}` serves the file a format 2 ref's
   derived member names by its `artifact.digest`, as the dataset link
   (`doors.files`) serves a dataset version's: 302 to a signed storage URL with
@@ -75,8 +75,6 @@ from dataset_store.snapshot import (
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
 from datasets_api.admission import bounded_materialise_slot
-from datasets_api.analysis import RootSource, recipe_root_facts
-from datasets_api.analysis_roots import LiveRootSource
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_snapshot import ArtifactExpired, SnapshotSigningFailed
@@ -115,6 +113,7 @@ from datasets_api.manifest_models import (
     RetentionModel,
 )
 from datasets_api.mint_models import MintOptions
+from datasets_api.move_facts import facts_stamp
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.recipe_store import RecipeReader
@@ -222,28 +221,15 @@ class DerivedManifest(BaseModel):
         "(`manifest_models.MoveFactsModel`), as a repeat of the analysis that computed it "
         "states them: the `summary.move_facts` of the newest answer stored naming this pair "
         "under the serving answer format and engine, stated again under the facts its roots "
-        "carry now, all read from records with no frame read. Null when no such answer names "
-        "the pair (as for a frame a client published, or one only an earlier answer format or "
-        "engine computed), when that answer states no facts, when the roots' facts now move "
-        "the frame's `complete_through` or flip `dimensionless` under a stated growth or "
-        "additivity under a stated rank, which only a recompute states, when a root cannot be "
-        "resolved from records, when the stored facts have a shape this build does not read or "
-        "lack a member, and when the pair's recipe was rewritten after the answer was stored"
-    )
-
-
-def recipe_root_source(current: Deps) -> RootSource:
-    """The source a derived read resolves its recipe's roots through to learn the facts they
-    carry: from records alone, rendering nothing, reading no frame, settling no head and
-    writing nothing, a rendering the records name resolved with the facts its link stores, as
-    keying resolves it (`LiveRootSource` `records_only`)."""
-    return LiveRootSource(
-        deps=request_definition_deps(current),
-        recipes=current.recipe_store,
-        render=False,
-        defer_renders=True,
-        settled={},
-        records_only=True,
+        "carry now, read from the links the answer names with no frame read. Null when no such "
+        "answer names the pair (as for a frame a client published, or one only an earlier "
+        "answer format or engine computed), when that answer states no facts, when it was "
+        "stored before answers named the links their roots read, when a root's link was not "
+        "named, is gone, stores facts this build cannot read (a shape it does not read, or a "
+        "member missing) or cannot be read, when the links' facts now move the frame's "
+        "`complete_through` or flip `dimensionless` under a stated growth or additivity under "
+        "a stated rank, which only a recompute states, and when the answer's ref names recipe "
+        "hashes other than the pair's recipe record's"
     )
 
 
@@ -254,9 +240,7 @@ def derived_reads(current: Deps) -> DerivedReads:
         artifact_store=current.artifact_store,
         recipe_reader=current.recipe_store,
         answer_reader=current.recipe_store,
-        root_facts=lambda node, recipe: recipe_root_facts(
-            node, recipe, source=recipe_root_source(current)
-        ),
+        facts_stamp=facts_stamp(current.code_index),
         enrichment=current.enrichment,
         version_writer=current.version_writer,
         now=current.now,
@@ -798,7 +782,6 @@ __all__ = [
     "derived_manifest_model",
     "derived_reads",
     "link_cache_control",
-    "recipe_root_source",
     "renew_derived_link",
     "resolve_derived_link",
 ]

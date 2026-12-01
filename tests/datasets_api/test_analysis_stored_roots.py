@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -723,28 +723,106 @@ def test_a_stored_hit_reads_each_record_once(
     assert _db_transactions(hit) == transactions
 
 
-@pytest.mark.parametrize("aged", [False, True], ids=["file-served", "file-aged-out"])
-def test_the_derived_manifest_states_the_facts_a_stored_hit_states_from_records(
-    monkeypatch: pytest.MonkeyPatch, aged: bool
-) -> None:
-    """The derived manifest resolves its recipe's root through the real
-    `doors.derived.recipe_root_source`, from records alone, so a root whose frame-layout file
-    has aged out still carries the facts its link stores, and the manifest states the facts a
-    stored hit of the analysis states, rendering nothing."""
-    rig = _Rig(monkeypatch)
-    assert rig.pinned(_UNSUMMED).status_code == 200
-    if aged:
-        rig.age_rendered_files()
-    hit = rig.stored(_UNSUMMED)
-    member = hit.json()["ref"]["members"][0]
-    renders = rig.renders
+def _answer_links(rig: _Rig) -> list[dict[str, Any]]:
+    """The links the one stored answer's facts basis names, one per root."""
+    with rig.store.transaction() as tx:
+        rows = tx.fetch_all("SELECT facts_basis FROM datasets.analysis_answer", ())
+    (row,) = rows
+    basis = cast("dict[str, Any]", row["facts_basis"])
+    return basis["links"]
 
-    manifest = rig.client.get(
+
+def _refill(rig: _Rig, links: list[dict[str, Any]], **facts: Any) -> None:
+    """Rewrite the facts each of `links` stores, as a refill reading them anew would, with
+    `facts` in place, `periods` members by their own names."""
+    with rig.store.transaction() as tx:
+        for link in links:
+            row = tx.fetch_one(
+                "SELECT rendering_key, move_facts FROM datasets.version_artifact "
+                "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+                (link["spec_id"], link["content_version"], link["artifact_digest"]),
+            )
+            assert row is not None
+            stored = cast("dict[str, Any]", row["move_facts"])
+            periods = {**stored["facts"]["periods"], **facts.pop("periods", {})}
+            stored = {**stored, "facts": {**stored["facts"], **facts, "periods": periods}}
+            tx.execute(
+                "UPDATE datasets.version_artifact SET move_facts = %s "
+                "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+                (stored, link["spec_id"], link["content_version"], row["rendering_key"]),
+            )
+
+
+def _derived(rig: _Rig, member: dict[str, Any]) -> httpx.Response:
+    return rig.client.get(
         f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
     )
+
+
+@pytest.mark.parametrize("step", [_SUMMED, _UNSUMMED], ids=["sum-minted", "cut-minted"])
+@pytest.mark.parametrize("aged", [False, True], ids=["file-served", "file-aged-out"])
+def test_the_derived_manifest_states_the_facts_a_stored_hit_states_from_records(
+    monkeypatch: pytest.MonkeyPatch, step: dict[str, Any], aged: bool
+) -> None:
+    """The stored answer names the link each root read its facts from, a file of the version
+    a sum or cut minted from the dataset version, so the derived manifest reads those links'
+    facts from records, resolving no root and rendering nothing, and states the facts a stored
+    hit of the analysis states, the root's file served or aged out."""
+    rig = _Rig(monkeypatch)
+    assert rig.pinned(step).status_code == 200
+    links = _answer_links(rig)
+    assert all(link["content_version"] not in (rig.raw, None) for link in links)
+    assert all(link["artifact_digest"] for link in links)
+    if aged:
+        rig.age_rendered_files()
+    hit = rig.stored(step)
+    renders = rig.renders
+
+    manifest = _derived(rig, hit.json()["ref"]["members"][0])
 
     assert hit.status_code == manifest.status_code == 200, manifest.text
     assert rig.renders == renders
     facts = hit.json()["summary"]["move_facts"]
     assert facts["dimensionless"] is False
     assert manifest.json()["move_facts"] == facts
+
+
+@pytest.mark.parametrize(
+    ("refilled", "moved"),
+    [
+        ({"additive_across_entities": True}, False),
+        ({"periods": {"complete_through": "2020"}}, True),
+    ],
+    ids=["restated", "moved"],
+)
+def test_the_derived_manifest_states_the_facts_a_repeat_analysis_states_after_a_refill(
+    monkeypatch: pytest.MonkeyPatch, refilled: dict[str, Any], moved: bool
+) -> None:
+    """After a refill rewrites the facts on the links the answer's roots read, the derived
+    manifest states the facts a repeat of the analysis states: the stored facts restated
+    under the links' facts, or null when they move `complete_through`, which only the
+    repeat's recompute states."""
+    rig = _Rig(monkeypatch)
+    first = rig.pinned(_UNSUMMED)
+    assert first.status_code == 200
+    _refill(rig, _answer_links(rig), **refilled)
+    evaluations: list[object] = []
+    evaluate = analysis.evaluate
+    monkeypatch.setattr(
+        analysis, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
+    )
+
+    stated = _derived(rig, first.json()["ref"]["members"][0]).json()["move_facts"]
+    repeat = rig.pinned(_UNSUMMED)
+
+    assert repeat.status_code == 200, repeat.text
+    facts = repeat.json()["summary"]["move_facts"]
+    assert facts != first.json()["summary"]["move_facts"]
+    if moved:
+        assert len(evaluations) == 1
+        assert stated is None
+        assert facts["periods"]["complete_through"] == "2020"
+    else:
+        assert evaluations == []
+        assert stated == facts
+        assert facts["additive_across_entities"] is True

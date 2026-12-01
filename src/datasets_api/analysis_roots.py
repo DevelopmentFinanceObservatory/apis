@@ -127,6 +127,7 @@ from datasets_api.analysis import (
     STORED,
     AnalysisPending,
     DatasetRoot,
+    FactsLink,
     HeadFrameUnreadable,
     HeadsUnsettled,
     Latest,
@@ -661,12 +662,13 @@ def _root(
     base_content_version: str | None = None,
     stamp: str | None = None,
     move_facts: MoveFactsModel | None = None,
+    facts_link: FactsLink | None = None,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
     (`LiveRootSource._deferred`), read through `source`, rendered from the dataset version
-    `base_content_version`. It carries the move facts of `artifact`, else `move_facts`, the
-    version's (`carried_facts`)."""
+    `base_content_version`. It carries the move facts of `artifact`, naming its link, else
+    `move_facts`, read from `facts_link` (`carried_facts`, `ResolvedRoot.facts_link`)."""
     columns = tuple(options.get("columns") or ())
     if artifact is not None:
         stamp = artifact.enrichment_stamp
@@ -699,7 +701,47 @@ def _root(
         carried=carried_facts(
             artifact.move_facts if artifact is not None and artifact.move_facts else move_facts
         ),
+        facts_link=_read_link(
+            spec_id=spec_id,
+            content_version=content_version,
+            artifact=artifact,
+            move_facts=move_facts,
+            facts_link=facts_link,
+        ),
     )
+
+
+def _read_link(
+    *,
+    spec_id: str,
+    content_version: str,
+    artifact: ArtifactEntryModel | None,
+    move_facts: MoveFactsModel | None,
+    facts_link: FactsLink | None,
+) -> FactsLink | None:
+    """The link `_root`'s facts are read from: `artifact`'s when it states facts, else
+    `facts_link` when `move_facts` are given, else `artifact`'s, a file whose link states none
+    yet, which a refill fills, else `facts_link`."""
+    if artifact is not None and (artifact.move_facts or move_facts is None):
+        return FactsLink(
+            spec_id=spec_id,
+            content_version=content_version,
+            artifact_digest=artifact.artifact_digest,
+        )
+    return facts_link
+
+
+def _shared_facts_link(spec_id: str, content_version: str, manifest: Manifest) -> FactsLink | None:
+    """The link the shared facts of `manifest` (`Manifest.move_facts`) are read from: a listed
+    file stating them, every such file stating the same. `None` when it states none."""
+    shared = manifest.move_facts
+    digest = next(
+        (a.artifact_digest for a in manifest.artifacts if shared and a.move_facts == shared),
+        None,
+    )
+    if digest is None:
+        return None
+    return FactsLink(spec_id=spec_id, content_version=content_version, artifact_digest=digest)
 
 
 def _frame_key(root: ResolvedRoot) -> tuple[str, str]:
@@ -770,15 +812,7 @@ class LiveRootSource:
     `reserved` says the caller holds the ledger reservation every frame this source reads is
     charged to (`analysis.verify_analysis`): the read of a stored frame for its StatVars then
     takes none of its own. An in-memory rendering (`current.render_unstored`) takes none in
-    any case, so a source that is not `reserved` refuses to make one.
-
-    `records_only` serves a reader that needs only what a root carries, as the derived
-    manifest's restated move facts (`analysis.recipe_root_facts`): with `render` false it
-    writes nothing, and with `defer_renders` it renders and reads no frame, yet a rendering of
-    a version the records name resolves through `_deferred`, with the facts its link stores
-    (`_linked_facts`), as keying resolves it, in place of the verification's `RenderNeeded`.
-    A pinned root reads the newest recorded rendering of its version whether or not its file
-    is served, as a `"stored"` root does."""
+    any case, so a source that is not `reserved` refuses to make one."""
 
     def __init__(
         self,
@@ -789,15 +823,11 @@ class LiveRootSource:
         defer_renders: bool = False,
         reserved: bool = False,
         settled: Mapping[str, str] | None = None,
-        records_only: bool = False,
     ) -> None:
         self._deps = deps
         self._reserved = reserved
         self._recipes = recipes
         self._render = render
-        # A verification renders in memory what a run would render and store.
-        self._verifies = not render and not records_only
-        self._records_only = records_only
         self._defer_renders = defer_renders
         # The stored head each dataset's first root under `latest: "stored"` resolved to, by
         # its served id, or the refusal or pending answer it met, so every root of a dataset
@@ -961,11 +991,7 @@ class LiveRootSource:
                 codes=codes,
                 revoked_under=(root.spec_id,),
             )
-        # A records-only read takes the newest recorded rendering of a pinned version, served
-        # or not, as a `"stored"` root does, so its facts come from that rendering's link.
-        return self._at_version(
-            root, path_words=path_words, codes=codes, unserved=self._records_only
-        )
+        return self._at_version(root, path_words=path_words, codes=codes)
 
     def _stored_head(self, root: SpecRoot | DatasetRoot, *, trace_id: str | None) -> StoredHead:
         """The head of `root`'s dataset under `latest: "stored"`
@@ -1133,16 +1159,13 @@ class LiveRootSource:
             )
             self._mark_read(spec_id, content_version, recorded)
         if recorded is None:
-            minting = mint.groupby is not None or mint.without_party_totals
-            if minting and not self._records_only:
+            if mint.groupby is not None or mint.without_party_totals:
                 return replace(resolution, render="new_version")
             keys = resolved_rendering_keys(
                 mint,
                 site=self._deps.settings.site,
                 enrichment_digest=self._deps.code_index.enrichment_digest,
             )(stored)
-            if minting and not self._links_rendering(spec_id, content_version, keys):
-                return replace(resolution, render="new_version")
             return replace(
                 resolution,
                 render="same_version",
@@ -1185,9 +1208,9 @@ class LiveRootSource:
                     spec_id=spec_id,
                     content_version=content_version,
                     # Only a verification bounds by the rows (`analysis._bounded`).
-                    rows=self._fewest_rows(resolution) if self._verifies else stored.coverage.rows,
+                    rows=stored.coverage.rows if self._render else self._fewest_rows(resolution),
                     options=resolution.options,
-                    charge=self._most_render_charge(spec_id, stored) if self._verifies else 0,
+                    charge=0 if self._render else self._most_render_charge(spec_id, stored),
                 )
             self._stat_vars[(spec_id, content_version)] = self._stored_stat_vars(
                 spec_id, content_version, stored.trace
@@ -1207,7 +1230,7 @@ class LiveRootSource:
                     stat_vars=resolution.stat_vars,
                 ),
             )
-        if self._verifies:
+        if not self._render:
             if defer:
                 charge = self._refuse_unstored(
                     spec_id, content_version, MintOptions.model_validate(resolution.options), stored
@@ -1732,7 +1755,7 @@ class LiveRootSource:
             base=root.content_version if content_version != root.content_version else None,
             stamp=stamp,
             stat_vars=stat_vars,
-            move_facts=self._linked_facts(spec_id, content_version, rendering_keys, options),
+            linked=self._linked_facts(spec_id, content_version, rendering_keys, options),
         )
         return replace(
             resolved,
@@ -1779,33 +1802,22 @@ class LiveRootSource:
                 content_version,
             )
 
-    def _links_rendering(
-        self, spec_id: str, content_version: str, rendering_keys: Sequence[str]
-    ) -> bool:
-        """Whether `{spec_id, content_version}` links a file of `rendering_keys`, served or
-        aged out, as the version a cut or sum minted links its own rendering. A records-only
-        read (`records_only`) then resolves the rendering at that version, whose link states
-        its facts, where a run would make it anew."""
-        return any(
-            location.rendering_key in rendering_keys
-            for location in self._deps.snapshot_reader.read_artifact_locations(
-                spec_id, content_version
-            )
-        )
-
     def _linked_facts(
         self,
         spec_id: str,
         content_version: str,
         rendering_keys: Sequence[str],
         options: Mapping[str, Any],
-    ) -> MoveFactsModel | None:
+    ) -> tuple[MoveFactsModel | None, FactsLink | None]:
         """The move facts the link of `rendering_keys` of `{spec_id, content_version}` stores
         under the serving index (`manifest_models.linked_move_facts`), whether or not its file
-        is still stored, else `None`. A rendering of `options` that states no move facts
-        (`render.states_move_facts`) reads no link."""
+        is still stored, else `None`, and that link (`FactsLink`), `None` when no link of the
+        rendering is found. A rendering of `options` that states no move facts
+        (`render.states_move_facts`) reads no link, and names none."""
         if not rendering_keys or not states_move_facts(MintOptions.model_validate(options)):
-            return None
+            return None, FactsLink(
+                spec_id=spec_id, content_version=content_version, artifact_digest=None
+            )
         location = next(
             (
                 location
@@ -1817,12 +1829,17 @@ class LiveRootSource:
             None,
         )
         if location is None:
-            return None
-        return linked_move_facts(
+            return None, None
+        facts = linked_move_facts(
             location.move_facts,
             subject_id=spec_id,
             artifact_digest=location.artifact_digest,
             stamp=facts_stamp(self._deps.code_index),
+        )
+        return facts, FactsLink(
+            spec_id=spec_id,
+            content_version=content_version,
+            artifact_digest=location.artifact_digest,
         )
 
     def _recorded_rendering(
@@ -2006,13 +2023,15 @@ class LiveRootSource:
         base: str | None = None,
         stamp: str | None = None,
         stat_vars: Sequence[str] | None,
-        move_facts: MoveFactsModel | None = None,
+        linked: tuple[MoveFactsModel | None, FactsLink | None] | None = None,
     ) -> ResolvedRoot:
         """The root `manifest`, the version `content_version`, read with `options`. A groupby's
         version names `base`, the dataset version it was made from, else its record's base,
         and counts what it summed over `stat_vars`, the StatVars with data in the dataset
         version it renders (`_Resolution.stat_vars`). `stamp` names a file `manifest` does not
-        list (`_root`), whose link stores `move_facts`. A file `manifest` lists from a link
+        list (`_root`), whose link `linked` names with its facts (`_linked_facts`), else the
+        root carries the facts `manifest` shares (`_shared_facts_link`). A file `manifest` lists
+        from a link
         that stores a deferred read of its move facts, or facts read under another stamp or
         none, queues their refill (`operations.move_facts_refill.queue_served_refills`), so a
         refill whose first queue failed, and a link written before the serving index's facts
@@ -2029,7 +2048,12 @@ class LiveRootSource:
             rows=manifest.coverage.rows,
             source=None if artifact is None else _FrameLayoutFile(artifact),
             stamp=stamp,
-            move_facts=move_facts if move_facts is not None else manifest.move_facts,
+            move_facts=linked[0]
+            if linked is not None and linked[0] is not None
+            else manifest.move_facts,
+            facts_link=linked[1]
+            if linked is not None and (linked[0] is not None or manifest.move_facts is None)
+            else _shared_facts_link(spec_id, content_version, manifest),
         )
         if "groupby" not in options:
             return root
@@ -2122,6 +2146,13 @@ class LiveRootSource:
             base_content_version=_listed_base(options, content_version),
             # The rendering's facts, as a stored root carries its rendering's.
             move_facts=unstored.artifact.move_facts if unstored.artifact is not None else None,
+            facts_link=None
+            if unstored.artifact is None
+            else FactsLink(
+                spec_id=spec_id,
+                content_version=unstored.content_version,
+                artifact_digest=unstored.artifact.artifact_digest,
+            ),
         )
         if "groupby" not in options or unstored.content_version == content_version:
             return root
@@ -2194,9 +2225,15 @@ class LiveRootSource:
         if rendered.frame != root.frame:
             _log_rendered_anew(root, rendered)
             raise AnalysisPending(operations=(), retry_after_s=_RENDERED_ANEW_RETRY_AFTER_S)
-        # A render whose file states no facts leaves those the records stated.
-        carried = rendered.carried if rendered.carried is not None else root.carried
-        return replace(root, source=rendered.source, carried=carried)
+        # A render whose file states no facts leaves those the records stated, and their link.
+        if rendered.carried is None:
+            return replace(root, source=rendered.source)
+        return replace(
+            root,
+            source=rendered.source,
+            carried=rendered.carried,
+            facts_link=rendered.facts_link,
+        )
 
     def _located(self, root: ResolvedRoot) -> LocatedRoot:
         if isinstance(root.source, _Deferred):

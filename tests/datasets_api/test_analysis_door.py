@@ -27,7 +27,6 @@ from fastapi.testclient import TestClient
 
 import datasets_api.analysis as analysis
 import datasets_api.doors.analysis as analysis_door
-import datasets_api.doors.derived as derived_door
 import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
@@ -91,7 +90,6 @@ def _client(
     **settings: Any,
 ) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: roots)
-    monkeypatch.setattr(derived_door, "LiveRootSource", lambda **_: roots)
     # `materialise_builds` sizes the ledger (`make_app`). The rest are settings fields.
     builds = settings.pop("materialise_builds", None)
     resolved = settings_with(DatasetsBuildSettings.from_env(), update=settings)

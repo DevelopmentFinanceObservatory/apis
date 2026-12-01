@@ -18,6 +18,7 @@ from datasets_api.analysis import (
     AnalysisPending,
     AnalysisStores,
     DatasetRoot,
+    FactsLink,
     Latest,
     LocatedRoot,
     ResolvedRoot,
@@ -200,6 +201,10 @@ class FakeRootSource:
             rendering=options,
             rows=frame.num_rows if self.recorded_rows else None,
             head=head,
+            # Held in memory: no file, so no link states its facts.
+            facts_link=FactsLink(
+                spec_id=root.spec_id, content_version=content_version, artifact_digest=None
+            ),
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:

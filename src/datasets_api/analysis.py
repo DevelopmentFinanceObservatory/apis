@@ -262,6 +262,7 @@ from datasets_api.replay_verdict import (
     replay_verdict,
 )
 from datasets_api.root_options import READ_OPTIONS, ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
+from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
@@ -965,6 +966,20 @@ class StoredHead:
 
 
 @dataclass(frozen=True, kw_only=True)
+class FactsLink:
+    """The link a root's move facts were read from: the file `artifact_digest` linked under
+    the version `{spec_id, content_version}` that lists the rendering the root read, its
+    stored facts those of `datasets.version_artifact.move_facts`. `artifact_digest` is `None`
+    for a rendering that states no facts and reads no link. A stored answer keeps one per root
+    in its facts basis (`facts_basis`), so a reader restates its facts against those links'
+    current facts (`derived.read_derived_manifest`) without resolving a root."""
+
+    spec_id: str
+    content_version: str
+    artifact_digest: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class ResolvedRoot:
     """A root at the version it is read at.
 
@@ -978,7 +993,9 @@ class ResolvedRoot:
     a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
     `carried` is what the move facts of its rendering state about its measure and periods
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
-    as every fact unknown."""
+    as every fact unknown. `facts_link` is the link `carried` was read from (`FactsLink`),
+    `None` where the source cannot name one, which leaves a derived read of the answer stating
+    no facts."""
 
     frame: FrameRef
     dataset: FrameRef
@@ -995,6 +1012,7 @@ class ResolvedRoot:
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
     carried: CarriedFacts | None = field(default=None, compare=False)
+    facts_link: FactsLink | None = field(default=None, compare=False)
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -3150,22 +3168,26 @@ def _evaluated_tree(
         roots=tuple(replace(root, source=None) for root in ordered),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
-        facts_basis=facts_basis(evaluation, order),
+        facts_basis=facts_basis(evaluation, order, [root.facts_link for root in ordered]),
     )
 
 
-def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] | None:
+def facts_basis(
+    evaluation: Evaluation, order: Sequence[int], links: Sequence[FactsLink | None]
+) -> dict[str, Any] | None:
     """What a stored answer keeps to state its result's move facts under the facts its roots
     state when it is read (`restated_summary`), `None` when its summary states none:
     `carry`, how the result's facts were read from its roots' (`Evaluation.carry`); `roots`,
     the position among the request's resolved roots of each root index `carry` names
-    (`order`); and `periods`, the result's distinct periods, which its
-    `periods.complete_through` reads."""
+    (`order`); `links`, the link each root index read its facts from (`links`,
+    `ResolvedRoot.facts_link`), null where none is named; and `periods`, the result's distinct
+    periods, which its `periods.complete_through` reads."""
     if evaluation.shape.move_facts is None:
         return None
     return {
         "carry": evaluation.carry,
         "roots": list(order),
+        "links": [None if link is None else asdict(link) for link in links],
         "periods": distinct(evaluation.frame.table, "time_period"),
     }
 
@@ -3240,31 +3262,6 @@ def restated_summary(
     if minimal or restated.facts is None:
         return dict(summary)
     return {**summary, "move_facts": restated.facts}
-
-
-def recipe_root_facts(
-    node: DerivedRoot, stored: Mapping[str, Any], *, source: RootSource
-) -> list[CarriedFacts] | None:
-    """The facts each root of `stored`, the recipe the analysis route wrote for the derived
-    frame `node`, carries now, in the recipe's root order, which is the order of the root
-    indices of the facts basis stored beside its answer (`facts_basis`, `_renumbered`). Each
-    root is resolved from records as a run storing its answer resolves a recipe's roots
-    (`_recipe_roots`, `RootSource.resolve`), with a source that renders nothing and reads no
-    frame (`analysis_roots.LiveRootSource` with `defer_renders`), so the facts are those the
-    root's rendering link stores. `None` when the records cannot say: the recipe is one a run
-    does not read, a root needs a rendering or a frame read to resolve, or a root refuses."""
-    try:
-        roots = _recipe_roots(node, stored, stores_answer=True, refuse_unmigrated=False)
-        resolved = [source.resolve(root, latest=False, trace_id=None) for root in roots]
-    except (Refusal, AnalysisRefused, AnalysisPending, HeadsUnsettled, RenderNeeded) as unread:
-        logger.info(
-            "derived move facts not restated spec_id=%s content_version=%s: %s",
-            node.spec_id,
-            node.content_version,
-            type(unread).__name__,
-        )
-        return None
-    return [root.carried or CarriedFacts() for root in resolved]
 
 
 def answer_basis(
@@ -3528,11 +3525,17 @@ def stored_answer(
         if stored.answer_format is None and stored.execution_identity is None:
             # A row written before the build columns, reached by a key of this build, which
             # folds both, so the derived manifest reads it from now on.
-            stores.recipe_store.stamp_answer_build(
-                request_key=prepared.key,
-                answer_format=ANSWER_FORMAT,
-                execution_identity=current_execution_identity().canonical_string(),
-            )
+            # Bookkeeping: a failed stamp leaves the row for a later hit, and the hit stands.
+            try:
+                stores.recipe_store.stamp_answer_build(
+                    request_key=prepared.key,
+                    answer_format=ANSWER_FORMAT,
+                    execution_identity=current_execution_identity().canonical_string(),
+                )
+            except DatasetsStoreUnavailable:
+                logger.warning(
+                    "analysis answer build not stamped request_key=%s", prepared.key, exc_info=True
+                )
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
         if on_facts is not None:
