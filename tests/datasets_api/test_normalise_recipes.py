@@ -920,6 +920,7 @@ _EVERY_PARTY_TYPE = [
         "creditor",
         "debtor",
         "destination",
+        "financingExtender",
         "financingProvider",
         "financingRecipient",
         "origin",
