@@ -1007,12 +1007,14 @@ def test_a_waiter_with_no_timer_is_granted_by_a_give_back_from_anywhere(fired: s
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
+@pytest.mark.parametrize("kind", ["release", "swap"])
 def test_a_failing_give_back_queued_before_a_good_one_stalls_nothing(
-    caplog: pytest.LogCaptureFixture,
+    kind: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A give-back past what a class holds, queued before an honest release, changes nothing
     and logs one ERROR line. The honest release still frees its bytes, the waiter behind them
-    is granted, and neither give-back raises into its caller."""
+    is granted, and neither give-back raises into its caller. A failing swap's give-back
+    leaves the count of swaps as it was, so a hand-over after it still goes."""
     ledger = _small_ledger(_HookedLedger)
     held = ledger.try_reserve(7 * _UNIT, caller=_OUTSIDE)
     assert held is not None
@@ -1022,7 +1024,7 @@ def test_a_failing_give_back_queued_before_a_good_one_stalls_nothing(
     )
     waiter.start()
     assert _within(lambda: ledger.queued() == 1)
-    overdrawn = Reservation(ledger=ledger, ask=8 * _UNIT, caller=_OUTSIDE, exclusive=False)
+    overdrawn = Reservation(ledger=ledger, ask=8 * _UNIT, caller=_OUTSIDE, exclusive=kind == "swap")
     raised: list[BaseException] = []
 
     def queue_both() -> None:
@@ -1044,10 +1046,11 @@ def test_a_failing_give_back_queued_before_a_good_one_stalls_nothing(
         (record.levelno, _fields(record)["kind"], _fields(record)["bytes"])
         for record in caplog.records
         if _fields(record).get("event") == LEDGER_RETURN_FAILED
-    ] == [(logging.ERROR, "release", 8 * _UNIT)]
+    ] == [(logging.ERROR, kind, 8 * _UNIT)]
     assert (held.released, overdrawn.released) == (True, False)
     assert ledger.held_by_class() == {_STUDIO: 0, _OUTSIDE: _UNIT, _BACKGROUND: 0}
-    reservation.release()
+    with reservation:
+        hand_over_held(_Owner(), keep=0)
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 

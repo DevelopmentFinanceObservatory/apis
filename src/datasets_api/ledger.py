@@ -669,13 +669,14 @@ class ByteLedger:
                 )
             )
             return
-        if item.kind is _ReturnKind.swap:
-            self._swaps -= 1
         if reservation._handed is None:
             self._give(reservation.ask, caller=reservation.caller, exclusive=reservation.exclusive)
         else:
             # A handed-over reservation left the holders when it was handed over.
             self._return(reservation.ask, caller=reservation.caller, handed=reservation._handed)
+        if item.kind is _ReturnKind.swap:
+            # After the give-back, so one that raises leaves the swap counted.
+            self._swaps -= 1
         reservation._released = True
 
     def _fits(self, waiter: _Waiter) -> bool:
