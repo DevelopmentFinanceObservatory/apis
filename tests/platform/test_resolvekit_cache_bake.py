@@ -169,13 +169,3 @@ def test_warm_script_composes_over_entity_resolutions_own_geo_module_list():
     source = inspect.getsource(warm.main)
     assert "from entity_resolution.shared import GEO_MODULE_IDS" in source
     assert "list(GEO_MODULE_IDS)" in source
-
-
-def test_runtime_user_owns_the_directory_the_dfo_graph_pack_builds_in():
-    """A serving process builds the `dfo_graph` pack from its release at startup, under
-    `RESOLVEKIT_CACHE_DIR/byod`, so the runtime stage hands that directory to the user it runs
-    as, which the warm script creates."""
-    runtime = _dockerfile_stages(_dockerfile_text())["runtime"]
-    cache_dir = _ENV_CACHE_DIR_RE.findall(runtime)[0]
-    chown = runtime.index(f"chown app {cache_dir}/{_warm_module().BYOD_SUBDIR}")
-    assert runtime.index("useradd") < chown < runtime.index("USER app")

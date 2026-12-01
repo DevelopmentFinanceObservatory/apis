@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -56,9 +57,7 @@ def composed_resolver(tmp_path_factory: pytest.TempPathFactory):
     os.environ["RESOLVEKIT_OFFLINE"] = "1"
     os.environ["RESOLVEKIT_CACHE_DIR"] = str(cache_dir)
 
-    pack_dir = pack.build_pack(
-        records=_records(), curated=pack.curated_aliases(), out_dir=cache_dir
-    )
+    pack_dir = pack.build_pack(records=_records(), curated=pack.curated_aliases())
     register_module(pack.MODULE_ID, pack_dir)
     resolver = Resolver.lite(
         module_ids=list(_MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, cache_size=0
@@ -84,23 +83,24 @@ def test_an_organisation_name_is_one_the_pack_stores_for_an_organisation(text, o
     assert pack.is_organisation_name(text) is organisation
 
 
-def test_build_pack_returns_directory_with_module_metadata(tmp_path: Path):
-    pack_dir = pack.build_pack(records=_records(), curated=pack.curated_aliases(), out_dir=tmp_path)
-    metadata = json.loads((pack_dir / "metadata.json").read_text())
-    assert metadata["module_id"] == pack.MODULE_ID
+def test_build_pack_builds_in_a_fresh_directory_outside_the_resolvekit_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The serving image mounts the resolvekit cache read-only; the pack builds elsewhere."""
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    monkeypatch.setenv("RESOLVEKIT_CACHE_DIR", str(cache_dir))
 
-
-def test_build_pack_returns_the_pack_it_built_beside_a_stale_one(tmp_path: Path):
-    """A cache directory can hold packs other inputs built; the one returned is ours."""
-    built = pack.build_pack(records=_records(), curated=pack.curated_aliases(), out_dir=tmp_path)
-    stale = tmp_path / "byod" / "0000-stale"
-    stale.mkdir()
-    (stale / "metadata.json").write_text((built / "metadata.json").read_text())
-
-    again = pack.build_pack(records=_records(), curated=pack.curated_aliases(), out_dir=tmp_path)
-
-    assert again == built
-    assert built.parent == tmp_path / "byod"
+    first = pack.build_pack(records=_records(), curated=pack.curated_aliases())
+    second = pack.build_pack(records=_records(), curated=pack.curated_aliases())
+    try:
+        metadata = json.loads((first / "metadata.json").read_text())
+        assert metadata["module_id"] == pack.MODULE_ID
+        assert first != second
+        assert list(cache_dir.iterdir()) == []
+    finally:
+        shutil.rmtree(first)
+        shutil.rmtree(second)
 
 
 def test_a_curated_alias_of_a_dcid_no_record_holds_is_left_out():

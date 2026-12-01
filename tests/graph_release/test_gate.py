@@ -711,7 +711,15 @@ def test_a_code_index_the_service_cannot_load_fails_the_gate(tmp_path, break_ind
 
 @pytest.mark.parametrize(
     "entities",
-    [pytest.param(b"{}", id="malformed"), pytest.param(None, id="missing")],
+    [
+        pytest.param(b"{}", id="malformed"),
+        pytest.param(None, id="missing"),
+        pytest.param(
+            b'[{"dcid": "A", "name": "   ", "kind": "organisation", "aliases": [], '
+            b'"dac_code": null}]',
+            id="blank-name-the-pack-refuses",
+        ),
+    ],
 )
 def test_entity_records_the_service_cannot_read_fail_the_gate(tmp_path, entities):
     parts, staged = _staged_release(tmp_path)

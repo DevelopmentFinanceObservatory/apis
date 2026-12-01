@@ -14,8 +14,8 @@ Floor converted single-pack files again because conversion updates mtime.
 Build the geo modules `acquire_shared()` loads (`GEO_MODULE_IDS`) with `warm=False`. The
 resolver's default starts an unjoined daemon thread that could outlive the
 Docker build. Geo alone warms the compiled fuzzy-index cache. The `dfo_graph` pack holds a graph
-release's entity records, so a serving process builds it at startup under
-`RESOLVEKIT_CACHE_DIR/byod` (`BYOD_SUBDIR`), which the image leaves writable for the runtime user.
+release's entity records, so a serving process builds it at startup in the system temp space
+(`entity_resolution.pack.build_pack`) and reads this cache only.
 """
 
 from __future__ import annotations
@@ -33,7 +33,6 @@ _HEADER_OFFSET_JOURNAL_MODE = 18
 _ROLLBACK_JOURNAL_HEADER_BYTE = 1
 
 _COMPOSED_SUBDIR = "composed"
-BYOD_SUBDIR = "byod"
 
 
 def _cache_dir() -> Path:
@@ -250,7 +249,6 @@ def main() -> None:
 
     _convert_single_pack_modules(module_ids)
     _convert_composed_store(cache_dir)
-    (cache_dir / BYOD_SUBDIR).mkdir(exist_ok=True)
 
     # Search reads each bound party's names from the installed export at intake, so an image
     # without it would fail every part at intake.

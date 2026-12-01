@@ -5,8 +5,10 @@ from __future__ import annotations
 import dataclasses
 import gc
 import logging
+import stat
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -75,9 +77,39 @@ def test_sequential_acquires_build_the_wordings_once_until_an_input_changes(tmp_
         release_shared(acquire_shared(cache_dir=tmp_path))
     assert len(builds) == 1
 
-    monkeypatch.setattr(shared_module, "_wordings_key", lambda pack_dir: (pack_dir.name, "changed"))
+    monkeypatch.setattr(
+        shared_module, "_wordings_key", lambda entities: (entities.digest, "changed")
+    )
     release_shared(acquire_shared(cache_dir=tmp_path))
     assert len(builds) == 2
+
+
+def _set_writable(root: Path, *, writable: bool) -> None:
+    for path in (root, *root.rglob("*")):
+        mode = path.stat().st_mode
+        path.chmod(mode | stat.S_IWUSR if writable else mode & ~WRITE_BITS)
+
+
+WRITE_BITS = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
+
+
+def test_the_pack_builds_over_a_read_only_cache_and_its_files_go_with_the_resolver(tmp_path):
+    """The serving image bakes the composed geo store and mounts the resolvekit cache
+    read-only. Acquiring over that cache builds the pack elsewhere; releasing the last holder
+    deletes the pack's files."""
+    release_shared(acquire_shared(cache_dir=tmp_path))  # composes the geo store, as the bake does
+    _set_writable(tmp_path, writable=False)
+    try:
+        shared = acquire_shared(cache_dir=tmp_path)
+    finally:
+        _set_writable(tmp_path, writable=True)
+    pack_dir = shared.pack().pack_dir
+    try:
+        assert not pack_dir.is_relative_to(tmp_path)
+        assert shared.run(shared.resolver.resolve, "France").result(timeout=30) is not None
+    finally:
+        release_shared(shared)
+    assert not pack_dir.exists()
 
 
 def test_release_shared_refuses_an_object_it_never_returned(tmp_path):
@@ -157,7 +189,9 @@ def test_a_release_no_service_prepared_builds_its_pack_on_first_request(tmp_path
         release_shared(shared)
 
 
-def test_an_evicted_pack_closes_its_resolver_once_no_request_holds_it(tmp_path, monkeypatch):
+def test_an_evicted_pack_closes_its_resolver_and_deletes_its_files_once_no_request_holds_it(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(shared_module, "PACKS_KEPT", 1)
     shared = acquire_shared(cache_dir=tmp_path)
     try:
@@ -165,11 +199,12 @@ def test_an_evicted_pack_closes_its_resolver_once_no_request_holds_it(tmp_path, 
         shared.prepare(_without_imf(current_release()))
         shared.run(lambda: None).result(timeout=30)
         assert not held.resolver._closed
-        resolver = held.resolver
+        resolver, pack_dir = held.resolver, held.pack_dir
         del held
         gc.collect()
         shared.run(lambda: None).result(timeout=30)
         assert resolver._closed
+        assert not pack_dir.exists()
     finally:
         release_shared(shared)
 

@@ -131,10 +131,14 @@ def test_entities_hold_typed_parties_and_named_totals_listing_codes_of_grouped_o
     assert "DACAsia" not in arcs.asked
 
 
-def test_entities_hold_the_population_a_dataset_does_not_and_fold_a_namesake_into_the_party():
-    """A population node no dataset holds is an entity under its graph name. A node that shares
-    a name and kind with a party folds into the party, which takes its aliases."""
-    index = _index(AFC=_party(types=("Organization",), label="Africa Finance Corporation"))
+def test_entities_hold_the_population_a_dataset_does_not_and_merge_a_declared_pair():
+    """A population node no dataset holds is an entity under its graph name. A node
+    `same_entity` maps to a party merges into it, which takes its aliases; a node that only
+    shares a party's name and kind stays a record of its own."""
+    index = _index(
+        AFC=_party(types=("Organization",), label="Africa Finance Corporation"),
+        ExampleFoundation=_party(types=("Organization",), label="Example Foundation"),
+    )
     arcs = _Arcs(
         {
             "AFC": _arcs(("AFC",)),
@@ -143,34 +147,45 @@ def test_entities_hold_the_population_a_dataset_does_not_and_fold_a_namesake_int
                 name=("Africa Finance Corporation",),
                 types=("Organization",),
             ),
+            "ExampleFoundation": _arcs(codes=("1",)),
+            "Example_Foundation": _arcs(name=("Example Foundation",), types=("Organization",)),
             "UNESCO": _arcs(name=("UNESCO",), types=("Organization",)),
             "Residual": _arcs(codes=("98",), name=("other",), types=("DACUnspecifiedParty",)),
         }
     )
 
     records = entity_records(
-        index, arcs, population=["Africa_Finance_Corporation", "UNESCO", "Residual"]
+        index,
+        arcs,
+        population=["Africa_Finance_Corporation", "Example_Foundation", "UNESCO", "Residual"],
+        same_entity={"Africa_Finance_Corporation": "AFC"},
     )
 
     assert records == (
         EntityRecord(
             "AFC", "Africa Finance Corporation", "organisation", ("AFC", "Afreximbank partner")
         ),
+        EntityRecord("ExampleFoundation", "Example Foundation", "organisation", (), "1"),
+        EntityRecord("Example_Foundation", "Example Foundation", "organisation"),
         EntityRecord("Residual", "other", "aggregate", (), "98"),
         EntityRecord("UNESCO", "UNESCO", "organisation"),
     )
 
 
-def test_a_fold_of_two_dac_codes_refuses():
-    index = _index(A=_party(types=("Organization",), label="Same"))
-    arcs = _Arcs(
-        {
-            "A": _arcs(codes=("1",)),
-            "B": _arcs(codes=("2",), name=("Same",), types=("Organization",)),
-        }
-    )
-    with pytest.raises(EntityRefused, match="share a name"):
-        entity_records(index, arcs, population=["B"])
+@pytest.mark.parametrize(
+    ("b_arcs", "match"),
+    [
+        pytest.param(
+            _arcs(codes=("2",), name=("B",), types=("Organization",)), "DAC codes", id="codes"
+        ),
+        pytest.param(_arcs(name=("B",), types=("DACUnspecifiedParty",)), "kinds", id="kinds"),
+    ],
+)
+def test_a_declared_merge_of_two_dac_codes_or_kinds_refuses(b_arcs, match):
+    index = _index(A=_party(types=("Organization",), label="A"))
+    arcs = _Arcs({"A": _arcs(codes=("1",)), "B": b_arcs})
+    with pytest.raises(EntityRefused, match=match):
+        entity_records(index, arcs, population=["B"], same_entity={"B": "A"})
 
 
 def test_a_population_node_of_another_type_refuses():
@@ -184,6 +199,7 @@ def test_a_population_node_of_another_type_refuses():
     [
         pytest.param({}, "Org", "holds no node for entity Org", id="no-node"),
         pytest.param({"Org": _arcs()}, None, "entity Org has no graph name", id="nameless"),
+        pytest.param({"Org": _arcs()}, "  ", "entity Org has no graph name", id="blank-label"),
         pytest.param({"Org": _arcs(codes=("12a",))}, "Org", "dacCode '12a'", id="non-numeric-code"),
     ],
 )
@@ -218,6 +234,14 @@ def test_entities_part_reads_back_what_it_writes():
             b'[{"dcid": "A", "name": "A", "kind": "aggregate", "aliases": [], "dac_code": null},'
             b'{"dcid": "A", "name": "A", "kind": "aggregate", "aliases": [], "dac_code": null}]',
             id="duplicate-dcid",
+        ),
+        pytest.param(
+            b'[{"dcid": "A", "name": " ", "kind": "aggregate", "aliases": [], "dac_code": null}]',
+            id="blank-name",
+        ),
+        pytest.param(
+            b'[{"dcid": "", "name": "A", "kind": "aggregate", "aliases": [], "dac_code": null}]',
+            id="empty-dcid",
         ),
     ],
 )

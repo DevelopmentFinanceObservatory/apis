@@ -19,6 +19,7 @@ import functools
 import hashlib
 import logging
 import os
+import shutil
 import threading
 import time
 import weakref
@@ -137,6 +138,7 @@ class ResolverPack:
     resolver: Resolver
     alias_index: AliasIndex
     group_wordings: GroupWordings
+    pack_dir: Path
 
     @property
     def groups(self) -> GroupRegistry:
@@ -206,7 +208,7 @@ class SharedResolver:
         with self._build_lock:
             found = self._packs.get(entities.digest)
             if found is None:
-                found = _build_pack(entities, cache_dir=self.cache_dir, executor=self.executor)
+                found = _build_pack(entities, executor=self.executor)
                 self._packs[entities.digest] = found
                 _close_when_dropped(found, self.executor)
             if newest:
@@ -252,21 +254,28 @@ class SharedResolver:
         with self._build_lock:
             packs = list(self._packs.values())
         for held in packs:
-            held.resolver.close()
+            _discard(held.resolver, held.pack_dir)
 
 
 def _close_when_dropped(held: ResolverPack, executor: ThreadPoolExecutor) -> None:
-    """Close `held`'s resolver on the worker once nothing references the pack, after every job
-    already queued. A closed worker closes it on the collecting thread."""
-    resolver = held.resolver
+    """Close `held`'s resolver and delete its pack directory on the worker once nothing
+    references the pack, after every job already queued. A closed worker does both on the
+    collecting thread."""
+    resolver, pack_dir = held.resolver, held.pack_dir
 
     def close() -> None:
         try:
-            executor.submit(resolver.close)
+            executor.submit(_discard, resolver, pack_dir)
         except RuntimeError:
-            resolver.close()
+            _discard(resolver, pack_dir)
 
     weakref.finalize(held, close)
+
+
+def _discard(resolver: Resolver, pack_dir: Path) -> None:
+    """Close `resolver`, then delete `pack_dir`, the pack directory it read."""
+    resolver.close()
+    shutil.rmtree(pack_dir, ignore_errors=True)
 
 
 def follow_swaps(shared: SharedResolver, service: ReleaseService) -> Callable[[], None]:
@@ -294,16 +303,16 @@ singleton's lock or the resolver's follow lock, so builds do not race. The proce
 registry is fixed, so the key leaves it out."""
 
 
-def _wordings_key(pack_dir: Path) -> tuple[str, str]:
-    """What the wordings derive from: the pack (its directory name is the content hash of the
-    records and curated aliases) and the curated query aliases file."""
-    query_aliases = pack.query_aliases_path().read_bytes()
-    return pack_dir.name, hashlib.sha256(query_aliases).hexdigest()
+def _wordings_key(entities: ReleaseEntities) -> tuple[str, str]:
+    """What the wordings derive from: the pack (the entity records, named by their part's
+    digest, and the packaged curated aliases) and the curated query aliases file."""
+    digest = hashlib.sha256()
+    for path in (pack.curated_path(), pack.query_aliases_path()):
+        digest.update(path.read_bytes())
+    return entities.digest, digest.hexdigest()
 
 
-def _build_pack(
-    entities: ReleaseEntities, *, cache_dir: Path, executor: ThreadPoolExecutor
-) -> ResolverPack:
+def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> ResolverPack:
     """The pack of `entities` and the curated aliases, a resolver over it and the geo modules,
     its alias index and the group wordings, built on `executor`'s worker. Logs
     `entity_pack_curated_unheld` at WARNING for curated aliases whose dcid `entities` lacks,
@@ -317,15 +326,19 @@ def _build_pack(
             entities_digest=entities.digest,
             dcids=unheld,
         )
-    pack_dir = pack.build_pack(records=entities.records, curated=curated_aliases, out_dir=cache_dir)
-    alias_index = pack.build_alias_index(records=entities.records, curated=curated_aliases)
-    pack.names_of(entities)
-    register_module(pack.MODULE_ID, pack_dir)
-    resolver = Resolver.lite(
-        module_ids=list(MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, cache_size=0
-    )
+    pack_dir = pack.build_pack(records=entities.records, curated=curated_aliases)
+    try:
+        alias_index = pack.build_alias_index(records=entities.records, curated=curated_aliases)
+        pack.names_of(entities)
+        register_module(pack.MODULE_ID, pack_dir)
+        resolver = Resolver.lite(
+            module_ids=list(MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, cache_size=0
+        )
+    except BaseException:
+        shutil.rmtree(pack_dir, ignore_errors=True)
+        raise
     started = time.monotonic()
-    key = _wordings_key(pack_dir)
+    key = _wordings_key(entities)
     try:
         group_wordings = _cached_wordings.get(key)
         if group_wordings is None:
@@ -342,7 +355,7 @@ def _build_pack(
             _cached_wordings.clear()
             _cached_wordings[key] = group_wordings
     except BaseException:
-        resolver.close()
+        _discard(resolver, pack_dir)
         raise
     logger.info(
         "group wordings ready in %.2f s: %d aliases, %d skipped, %d unnamed names",
@@ -360,6 +373,7 @@ def _build_pack(
         resolver=resolver,
         alias_index=alias_index,
         group_wordings=group_wordings,
+        pack_dir=pack_dir,
     )
 
 
@@ -369,11 +383,12 @@ def _build(cache_dir: Path | None) -> SharedResolver:
     # Read the memberships with the resolver, so no request is the one that reads them.
     shared_memberships()
     os.environ[_OFFLINE_ENV] = "1"
-    resolved.mkdir(parents=True, exist_ok=True)
+    # Resolvekit reads its bundled modules' composed store from here; nothing is written to it.
+    os.environ[_CACHE_DIR_ENV] = str(resolved)
     pack.warm_geo_forms()
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_WORKER_PREFIX)
     try:
-        built = _build_pack(entities, cache_dir=resolved, executor=executor)
+        built = _build_pack(entities, executor=executor)
     except BaseException:
         executor.shutdown(wait=True)
         raise

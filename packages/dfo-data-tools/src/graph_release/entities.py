@@ -10,7 +10,9 @@ destinations (`scope_conventions.bilateral_side_total`). A record's `dac_code` i
 numerically lowest `dacCode`; its other codes join its aliases, since a resolvekit entity holds
 one code per system and every code must resolve. A total that holds a resolver group
 (`PartyRow.totals`) lists only its codes, under its dcid as name: its names resolve to the group,
-and its DAC codes name the total itself. It has no record when it has no DAC code.
+and its DAC codes name the total itself. It has no record when it has no DAC code. Two records
+merge only where `SAME_ENTITY` declares their nodes one organisation; records that share a name
+stay apart.
 
 `parse_entities` reads the part back, refusing a malformed one.
 """
@@ -42,6 +44,13 @@ for parties the DAC does not name."""
 ENTITY_TYPES: Final[tuple[str, ...]] = tuple(_KIND_BY_TYPE)
 """The graph types whose whole populations are entities, whether or not a dataset holds them."""
 _ENTITY_PROPERTIES: Final[tuple[str, ...]] = ("alternateName", "dacCode", "name", "typeOf")
+
+SAME_ENTITY: Final[Mapping[str, str]] = {
+    "Africa_Finance_Corporation": "AfricaFinanceCorporation",
+}
+"""Reviewed pairs of graph nodes that are one organisation, each mapped to the dcid the data
+names. The graph holds no identity arc between them. `Africa_Finance_Corporation` carries the
+alternate name "AFC"; `AfricaFinanceCorporation` is the node the datasets publish."""
 
 
 class EntityRefused(ValueError):
@@ -79,17 +88,20 @@ class ReleaseEntities:
 
 
 def entity_records(
-    index: CodeIndex, arcs: ArcAnswers, *, population: Collection[str] = ()
+    index: CodeIndex,
+    arcs: ArcAnswers,
+    *,
+    population: Collection[str] = (),
+    same_entity: Mapping[str, str] = SAME_ENTITY,
 ) -> tuple[EntityRecord, ...]:
     """The entity records of `index`'s parties and of `population`, the graph's entity
     populations (`ENTITY_TYPES`), sorted by dcid, with names, aliases and codes from `arcs`.
 
-    A party takes its code-index label as its name, any other entity its graph name. Records that
-    share a name and kind, exactly one of them a party, fold into the party, which gains the
-    others' aliases and, when it has none, their DAC code: the graph can hold an organisation
-    twice, once under the dcid the data names. Raises `EntityRefused` for an entity with no graph
-    name, an entity `arcs` holds no node for, a `dacCode` that is not numeric, or a fold of two
-    different DAC codes."""
+    A party takes its code-index label as its name, any other entity its graph name. A record
+    `same_entity` maps to another record merges into it (`_merge_same`); every other record stands
+    alone, whatever name it shares. Raises `EntityRefused` for an entity with no graph name, an
+    entity `arcs` holds no node for, a `dacCode` that is not numeric, or a merge of two kinds or of
+    two different DAC codes."""
     chosen: dict[str, EntityKind | None] = {}
     for dcid, party in index.parties.items():
         kind = next((_KIND_BY_TYPE[t] for t in party.types if t in _KIND_BY_TYPE), None)
@@ -129,7 +141,7 @@ def entity_records(
         name = (
             party.label if party is not None else label_or_self_name(answer.get("name", ()), dcid)
         )
-        if name is None:
+        if name is None or not name.strip():
             raise EntityRefused(f"entity {dcid} has no graph name")
         aliases = [alias for alias in answer.get("alternateName", ()) if alias]
         records.append(
@@ -141,40 +153,39 @@ def entity_records(
                 dac_code=dac_code,
             )
         )
-    return _fold_into_parties(records, parties=index.parties.keys())
+    return _merge_same(records, same_entity=same_entity)
 
 
-def _fold_into_parties(
-    records: Sequence[EntityRecord], *, parties: Collection[str]
+def _merge_same(
+    records: Sequence[EntityRecord], *, same_entity: Mapping[str, str]
 ) -> tuple[EntityRecord, ...]:
-    """`records` with each group that shares a name and kind, exactly one of them a party,
-    folded into the party (`entity_records`)."""
-    groups: dict[tuple[str, str], list[EntityRecord]] = {}
-    for record in records:
-        groups.setdefault((record.name, record.kind), []).append(record)
-    folded: dict[str, EntityRecord] = {record.dcid: record for record in records}
-    for group in groups.values():
-        held = [record for record in group if record.dcid in parties]
-        if len(group) < 2 or len(held) != 1:
+    """`records` with each record `same_entity` maps to another present record merged into that
+    record, which gains its name and aliases as aliases and, when it has none, its DAC code. A
+    mapped record whose target is absent stays as it is."""
+    merged: dict[str, EntityRecord] = {record.dcid: record for record in records}
+    for source_dcid, target_dcid in same_entity.items():
+        source, target = merged.get(source_dcid), merged.get(target_dcid)
+        if source is None or target is None:
             continue
-        (target,) = held
-        others = [record for record in group if record is not target]
-        codes = {record.dac_code for record in group if record.dac_code is not None}
+        if source.kind != target.kind:
+            raise EntityRefused(
+                f"entities {source_dcid} and {target_dcid} merge as one but are of kinds "
+                f"{source.kind} and {target.kind}"
+            )
+        codes = {r.dac_code for r in (source, target) if r.dac_code is not None}
         if len(codes) > 1:
             raise EntityRefused(
-                f"entities {sorted(r.dcid for r in group)} share a name and carry the DAC codes "
+                f"entities {source_dcid} and {target_dcid} merge as one but carry the DAC codes "
                 f"{sorted(codes)}"
             )
-        folded[target.dcid] = dataclasses.replace(
+        names = [source.name] if source.name != target.name else []
+        merged[target_dcid] = dataclasses.replace(
             target,
-            aliases=tuple(
-                dict.fromkeys([*target.aliases, *(a for r in others for a in r.aliases)])
-            ),
+            aliases=tuple(dict.fromkeys([*target.aliases, *names, *source.aliases])),
             dac_code=next(iter(codes), None),
         )
-        for record in others:
-            del folded[record.dcid]
-    return tuple(folded[record.dcid] for record in records if record.dcid in folded)
+        del merged[source_dcid]
+    return tuple(merged[record.dcid] for record in records if record.dcid in merged)
 
 
 def _named_total(party: PartyRow) -> bool:
@@ -216,7 +227,8 @@ def entities_json(records: Sequence[EntityRecord]) -> bytes:
 def parse_entities(data: bytes) -> tuple[EntityRecord, ...]:
     """The records of an `entities` part. Raises `EntityRefused` for a part that is not a list
     of records with a string `dcid` and `name`, a known `kind`, string `aliases` and a string or
-    null `dac_code`, or that lists a dcid twice."""
+    null `dac_code`, that lists a dcid twice, or that holds a record the resolver pack cannot:
+    one whose `dcid` or `name` is empty or only whitespace."""
     try:
         rows = json.loads(data)
         if not isinstance(rows, list):
@@ -227,6 +239,11 @@ def parse_entities(data: bytes) -> tuple[EntityRecord, ...]:
     dcids = [record.dcid for record in records]
     if len(set(dcids)) < len(dcids):
         raise EntityRefused("the entities part lists a dcid twice")
+    if blank := next((r for r in records if not r.dcid.strip() or not r.name.strip()), None):
+        raise EntityRefused(
+            f"entity record {blank.dcid!r} named {blank.name!r} has a blank dcid or name, which "
+            "the resolver pack cannot hold"
+        )
     return records
 
 
@@ -259,6 +276,7 @@ def _record(row: Mapping[str, object]) -> EntityRecord:
 __all__ = [
     "ENTITIES_PART",
     "ENTITY_TYPES",
+    "SAME_ENTITY",
     "ArcAnswers",
     "EntityKind",
     "EntityRecord",

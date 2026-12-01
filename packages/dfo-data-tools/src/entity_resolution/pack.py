@@ -385,16 +385,15 @@ def longest_name_words() -> int:
     return _bound_names().longest_words
 
 
-def build_pack(
-    *, records: Sequence[EntityRecord], curated: Mapping[str, Sequence[str]], out_dir: Path
-) -> Path:
-    """Build the pack of `records` and `curated` (a `{dcid: [alias, ...]}` map) and return its
-    `<out_dir>/byod/<content-hash>/` directory.
+def build_pack(*, records: Sequence[EntityRecord], curated: Mapping[str, Sequence[str]]) -> Path:
+    """Build the pack of `records` and `curated` (a `{dcid: [alias, ...]}` map) in a fresh
+    directory under the system temp space, and return that directory. The caller deletes it once
+    no resolver reads it.
 
-    Set `RESOLVEKIT_OFFLINE=1` and `RESOLVEKIT_CACHE_DIR=out_dir`, and build with
-    `cache=True`, so a pack already cached for the same inputs is returned unwritten. The
-    returned directory is the one these inputs hash to, whatever other packs `out_dir`
-    holds. A curated alias of a dcid no record holds is left out (`dangling_curated`)."""
+    The pack depends on the served release, so it is built in writable scratch space and never
+    in the resolvekit cache (`RESOLVEKIT_CACHE_DIR`), which the image bakes and a serving
+    process mounts read-only. Sets `RESOLVEKIT_OFFLINE=1`. A curated alias of a dcid no record
+    holds is left out (`dangling_curated`)."""
     # The build step `Resolver.from_records` runs before it loads the pack; it reports the
     # pack directory, which the public constructor does not. resolvekit is pinned exactly.
     from resolvekit.core.api._byod import prepare_standalone_pack
@@ -407,8 +406,6 @@ def build_pack(
     # `from_records` declares alias columns for the whole pack, so size them to the widest row.
     alias_columns = [f"{_ALIAS_COLUMN_PREFIX}{i}" for i in range(max_row_width - _FIXED_ROW_KEYS)]
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    os.environ["RESOLVEKIT_CACHE_DIR"] = str(out_dir)
     os.environ["RESOLVEKIT_OFFLINE"] = "1"
 
     outcome = prepare_standalone_pack(
@@ -421,6 +418,6 @@ def build_pack(
         codes=[_CODE_SYSTEM],
         attrs=None,
         entity_type="entity_type",
-        cache=True,
+        cache=False,
     )
     return Path(outcome.pack_dir)
