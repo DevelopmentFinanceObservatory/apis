@@ -547,8 +547,10 @@ class MintOptions(BaseModel):
     of the long layout: the frame's grammar columns as reshaped, with
     decoded axes as `stat_var_<code_system>`, `status` kept, and a converted
     unit as its JCS request text. `columns` then selects over those columns,
-    as it does for pivot output. It refuses with `bundle: true`, a `pivot`,
-    or a format other than parquet.
+    as it does for pivot output, and the file also holds the frame's
+    `reporting_organisation` column when the frame has one, whatever `columns`
+    names. It refuses with `bundle: true`, a `pivot`, or a format other than
+    parquet.
 
     `enrichment: "default"` asks for the version's default enrichment columns
     (`datasets_api.default_enrichment`), resolved once the version is built: they join `columns`,

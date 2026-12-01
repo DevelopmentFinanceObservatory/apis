@@ -57,7 +57,7 @@ class _Resolver:
         self.names = {name.casefold() for name in names}
         self.calls: list[list[str]] = []
 
-    def is_exact_registered_name(self, text: str) -> bool:
+    async def is_exact_registered_name(self, text: str) -> bool:
         return text.casefold() in self.names
 
     async def resolve(self, texts: list[str]) -> list[object]:
@@ -877,8 +877,8 @@ def test_raw_pipeline_recovers_the_dac_group_before_validating_its_members() -> 
 def test_real_registry_recognizes_a_qualified_registered_name(name: str) -> None:
     resolver = make_resolver(FakeGraph())
 
-    assert resolver.is_exact_registered_name(name)
-    assert not resolver.is_exact_registered_name("World Bank (unregistered)")
+    assert asyncio.run(resolver.is_exact_registered_name(name))
+    assert not asyncio.run(resolver.is_exact_registered_name("World Bank (unregistered)"))
 
 
 def test_raw_pipeline_reads_a_translated_qualified_span_as_its_english_group() -> None:

@@ -6,7 +6,7 @@ The door supplies each axis. This module checks it against query text (`contradi
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
@@ -37,6 +37,7 @@ _ROLE_TEXT_TO_AXIS: dict[str, RoleAxis] = {
     "lender": "origin",
     "exporter": "origin",
     "financingprovider": "origin",
+    "financingextender": "origin",
     "to": "destination",
     "recipient": "destination",
     "beneficiary": "destination",
@@ -289,6 +290,13 @@ def _nouns_axes(tokens: list[str]) -> set[RoleAxis] | None:
             return None
         named.add(axis)
     return named
+
+
+def names_flow_parties(words: Iterable[str]) -> bool:
+    """Whether `words`, a breakdown phrase's content words, are all role nouns or place
+    nouns (`_nouns_axes`): "donor", "donors", "recipient countries", "countries". A
+    breakdown over them asks one value per party on a side of the flow."""
+    return _nouns_axes(sorted(words)) is not None
 
 
 # Connectives that ask for one value per member of the role nouns after them: "by donor",

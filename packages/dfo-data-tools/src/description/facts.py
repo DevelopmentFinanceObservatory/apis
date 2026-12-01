@@ -44,15 +44,16 @@ from description.stored import (
 )
 from dfo_platform.roles import FlowFamily
 
-SchemaVersion = Literal[1, 2, 3]
-"""A record's schema version. Version 2 adds `DimensionFacts.within_set`, and version 3
-`SimpleUnit.deflation_basis`."""
+SchemaVersion = Literal[1, 2, 3, 4]
+"""A record's schema version. Version 2 adds `DimensionFacts.within_set`, version 3
+`SimpleUnit.deflation_basis`, and version 4 `Step.reporters_summed` with the
+`reporters_summed` caveat it gives."""
 
-SCHEMA_VERSION: SchemaVersion = 3
+SCHEMA_VERSION: SchemaVersion = 4
 """The latest `schema_version` of the records this module defines. A record is stamped the
 lowest version that describes it (`lowest_schema_version`), so an image of an earlier version
 reads every record that holds nothing that version lacks. An earlier version's record reads
-here as version 3 with the members it lacks unset
+here as version 4 with the members it lacks unset
 (`datasets_api.description_store.upgraded_record`)."""
 
 Basis = Literal["mint", "publish", "backfill"]
@@ -164,8 +165,12 @@ def lowest_schema_version(
     *, variables: VariableFacts | None, series: SeriesFacts, steps: Sequence[Step]
 ) -> SchemaVersion:
     """The lowest schema version that describes a record holding `variables`, `series` and
-    `steps`: 3 when a unit names whose prices deflated it (`SimpleUnit.deflation_basis`), 2
-    when a dimension is narrowed to a set (`DimensionFacts.within_set`), else 1."""
+    `steps`: 4 when a step sums the rows of several reporting organisations
+    (`Step.reporters_summed`), 3 when a unit names whose prices deflated it
+    (`SimpleUnit.deflation_basis`), 2 when a dimension is narrowed to a set
+    (`DimensionFacts.within_set`), else 1."""
+    if any(step.reporters_summed is not MISSING for step in steps):
+        return 4
     units = [
         *(count.unit for count in series.by_source_unit or ()),
         *(unit for step in steps for unit in (step.unit, step.converted_from)),
@@ -276,12 +281,14 @@ class SeriesFacts(Stored):
 class CaveatFact(Stored):
     """A fact about the data and what it applies to: series, entities, periods, or the step
     that left data out. `count` says how many values or entities it applies to when more
-    than it names. `entities` holds every place a coverage gap left without data, each one
-    the request named, and the composer serves up to 50 of them. A caveat naming entities
+    than it names. A `reporters_summed` caveat names the step whose values add the rows of
+    several reporting organisations (`Step.reporters_summed`). `entities` holds every place a
+    coverage gap left without data, each one the request named, and the composer serves up to
+    50 of them. A caveat naming entities
     names at most one series, so its entities and `count` are that series' own and a card that
     narrows the caveat to the series it draws keeps them whole."""
 
-    kind: Literal["estimated", "provisional", "break_in_series", "coverage_gap"]
+    kind: Literal["estimated", "provisional", "break_in_series", "coverage_gap", "reporters_summed"]
     series: list[Text] = Field(default_factory=list, max_length=50)
     entities: list[Text] = Field(default_factory=list)
     periods: list[Period] = Field(default_factory=list, max_length=50)
@@ -294,6 +301,8 @@ class CaveatFact(Stored):
             raise ValueError("a caveat names series, entities, periods or a step")
         if self.entities and len(self.series) > 1:
             raise ValueError("a caveat naming entities names at most one series")
+        if self.kind == "reporters_summed" and self.step is None:
+            raise ValueError("a reporters_summed caveat names the step that summed")
         return self
 
 
@@ -477,7 +486,7 @@ class Coordinate(Stored):
 
 class ReportedValue(Stored):
     """A drawn series' latest reported value inside the card's window: the last point with a
-    value that is no projection (`materialise.method_status.is_projection`), its period, and
+    value that is no projection (`materialise.member_folds.is_projection`), its period, and
     whether a partial period the version recorded for that row's source and variable reaches
     it (`assembler.mint.provenance.drawn_partial_entries`)."""
 

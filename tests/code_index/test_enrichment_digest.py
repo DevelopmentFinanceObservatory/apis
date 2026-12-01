@@ -1,5 +1,5 @@
-"""`CodeIndex.enrichment_digest` moves with a party's kind, dataset kinds, class, whole markers or
-publications, with the declared composites' tables and with the party reading version, and with
+"""`CodeIndex.enrichment_digest` moves with a party's kind, dataset kinds, class, whole markers,
+publications or parent, with the declared composites' tables and with the party reading version, and with
 nothing else, so an export that changes none of them re-renders no party-kind file."""
 
 from __future__ import annotations
@@ -102,6 +102,7 @@ def _marked(party_class: str | None = "official", **marker: Any) -> list[dict[st
         ),
         _replaced(1, published=_donor_in(_DAC2A, _DAC2B, "provenance/OECD_DAC1")),
         _replaced(0, published=_donor_in(_DAC2A, _DAC2B)),
+        _replaced(0, parent="DACAfricaUnallocated"),
     ],
     ids=[
         "kind",
@@ -116,6 +117,7 @@ def _marked(party_class: str | None = "official", **marker: Any) -> list[dict[st
         "dataset_kind",
         "marked_total_published",
         "party_published",
+        "parent",
     ],
 )
 def test_the_digest_moves_when_a_kind_a_class_a_marker_a_window_or_a_publication_changes(

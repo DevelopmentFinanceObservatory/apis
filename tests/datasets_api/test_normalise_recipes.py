@@ -14,6 +14,7 @@ import pytest
 from datasets_api import maintenance
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.maintenance import main, run_normalise_recipes
+from datasets_api.publish_models import recipe_body_bytes
 from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
 from dfo_analysis_engine.recipe import normal_form, normal_form_hash, replay_key, root_identity
 from tests.presentation_store.conftest import FakePresentationStore
@@ -113,8 +114,22 @@ def _revision(spec_id: str, content_version: str, normal_hash: str, revision: in
     }
 
 
-_OUTCOMES = ("normalised", "unchanged", "replay_key_held", "unreproducible", "basis_undetermined")
-_COUNTS = ("normalised", "revisions", "replay_key_held", "unreproducible", "basis_undetermined")
+_OUTCOMES = (
+    "normalised",
+    "unchanged",
+    "replay_key_held",
+    "unreproducible",
+    "over_size",
+    "basis_undetermined",
+)
+_COUNTS = (
+    "normalised",
+    "revisions",
+    "replay_key_held",
+    "unreproducible",
+    "over_size",
+    "basis_undetermined",
+)
 
 
 def _summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
@@ -163,6 +178,7 @@ def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_
             "revisions": 2,
             "replay_key_held": 0,
             "unreproducible": 0,
+            "over_size": 0,
             "basis_undetermined": 0,
         },
     )
@@ -177,6 +193,7 @@ def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_
             "revisions": 2,
             "replay_key_held": 0,
             "unreproducible": 0,
+            "over_size": 0,
             "basis_undetermined": 0,
         },
     )
@@ -201,6 +218,7 @@ def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_
             "revisions": 0,
             "replay_key_held": 0,
             "unreproducible": 0,
+            "over_size": 0,
             "basis_undetermined": 0,
         },
     )
@@ -239,6 +257,7 @@ def test_a_recipe_it_cannot_normalise_safely_is_reported_and_left_as_it_is(
         "revisions": 0,
         "replay_key_held": int(reason == "replay_key_held"),
         "unreproducible": int(reason == "unreproducible"),
+        "over_size": 0,
         "basis_undetermined": 0,
     }
     assert (_stored(stores), json.dumps(presentation.state.component_revisions)) == before
@@ -268,6 +287,7 @@ def test_a_rewrite_that_keeps_its_own_replay_key_is_normalised(
         "revisions": 0,
         "replay_key_held": 0,
         "unreproducible": 0,
+        "over_size": 0,
         "basis_undetermined": 0,
     }
     (row,) = _stored(stores)
@@ -485,6 +505,7 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
             "revisions": 1,
             "replay_key_held": 0,
             "unreproducible": 0,
+            "over_size": 0,
             "basis_undetermined": 0,
         },
     )
@@ -510,6 +531,36 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
     assert run_normalise_recipes(datasets=stores.store, presentation=presentation) == 0
     assert _summary(capsys)["normalised"] == 0
     assert state() == after
+
+
+def test_a_rewrite_past_the_recipe_bound_is_skipped_and_left_as_it_is(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    """A recipe at the bound gains a pin's basis, which would store it past the bound."""
+    stores = Stores()
+    old = _pinned(stores, _op("compare", {"frame_ref": _root(0)}, right_unit=_CONSTANT), [_IDS])
+    monkeypatch.setattr(maintenance, "MAX_RECIPE_BYTES", recipe_body_bytes(old))
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
+    ]
+    before = (_stored(stores), json.dumps(presentation.state.component_revisions))
+
+    skipped = run_normalise_recipes(datasets=stores.store, presentation=presentation)
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    assert (skipped, skip["reason"]) == (1, "over_size")
+    assert {key: summary[key] for key in _COUNTS} == {
+        "normalised": 0,
+        "revisions": 0,
+        "replay_key_held": 0,
+        "unreproducible": 0,
+        "over_size": 1,
+        "basis_undetermined": 0,
+    }
+    assert (_stored(stores), json.dumps(presentation.state.component_revisions)) == before
 
 
 @pytest.mark.parametrize(
@@ -577,6 +628,7 @@ def test_a_pin_whose_roots_give_no_single_basis_is_reported_and_left_as_it_is(
             "revisions": 0,
             "replay_key_held": 0,
             "unreproducible": 0,
+            "over_size": 0,
             "basis_undetermined": 1,
         },
     )
@@ -624,6 +676,7 @@ def test_a_recipe_whose_pin_basis_is_undetermined_takes_one_outcome(
         "revisions": int(sort == "written"),
         "replay_key_held": 0,
         "unreproducible": int(sort == "unreproducible"),
+        "over_size": 0,
         "basis_undetermined": int(sort == "written"),
     }
     sorted_roots = [{**root, "options": {"columns": sorted(_COLUMNS)}} for root in old["roots"]]

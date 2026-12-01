@@ -70,7 +70,7 @@ from code_index.composites import (
     composite_ref,
     population_check,
 )
-from code_index.members import absent_member_reads_zero
+from code_index.members import absent_reads_zero_in
 from code_index.query import CodeIndex
 from code_index.types import CompositeDeclaration, PartyRow
 from dataset_store.clock import utc_now
@@ -134,6 +134,7 @@ from datasets_api.render import (
     artifact_rendering_keys,
     complete_rendering,
     incomplete_rendering,
+    member_coverage,
     render_and_store,
     render_and_store_canonical_frame,
     render_and_store_series_statistics,
@@ -649,7 +650,13 @@ def _materialise_scoped(
                     precomputed_probe=precomputed_probe,
                     deadline=deadline,
                     progress=progress,
-                    absent_reads_zero=partial(absent_member_reads_zero, code_index),
+                    absent_reads_zero=partial(
+                        absent_reads_zero_in,
+                        code_index,
+                        held_years=None
+                        if coverage_index is None
+                        else coverage_index.provenance_years,
+                    ),
                 )
         except DefaultFacetUndefinedError as exc:
             if exc.request is not None:
@@ -756,7 +763,7 @@ def _materialise_components(
         part = [request for request in requests if request.component == component.role]
         if not part:
             continue
-        with pinned_provenance_scope(component.identity):
+        with pinned_provenance_scope(component.identity, code_index=code_index):
             result, un_blocked = materialise(part, ceiling=remaining, precomputed_probe=None)
         runs.append(
             _ComponentRun(
@@ -795,14 +802,18 @@ def _materialise_components(
 
 
 def _component_findings(
-    runs: Sequence[_ComponentRun], *, graph: GraphReader, deadline: float | None
+    runs: Sequence[_ComponentRun],
+    *,
+    graph: GraphReader,
+    code_index: CodeIndex,
+    deadline: float | None,
 ) -> _OriginFindings:
     """The origin findings of a composite's component runs, each read under its component
     identity's pinned provenances, its warnings once each and its gaps in run order."""
     warnings: list[WarningModel] = []
     gaps: list[OriginGap] = []
     for run in runs:
-        with pinned_provenance_scope(run.identity):
+        with pinned_provenance_scope(run.identity, code_index=code_index):
             findings = _origin_findings(
                 run.requests,
                 probe_empty=run.probe_empty,
@@ -890,7 +901,11 @@ def prewrite_definition(
         progress=progress,
         code_index=code_index,
     )
-    with pinned_provenance_scope(stored.identity) if components is None else nullcontext():
+    with (
+        pinned_provenance_scope(stored.identity, code_index=code_index)
+        if components is None
+        else nullcontext()
+    ):
         if components is None:
             result, un_blocked = materialise(
                 requests, ceiling=ceiling, precomputed_probe=precomputed_probe
@@ -930,7 +945,9 @@ def prewrite_definition(
         if persisted is not None:
             origin = _NO_ORIGIN_FINDINGS
         elif runs is not None:
-            origin = _component_findings(runs, graph=graph, deadline=deadline)
+            origin = _component_findings(
+                runs, graph=graph, code_index=code_index, deadline=deadline
+            )
         else:
             origin = _origin_findings(
                 requests,
@@ -1161,6 +1178,7 @@ def _describers(
         collapsed_summed=rendered is None or rendered.collapsed_summed,
         collapsed_adds=rendered is None or rendered.collapsed_adds,
         collapsed_groupby=None if rendered is None else rendered.collapsed_groupby,
+        collapsed_reporters_summed=rendered is not None and rendered.collapsed_reporters_summed,
         code_index=deps.code_index,
         enrichment=deps.enrichment,
         deadline=deps.deadline,
@@ -1391,6 +1409,9 @@ class _RenderPass:
     collapsed_adds: bool = True
     # The groupby that summed it, whose `codes` select the StatVars it adds.
     collapsed_groupby: GroupbyOptions | None = None
+    # Whether one of its totals adds the rows of two or more reporting organisations
+    # (`render.DerivedVersion.reporters_summed`).
+    collapsed_reporters_summed: bool = False
 
     def write(
         self,
@@ -1502,6 +1523,11 @@ def _render_pass(
         resolved_stat_var_refs=_resolved_stat_var_refs(result),
         output_profile=result.output_profile,
         deadline=deps.deadline,
+        member_coverage=member_coverage(
+            None if (index := prewrite.coverage_index) is None else lambda: index,
+            identity=stored.identity,
+            code_index=deps.code_index,
+        ),
     )
     artifact, reshape_warnings, derived = rendered.artifact, rendered.warnings, rendered.derived
     if not (documentation_complete and rendered.labels_complete):
@@ -1654,6 +1680,7 @@ def _render_pass(
         collapsed_summed=derived.summed,
         collapsed_adds=derived.adds,
         collapsed_groupby=derived.groupby,
+        collapsed_reporters_summed=derived.reporters_summed,
     )
 
 

@@ -24,7 +24,7 @@ Each drawn series carries:
   (`materialise.statistics.count_statuses`), so a point whose status is unknown makes both
   counts `null`;
 - its latest reported value: the last valued point the card draws that is no projection
-  (`materialise.method_status.is_projection`), with whether a partial period the version
+  (`materialise.member_folds.is_projection`), with whether a partial period the version
   recorded for the row reaches it (`assembler.mint.provenance.drawn_partial_entries`). The
   points the card draws are the periods its builder drew for the series
   (`assembler.mint.dispatch.MintedComponent.drawn_periods`), the same the card shows and its
@@ -67,7 +67,8 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
 from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.method_status import is_projection, method_status_classes, reported_provenances
+from materialise.member_folds import is_projection, reported_sources
+from materialise.method_status import method_status_classes
 from materialise.statistics import count_statuses
 from materialise.unit_cells import composed_unit_sides
 
@@ -206,7 +207,7 @@ def _status(*, rows: Sequence[Mapping[str, object]], periods: Sequence[str]) -> 
         for period in periods
     )
     figures = count_statuses(
-        values_by_facet, classes=method_status_classes(), reported=reported_provenances()
+        values_by_facet, classes=method_status_classes(), reported=reported_sources()
     )
     return StatusCounts(estimated=figures.estimated, provisional=figures.provisional)
 

@@ -57,7 +57,7 @@ column except `unit`, this is a *declared*, schema-level check: `value` is
 numeric, `time_period` is an ordered string (`"ordered_str"`:
 `YYYY`/`YYYY-MM`/`YYYY-MM-DD`, zero-padded, comparing lexically across every
 grain), `stat_var`/every role column is a non-null plain `str`, a facet axis
-is `str | None`, and `status` is always `None`. The frame grammar pins
+and `reporting_organisation` are `str | None`, and `status` is always `None`. The frame grammar pins
 each of these domains at construction (`Frame.build`'s own normalisation),
 so the type is knowable without looking at a single cell, the same way
 `AGGREGATIONS` is a closed set checked without looking at data.
@@ -92,6 +92,7 @@ import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, scalar_kernel
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
+    REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -100,10 +101,15 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from dfo_analysis_engine.engine.columnar import distinct, frame_from_columns
+from dfo_analysis_engine.engine.columnar import (
+    distinct,
+    frame_from_columns,
+    reported,
+)
 from dfo_analysis_engine.engine.common import (
     BREAKDOWN_PREFIX,
     FACT_WHEN_SET,
+    NOT_A_FACT,
     Exclusions,
     Units,
     record_exclusion,
@@ -245,7 +251,9 @@ class FilterResult:
     `frame.rows`. `units` is every distinct unit the kept rows declare, with
     `None` for rows that declare none. `unmatched_breakdown_values` names each
     predicate on a breakdown column that matched no row, a fact only when there
-    is one (`FACT_WHEN_SET`)."""
+    is one (`FACT_WHEN_SET`). `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows."""
 
     frame: Frame
     total_row_count: int
@@ -257,6 +265,7 @@ class FilterResult:
     unmatched_breakdown_values: tuple[UnmatchedBreakdownValues, ...] = field(
         default=(), metadata={FACT_WHEN_SET: True}
     )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _predicate_columns(predicates: Sequence[Predicate]) -> tuple[str, ...]:
@@ -287,7 +296,7 @@ def _declared_cell_type(column: str) -> str:
         return "NoneType"
     if column == UNIT_COLUMN:
         return "str | UnitRequest | ComposedUnit | None"
-    if column in FACET_IDENTITY_COLUMNS:
+    if column in FACET_IDENTITY_COLUMNS or column == REPORTING_ORGANISATION_COLUMN:
         return "str | None"
     if column == TIME_PERIOD_COLUMN:
         return "ordered_str"
@@ -509,12 +518,15 @@ def run_filter(
     if invalid:
         raise FilterUnknownColumnError(invalid, available=list(frame.columns))
 
-    _validate_predicate_types(predicates, frame, span=span)
-    unmatched = _unmatched_breakdown_values(predicates, frame)
+    # A predicate reads the frame as it shows (`columnar.reported`), and the kept rows keep
+    # their reporter cells.
+    shown, _ = reported(frame)
+    _validate_predicate_types(predicates, shown, span=span)
+    unmatched = _unmatched_breakdown_values(predicates, shown)
 
-    table = frame.table
+    table = shown.table
     keep = _keep_mask(table, predicates)
-    kept = table.filter(keep)
+    kept = frame.table.filter(keep)
     exclusions = record_exclusion(
         Exclusions(),
         frame=frame,
@@ -523,9 +535,11 @@ def run_filter(
     )
 
     roles = role_columns(frame)
-    output_frame = frame_from_columns(
-        {column: kept.column(column) for column in frame.columns if column != STATUS_COLUMN},
-        role_keys=roles,
+    output_frame, reporter_cells = reported(
+        frame_from_columns(
+            {column: kept.column(column) for column in frame.columns if column != STATUS_COLUMN},
+            role_keys=roles,
+        )
     )
 
     output = output_frame.table
@@ -562,4 +576,5 @@ def run_filter(
         exclusions=exclusions,
         units=tuple(units.cells),
         unmatched_breakdown_values=unmatched,
+        reporter_cells=reporter_cells,
     )

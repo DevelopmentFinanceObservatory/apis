@@ -62,13 +62,18 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.engine.columnar import (
+    agreed_cells,
+    attribute_column,
     distinct,
     frame_from_columns,
     in_periods,
     keys_unique,
     repeated,
+    reported,
+    row_cells,
 )
 from dfo_analysis_engine.engine.common import (
+    NOT_A_FACT,
     Exclusions,
     FacetSelection,
     available_entity_columns,
@@ -211,7 +216,9 @@ class CompareResult:
     `frame.rows`. `stat_var` labels every result row; `left_stat_vars` and
     `right_stat_vars` keep what each side measured, and `left_entities` and
     `right_entities` the entities each side holds (`held_entities`), for the
-    step's `sides` and the digest's label.
+    step's `sides` and the digest's label. `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -232,6 +239,7 @@ class CompareResult:
     right_coverage_fraction: float
     period_comparisons: tuple[PeriodComparison, ...]
     exclusions: Exclusions = field(default_factory=Exclusions)
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _differing_facet_warning(axis: str, left_ref: str, right_ref: str) -> str:
@@ -530,12 +538,16 @@ def run_compare(
     right_entity: Mapping[str, str],
     left_pinned_unit: UnitCell | None = None,
     right_pinned_unit: UnitCell | None = None,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> CompareResult:
     """Compare `left_frame`'s (narrowed by `left_entity`) and `right_frame`'s
     (narrowed by `right_entity`) own single-entity time series over their
     intersected periods, labelling every result row `stat_var`. See the
     module docstring for what a "slice" and "the two sides" mean; see each
     raised exception's own docstring for its refusal condition.
+    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
+    reporter cell carries on those the left side's row read, the value compared
+    (`columnar.agreed_cells`); a difference adds none.
     """
     left, right = slice_pair(
         left_frame,
@@ -583,17 +595,27 @@ def run_compare(
     # digest to record in full. Every row of the left slice carries its
     # resolved unit, so its `unit` column is the output's.
     count = len(period_comparisons)
-    output_frame = frame_from_columns(
-        {
-            STAT_VAR_COLUMN: repeated(stat_var, count),
-            TIME_PERIOD_COLUMN: left_matched.column(TIME_PERIOD_COLUMN),
-            VALUE_COLUMN: pa.array(
-                [comparison.delta for comparison in period_comparisons], type=pa.float64()
-            ),
-            UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
-            **facet_columns(output_facets, count=count),
-        },
-        role_keys=(),
+    output_frame, reporter_cells = reported(
+        frame_from_columns(
+            {
+                STAT_VAR_COLUMN: repeated(stat_var, count),
+                TIME_PERIOD_COLUMN: left_matched.column(TIME_PERIOD_COLUMN),
+                VALUE_COLUMN: pa.array(
+                    [comparison.delta for comparison in period_comparisons], type=pa.float64()
+                ),
+                UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
+                **facet_columns(output_facets, count=count),
+                **attribute_column(
+                    agreed_cells(
+                        row_cells(left_matched),
+                        row_cells(right_matched),
+                        overlapping=overlapping_reporters,
+                        carried=(0,),
+                    )
+                ),
+            },
+            role_keys=(),
+        )
     )
 
     return CompareResult(
@@ -617,4 +639,5 @@ def run_compare(
         right_coverage_fraction=alignment.right_coverage_fraction,
         period_comparisons=period_comparisons,
         exclusions=alignment.exclusions,
+        reporter_cells=reporter_cells,
     )

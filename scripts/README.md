@@ -69,18 +69,18 @@ By hand, when comparing a candidate flow-direction scanner against the frozen ba
 
 ## `export_graph_entities.py`
 
-Regenerates `entity_resolution`'s committed graph-derived pack data: every `Organization`, `DACRecipientUnallocatedByCountry` and `DACUnspecifiedParty` node (`graph_entities.json`) and the resolvekit region-to-dcid mapping (`region_ids.json`). A record's `dac_code` is the node's numerically lowest `dacCode`; its other codes join its aliases, since a resolvekit entity holds one code per system and every code must resolve.
+Regenerates `entity_resolution`'s committed graph-derived region data: the resolvekit region-to-dcid mapping (`region_ids.json`) and the place types (`place_types.json`). The organisations and DAC aggregates the resolver names come from the served graph release's `entities` part (`graph_release.entities`).
 
 ```bash
-uv run --env-file .env python scripts/export_graph_entities.py entities \
-    --out packages/dfo-data-tools/src/entity_resolution/data/graph_entities.json
 uv run --env-file .env python scripts/export_graph_entities.py regions \
     --out packages/dfo-data-tools/src/entity_resolution/data/region_ids.json
+uv run --env-file .env python scripts/export_graph_entities.py place-types \
+    --out packages/dfo-data-tools/src/entity_resolution/data/place_types.json
 ```
 
-Needs `SEARCH_GRAPH_BASE` and `GRAPH_RELEASE_URI` set to a published graph release, whose code index it reads (`code_index.shared.get_index`), with Google credentials that can read a `gs://` release.
+Needs `SEARCH_GRAPH_BASE`.
 
-By hand, when the graph's organisation, unallocated-recipient or unspecified-party population or the resolvekit region mapping changes.
+By hand, when the resolvekit region mapping or the graph's place classes change.
 
 ## `generate_sample_bundle.py`
 
@@ -263,14 +263,14 @@ Run by `just sentence-panel`. Runnable by hand.
 
 ## `stage_eval_data.py`
 
-Stages the deployed graph release and origin catalogue for the eval apps. It copies the release the deployed pointer names, with its manifest and parts. For each checkout it asks `origin_catalogue.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket, downloads that one version into a local root, and prints the `file://` URIs.
+Stages the deployed graph release and origin catalogue for the eval apps, and rebuilds the release's DFO layer in each tree. For the head and base trees it asks `graph_release.format.FORMAT` for the release format and copies the release that format's deployed pointer names, with its manifest and parts, so a base and a head on different formats each find their pointer. It also asks `origin_catalogue.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket and downloads that one version into a local root. Each tree then runs head's `graph_release/rebuild.py`, copied outside both checkouts and run as a script in that tree's own environment. It writes a release beside the staged one with the deployed platform parts hard-linked and the declarations, code index and base parties that tree's DFO code builds, so a base that predates the rebuild module still rebuilds. Each tree reads its base parties from the graph at `DATASETS_GRAPH_BASE_URL`, with `DATASETS_GRAPH_TOKEN` if set, as the release builder does, so a tree that reads other arcs for its base parties builds its code index from its own read. It prints `GRAPH_RELEASE_URI` (head's rebuilt release), `BASE_GRAPH_RELEASE_URI` (base's) and `ORIGIN_CATALOGUE_URI` as `file://` URIs.
 
 ```bash
-uv run python scripts/stage_eval_data.py --checkout <head-checkout> --checkout <base-checkout> \
+uv run python scripts/stage_eval_data.py --head <head-checkout> --base <base-checkout> \
     --dest staged --release-uri gs://<release bucket>/ --catalogue-uri gs://<catalogue bucket>/
 ```
 
-Needs read access to the deployed release and catalogue buckets. Exits 3 when a root or the release is missing from the bucket.
+Needs read access to the deployed release and catalogue buckets and to the graph, and `DATASETS_GRAPH_BASE_URL` set (exit 2 otherwise). Exits 3 when a root or a release format is missing from the bucket, when the graph cannot answer either tree's base parties, or when the base tree cannot rebuild the DFO layer, and 4 when the head tree cannot for any other reason.
 
 Run by `.github/workflows/eval-gate.yml` before the apps start.
 

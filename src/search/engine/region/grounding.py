@@ -11,17 +11,19 @@ import functools
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
 from code_index import LevelOption
 from code_index.members import offers_slot
 from code_index.shared import get_index
 from code_index.types import ANY_AXIS
+from dfo_platform.columns import plural_noun, role_noun
 from dfo_platform.executor import submit_with_context
 from dfo_platform.roles import GENERIC_ROLE_WORDING, residual_members_text, role_key_axis
 from materialise import GraphReader
 from materialise.enrichment import PartySplit, party_split
-from materialise.roles import axis_noun
+from materialise.roles import axis_noun, roles_by_axis
 from search.engine.bind import SlotBindingDraft, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -126,6 +128,7 @@ if TYPE_CHECKING:
     from search.engine.retrieval.read_plan import ReadPlan
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.retrieval.role_scope import DiscoveredScope
+    from search.engine.source_scope import SourceScope
     from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
@@ -287,31 +290,70 @@ def bound_opposite_role_dcids(discovered: DiscoveredScope, roles: EntityRoles) -
     return list(dict.fromkeys(dcid for dcid, role in role_bindings(roles) if role == opposite_role))
 
 
-def _role_scope_axis_clause(axis: EntityRoleKey) -> str:
-    """The clause opening every `role_scope_defaulted` warning on `axis`, which
-    `restate_role_scope_warnings` matches a warning by."""
-    return f"No {axis_noun(axis)} was named"
+type AxisRoleNames = Mapping[str, str]
+"""The graph role an answer's StatVars declare on each flow axis, such as
+`financingExtender` on origin for IATI, by whose noun a `role_scope_defaulted` warning names
+the axis, as the frame's column for the role is named."""
+
+NO_ROLE_NAMES: AxisRoleNames = MappingProxyType({})
+"""No role on either axis: each warning names the axis by its generic noun."""
 
 
-def _role_scope_defaulted_base(axis: EntityRoleKey) -> str:
-    noun = axis_noun(axis)
-    return f"{_role_scope_axis_clause(axis)}, so the answer covers every {noun} with data"
+def _role_noun(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
+    """The noun of the role `role_names` holds on `axis`, the one its frame column is named
+    by (`dfo_platform.columns.role_noun`), such as "agency" for `financingExtender`, or the
+    axis's generic noun where `role_names` holds no role on it."""
+    role = role_names.get(axis)
+    return axis_noun(axis) if role is None else role_noun(role)
 
 
-def _role_scope_counted_base(axis: EntityRoleKey, member_count: int, residual_count: int) -> str:
+def axis_role_names(mat: Materialised) -> AxisRoleNames:
+    """The role `mat`'s StatVars declare on each flow axis, read from the first of them with
+    member facts (elected members share one role signature), with the discovered scope's
+    role on its axis. Empty where `mat` carries neither."""
+    names: dict[str, str] = {}
+    facts = mat.member_facts or {}
+    member = next((facts[sv] for sv in mat.sv_dcids if sv in facts), None)
+    if member is not None:
+        try:
+            names = {**roles_by_axis(member.read_declared_roles())}
+        except ValueError:
+            logger.warning("two declared roles share an axis on %s", mat.sv_dcids)
+    if mat.discovered_scope is not None:
+        names[mat.discovered_scope.axis] = mat.discovered_scope.role_name
+    return names
+
+
+def _role_scope_axis_clause(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
+    """The clause opening every `role_scope_defaulted` warning on `axis`."""
+    return f"No {_role_noun(axis, role_names)} was named"
+
+
+def _role_scope_defaulted_base(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
+    clause = _role_scope_axis_clause(axis, role_names)
+    return f"{clause}, so the answer covers every {_role_noun(axis, role_names)} with data"
+
+
+def _role_scope_counted_base(
+    axis: EntityRoleKey, member_count: int, residual_count: int, role_names: AxisRoleNames
+) -> str:
     """The clause of a `role_scope_defaulted` warning on `axis` that states `member_count`
     members, `residual_count` of them residual: the parties, then the residual members by
     side (`residual_members_text`), and the residual members alone on a side with no party."""
-    noun = axis_noun(axis)
+    noun = _role_noun(axis, role_names)
     parties = member_count - residual_count
-    counted = {1: f"the one {noun}", 2: f"both {noun}s"}.get(parties, f"all {parties} {noun}s")
+    counted = {1: f"the one {noun}", 2: f"both {plural_noun(noun)}"}.get(
+        parties, f"all {parties} {plural_noun(noun)}"
+    )
     if residual_count:
         residual_axis: RoleAxis = "destination" if axis == "destination" else "origin"
-        residuals = residual_members_text(
-            residual_axis, residual_count, GENERIC_ROLE_WORDING.noun(residual_axis)
+        residual_noun = dataclasses.replace(
+            GENERIC_ROLE_WORDING.noun(residual_axis), singular=noun, plural=plural_noun(noun)
         )
+        residuals = residual_members_text(residual_axis, residual_count, residual_noun)
         counted = f"{counted} and {residuals}" if parties else residuals
-    return f"{_role_scope_axis_clause(axis)}, so the answer covers {counted} with data"
+    clause = _role_scope_axis_clause(axis, role_names)
+    return f"{clause}, so the answer covers {counted} with data"
 
 
 def role_scope_defaulted_message(
@@ -321,9 +363,11 @@ def role_scope_defaulted_message(
     residual_count: int = 0,
     bound_dcids: Sequence[str],
     label_of: Callable[[Sequence[str]], Sequence[str]],
+    role_names: AxisRoleNames = NO_ROLE_NAMES,
 ) -> str:
     """Build the defaulted-scope warning on open `axis` with member count and any bound
-    opposite-role entities.
+    opposite-role entities, naming each axis by the noun of the role `role_names` holds on
+    it (`axis_role_names`), the noun its frame column is named by.
 
     `member_count` is how many members of the open axis the materialised read plan serves
     (`Materialised.scope_member_dcids`, split by `enrichment.party_split`), totals left out,
@@ -336,15 +380,15 @@ def role_scope_defaulted_message(
     labels in the input order.
     """
     if member_count is None:
-        base = _role_scope_defaulted_base(axis)
+        base = _role_scope_defaulted_base(axis, role_names)
     else:
-        base = _role_scope_counted_base(axis, member_count, residual_count)
+        base = _role_scope_counted_base(axis, member_count, residual_count, role_names)
     if not bound_dcids:
         return f"{base}."
     preposition = "from" if axis == "destination" else "to"
     if len(bound_dcids) > _ROLE_SCOPE_MAX_NAMED_LABELS:
-        opposite_noun = axis_noun("origin" if axis == "destination" else "destination")
-        named = f"any of the {len(bound_dcids)} {opposite_noun}s"
+        opposite: EntityRoleKey = "origin" if axis == "destination" else "destination"
+        named = f"any of the {len(bound_dcids)} {plural_noun(_role_noun(opposite, role_names))}"
     else:
         labels = label_of(bound_dcids)
         if len(labels) == 1:
@@ -365,12 +409,15 @@ def role_scope_defaulted_warning(axis: EntityRoleKey, message: str) -> Warning:
     )
 
 
-def role_scope_defaulted_message_for_axis(axis: EntityRoleKey) -> str:
-    """Build the unqualified warning for an open axis.
+def role_scope_defaulted_message_for_axis(
+    axis: EntityRoleKey, role_names: AxisRoleNames = NO_ROLE_NAMES
+) -> str:
+    """Build the unqualified warning for an open axis, named by the noun of the role
+    `role_names` holds on it.
 
     This path has no discovered scope or member count.
     """
-    return f"{_role_scope_defaulted_base(axis)}."
+    return f"{_role_scope_defaulted_base(axis, role_names)}."
 
 
 def memoised_labels(
@@ -415,6 +462,7 @@ def role_scope_defaulted_warnings(
     """
     warnings: list[Warning] = []
     discovered = mat.discovered_scope
+    role_names = axis_role_names(mat)
     if discovered is not None:
         if discovered.axis not in unnamed_wholes:
             split = (
@@ -435,6 +483,7 @@ def role_scope_defaulted_warnings(
                         residual_count=0 if split is None else split.residual_count,
                         bound_dcids=bound_opposite_role_dcids(discovered, boundary_roles),
                         label_of=label_of,
+                        role_names=role_names,
                     ),
                 )
             )
@@ -444,13 +493,15 @@ def role_scope_defaulted_warnings(
             warnings.append(
                 role_scope_defaulted_warning(
                     mat.also_defaulted_axis,
-                    role_scope_defaulted_message_for_axis(mat.also_defaulted_axis),
+                    role_scope_defaulted_message_for_axis(mat.also_defaulted_axis, role_names),
                 )
             )
         return warnings
     if mat.open_origin_dcids is not None and "origin" not in unnamed_wholes:
         warnings.append(
-            role_scope_defaulted_warning("origin", role_scope_defaulted_message_for_axis("origin"))
+            role_scope_defaulted_warning(
+                "origin", role_scope_defaulted_message_for_axis("origin", role_names)
+            )
         )
     return warnings
 
@@ -532,8 +583,10 @@ def carrier_flag_warnings(
     role_declaration_unverified: bool,
     open_origin_defaulted: bool,
     membership_unverified: bool = False,
+    role_names: AxisRoleNames = NO_ROLE_NAMES,
 ) -> list[Warning]:
-    """Build one warning per true carrier flag.
+    """Build one warning per true carrier flag, the open origin's named by the noun of the
+    role `role_names` holds on it.
 
     Candidate callers fold flags across alternatives before calling. A warning describes
     the answer even when several candidates carry the same condition.
@@ -553,7 +606,9 @@ def carrier_flag_warnings(
         # whole Materialised and would re-run its discovered-scope arm's label
         # read for every alternate. This arm needs neither.
         warnings.append(
-            role_scope_defaulted_warning("origin", role_scope_defaulted_message_for_axis("origin"))
+            role_scope_defaulted_warning(
+                "origin", role_scope_defaulted_message_for_axis("origin", role_names)
+            )
         )
     if membership_unverified:
         warnings.append(membership_unverified_warning())
@@ -1065,9 +1120,9 @@ class _RelaxationProbeContext:
     # The scope facts every relaxation's provider election shares (`reading.ElectionFacts`),
     # over `coverage` and `operations`.
     election_facts: ElectionFacts
-    # Whether the part posted source mentions, so a suggestion's identity binds the
-    # provenances that serve it (`spec_build.build_spec`).
-    pin_served_provenance: bool = False
+    # The part's source scope when it posted source mentions, so a suggestion's identity
+    # binds the provenances that serve it as the scope admits them (`spec_build.build_spec`).
+    pin_scope: SourceScope | None = None
     # What each relaxation elects its provider reading from (`reading.elect_reading`), and
     # the catalogue its composite is minted under (`reading.decide_read_scope`).
     scope_selection: ScopeState = dataclasses.field(default_factory=ScopeState)
@@ -1472,7 +1527,7 @@ def _relaxed_binding_suggestion(
                 facets=facets,
                 resolved_sources=source_refs,
                 plan=mat.read_plan,
-                pin_served_provenance=ctx.pin_served_provenance,
+                pin_scope=ctx.pin_scope,
                 named_groups=ctx.named_groups,
             )
             scoped = decide_read_scope(
@@ -1501,7 +1556,7 @@ def _relaxed_binding_suggestion(
                 headline=mat.headline,
                 open_axis_facts=open_axis_facts,
                 coverage_index=ctx.coverage.index,
-                pin_served_provenance=ctx.pin_served_provenance,
+                pin_scope=ctx.pin_scope,
                 resolved_sources=source_refs,
                 facets=facets,
                 slot_options=slot_opts,
@@ -1586,7 +1641,7 @@ def _suggest_nearest_real(
     n_max: int = 2,
     coverage: CoverageSnapshot,
     unsettled: UnsettledPlace | None = None,
-    pin_served_provenance: bool = False,
+    pin_scope: SourceScope | None = None,
     level: tuple[ShapeDraft, Relaxation] | None = None,
     scope_selection: ScopeState,
     operations: Sequence[Operation],
@@ -1632,8 +1687,8 @@ def _suggest_nearest_real(
     `text_recognized_properties`, `grouped_properties`, `measure_elected_properties`, and
     `defaulted_properties` preserve the original query's slot provenance after relaxation, and `named_groups` the
     groups the request named, which a suggestion states for the roles that still bind
-    exactly their members. With `pin_served_provenance` each suggestion's identity binds
-    the provenances that serve it, as the part's answer would.
+    exactly their members. With `pin_scope`, the part's source scope, each
+    suggestion's identity binds the provenances that serve it, as the part's answer would.
 
     Each relaxation elects its provider reading for its relaxed bindings from
     `scope_selection` and `operations` (`reading.elect_reading`) and reads within the
@@ -1671,7 +1726,7 @@ def _suggest_nearest_real(
         defaulted_properties=defaulted_properties,
         named_groups=named_groups,
         election_facts=ElectionFacts(coverage=coverage, operations=operations),
-        pin_served_provenance=pin_served_provenance,
+        pin_scope=pin_scope,
         scope_selection=scope_selection,
         operations=operations,
         request_catalogue=request_catalogue,

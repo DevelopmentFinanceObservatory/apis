@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 import re
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import cast
 
 import httpx
@@ -21,6 +23,8 @@ from pydantic import SecretStr
 
 from code_index.shared import get_index
 from entity_resolution import Admission, EntityResolver
+from origin_catalogue.families import FamilyKey
+from search.engine import bind as bind_module
 from search.engine.bind import (
     _MEASURING_BIND_SYSTEM_PROMPT,
     ShapeRating,
@@ -28,6 +32,7 @@ from search.engine.bind import (
     _UniversalBindOutput,
     bind_schema,
     bind_universal,
+    ground_bind_output,
     rank_elected,
 )
 from search.engine.binders import (
@@ -45,6 +50,7 @@ from search.engine.binders.gemini import (
     RATED_POOL_FRACTION,
     rated_pool,
     shape_ratings,
+    with_valid_requested_all,
 )
 from search.engine.binders.gemini_decision import DecisionAnswers
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool
@@ -78,6 +84,7 @@ from search.engine.region.admissibility import rule_four_verdicts
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _phase_bind
 from search.engine.region.state import ResolveState
+from search.engine.retrieval.bound_values import shape_vocabulary
 from search.engine.role_text import DoorRole
 from search.engine.shape import Pool, ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import UndirectedReading
@@ -401,6 +408,36 @@ def test_a_moved_election_keeps_only_the_drafts_the_new_shape_holds():
     assert moved_to(1).also_plausible == [2]
 
 
+def test_a_move_grounds_the_replys_drafts_as_written_on_the_new_shape(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A set the reply drafted is grounded on the shape the move elects from the reply as
+    written (`_UniversalBindOutput.drafted`), as a reply electing that shape grounds it.
+    The old shape holds Grant alone and narrowed the set to it; the new one holds both, so
+    the move binds both and narrows nothing out."""
+    # The old shape's family is held whole (`bound_values.held_family_exact`), so its
+    # taxonomy is the family's and grounding narrows a drafted set on it
+    # (`bind.narrows_at`).
+    monkeypatch.setattr(
+        bind_module, "held_family_exact", lambda shape: shape.held_family is not None
+    )
+    old = dataclasses.replace(
+        _shape("old", _FLOW, taxonomy={"how:flowKind": ["Grant"]}),
+        held_family=FamilyKey("Flow", "amount", "measuredValue", None, None, False, False),
+    )
+    new = _shape("new", _FLOW, taxonomy={"how:flowKind": ["Grant", "Loan"]})
+    both = SlotBindingDraft(
+        axis="how", property_dcid="flowKind", kind="set", value_dcids=["Grant", "Loan"]
+    )
+    output = ground_bind_output(_reply(0, both, also_plausible=[1]), [old, new])
+    assert output.bindings[0].narrowed_out == ("Loan",)
+    choice = PolicyChoice(survivor=1, fired=("default_dataset",), dropped=frozenset({0}), facts=())
+
+    (moved,) = reelect(output, choice, [old, new]).bindings
+
+    assert (moved.value_dcids, moved.narrowed_out) == (["Grant", "Loan"], ())
+
+
 def test_a_move_to_a_shape_without_a_named_value_is_refused():
     """The pools admit no shape that lacks a value the phrase names, so a move to one is a
     fault in the binder and breaks the house-policy contract."""
@@ -561,6 +598,123 @@ def test_a_sector_breakdown_makes_aid_to_a_recipient_a_sector_question(
     assert asyncio.run(_phase_bind(state)) is None
 
     assert _elected_index(state) == elected
+
+
+_TYPE_OF_FLOW = SlotKeyDraft(axis="how", property_dcid="crsTypeOfFlow", label="type of flow")
+_FLOW_TYPE = SlotKeyDraft(axis="how", property_dcid="financialFlowType", label="flow type")
+_CRS_FLOWS = _shape(
+    "crs_flows",
+    _TYPE_OF_FLOW,
+    _FLOW_TYPE,
+    _SECTOR,
+    taxonomy={
+        "how:crsTypeOfFlow": ["CRSTypeOfFlow10", "CRSTypeOfFlow21"],
+        "how:financialFlowType": ["Disbursement"],
+        "how:crsPurpose": ["CRSPurposeCode110", "CRSPurposeCode700"],
+    },
+    datasets=(_HOUSE["sector"],),
+)
+# DAC2a's net ODA: aid type 206 is declared as the concept CRS type of flow 10 names.
+_DAC2A_ODA = _shape(
+    "dac2a_oda",
+    _AID_TYPE,
+    _FLOW_TYPE,
+    taxonomy={
+        "how:dac2aAidType": ["DAC2aAidType206"],
+        "how:financialFlowType": ["Disbursement"],
+    },
+    datasets=(_HOUSE["recipient"],),
+)
+
+
+@pytest.mark.parametrize(
+    ("draft", "rated", "query_text", "elected", "bindings"),
+    [
+        pytest.param(
+            _value("crsTypeOfFlow", "CRSTypeOfFlow10"), (0, 1), None, 1, [], id="oda-moves"
+        ),
+        pytest.param(
+            _value("crsTypeOfFlow", "CRSTypeOfFlow10"), (0,), None, 1, [], id="unrated-oda-moves"
+        ),
+        pytest.param(
+            _value("crsTypeOfFlow", "CRSTypeOfFlow10"),
+            (0,),
+            "ODA to Uganda by sector",
+            0,
+            [("crsTypeOfFlow", ["CRSTypeOfFlow10"])],
+            id="oda-by-sector-stays",
+        ),
+        pytest.param(
+            _value("financialFlowType", "Disbursement"),
+            (0,),
+            None,
+            1,
+            [("financialFlowType", ["Disbursement"])],
+            id="disbursements-move",
+        ),
+    ],
+)
+def test_a_recipient_total_picked_on_the_crs_moves_to_dac2a(
+    draft: SlotBindingDraft,
+    rated: tuple[int, ...],
+    query_text: str | None,
+    elected: int,
+    bindings: list[tuple[str, list[str]]],
+):
+    """Gemini's CRS pick of "ODA to Uganda" moves to DAC2a, the recipient default, after the
+    election (`_house_dataset_step`), however Gemini rated DAC2a. DAC2a has no CRS type of
+    flow, so the move drops the "ODA" drafted there, from the drafts as grounded and as the
+    reply wrote them, and the part keeps no stray requirement. "Disbursements to Uganda"
+    names a value both tables hold on one slot, which moves with it. "ODA to Uganda by
+    sector" asks for the CRS sector slot as a breakdown (`_asked_breakdown_properties`),
+    which makes it a sector question, so the CRS pick stands, though extraction left "by
+    sector" outside the variable."""
+    reply = _reply(0, draft, rated=rated)
+    state = _state([_CRS_FLOWS, _DAC2A_ODA], llm=_StubLLM(reply), frame=_TO_UGANDA)
+    state.query_text = query_text
+
+    assert asyncio.run(_phase_bind(state)) is None
+
+    assert state.bind_result.chosen_shape_index == elected
+    assert [
+        (b.property_dcid, b.value_dcids) for b in state.bind_result.bindings if b.value_dcids
+    ] == bindings
+    assert state.stray_requirements == ()
+
+
+# DAC2a's humanitarian aid, aid type 216.
+_DAC2A_HUMANITARIAN = _shape(
+    "dac2a_humanitarian",
+    _AID_TYPE,
+    _FLOW_TYPE,
+    taxonomy={
+        "how:dac2aAidType": ["DAC2aAidType216"],
+        "how:financialFlowType": ["Disbursement"],
+    },
+    datasets=(_HOUSE["recipient"],),
+)
+_HUMANITARIAN = QualifierMatch(
+    code_system="crsPurpose",
+    code_dcid="CRSPurposeCode700",
+    label="humanitarian aid",
+    source="label",
+    matched_text="humanitarian",
+)
+
+
+def test_a_shape_s_own_codes_cannot_recast_the_question_that_admits_it():
+    """ "Humanitarian aid to Uganda" picked on DAC2a's aid type 216 asks a recipient
+    question, which DAC2a answers. The CRS menu shape's vocabulary admits "humanitarian" on
+    its purpose slot, which would make the part a sector question the CRS answers, but the
+    house rule reads the part on the seat and the shapes the binder pooled, so the CRS is no
+    candidate and the DAC2a pick stands."""
+    reply = _reply(0, _value("dac2aAidType", "DAC2aAidType216"), rated=(0,))
+    state = _state([_DAC2A_HUMANITARIAN, _CRS_FLOWS], llm=_StubLLM(reply), frame=_TO_UGANDA)
+    state.query_qualifier_matches = {shape_vocabulary(_CRS_FLOWS): (_HUMANITARIAN,)}
+
+    assert asyncio.run(_phase_bind(state)) is None
+
+    assert _elected_index(state) == 0
 
 
 def test_the_menu_rank_never_undoes_a_policy_move(
@@ -982,6 +1136,30 @@ def test_a_twin_of_the_pick_joins_the_pool_whatever_its_rating(ratings: Mapping[
     assert rank_elected(shapes, result.output, among=among) == 0
 
 
+def test_a_stand_ins_replay_elects_the_stand_in_outright():
+    """A stand-in's replayed election elects the stand-in its probe chose
+    (`ResolveState.replayed_index`), so the menu rank, which would elect the first of two
+    twins, leaves the stand-in elected whether or not the request read the twin. A part's
+    own election ranks."""
+    shapes = [replace(_OUTPUT, shape_id="output_first"), _OUTPUT]
+    reply = _rated(1, {1: 1.0})
+
+    result = _rated_bind(shapes, reply)
+
+    replay = SimpleNamespace(
+        bind_result=result.output,
+        declined=None,
+        bind_decision=result,
+        capped_shapes=shapes,
+        menu_availability=(),
+        read_empty=frozenset(),
+        replayed_index=1,
+    )
+    assert _elected_index(cast(ResolveState, replay)) == 1
+    replay.replayed_index = None
+    assert _elected_index(cast(ResolveState, replay)) == 0
+
+
 def test_a_pick_the_reply_leaves_unrated_takes_its_twins_rating():
     """The menu prints the pick and its twin alike, so the reply's rating of the twin rates
     the pick, and the pick the reply leaves unrated stands on it."""
@@ -1143,6 +1321,30 @@ def test_a_slot_asked_for_in_full_keeps_every_value_through_the_policies(
     result = _bind_every_sector(binder, phrase=phrase)
 
     assert result.output.chosen_shape_index == elected
+
+
+@pytest.mark.parametrize(("phrase", "kept"), [("across all sectors", True), ("in total", False)])
+def test_a_demoted_claim_stays_demoted_in_the_drafts_a_move_grounds_from(phrase: str, kept: bool):
+    """Gemini's ``requested_all`` claims are validated on its pick in the bindings and in
+    the drafts as the reply wrote them (`with_valid_requested_all`), since `reelect`
+    grounds a moved election from those drafts. "In total" names no slot, so its claim is
+    demoted in both, and a move cannot restore it."""
+    claim = SlotBindingDraft(
+        axis="how",
+        property_dcid="crsPurpose",
+        kind="unbound",
+        evidence="requested_all",
+        requested_all_phrase=phrase,
+    )
+    reply = _reply(0, claim, drafted=[claim])
+
+    validated = with_valid_requested_all(reply, _EVERY_SECTOR, (phrase,))
+
+    assert validated.drafted is not None
+    assert [d.evidence == "requested_all" for d in (*validated.bindings, *validated.drafted)] == [
+        kept,
+        kept,
+    ]
 
 
 # The binder's pick, and the amounts ("source") whose grant equivalents recall adds as a
@@ -1599,7 +1801,7 @@ def test_a_channel_the_query_names_keeps_the_crs_s_channel(
     measure by the channel, and the question's own text lists the parts that narrow
     nothing without the channel it asks about (`jev_request.narrow_question`), so a judge
     reading its criteria finds "through NGOs" narrows by channel and the CRS keeps the
-    election and the channel."""
+    election and the channel. The query asks no breakdown, so no split question goes out."""
     search_settings(move_decision_model="gemini-decision-1")
     monkeypatch.setattr(phase_rank_bind, "decide", judge := _ByCriteria())
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
@@ -1608,9 +1810,82 @@ def test_a_channel_the_query_names_keeps_the_crs_s_channel(
 
     assert asyncio.run(_phase_bind(state)) is None
 
-    assert [sorted(call) for call in judge.calls] == [["narrow|crsChannel", "split|crsChannel"]]
+    assert [sorted(call) for call in judge.calls] == [["narrow|crsChannel"]]
     assert _elected_index(state) == state.bind_result.chosen_shape_index == 0
     assert [line["verdict"] for line in _seat_lines(caplog)] == ["refuse"]
+
+
+class _Splitting:
+    """The decision model on the Gemini route, recording each call; it answers every
+    ``split|`` question true and every ``narrow|`` question false."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def __call__(self, state, questions, *, settings, deadline=None) -> DecisionAnswers:
+        self.calls.append(dict(questions))
+        nouls = {qid: 0.9 if qid.startswith("split|") else 0.1 for qid in questions}
+        return DecisionAnswers(nouls=nouls, input_tokens=0, ms=0)
+
+
+@pytest.mark.parametrize(
+    ("query", "asked", "verdict"),
+    [
+        pytest.param("aid to Uganda", ["narrow|crsChannel"], "move", id="no-breakdown"),
+        pytest.param(
+            "aid to Uganda by donor", ["narrow|crsChannel"], "move", id="a-role-breakdown"
+        ),
+        pytest.param(
+            "aid to Uganda for each donor country",
+            ["narrow|crsChannel"],
+            "move",
+            id="a-party-breakdown",
+        ),
+        pytest.param(
+            "aid to Uganda by aid type",
+            ["narrow|crsChannel"],
+            "move",
+            id="a-breakdown-the-house-table-gives",
+        ),
+        pytest.param(
+            "aid to Uganda by channel",
+            ["narrow|crsChannel", "split|crsChannel"],
+            "refuse",
+            id="a-breakdown-the-house-table-lacks",
+        ),
+        pytest.param(
+            "aid to Uganda by region",
+            ["narrow|crsChannel", "split|crsChannel"],
+            "refuse",
+            id="an-unplaced-breakdown",
+        ),
+    ],
+)
+def test_the_move_asks_a_split_only_of_a_breakdown_the_house_table_lacks(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    search_settings,
+    query: str,
+    asked: list[str],
+    verdict: str,
+):
+    """Gemini elects a CRS shape keying by a channel, which DAC2a, the recipient default,
+    lacks. The move asks ``split|crsChannel`` only where the query holds a breakdown phrase
+    that names neither a flow party nor a slot DAC2a keys by
+    (`phase_rank_bind._asks_unplaced_split`), so a decision model reading every split as
+    asked keeps the CRS on "by channel" and on a phrase naming no slot, and moves to DAC2a
+    on a donor breakdown, an aid-type breakdown, or none."""
+    search_settings(move_decision_model="gemini-decision-1")
+    monkeypatch.setattr(phase_rank_bind, "decide", judge := _Splitting())
+    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
+    state.query_text = query
+
+    assert asyncio.run(_phase_bind(state)) is None
+
+    assert [sorted(call) for call in judge.calls] == [asked]
+    assert [line["verdict"] for line in _seat_lines(caplog)] == [verdict]
+    assert _elected_index(state) == (1 if verdict == "move" else 0)
 
 
 @pytest.mark.parametrize("route", ["gemini", "jev"])
@@ -1963,7 +2238,7 @@ def test_the_basis_record_reads_the_part_as_the_house_policies_do(
     basis = step._context([0]).basis
 
     assert basis is not None
-    assert phase_election._part_basis(state, _TWO_TABLES) == basis
+    assert phase_election._part_basis(state, _TWO_TABLES, ()) == basis
 
 
 @pytest.mark.parametrize(

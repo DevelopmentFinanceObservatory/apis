@@ -1833,7 +1833,7 @@ def _merge_group(
         facets=facets,
         resolved_sources=resolved_sources,
         plan=plan,
-        pin_served_provenance=False,
+        pin_scope=None,
         named_groups=named_groups,
     )
     composite = (

@@ -67,12 +67,11 @@ from tests.engine._harness import build_materialise_double, offline_events
 
 _CASES = load_cases()
 
-CLOSEST_MATCH_FIRES: frozenset[str] = frozenset({"std-02"})
-"""The corpus cases whose answer the closest-match rule flags. std-02 ("GDP India") leaves
-`activitySource` open, and its served members split on it: one declares
-GrossDomesticProduction and three GrossValueAdded. The series its file writes are two sector
-gross value added series, so the answer shows "GDP" on some members only and closest match
-says so."""
+CLOSEST_MATCH_FIRES: frozenset[str] = frozenset()
+"""The corpus cases whose answer the closest-match rule flags: none. std-02 ("GDP India") binds
+`activitySource=GrossDomesticProduction` from the measure noun "GDP" the question names
+(`phase_rank_bind._noun_value_bindings`), so its served members agree on the source and the
+rule has nothing to flag."""
 
 type Pass = tuple[ResolveState, RegionResult]
 

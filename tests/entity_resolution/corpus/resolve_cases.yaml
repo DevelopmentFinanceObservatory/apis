@@ -516,8 +516,10 @@ cases:
     expect: { status: not_found }
     note: "An organisation the graph does not hold resolves to nothing, and a near match to a country is not the answer."
   - text: FCDO
-    expect: { status: not_found }
-    note: "An organisation the graph does not hold resolves to nothing."
+    expect: { status: resolved, ref: ForeignCommonwealthAndDevelopmentOffice, kind: organisation }
+    graph:
+      held: { ForeignCommonwealthAndDevelopmentOffice: Organization }
+    note: "An IATI agency's abbreviation resolves to its organisation node."
   - text: China Exim Bank
     expect: { status: not_found }
     note: "An organisation the graph does not hold resolves to nothing."

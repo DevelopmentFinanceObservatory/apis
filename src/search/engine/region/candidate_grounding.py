@@ -54,9 +54,12 @@ from search.engine.region.facets import (
     narrow_facets_by_sv_to_filter,
 )
 from search.engine.region.grounding import (
+    NO_ROLE_NAMES,
+    AxisRoleNames,
     _build_entity,
     _ground_answer,
     _place_confidence,
+    axis_role_names,
     build_identity_entities,
     carrier_flag_warnings,
     check_breakdown_settled,
@@ -828,11 +831,13 @@ class _GroundedCandidate:
 class _CarrierFlags(NamedTuple):
     """What a candidate's own reads left unsettled, which the response warns of once
     (`grounding.carrier_flag_warnings`). The elected candidate's warned at binding, so its
-    flags are all False."""
+    flags are all False. `role_names` are the roles its StatVars declare by axis
+    (`grounding.axis_role_names`), which name the open origin's warning."""
 
     role_declaration_unverified: bool
     open_origin_defaulted: bool
     membership_unverified: bool
+    role_names: AxisRoleNames = NO_ROLE_NAMES
 
 
 def _is_elected(state: ResolveState, cand_index: int) -> bool:
@@ -850,6 +855,7 @@ def _carrier_flags(cand: _Candidate, *, elected: bool) -> _CarrierFlags:
         open_origin_defaulted=cand.mat.open_origin_dcids is not None
         and "origin" not in cand.place.roles.unnamed_wholes,
         membership_unverified=cand.mat.membership_unverified,
+        role_names=axis_role_names(cand.mat),
     )
 
 
@@ -909,7 +915,7 @@ def _candidate_identity(
         facets=groundwork.facets,
         resolved_sources=groundwork.source_refs,
         plan=groundwork.plan,
-        pin_served_provenance=state.pin_served_provenance,
+        pin_scope=state.pin_scope,
         named_groups=request_named_groups(state, cand.place.roles),
     )
     return identity, facet_bindings
@@ -1037,7 +1043,7 @@ def _finish_candidate(
         entities=groundwork.entities,
         coverage=groundwork.coverage,
         plan=groundwork.plan,
-        pin_served_provenance=state.pin_served_provenance,
+        pin_scope=state.pin_scope,
         headline=groundwork.headline,
         coverage_index=state.coverage.index,
         coverage_stamp=cand_mat.coverage_stamp,
@@ -1063,9 +1069,10 @@ def _finish_candidate(
         role_axis_facts=cand_role_axis_facts,
         facet_bindings=answer.facet_bindings,
         answer=answer.identity,
-        # An alternate's own text-recognised properties are those it binds as the query
-        # reads them (`candidates._Alternate`). It carries no measure-elected or defaulted
-        # property, so the provenance sets stay disjoint.
+        # An alternate states where its slots came from as the same shape elected states
+        # them: the properties its own settling binds as the query's text reads them, those
+        # that bound a grouping, those its measure election forced, and those its declared
+        # and slot defaults bound (`candidates._Alternate`).
         text_recognized_properties=(
             text_recognized_properties if cand_bindings is state.bindings else cand.text_recognized
         ),
@@ -1082,10 +1089,10 @@ def _finish_candidate(
             uncovered=cand.uncovered,
         ),
         measure_elected_properties=(
-            measure_elected_properties if cand_bindings is state.bindings else frozenset()
+            measure_elected_properties if cand_bindings is state.bindings else cand.measure_elected
         ),
         defaulted_properties=(
-            defaulted_properties if cand_bindings is state.bindings else frozenset()
+            defaulted_properties if cand_bindings is state.bindings else cand.defaulted
         ),
         named_groups=request_named_groups(state, cand.place.roles),
         measure_served_rows=measure_served_counter(groundwork.served_filter),
@@ -1362,6 +1369,9 @@ def _warn_for_candidates(
         carrier_flag_warnings(
             role_declaration_unverified=any(f.role_declaration_unverified for f in flags),
             open_origin_defaulted=any(f.open_origin_defaulted for f in flags),
+            role_names=next(
+                (f.role_names for f in flags if f.open_origin_defaulted), NO_ROLE_NAMES
+            ),
             # The elected shape's own unsettled membership already warned at binding.
             membership_unverified=any(f.membership_unverified for f in flags)
             and all(warning.code != MEMBERSHIP_UNVERIFIED for warning in state.warnings),

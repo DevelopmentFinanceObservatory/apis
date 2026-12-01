@@ -537,7 +537,7 @@ def _stated_scope(result) -> tuple[list[str], int, str]:
     (warning,) = [
         w.message
         for w in result.warnings
-        if w.code == "role_scope_defaulted" and "No recipient was named" in w.message
+        if w.code == "role_scope_defaulted" and "No debtor was named" in w.message
     ]
     return [m.ref for m in resolved.scope.members], dims["recipients"], warning
 
@@ -568,7 +568,7 @@ def test_a_discovered_scope_lists_the_members_its_plan_serves(
     members, count, warning = _stated_scope(first)
     assert members == expected
     assert count == len(expected)
-    assert "covers both recipients with data" in warning
+    assert "covers both debtors with data" in warning
 
     resubmit_plans = _spy_plans(monkeypatch, promote_ground)
     again = _resubmit(first.specs[0], index)
@@ -613,11 +613,11 @@ def test_a_source_pin_lists_the_scope_members_the_pinned_source_serves(
     assert [(w.code, w.message) for w in pinned.warnings if w.code == "role_scope_defaulted"] == [
         (
             "role_scope_defaulted",
-            "No recipient was named, so the answer covers the one recipient with data.",
+            "No debtor was named, so the answer covers the one debtor with data.",
         ),
         (
             "role_scope_defaulted",
-            "No provider was named, so the answer covers every provider with data.",
+            "No creditor was named, so the answer covers every creditor with data.",
         ),
     ]
     # The catalogue names the pinned source, so pinning it reads nothing more.
@@ -645,7 +645,7 @@ def test_candidates_serving_different_scopes_share_a_warning_without_a_count(
 ) -> None:
     """Flow serves Aland and FlowAlt serves Aland and Bland. Each candidate's scope and
     coverage count its own recipients, and the response's one warning, which speaks for
-    both, names every recipient with data instead of the elected candidate's count."""
+    both, names every debtor with data instead of the elected candidate's count."""
     flows = (_FLOW, cited_sources._ALT_FLOW)
     kwargs: dict = {}
     metadata = _TWO_SOURCES
@@ -682,9 +682,7 @@ def test_candidates_serving_different_scopes_share_a_warning_without_a_count(
         scopes[resolved.members[0].ref.ref] = members
     assert scopes == {_FLOW: [_ALAND], cited_sources._ALT_FLOW: [_ALAND, _BLAND]}
     warnings = [w.message for w in result.warnings if w.code == "role_scope_defaulted"]
-    assert warnings[0] == (
-        "No recipient was named, so the answer covers every recipient with data."
-    )
+    assert warnings[0] == ("No debtor was named, so the answer covers every debtor with data.")
 
 
 @_ROUTES
@@ -740,8 +738,8 @@ def test_a_unit_request_dates_every_answer_from_its_narrowed_plan(
             assert {d.label: d.count for d in spec.resolved.coverage.dimensions}["recipients"] == 1
         warnings = [w.message for w in result.warnings if w.code == "role_scope_defaulted"]
         assert warnings == [
-            "No recipient was named, so the answer covers the one recipient with data.",
-            "No provider was named, so the answer covers every provider with data.",
+            "No debtor was named, so the answer covers the one debtor with data.",
+            "No creditor was named, so the answer covers every creditor with data.",
         ]
 
 

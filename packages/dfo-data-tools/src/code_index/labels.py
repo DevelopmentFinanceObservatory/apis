@@ -4,11 +4,17 @@ family, and a node's display label."""
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Literal, cast
 
 from code_index.composites import composite_ref, without_composite
-from code_index.members import elected_pins, identity_family_query
+from code_index.members import (
+    FamilyQuery,
+    elected_pins,
+    five_tuple_rows,
+    identity_family_query,
+)
 from code_index.query import CodeIndex, IndexFamily
 from code_index.types import MeasureIndex, MeasureValueRow, PartitionLabelMatch, label_for_pairs
 from dfo_platform.roles import RoleAxis, RoleWording
@@ -205,7 +211,8 @@ def family_label(
     """Name an identity's family: its measure partition label, then its bound slots' labels.
 
     The measure partition is read from the identity's shape and its value-bound measure-axis
-    slots, and labelled with `compose_measure_label`. The other slots follow in slot order.
+    slots, and labelled with `compose_measure_label`. A bound code that names the measure
+    renames the partition first (`bound_code_label`). The other slots follow in slot order.
     `value` and `exact` bindings contribute their one ref, and a `set` binding joins its
     refs' labels with `/`. Measure-axis slots, slots whose refs the partition label names
     (`MeasurePartitionLabel.named_values`), slots pinned by the dataset the identity
@@ -223,8 +230,7 @@ def family_label(
     datasets door's `stat_vars_summed` warning carries the same string as `stat_var_label`.
     """
     shape = cast("Mapping[str, object]", identity.get("shape", {}))
-    slots = cast("Sequence[Mapping[str, object]]", identity.get("slots", ()))
-    bound = {cast(str, slot["property"]): _bound_refs(slot) for slot in slots}
+    bound = identity_bound_refs(identity)
 
     measure_axes = {axis.axis for axis in measure_index.axes}
     pairs = [
@@ -239,7 +245,12 @@ def family_label(
     codes = held_codes(
         index, {prop: refs for prop, refs in bound.items() if prop not in measure_axes and refs}
     )
+    query = identity_family_query(index, without_composite(identity))
     match = label_for_pairs(pairs, measure_index.partition_labels, held_codes=codes)
+    if match is not None:
+        match = bound_code_label(
+            match, bound, index=index, members=_partition_members(index, query, pairs)
+        )
     parts = [compose_measure_label(match, measure_index.values)] if match is not None else []
     ref = composite_ref(identity)
     composite = index.composite(ref) if ref is not None else None
@@ -252,7 +263,7 @@ def family_label(
             lead = parts or [composite.label]
             parts = [f"{label} {composite.measure_noun}" for label in lead]
 
-    pinned = elected_pins(index, identity_family_query(index, without_composite(identity)))
+    pinned = elected_pins(index, query)
     named = frozenset(match.named_values) if match is not None else frozenset()
     for prop, refs in bound.items():
         if prop in measure_axes or prop in pinned or {(prop, ref) for ref in refs} <= named:
@@ -374,6 +385,77 @@ def _shared_constraints(family: IndexFamily) -> dict[str, str]:
         for prop, value in sorted(first.constraint_properties.items())
         if all(row.constraint_properties.get(prop) == value for row in rest)
     }
+
+
+def bound_code_label(
+    match: PartitionLabelMatch,
+    bound: Mapping[str, Sequence[str]],
+    *,
+    index: CodeIndex,
+    members: Collection[str] | None = None,
+) -> PartitionLabelMatch:
+    """`match` renamed by the code `bound` holds alone on a system whose bound code names the
+    measure (`CodeSystemDeclaration.bound_code_names_measure`). The label becomes the code's
+    short name (`CodeRow.short_name`), the named values that code alone, and the definition
+    the code's. `bound` maps each property to the refs its binding or row holds.
+
+    IATI's transaction types share one gross disbursement partition, so a series of
+    expenditure (type 4) reads "expenditure", and one of the disbursements parent reads
+    "disbursements". Search's spec label and measure alternatives, the candidate fold, Datasets' family label and the
+    description's measure all name a measure this way. Where `members`, a partition's
+    StatVar dcids, is given, one of them must hold the code or a code under it, so a sibling
+    partition that holds none of it keeps its own label. `match` is returned unchanged where
+    no such code is bound or the code has no short name.
+    """
+    for prop, refs in bound.items():
+        declaration = index.declarations.get(prop)
+        if declaration is None or not declaration.bound_code_names_measure or len(refs) != 1:
+            continue
+        (code,) = refs
+        row = index.code_by_dcid(code)
+        if row is None or not row.short_name:
+            continue
+        if members is not None:
+            under = frozenset(index.descendants(code))
+            if not any(
+                (member := index.statvar_by_dcid(dcid)) is not None
+                and member.constraint_properties.get(prop) in under
+                for dcid in members
+            ):
+                continue
+        return replace(
+            match,
+            label=row.short_name,
+            named_values=((prop, code),),
+            definition=row.definition or match.definition,
+        )
+    return match
+
+
+def _partition_members(
+    index: CodeIndex, query: FamilyQuery, pairs: Sequence[tuple[str, str | None]]
+) -> tuple[str, ...]:
+    """The StatVar dcids of the identity's measure partition, being the rows on its five-tuple
+    (`five_tuple_rows`) that hold each measure-axis value `pairs` gives a slot axis, whatever
+    their other slots. Search passes the same partition's members
+    (`spec_build.partition_bound_code_label`), so `bound_code_label` names a measure by a
+    code only where the partition holds it, as Search does."""
+    shape_fields = frozenset(_SHAPE_AXIS_FIELDS)
+    axis_values = {
+        axis: value for axis, value in pairs if value is not None and axis not in shape_fields
+    }
+    return tuple(
+        row.dcid
+        for row in five_tuple_rows(index, query.five_tuple)
+        if all(row.constraint_properties.get(axis) == value for axis, value in axis_values.items())
+    )
+
+
+def identity_bound_refs(identity: Mapping[str, object]) -> dict[str, tuple[str, ...]]:
+    """The refs each slot of the identity document `identity` binds, by property
+    (`_bound_refs`)."""
+    slots = cast("Sequence[Mapping[str, object]]", identity.get("slots", ()))
+    return {cast(str, slot["property"]): _bound_refs(slot) for slot in slots}
 
 
 def _bound_refs(slot: Mapping[str, object]) -> tuple[str, ...]:

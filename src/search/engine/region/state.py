@@ -7,11 +7,17 @@ run. Both `region.pipeline` and `region.candidates` import the type here.
 from __future__ import annotations
 
 import asyncio
+import copy
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from concurrent.futures import Future
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
+from enum import Enum
+from functools import partial
+from types import BuiltinFunctionType, FunctionType, MethodType
 from typing import TYPE_CHECKING, Literal, cast
+
+from pydantic import BaseModel
 
 from code_index.members import FamilyQuery
 from code_index.scope_conventions import RolePopulation
@@ -105,6 +111,7 @@ from search.engine.retrieval.bound_values import (
     shape_member_facts,
     shape_population_arcs,
     shape_query,
+    shape_vocabulary,
 )
 from search.engine.retrieval.facts import read_name
 from search.engine.retrieval.read_plan import ReadPlan, minimal_constraint_svs
@@ -165,6 +172,12 @@ if TYPE_CHECKING:
     # `candidates` imports this module.
     from search.engine.region.candidates import _Alternate, _Candidate
 
+    # `phase_election` imports this module.
+    from search.engine.region.phase_election import SettledShape
+
+    # `phase_place_materialise` imports this module.
+    from search.engine.region.phase_place_materialise import AlternatePlan
+
     # Shares the same runtime cycle, so this import is type-checking only.
     from search.engine.region.place_options import PlaceOptionsPool
     from search.engine.region.reading import ReadingDecision
@@ -187,6 +200,19 @@ __all__ = [
 
 # A served measure partition and its sibling partitions (`bound_values.observed_measure_family`).
 type MeasureFamily = tuple[MeasurePartition | None, tuple[MeasurePartition, ...]]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BindingElsewhere:
+    """The shapes another shape's candidate menu reads as bound elsewhere (`found`,
+    `phase_rank_bind._binding_elsewhere`), beside every input they were built from: the
+    recalled shapes, the source scope, the part's pinned matches and its operations."""
+
+    shapes: tuple[ShapeDraft, ...]
+    scope: SourceScope | None
+    pinned_part_matches: dict[frozenset[str], tuple[QualifierMatch, ...]]
+    operations: tuple[Operation, ...]
+    found: list[ShapeDraft]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -471,17 +497,6 @@ def _served_members(shape: ShapeDraft, query: FamilyQuery) -> list[str]:
 AlternateUnevaluatedReason = Literal["no_capacity", "upstream_error", "timed_out"]
 
 
-def shape_vocabulary(shape: ShapeDraft) -> frozenset[str]:
-    """The constraint properties `shape` can carry into binding, its slots' properties, which
-    are also the code systems it reads qualifier text in. A slot a breakdown decision left out
-    (`ShapeDraft.omitted_slots`) stays in it: the query was read in the family's vocabulary,
-    and a term on that slot is one the answer leaves unapplied."""
-    return (
-        frozenset(slot.property_dcid for slot in shape.slot_keys if slot.property_dcid)
-        | shape.omitted_slots
-    )
-
-
 def qualifier_dropped_warning(phrase: str) -> Warning:
     """The `query_qualifier_dropped` warning for a qualifier phrase the answer does not
     apply."""
@@ -583,7 +598,7 @@ class Requirement:
     departure naming no phrase in particular ("A requested gender value was not applied."),
     true of any of its requirements left unapplied, so it discloses those of its phrases
     that need it whatever the others. `refuses` is `False` for a value only the bind model
-    read (`phase_rank_bind.model_only_values`). An answer is judged on it, and one leaving
+    read (`value_labels.named_values` leaves it out). An answer is judged on it, and one leaving
     it unapplied discloses it and stands."""
 
     term: ResolvedQualifier
@@ -637,10 +652,9 @@ def exclusion_requirements(
 
     A phrase is judged only when every word of what it leaves out (`LeftOut.things`, less
     function words) lies in one of its runs that names codes. A word no code names leaves
-    the phrase unjudged, and so does a phrase that names no thing: "excluding standard grants
-    and loans" judges no answer, for "loans" names no code, and "excluding French standard
-    grants" judges none, for leaving out every standard grant leaves out more than the French
-    ones.
+    the phrase unjudged, and so does a phrase that names no thing: "not net fragile" judges
+    no answer, for "fragile" names no code, and "excluding French standard grants" judges
+    none, for leaving out every standard grant leaves out more than the French ones.
 
     The requirements carry no departure. The door that holds the phrase discloses it unless
     every answer leaves out every run (`requirements.Judgement.met_exclusions`).
@@ -833,28 +847,160 @@ class UnLeg:
     ends: float
 
 
+@dataclass(slots=True)
+class CountriesListings:
+    """The listings of Earth's countries a pass started
+    (`phase_place_materialise._start_countries_listing`), held where every fork of the pass
+    finds them (`_SHARED_ON_FORK`), so a stand-in's replayed election takes the listing the
+    elected shape's election started and Earth is listed once a pass. `on_loop` is the
+    listing a default-scope presence read awaits; `on_alternates_pool` is the one a
+    role-bearing elected shape's alternates' presence read waits for, which `on_loop`
+    wraps when it started that way."""
+
+    on_loop: asyncio.Future[ConsultedPresence] | None = None
+    on_alternates_pool: Future[ConsultedPresence] | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class SlotDefaultDisclosure:
-    """What one declared default that fired states (`phase_election._repair_bindings`): its
+    """What one declared default that fired states (`phase_election.settle_shape`): its
     `slot_defaulted` warnings, the normalised dropped phrases it answers, whose
     entry-level warning those replace, and the broad reading it is, if any
     (`bind_repair.apply_broad_readings`), whose broader value applies the words of its
-    narrow one (`phase_rank_bind.judge_value_requirements`)."""
+    narrow one (`phase_rank_bind.judge_value_requirements`), and whether a `when_named`
+    word the question states fired it (`bind_repair.FiredDefault.trigger`)."""
 
     warnings: tuple[Warning, ...] = ()
     phrases: frozenset[str] = frozenset()
     reading: BroadReading | None = None
+    fired_on_word: bool = False
 
 
-@dataclass(frozen=True, slots=True)
-class QueryReads:
-    """The bindings a part's query reads on a shape's slots, by property
-    (`phase_election.query_read_bindings`), and the sector properties among them that bound
-    a concept's declared grouping. An alternate binds these, and its Spec marks them
-    `text_recognized`, or `declared_grouping` where `grouped`, as the elected Spec does."""
+# The fields of `ResolveState` a fork holds by reference: the request's clients and
+# catalogue, its caches, pools and memos of reads keyed by what they read, and the
+# pre-election snapshot, which nothing writes, with the entry the settle memo is keyed to.
+# A pass and every fork of it read and add to these alike, so a fork holds them by
+# reference (`ResolveState.fork`).
+_SHARED_ON_FORK = frozenset(
+    {
+        "admission",
+        "binder",
+        "binding_elsewhere",
+        "countries_listings",
+        "coverage",
+        "emit",
+        "graph",
+        "llm",
+        "materialise_graph",
+        "materialise_sdmx",
+        "place_options_pool",
+        "population_memo",
+        "pre_election",
+        "alternate_settles_entry",
+        "rate_cache",
+        "request_catalogue",
+        "resolver",
+        "role_class_walks",
+        "sdmx",
+        "shape_held_codes",
+    }
+)
 
-    bindings: Mapping[str, SlotBindingDraft] = field(default_factory=dict)
-    grouped: frozenset[str] = frozenset()
+# The fields of `ResolveState` a fork starts empty: memos whose entries close over the state
+# that built them, as each alternate judge reads its state's settlings
+# (`phase_place_materialise._guard_judge`). The fork builds its own on first use.
+_EMPTIED_ON_FORK = frozenset({"alternate_judges"})
+
+# The fields of `ResolveState` a part keeps when it adopts a fork's reading
+# (`ResolveState.adopt`): the pass's step timings, since the fork's phases ran inside the
+# pass's own, and its `replayed_index`, which pins the fork's own election only, so a later
+# election of the part ranks its menu as any election does.
+_KEPT_ON_ADOPT = frozenset({"timing", "replayed_index"})
+
+# The fields of `_SHARED_ON_FORK` a part takes from a fork it adopts (`ResolveState.adopt`):
+# the pre-election snapshot the fork took when its own election began, and the entry its
+# alternates' settlings were made on (`alternate_settles_entry`), which the settle memo the
+# part takes with it was keyed to.
+_TAKEN_ON_ADOPT = frozenset({"pre_election", "alternate_settles_entry"})
+
+# Values a fork holds by reference wherever they sit, as no reader mutates them: scalars,
+# strings, enum members, classes, functions, frozensets, default-scope presence reads, which
+# a top-up replaces (`ConsultedPresence.read_more`), and the errors a failed read left,
+# which a later phase raises as they are. A function closing over the part, as the label
+# memo does (`ResolveState.opposite_labels`), reads through the request's one graph client.
+_IMMUTABLE_TYPES: tuple[type, ...] = (
+    type(None),
+    bool,
+    int,
+    float,
+    str,
+    bytes,
+    Enum,
+    type,
+    frozenset,
+    FunctionType,
+    BuiltinFunctionType,
+    MethodType,
+    partial,
+    ConsultedPresence,
+    BaseException,
+)
+
+# Pending reads a fork holds by reference wherever they sit: one read serves the pass and
+# every fork that awaits it.
+_PENDING_TYPES: tuple[type, ...] = (Future, asyncio.Future)
+
+
+def _forked(value: object, memo: dict[int, object], where: str) -> object:
+    """`value` as a fork holds it: shared when immutable or a pending read; a list, dict or
+    set copied with each item forked; a mutable dataclass or pydantic model copied with
+    each field forked; a frozen one, or a tuple whose items are all shared, shared. `memo`
+    maps each copied object's id to its copy, so an object two fields hold is one copy in
+    the fork, as it is one object in the original. Raises `TypeError` naming `where` for a
+    value of any other type, so a field of a type nobody decided on fails loudly."""
+    if isinstance(value, _IMMUTABLE_TYPES + _PENDING_TYPES):
+        return value
+    if (copied := memo.get(id(value))) is not None:
+        return copied
+    if isinstance(value, tuple):
+        items = [_forked(item, memo, where) for item in value]
+        if all(a is b for a, b in zip(items, value, strict=True)):
+            return value
+        forked: object = type(value)(*items) if hasattr(value, "_fields") else tuple(items)
+    elif isinstance(value, list):
+        forked = [_forked(item, memo, f"{where}[]") for item in value]
+    elif isinstance(value, dict):
+        mapping = cast(dict[object, object], copy.copy(value))
+        for key, item in value.items():
+            mapping[key] = _forked(item, memo, f"{where}[]")
+        forked = mapping
+    elif isinstance(value, set):
+        forked = set(value)
+    elif isinstance(value, BaseModel):
+        if value.model_config.get("frozen"):
+            return value
+        forked = value.model_copy(
+            update={
+                name: _forked(getattr(value, name), memo, f"{where}.{name}")
+                for name in type(value).model_fields
+            }
+        )
+    elif is_dataclass(value):
+        if type(value).__dataclass_params__.frozen:  # ty: ignore[unresolved-attribute]
+            return value
+        forked = copy.copy(value)
+        for item in fields(value):
+            setattr(
+                forked, item.name, _forked(getattr(value, item.name), memo, f"{where}.{item.name}")
+            )
+    else:
+        raise TypeError(
+            f"ResolveState.fork cannot copy {where}: {type(value).__qualname__} is neither "
+            "immutable, a pending read, a container, a dataclass nor a pydantic model; "
+            "name its field in _SHARED_ON_FORK or teach _forked the type"
+        )
+    memo[id(value)] = forked
+    return forked
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1205,7 +1351,7 @@ class ResolveState:
     # measure and the part left its publishers out, so the UN pass, which fills gaps in our
     # catalogue, does not run (`pipeline._un_pass_skip`). A part naming a source never sets
     # it, and nor does a refusal of the election for codes or rows the part's tables lack
-    # (`phase_election._vet_election`, `phase_election._unserved_sources`).
+    # (`phase_election.settle_shape`, `phase_election._unserved_sources`).
     scope_settled: bool = False
     # The UN System Data Commons' resolve and shape derivation, started beside our pool's
     # derivation (`phase_intake._phase_derive_shapes`), `None` on the UN pass and on a part
@@ -1216,9 +1362,10 @@ class ResolveState:
     # pass waited for it, which `pipeline._fill_gap` warns on. `None` when the pass left the
     # leg to the UN pass.
     un_pool: UnPool | None = None
-    # Whether the part posted source mentions, so each answer's identity binds the
-    # provenances that served it (`spec_build.build_spec`'s `pin_served_provenance`).
-    pin_served_provenance: bool = False
+    # The part's source scope when it posted source mentions, so each answer's identity
+    # binds the provenances that served it as the scope admits them
+    # (`spec_build.build_spec`'s `pin_scope`).
+    pin_scope: SourceScope | None = None
     # Ambiguous qualifier matches across variable, single-variable query text, dropped
     # phrases and the sidecar, one list per vocabulary as `query_qualifier_matches`. Bind
     # narrows them to one value or alternatives.
@@ -1234,6 +1381,10 @@ class ResolveState:
     shape_held_codes: dict[int, tuple[ShapeDraft, Callable[[QualifierMatch], bool]]] = field(
         default_factory=dict, repr=False
     )
+    # The shapes another shape's candidate menu reads as bound elsewhere, beside the
+    # inputs they were built from (`BindingElsewhere`), so they are built once per part and
+    # again only when an input changes.
+    binding_elsewhere: BindingElsewhere | None = field(default=None, repr=False)
     # Whether a dropped qualifier phrase uses a price-basis word no match read
     # (`alternate_guard.leaves_price_basis_unread`). The default-reading collapse and the
     # guard's default operation both stand down on such a leg.
@@ -1268,6 +1419,15 @@ class ResolveState:
     menu_choices: tuple[QualifierMatch, ...] = ()
     # Bind assigns this before any reader; `cast(None)` avoids an invalid sentinel or Optional checks.
     bind_result: _UniversalBindOutput = field(default=cast(_UniversalBindOutput, None))
+    # The elected reply's drafts as the binder wrote them, before any grounding on a shape
+    # (`bind._UniversalBindOutput.drafted`), which vetting settles in their place on
+    # `bind_result` (`phase_election._elect`). Each alternate grounds them on its own shape.
+    # Empty before election.
+    reply_drafts: tuple[SlotBindingDraft, ...] = ()
+    # The reply's drafts that bind a value on a property the shape it elects has no slot
+    # for, as drafted (`bind.split_stray_bindings`). Bind records a requirement for each
+    # (`stray_requirements`). Empty before bind and where the reply drafts none.
+    stray_drafts: tuple[SlotBindingDraft, ...] = ()
     # The binder's whole answer to the bind call (`binders.BindResult`): its reply before
     # `split_stray_bindings`, with what the engine reads beside it. `None` before bind.
     bind_decision: BindResult | None = None
@@ -1279,7 +1439,7 @@ class ResolveState:
     menu_availability: list[bool | None] = field(default_factory=list)
     # The capped-shape index of the shape in play: at election, the first shape the menu
     # states as the reading the model chose (`bind.rank_elected`,
-    # `phase_election._vet_election`), and the winner's once re-election installs a
+    # `phase_election._elect`), and the winner's once re-election installs a
     # stand-in (`phase_place_materialise._install_shape`). Every reader of which menu
     # reading is P reads it; `bind_result.chosen_shape_index` stays the model's answer.
     # -1 before election.
@@ -1386,7 +1546,7 @@ class ResolveState:
     # shape in play, when it has one, is taken from it. `None` until a shape needs one.
     default_presence: ConsultedPresence | None = None
     # The elected shape's assignment of the query's place sets, or its refusal, taken once
-    # by binding repair (`phase_election._bind_query_places`): with a whole total only where
+    # by binding repair (`phase_election._settle_query_places`): with a whole total only where
     # the bindings settled under its role keys hold the total's series, and those are the
     # bindings installed. Place binding (`phase_place_materialise._phase_place_bindings`)
     # reads it. `None` before repair.
@@ -1430,6 +1590,22 @@ class ResolveState:
     # The departures a definite answer states that no warning discloses: the direction it
     # reads a place named without one on (`RegionResult.inferred_facts`).
     inferred_facts: list[DepartureFact] = field(default_factory=list)
+    # The part as it stood when election began (`fork`), taken at the entry of
+    # `phase_election._phase_settle` before any of the elected reading is installed: the
+    # input a settling of any menu shape reads, which no install reaches. `None` before
+    # settlement. Nothing writes to it.
+    pre_election: ResolveState | None = field(default=None, repr=False)
+    # The capped-shape indices this request has read at their places and found holding no
+    # observations, on the fork that elects a stand-in
+    # (`phase_place_materialise._replayed_election`): the elected shape the stand-in
+    # replaces, and each stand-in whose probe read completed empty. The status rule takes
+    # each as a confirmed absence (`phase_place_materialise._plan_status`), so the fork
+    # neither judges nor reads it again.
+    read_empty: frozenset[int] = frozenset()
+    # The capped-shape index a stand-in's replayed election elects outright, with no menu
+    # rank tie-break (`phase_election._elected_index`), on the fork that elects it
+    # (`phase_place_materialise._replayed_election`). `None` on a part's own election.
+    replayed_index: int | None = None
     # The capped-shape indices of the readings status rule 1 tries in the elected shape's
     # place when it has no observations at its places: its equivalent readings, then its
     # measurement-qualifier siblings (`phase_place_materialise._stand_in_indices`).
@@ -1448,22 +1624,41 @@ class ResolveState:
     # default-scope presence read takes it; `None` when none was started or once it is taken.
     # One untaken when the pass ends is cancelled (`pipeline._cancel_queued_reads`).
     countries_listing: asyncio.Future[ConsultedPresence] | None = None
+    # Every listing of Earth's countries this pass and its forks started, so each is
+    # started once a pass (`CountriesListings`).
+    countries_listings: CountriesListings = field(default_factory=CountriesListings)
     # The same listing when it runs on the alternates' pool for a role-bearing elected
     # shape's alternates (`phase_place_materialise._start_countries_listing`); their
     # presence read, on that pool, waits for it. `None` otherwise. It never queues, since
     # it is not started while that pool is busy (`_submit_alternates_read`).
     alternates_listing: Future[ConsultedPresence] | None = None
     # The walks of the alternates and re-election siblings, started beside the elected
-    # shape's walk and materialisation and keyed by alternate and representative
-    # (`phase_place_materialise._start_alternate_walks`). A walk from a superseded plan stays
-    # here until the pass ends. A walk still queued when its pass ends is cancelled, and a
-    # running one finishes with its result dropped (`pipeline._cancel_queued_reads`).
+    # shape's walk and materialisation and keyed by alternate, members, place role keys and
+    # derived bindings (`phase_place_materialise._start_alternate_walks`, `_walk_key`). A
+    # walk from a superseded plan stays here until the pass ends. A walk still queued when
+    # its pass ends is cancelled, and a running one finishes with its result dropped
+    # (`pipeline._cancel_queued_reads`).
     alternate_walks: dict[tuple[object, ...], Future[_Alternate | None]] = field(
         default_factory=dict
     )
-    # The assignment each alternate is walked under, keyed by the walk key of the
-    # alternate as bound (`phase_place_materialise._walk_plan`).
-    alternate_walk_plans: dict[tuple[object, ...], PlaceAssignment] = field(default_factory=dict)
+    # Each alternate's bindings as the election's pipeline settles the reply on its shape
+    # (`phase_election.settle_shape`), by capped-shape index, settled once per election
+    # (`phase_place_materialise._alternate_settled`). A settling reads the part as it
+    # stood on entry to the election (`pre_election`) and the alternate's places, and
+    # nothing of the elected shape, so the memo holds settlings made on one entry,
+    # `alternate_settles_entry`, and empties when another election takes its place, as a
+    # stand-in's adopted replay does. Each settling is held with the assignment of the
+    # alternate's places it was made under (`alternate_place_roles`), and is made again
+    # under another. Each pass, ours and the UN pass, holds a state of its own.
+    alternate_settles: dict[int, tuple[PlaceAssignment | None, SettledShape]] = field(
+        default_factory=dict
+    )
+    alternate_settles_entry: ResolveState | None = field(default=None, repr=False)
+    # Each alternate's plan, by capped-shape index: what its walk reads, or why it drops
+    # (`phase_place_materialise.alternate_plan`). Built from its settling and the part's
+    # election entry alone, reading nothing of the elected shape, so it is held and emptied
+    # with `alternate_settles`.
+    alternate_plans: dict[int, AlternatePlan] = field(default_factory=dict)
     # The alternate guard's judges of the elected shape this pass, one per set of pins
     # (`phase_place_materialise._guard_judge`), so admission, re-election and the walks read
     # each alternate's members once.
@@ -1576,6 +1771,38 @@ class ResolveState:
         one."""
         return frozenset().union(*(default.phrases for default in self.slot_defaults.values()))
 
+    def question_named_properties(self) -> frozenset[str]:
+        """The properties whose value or set binding the question named, by the provenance
+        `spec_build` marks: a query code (`text_recognized_properties`), a value bound for
+        a stretch the request leaves out (`require_named_exclusion`), a declared default a
+        `when_named` word fired (`SlotDefaultDisclosure.fired_on_word`), and a value the bind
+        reply drafted as mentioned on a slot no measure election or default took. A sole
+        option, a measure election, a pin and a default that fired on an open slot or a
+        bound scope are the engine's, which the question did not name."""
+        excluded = {
+            requirement.rule.property_dcid
+            for requirement in self.requirements
+            if requirement.origin == "exclusion"
+            and isinstance(requirement.rule, CodeRule)
+            and requirement.rule.excluded is None
+        }
+        named: set[str] = set()
+        for binding in self.bindings:
+            prop = binding.property_dcid
+            if prop is None or binding.kind not in ("value", "set"):
+                continue
+            if prop in self.text_recognized_properties or prop in excluded:
+                named.add(prop)
+            elif prop in self.measure_elected_properties:
+                continue
+            elif prop in self.defaulted_properties:
+                default = self.slot_defaults.get(prop)
+                if default is not None and default.fired_on_word:
+                    named.add(prop)
+            elif binding.drafted_by == "reply" and binding.evidence == "mentioned":
+                named.add(prop)
+        return frozenset(named)
+
     def forget_bound(self, properties: AbstractSet[str]) -> None:
         """Drop what the engine derived from binding `properties`, once they are unbound:
         the value binding repair bound for a stretch left out of the request
@@ -1604,6 +1831,69 @@ class ResolveState:
         stale = [self.slot_defaults.pop(prop) for prop in properties if prop in self.slot_defaults]
         dropped = {id(warning) for default in stale for warning in default.warnings}
         self.warnings[:] = [warning for warning in self.warnings if id(warning) not in dropped]
+
+    def fork(self) -> ResolveState:
+        """A copy of the part that shares nothing a stage mutates with it, so a phase run on
+        the fork leaves the part as it was.
+
+        The rule is per field, over `dataclasses.fields`: a field in `_SHARED_ON_FORK` (the
+        request's clients, caches, pools and memos, and the pre-election snapshot) is held
+        by reference. Every other field is forked by its value's type (`_forked`):
+        immutable values and pending reads are shared, lists, dicts and sets are copied with
+        their items forked, and mutable dataclasses and pydantic models, `bind_result` and
+        `scope_selection` among them, are copied with their fields forked. Frozen
+        dataclasses and models, and tuples of shared items, are shared. A field in
+        `_EMPTIED_ON_FORK`, a memo whose entries close over the state that built them,
+        starts empty. A value of any other type raises `TypeError`, so a new field of an
+        unclassified type fails loudly."""
+        clone = copy.copy(self)
+        memo: dict[int, object] = {}
+        for item in fields(self):
+            if item.name in _EMPTIED_ON_FORK:
+                setattr(clone, item.name, item.default_factory())  # ty: ignore[call-non-callable]
+            elif item.name not in _SHARED_ON_FORK:
+                setattr(clone, item.name, _forked(getattr(self, item.name), memo, item.name))
+        return clone
+
+    def adopt(self, fork: ResolveState) -> None:
+        """Take `fork`'s reading of the part in place of this one's, as if the pass had run
+        the fork's phases itself.
+
+        The rule mirrors `fork`'s, over `dataclasses.fields`: a field in `_SHARED_ON_FORK`
+        is the one object both hold and stays. Two shared fields are taken from the fork
+        (`_TAKEN_ON_ADOPT`): the pre-election snapshot, which the fork took when its own
+        election began, and the entry its settle memo is keyed to. A field in `_EMPTIED_ON_FORK`
+        starts empty again, since the fork's entries close over the fork. A field in
+        `_KEPT_ON_ADOPT` stays. Every other field is the fork's.
+
+        The part takes the reads the fork started and cancels each of its own the adopted
+        reading does not hold, since no read of that reading takes it: its member walks,
+        its alternates' presence read, its related-measures reads, and its listings of
+        Earth's countries. A listing the fork holds is the pass's one listing
+        (`countries_listings`), whichever of the two started it. A read still queued never
+        runs, and a running one finishes on its worker with its result dropped."""
+        held = {id(read) for read in (*fork.alternate_walks.values(), *fork.related_reads)}
+        for read in [
+            *(walk for walk in self.alternate_walks.values() if id(walk) not in held),
+            *(related.task for related in self.related_reads if id(related) not in held),
+            *(
+                own
+                for own, taken in (
+                    (self.alternates_presence, fork.alternates_presence),
+                    (self.alternates_listing, fork.alternates_listing),
+                    (self.countries_listing, fork.countries_listing),
+                )
+                if own is not None and own is not taken
+            ),
+        ]:
+            read.cancel()
+        for item in fields(self):
+            if item.name in _EMPTIED_ON_FORK:
+                setattr(self, item.name, item.default_factory())  # ty: ignore[call-non-callable]
+            elif item.name in _TAKEN_ON_ADOPT or (
+                item.name not in _SHARED_ON_FORK and item.name not in _KEPT_ON_ADOPT
+            ):
+                setattr(self, item.name, getattr(fork, item.name))
 
     def words_of(self, name: str) -> str:
         """The request's own words for the entity `name` (`entity_words`), else `name`: what

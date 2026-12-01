@@ -8,7 +8,7 @@ import re
 import pytest
 
 from search.engine.role_text import breakdown_axis, every_member_breakdown_axis
-from search.heading.departure_fact import DepartureFact, UnservedMembers
+from search.heading.departure_fact import DepartureFact, SummedCode, UnservedMembers
 from search.models import DEPARTURE_ORDER, Departure, RoleAxis
 from search.render.departures import (
     departure_text,
@@ -56,6 +56,17 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         ),
         "aid",
         "This shows the measure without debt instruments.",
+    ),
+    # A dataset that answers after the default's last year shows another measure.
+    (
+        DepartureFact(
+            code="measure_not_applied",
+            binding_ref=None,
+            shown="gross disbursements",
+            values=("net disbursements",),
+        ),
+        "aid",
+        "This shows gross disbursements, not net disbursements.",
     ),
     # A phrase that asked to leave something out claims nothing of the measure shown.
     (
@@ -1049,6 +1060,47 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "Other UN is the DAC's line for multilateral agencies it does not name, so these "
         "figures are core contributions to them, counted in total ODA.",
     ),
+    # "disbursements to Kenya in 2026": the CRS ends in 2025 and IATI answers.
+    (
+        DepartureFact(
+            code="dataset_defaulted",
+            binding_ref="source:",
+            shown="IATI",
+            defaulted_from=("OECD Creditor Reporting System (CRS)",),
+            last_year=2025,
+        ),
+        "aid",
+        "OECD Creditor Reporting System (CRS) publishes data up to 2025, so this shows IATI.",
+    ),
+    # "IATI disbursements by UNFPA in 2024": UNFPA files expenditure alone.
+    (
+        DepartureFact(
+            code="codes_summed",
+            binding_ref="how:iatiTransactionType",
+            shown="expenditure",
+            summed=(SummedCode(name="expenditure", code="4"),),
+            code_noun="transaction type",
+            absent=SummedCode(name="type 3 disbursements", code="3"),
+        ),
+        "aid",
+        "These figures are expenditure (transaction type 4) alone, with no type 3 disbursements.",
+    ),
+    # A publisher filing several of the types the parent adds.
+    (
+        DepartureFact(
+            code="codes_summed",
+            binding_ref="how:iatiTransactionType",
+            summed=(
+                SummedCode(name="type 3 disbursements", code="3"),
+                SummedCode(name="expenditure", code="4"),
+                SummedCode(name="reimbursements", code="7"),
+            ),
+            code_noun="transaction type",
+        ),
+        "aid",
+        "These figures add type 3 disbursements, expenditure, and reimbursements"
+        " (transaction types 3, 4, and 7).",
+    ),
     # crs-010: the check covered only the ODA default the engine chose.
     (
         DepartureFact(code="scope_limited", binding_ref="how:crsTypeOfFlow", limits=("ODA",)),
@@ -1329,11 +1381,33 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
     ),
     (
         DepartureFact(
+            code="codes_summed",
+            binding_ref="how:iatiTransactionType",
+            summed=(SummedCode(name="expenditure", code="4"),),
+            code_noun="transaction type",
+        ),
+        "aid",
+        "This check covered expenditure (transaction type 4).",
+    ),
+    (
+        DepartureFact(
             code="core_contribution_read", binding_ref="where:", shown="European Commission"
         ),
         "aid",
         "European Commission is a multilateral organisation, so its figures would be core "
         "contributions to it, counted in total ODA.",
+    ),
+    (
+        DepartureFact(
+            code="dataset_defaulted",
+            binding_ref="source:",
+            shown="IATI",
+            defaulted_from=("OECD DAC2a", "OECD Creditor Reporting System (CRS)"),
+            last_year=2025,
+        ),
+        "aid",
+        "OECD DAC2a and OECD Creditor Reporting System (CRS) publish data up to 2025, so this "
+        "checked IATI.",
     ),
     (
         DepartureFact(code="scope_limited", binding_ref="how:crsTypeOfFlow", limits=("ODA",)),
@@ -1458,6 +1532,20 @@ def test_departures_follow_precedence_and_carry_the_fact():
         # With nothing asked, the text has only the measure shown to state.
         (DepartureFact(code="closest_match", binding_ref=None), "measure shown"),
         (DepartureFact(code="member_unavailable", binding_ref=None), "variables"),
+        (
+            DepartureFact(code="dataset_defaulted", binding_ref="source:", shown="IATI"),
+            "both datasets",
+        ),
+        (
+            DepartureFact(
+                code="dataset_defaulted",
+                binding_ref="source:",
+                shown="",
+                defaulted_from=("OECD Creditor Reporting System (CRS)",),
+                last_year=2025,
+            ),
+            "both datasets",
+        ),
     ],
 )
 def test_a_fact_missing_its_value_raises(fact, missing):

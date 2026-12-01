@@ -10,15 +10,15 @@ from typing import TYPE_CHECKING
 
 from search.engine.bind import (
     SlotBindingDraft,
-    _grounded_in_taxonomy,
     _UniversalBindOutput,
-    _without_partly_stated_values,
     covered_leaves,
+    grounded_drafts,
     reads_bound_values_alike,
     stated_reading,
 )
 from search.engine.bind_repair import _label_named_in_text
 from search.engine.binders.base import PolicyContractError
+from search.engine.retrieval.bound_values import pair_datasets
 
 if TYPE_CHECKING:
     from search.engine.binders.house_policy import PolicyChoice
@@ -91,11 +91,17 @@ def holds_requested_slots(
     chosen: ShapeDraft, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> bool:
     """Whether, for each ``requested_all`` draft of `bindings`, `shape`'s slot on its
-    property covers every leaf code `chosen`'s slot covers (`bind.covered_leaves`)."""
+    property covers every leaf code `chosen`'s slot covers, both read within the pair's
+    datasets (`bind.covered_leaves` of `pair_datasets`)."""
     own, held = chosen.slot_taxonomy or {}, shape.slot_taxonomy or {}
     keys = [f"{d.axis}:{d.property_dcid}" for d in bindings if d.evidence == "requested_all"]
+    if not keys:
+        return True
+    datasets = pair_datasets(chosen, shape)
     return all(
-        covered_leaves(own.get(key, ())) <= covered_leaves(held.get(key, ())) for key in keys
+        covered_leaves(own.get(key, ()), datasets=datasets)
+        <= covered_leaves(held.get(key, ()), datasets=datasets)
+        for key in keys
     )
 
 
@@ -124,10 +130,11 @@ def reelect(
     The reply drafted its bindings and judged its `unplaced` phrases on the shape it
     elected. On a move, a ``sole_option`` draft leaves unless the new shape's slot holds
     its value, since it bound only because the old slot held one member. The rest are
-    grounded in the new shape's taxonomy (`bind._grounded_in_taxonomy`,
-    `bind._without_partly_stated_values`). The pool admitted the new shape only if it
-    holds each value the phrase names (`holds_mentioned_values`), and a move to one that
-    does not raises `PolicyContractError`. The check reads `output`'s drafts on its elected
+    grounded on the new shape (`bind.grounded_drafts`) as the reply wrote them
+    (`_UniversalBindOutput.drafted`), so a set the old shape narrowed is narrowed on the new
+    shape's values alone. The pool admitted the new shape only if it
+    holds each value the phrase names (`holds_mentioned_values`), and a move to one that does
+    not raises `PolicyContractError`. The check reads `output`'s drafts on its elected
     shape, or the shape and drafts `judged` names, the ones the pool admitted the new shape
     on. An unplaced phrase leaves `unplaced` when the
     new shape admits a qualifier read from its words (`admitted_qualifiers`, each menu
@@ -154,18 +161,18 @@ def reelect(
                 "hold a value the phrase names"
             )
         slots = _slot_property_dcids(shape)
+        # The reply as written, before its grounding on the old shape narrowed a set.
+        written = output.bindings if output.drafted is None else output.drafted
         kept = [
             draft
-            for draft in output.bindings
+            for draft in written
             if draft.evidence != "sole_option"
             or (
                 draft.property_dcid in slots
                 and reads_bound_values_alike(shapes[old], shape, [draft])
             )
         ]
-        update["bindings"] = _without_partly_stated_values(
-            _grounded_in_taxonomy(kept, shape), shape
-        )
+        update["bindings"] = grounded_drafts(kept, shape)
         admitted = admitted_qualifiers[elected] if admitted_qualifiers else ()
         update["unplaced"] = still_unplaced(output.unplaced, admitted)
     return output.model_copy(update=update)

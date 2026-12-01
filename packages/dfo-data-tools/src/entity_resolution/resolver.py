@@ -63,7 +63,7 @@ from entity_resolution.group_wordings import normalize_key as _normalize_key
 from entity_resolution.kinds import classify
 from entity_resolution.membership import MembershipPolicy, NotRecorded, UnknownMembership
 from entity_resolution.regions import identity_to_dcid
-from entity_resolution.shared import SharedResolver
+from entity_resolution.shared import ResolverPack, SharedResolver
 from entity_resolution.types import (
     ADMITTED_TYPES,
     Ambiguous,
@@ -100,10 +100,11 @@ _MEMBER_GRAPH_TYPE = "Country"
 # Resolvekit's `known_groups()` omits entity types, so keep the two group types here.
 _GROUP_TYPES: frozenset[str] = frozenset({"geo.organization", "geo.continental_union"})
 
-# The generation stamp captured for the whole call, the content hash of the code index the call
-# read (`None` without one), the normalized text, the requested kinds (`None` for no filter),
-# the code system, and whether the call asked for a hit's near matches.
-_CacheKey = tuple[str, str | None, str, frozenset[EntityKind] | None, str | None, bool]
+# The generation stamp captured for the whole call, the digest of the entity records whose pack
+# the call read, the content hash of the code index the call read (`None` without one), the
+# normalized text, the requested kinds (`None` for no filter), the code system, and whether the
+# call asked for a hit's near matches.
+_CacheKey = tuple[str, str, str | None, str, frozenset[EntityKind] | None, str | None, bool]
 
 # Derive cache expiry from the generation stamp key. `Admission` uses the same rule.
 _ttu = ttu_from_stamp_key
@@ -225,7 +226,7 @@ def _listed(text: str, survivors: Sequence[tuple[CandidateSummary, MatchedAs]]) 
 
 
 def _resolve_text_survivors(
-    shared: SharedResolver, text: str, context: ResolutionContext
+    shared: ResolverPack, text: str, context: ResolutionContext
 ) -> tuple[_Listed, tuple[CandidateSummary, ...], Reading]:
     """Apply query aliases, resolve, add alias owners, and gate candidates.
 
@@ -252,7 +253,7 @@ def _resolve_text_survivors(
     return _listed(text, survivors), candidates, "entity"
 
 
-def _group_hit(shared: SharedResolver, candidate: CandidateSummary) -> _GroupHit | None:
+def _group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | None:
     """The registry group `candidate` names, or `None` when the registry holds no such group."""
     try:
         membership = shared.groups.by_entity_id(candidate.entity_id)
@@ -276,7 +277,7 @@ def _group_hit(shared: SharedResolver, candidate: CandidateSummary) -> _GroupHit
 
 
 def _resolve_batch_job(
-    shared: SharedResolver, code_index: KindIndex | None, texts: Sequence[str]
+    shared: ResolverPack, code_index: KindIndex | None, texts: Sequence[str]
 ) -> list[_GateOutcome]:
     """Resolve and gate the batch on the shared resolver's single worker.
 
@@ -324,7 +325,7 @@ class _GroupNodes:
     names: Mapping[str, str]
 
 
-def _group_nodes_job(shared: SharedResolver) -> _GroupNodes:
+def _group_nodes_job(shared: ResolverPack) -> _GroupNodes:
     """The dcids `Group.entity` can hold, for every group resolvekit knows: the group's own
     id as a dcid, and each organisation that survives the gate beside it
     (`EntityResolver._assemble_group`). A region the membership policy holds is left out,
@@ -474,14 +475,14 @@ class EntityResolver:
         self._cache: TLRUCache[_CacheKey, Resolution] = TLRUCache(maxsize=cache_size, ttu=_ttu)
         self._hits = 0
         self._misses = 0
-        self._group_nodes: _GroupNodes | None = None
+        self._group_nodes: dict[str, _GroupNodes] = {}
 
     @property
     def membership(self) -> MembershipPolicy:
         """The shared membership policy, which answers a group's or a region's members."""
         return self._shared.policy
 
-    def is_exact_registered_name(self, text: str) -> bool:
+    async def is_exact_registered_name(self, text: str) -> bool:
         """Whether ``text`` is an exact name held by the membership policy, the group registry
         or the graph pack. The registry still names a group the policy answers by a region
         ("Africa (DAC)" by `africa`, `membership.build_policy`).
@@ -493,7 +494,8 @@ class EntityResolver:
         memberships = (*self.membership, *self._shared.groups)
         if any(_normalize_key(membership.label) == normalized for membership in memberships):
             return True
-        return bool(self._shared.alias_index.owners_of(text))
+        pack = await asyncio.to_thread(self._shared.pack)
+        return bool(pack.alias_index.owners_of(text))
 
     def stats(self) -> Mapping[str, int]:
         with self._cache_lock:
@@ -506,23 +508,27 @@ class EntityResolver:
 
     async def group_node_dcids(self) -> frozenset[str]:
         """The dcids that are the node of a group the resolver knows, such as
-        `EuropeanUnion`: every dcid a `Group.entity` can hold. The packs fix the set, so it is
-        computed once and no graph is read."""
+        `EuropeanUnion`: every dcid a `Group.entity` can hold. The pack of the bound release fixes
+        the set, so it is computed once per pack and no graph is read."""
         return (await self._group_node_lookup()).dcids
 
     async def group_node_names(self) -> Mapping[str, str]:
         """Each dcid of `group_node_dcids` with a registered group name that resolves to its
         group alone, such as `EuropeanUnion` to "European Union": the text that asks for the
         group's members, which a pin on the node cannot. A dcid whose group has no such name
-        is left out. Computed once from the packs, with no graph read."""
+        is left out. Computed once per pack, with no graph read."""
         return (await self._group_node_lookup()).names
 
     async def _group_node_lookup(self) -> _GroupNodes:
-        if self._group_nodes is None:
-            self._group_nodes = await asyncio.get_running_loop().run_in_executor(
-                self._shared.executor, _group_nodes_job, self._shared
+        # A pack no release service prepared builds for seconds; build it off the loop.
+        pack = await asyncio.to_thread(self._shared.pack)
+        found = self._group_nodes.get(pack.digest)
+        if found is None:
+            found = await asyncio.get_running_loop().run_in_executor(
+                self._shared.executor, _group_nodes_job, pack
             )
-        return self._group_nodes
+            self._group_nodes = {pack.digest: found}
+        return found
 
     async def resolve(
         self,
@@ -541,8 +547,8 @@ class EntityResolver:
         any hit's text; the confirmation read covers those nodes. Pass an absolute
         `time.monotonic()` deadline: the resolvekit job does not start once it has passed, and
         every graph read receives it. Propagate `GraphDeadlineExceededError` unchanged. `None`
-        leaves the request unbounded. Capture one generation stamp before lookup so all texts in
-        this call use the same generation.
+        leaves the request unbounded. Capture one generation stamp and one pack, the bound
+        release's, before lookup so all texts in this call use the same generation and records.
 
         Raises:
             ValueError: `code_system` without the `code` kind or on a resolver built without
@@ -557,6 +563,7 @@ class EntityResolver:
         if code_system is not None and self._code_index is None:
             raise ValueError("code_system needs the code index, and this resolver has none")
         stamp = self._generation.stamp()
+        pack = await asyncio.to_thread(self._shared.pack)
         code_index = self._code_index() if self._code_index is not None else None
         index_key = code_index.stamp.content_hash if code_index is not None else None
         results: dict[int, Resolution] = {}
@@ -570,6 +577,7 @@ class EntityResolver:
                 continue
             key = (
                 stamp.key,
+                pack.digest,
                 index_key,
                 _normalize_key(stripped),
                 kind_filter,
@@ -591,6 +599,7 @@ class EntityResolver:
                 results,
                 keys,
                 pending_texts,
+                pack=pack,
                 code_index=code_index,
                 kinds=kind_filter,
                 code_system=code_system,
@@ -608,7 +617,7 @@ class EntityResolver:
         sharing a key share one answer."""
         if self._codes is None or kinds is None or _CODE_KIND not in kinds:
             return []
-        _, _, folded, _, _, _ = key
+        _, _, _, folded, _, _, _ = key
         return [
             (hit.entity, Matched(text=hit.text, matched_as=hit.matched_as))
             for hit in self._codes.codes_by_text(folded, code_system=code_system)
@@ -620,12 +629,14 @@ class EntityResolver:
         keys: dict[int, _CacheKey],
         pending_texts: dict[int, str],
         *,
+        pack: ResolverPack,
         code_index: KindIndex | None,
         kinds: frozenset[EntityKind] | None,
         code_system: str | None,
         near_matches: bool,
         deadline: float | None,
     ) -> None:
+        normalize = pack.resolver.pack_normalizers["geo"].normalize
         code_hits = {
             index: self._code_candidates(keys[index], kinds=kinds, code_system=code_system)
             for index in pending_texts
@@ -641,7 +652,7 @@ class EntityResolver:
                 _unless_expired,
                 deadline,
                 _resolve_batch_job,
-                self._shared,
+                pack,
                 code_index,
                 ordered_texts,
             )
@@ -674,13 +685,13 @@ class EntityResolver:
             if near_matches and (outcomes[index].group is None or not group_admitted)
         }
         fallback = functools.partial(
-            resolve_fallback, self._graph, normalize=self._normalize, deadline=deadline
+            resolve_fallback, self._graph, normalize=normalize, deadline=deadline
         )
         sharing = functools.partial(
             resolve_sharing,
             self._graph,
             known={index: {dcid for _, dcid in hits[index]} for index in sharing_texts},
-            normalize=self._normalize,
+            normalize=normalize,
             deadline=deadline,
         )
         fallback_dcids, sharing_dcids = await asyncio.gather(
@@ -726,6 +737,7 @@ class EntityResolver:
                     confirmed,
                     admission,
                     code_index=code_index,
+                    normalize=normalize,
                 )
                 result = _with_shared_names(result, shared)
             elif index in fallback_dcids:
@@ -737,6 +749,7 @@ class EntityResolver:
                     admission,
                     codes,
                     code_index=code_index,
+                    normalize=normalize,
                 )
             else:
                 result = _choose(
@@ -780,9 +793,6 @@ class EntityResolver:
         return _entity_from_confirmation(
             self._shared.policy, code_index, dcid=dcid, arcs=arcs, name=name
         )
-
-    def _normalize(self, text: str) -> str:
-        return self._shared.resolver.pack_normalizers["geo"].normalize(text)
 
     def _assemble_hit(
         self,
@@ -915,6 +925,7 @@ class EntityResolver:
         admission: _Admission,
         *,
         code_index: KindIndex | None,
+        normalize: Callable[[str], str],
     ) -> list[_Candidate]:
         """The confirmed nodes sharing a hit's text that `admission` admits, in the graph's
         order."""
@@ -923,7 +934,9 @@ class EntityResolver:
             arcs = confirmed.get(dcid)
             if arcs is None:
                 continue
-            candidate = self._listed_candidate(dcid, arcs, text, code_index=code_index)
+            candidate = self._listed_candidate(
+                dcid, arcs, text, code_index=code_index, normalize=normalize
+            )
             if admission.admits(candidate[0]):
                 matches.append(candidate)
         return matches
@@ -935,11 +948,12 @@ class EntityResolver:
         text: str,
         *,
         code_index: KindIndex | None,
+        normalize: Callable[[str], str],
     ) -> _Candidate:
         """The confirmed graph node `dcid` listing `text`, as its `name` or else as an
         alternate name (`alias`)."""
-        normalized_text = normalize_or_none(self._normalize, text)
-        names = {normalize_or_none(self._normalize, name) for name in arcs.get("name", ())}
+        normalized_text = normalize_or_none(normalize, text)
+        names = {normalize_or_none(normalize, name) for name in arcs.get("name", ())}
         matched_as: MatchedAs = (
             "name" if normalized_text is not None and normalized_text in names else "alias"
         )
@@ -961,13 +975,14 @@ class EntityResolver:
         codes: list[_Candidate],
         *,
         code_index: KindIndex | None,
+        normalize: Callable[[str], str],
     ) -> Resolution:
         """Choose among the confirmed fallback candidates and codes by `admission`.
 
         Sort fallback candidates by dcid. Each is a graph node listing the input text, as its
         `name` or else as an alternate name (`alias`) (`_listed_candidate`)."""
         candidates = [
-            self._listed_candidate(dcid, arcs, text, code_index=code_index)
+            self._listed_candidate(dcid, arcs, text, code_index=code_index, normalize=normalize)
             for dcid in sorted(dcids)
             if (arcs := confirmed.get(dcid)) is not None
         ]

@@ -41,6 +41,33 @@ from dfo_platform.roles import RoleAxis
 
 
 @dataclass(frozen=True)
+class DeclaredParent:
+    """A parent code DFO declares in a code system whose graph enum holds none for `children`.
+
+    The export writes it as a code row of the system with no `classificationCode`, named
+    `name`, and gives each of `children` it as their parent, as a graph `specializationOf`
+    arc would. `definition` is the sentence that says what the code means. While the graph
+    holds no node of `dcid`, the export writes this row. Once the graph enumerates a node of
+    `dcid` whose children are exactly `children`, the graph's row is the parent, with the
+    graph's name and definition, and the declaration may stay or go. A node of `dcid` with
+    other children, or a graph parent of one of `children`, is refused
+    (`code_index.export.DECLARED_PARENT_IN_GRAPH`).
+
+    `named_for` is the child whose measure the parent's name means, `None` when it means
+    the sum alone. A part binding the parent states the children its data sums
+    (`search.engine.departures` `codes_summed`), unless that data holds `named_for` alone,
+    whose figures are what the name says. The engine reads `named_for` from this
+    declaration, so the declaration stays once the graph holds the parent.
+    """
+
+    dcid: str
+    name: str
+    children: tuple[str, ...]
+    definition: str
+    named_for: str | None = None
+
+
+@dataclass(frozen=True)
 class CodeSystemConfig:
     """One code system's graph enum and semantic declarations.
 
@@ -50,23 +77,32 @@ class CodeSystemConfig:
     `declared_by_every_statvar_of` lists the provenances of the datasets whose every StatVar
     declares this property. CRS StatVars all declare `crsPurpose`, `crsTypeOfFinance`, and
     `crsTypeOfFlow`. Imputed multilateral StatVars all declare `crsPurpose`, `crsTypeOfFlow`, and
-    `dac2aAidType`, and none declares `crsTypeOfFinance`. DAC1 StatVars all declare `dac1AidType`
+    `dac2aAidType`, and none declares `crsTypeOfFinance`. IATI StatVars all declare the four CRS
+    systems and `iatiTransactionType`. DAC1 StatVars all declare `dac1AidType`
     and no CRS code system, and DAC2a and DAC2b StatVars all declare their own table's aid type
     (`dac2aAidType`, `dac2bAidType`) and no CRS code system. `crsCooperationModality` is
     optional for older CRS StatVars. A dataset is enumerated only through systems that list it,
     and the export checks every exported row against the listing.
 
-    `plain_name` is the singular lowercase noun used after "any". A default code belongs to this
+    `plain_name` is the singular lowercase noun used after "any". `defaults` lists the
+    system's declared defaults in the order they are tried, a `when_open` one last
+    (`CodeSystemDeclaration.defaults`). A default code belongs to this
     system, scope codes belong to other systems, and `when_named` entries are lowercase and
     non-empty. Export validates these conditions before writing. `no_vocabulary_terms` lists
     the lowercase words naming a distinction of this axis no code expresses
     (`CodeSystemDeclaration.no_vocabulary_terms`). `house_case` is the kind of question an
     admitted code makes a part (`CodeSystemDeclaration.house_case`).
+    `bound_code_names_measure` makes a code bound alone the answer's measure label, by its
+    short name (`CodeSystemDeclaration.bound_code_names_measure`).
 
     `classification_codes` says whether the enum's values carry a `classificationCode` arc,
     the publisher's code. The export refuses a value that breaks the declaration either way,
     so a system's rows all carry a code (`CodeRow.code`) or none do. The climate policy
-    objectives are DFO's own values and no publisher codes them.
+    objectives are DFO's own values and no publisher codes them. `uncoded` lists the dcids of a
+    system with `classification_codes=True` that the publisher left without a code. Such a row
+    exports with `code` `None` and must carry no `classificationCode`, and every other value of
+    the system must carry one. `declared_parents` lists the parent codes DFO declares where the
+    graph holds none (`DeclaredParent`). Each exports uncoded.
     """
 
     code_system: str
@@ -77,10 +113,13 @@ class CodeSystemConfig:
     absent_reading: str
     declared_by_every_statvar_of: tuple[str, ...]
     plain_name: str
-    default: DeclaredDefault | None = None
+    defaults: tuple[DeclaredDefault, ...] = ()
     no_vocabulary_terms: tuple[str, ...] = ()
     house_case: HouseDefaultCase | None = None
+    bound_code_names_measure: bool = False
     classification_codes: bool = True
+    uncoded: frozenset[str] = frozenset()
+    declared_parents: tuple[DeclaredParent, ...] = ()
 
 
 CRS = "provenance/OECDCreditorReportingSystem"
@@ -93,6 +132,9 @@ _WEO = "provenance/IMFWorldEconomicOutlook"
 _ONE_CLIMATE_FINANCE = "provenance/ONEClimateFinance"
 _OECD_CRDF = "provenance/OECDClimateRelatedDevelopmentFinance"
 _UNFCCC_BTR = "provenance/UNFCCCBiennialTransparencyReports"
+# The graph's IATI Dataset node. Its member provenances, one per publisher, are the provenances
+# whose `isPartOf` names it (`code_index.export.resolve_dataset_members`).
+_IATI = "dataset/InternationalAidTransparencyInitiative"
 
 # Codes only one dataset carries, which the scope conventions name through these constants.
 CRS_PURPOSE_HEALTH = "CRSPurposeCode120"
@@ -106,6 +148,14 @@ DAC1_MULTILATERAL_ODA = "DAC1AidType2000"
 DAC2A_TOTAL_ODA = "DAC2aAidType206"
 DAC2A_IMPUTED_MULTILATERAL_ODA = "DAC2aAidType106"
 CLIMATE_FINANCE = "ClimateChangePolicyObjective"
+IATI_DISBURSEMENT = "IATITransactionType3"
+IATI_EXPENDITURE = "IATITransactionType4"
+IATI_REIMBURSEMENT = "IATITransactionType7"
+IATI_EQUITY = "IATITransactionType8"
+# DFO's parent of IATI transaction types 3, 4, 7 and 8, the types whose StatVars state
+# `financialFlowType: Disbursement`, which the graph does not hold yet (`DeclaredParent`). Its
+# sum is the disbursement the CRS reports.
+IATI_DISBURSEMENTS_ALL = "IATITransactionTypeDisbursements"
 
 # The stacked composites of a donor's bilateral flows and its imputed share of multilateral
 # spending (`COMPOSITES`): one over the CRS and ONE's imputed multilateral table, one over
@@ -138,6 +188,13 @@ SOURCE_CODE_UNITS: Mapping[tuple[str, str], UnitPin] = {
     (_WEO, "NGDPDPC"): "CurrencyUSD",
 }
 
+# IATI StatVars declare these codes for a transaction that states no purpose, flow, finance type
+# or modality. The CRS has no such code, so none carries a `classificationCode`.
+_CRS_NOT_REPORTED_PURPOSE = "CRSPurposeCodeNotReported"
+_CRS_NOT_REPORTED_FLOW = "CRSTypeOfFlowNotReported"
+_CRS_NOT_REPORTED_FINANCE = "CRSTypeOfFinanceNotReported"
+_CRS_NOT_REPORTED_MODALITY = "CRSCooperationModalityNotReported"
+
 # Exported declarations set CRS behaviour.
 # `crsTypeOfFlow` is flat, with nine root codes.
 CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
@@ -148,13 +205,14 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         disjoint_from_children=True,
         summable=True,
         absent_reading="not_declared",
-        declared_by_every_statvar_of=(CRS, _IMPUTED_MULTILATERAL_SECTORS),
+        declared_by_every_statvar_of=(CRS, _IMPUTED_MULTILATERAL_SECTORS, _IATI),
         plain_name="sector",
         house_case="sector",
         # The CRS tags climate finance with its Rio markers, which the pipeline drops, and no
         # purpose code names it, so a question naming climate on a CRS shape refuses the
         # qualifier.
         no_vocabulary_terms=("climate",),
+        uncoded=frozenset({_CRS_NOT_REPORTED_PURPOSE}),
     ),
     CodeSystemConfig(
         code_system="crsTypeOfFinance",
@@ -163,8 +221,9 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         disjoint_from_children=True,
         summable=True,
         absent_reading="not_declared",
-        declared_by_every_statvar_of=(CRS,),
+        declared_by_every_statvar_of=(CRS, _IATI),
         plain_name="instrument",
+        uncoded=frozenset({_CRS_NOT_REPORTED_FINANCE}),
     ),
     CodeSystemConfig(
         code_system="crsCooperationModality",
@@ -173,8 +232,9 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         disjoint_from_children=True,
         summable=True,
         absent_reading="not_declared",
-        declared_by_every_statvar_of=(),
+        declared_by_every_statvar_of=(_IATI,),
         plain_name="modality",
+        uncoded=frozenset({_CRS_NOT_REPORTED_MODALITY}),
     ),
     CodeSystemConfig(
         code_system="crsTypeOfFlow",
@@ -183,19 +243,22 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         disjoint_from_children=True,
         summable=True,
         absent_reading="not_declared",
-        declared_by_every_statvar_of=(CRS, _IMPUTED_MULTILATERAL_SECTORS),
+        declared_by_every_statvar_of=(CRS, _IMPUTED_MULTILATERAL_SECTORS, _IATI),
         plain_name="flow",
         # A grant bound under CRSTypeOfFinance100 defaults to ODA when no flow is named.
         # `when_named=("aid",)` also covers a variable phrase naming only "aid". The trigger
         # requires an open flow slot and no qualifier match or tie.
-        default=DeclaredDefault(
-            code="CRSTypeOfFlow10",
-            when_bound_under=("CRSTypeOfFinance100",),
-            when_named=("aid",),
+        defaults=(
+            DeclaredDefault(
+                code="CRSTypeOfFlow10",
+                when_bound_under=("CRSTypeOfFinance100",),
+                when_named=("aid",),
+            ),
         ),
         # No CRS flow type separates non-concessional flows from concessional ones, so a
         # question naming them on a CRS shape refuses the qualifier.
         no_vocabulary_terms=("non-concessional",),
+        uncoded=frozenset({_CRS_NOT_REPORTED_FLOW}),
     ),
     # Imputed multilateral and DAC2a StatVars carry `dac2aAidType`, and CRS StatVars do not. DAC2a
     # aid types nest totals over their parts ("ODA grants" under "ODA"), and a net total holds
@@ -212,11 +275,13 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         plain_name="aid type",
         # A DAC2a question that names no aid type asks about total ODA. The imputed table's
         # slot holds its invariant code alone, so the default binds nothing there.
-        default=DeclaredDefault(
-            code=DAC2A_TOTAL_ODA,
-            when_bound_under=(),
-            when_open=True,
-            note="The answer covers official development assistance of every aid type.",
+        defaults=(
+            DeclaredDefault(
+                code=DAC2A_TOTAL_ODA,
+                when_bound_under=(),
+                when_open=True,
+                note="The answer covers official development assistance of every aid type.",
+            ),
         ),
     ),
     # DAC1 aid types nest totals over their parts ("bilateral ODA" under "ODA"), and memo items
@@ -231,11 +296,13 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         declared_by_every_statvar_of=(DAC1,),
         plain_name="aid type",
         # A DAC1 question that names no aid type asks about total ODA.
-        default=DeclaredDefault(
-            code=DAC1_TOTAL_ODA,
-            when_bound_under=(),
-            when_open=True,
-            note="The answer covers official development assistance of every aid type.",
+        defaults=(
+            DeclaredDefault(
+                code=DAC1_TOTAL_ODA,
+                when_bound_under=(),
+                when_open=True,
+                note="The answer covers official development assistance of every aid type.",
+            ),
         ),
     ),
     # DAC2b flow types nest totals over their parts (OOF under official non-concessional
@@ -252,13 +319,15 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         plain_name="official flow type",
         # A DAC2b question that names no flow type asks about the net total, the one root
         # holding every other code but interest received. The table publishes it net alone.
-        default=DeclaredDefault(
-            code="DAC2bAidType296",
-            when_bound_under=(),
-            when_open=True,
-            note=(
-                "No official flow type was named, so the answer covers net official"
-                " non-concessional flows."
+        defaults=(
+            DeclaredDefault(
+                code="DAC2bAidType296",
+                when_bound_under=(),
+                when_open=True,
+                note=(
+                    "No official flow type was named, so the answer covers net official"
+                    " non-concessional flows."
+                ),
             ),
         ),
     ),
@@ -277,16 +346,81 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         declared_by_every_statvar_of=(_ONE_CLIMATE_FINANCE, _OECD_CRDF, _UNFCCC_BTR),
         plain_name="climate objective",
         # A climate finance question that names no objective asks about the total.
-        default=DeclaredDefault(
-            code=CLIMATE_FINANCE,
-            when_bound_under=(),
-            when_open=True,
-            note=(
-                "No climate objective was named, so the answer covers all climate finance,"
-                " whatever its objective."
+        defaults=(
+            DeclaredDefault(
+                code=CLIMATE_FINANCE,
+                when_bound_under=(),
+                when_open=True,
+                note=(
+                    "No climate objective was named, so the answer covers all climate finance,"
+                    " whatever its objective."
+                ),
             ),
         ),
         classification_codes=False,
+    ),
+    # Every IATI StatVar states the IATI transaction type its figures record: an outgoing
+    # commitment (2), a disbursement (3), an expenditure (4), a reimbursement (7), a purchase
+    # of equity (8) or a credit guarantee (10). The types are distinct transactions, so a sum
+    # across them adds no amount twice. `IATI_DISBURSEMENTS_ALL` is the parent of types 3, 4, 7
+    # and 8, the four that state `financialFlowType: Disbursement`, so a part binding it reads
+    # their StatVars and sums them, the disbursement the CRS reports.
+    CodeSystemConfig(
+        code_system="iatiTransactionType",
+        enum_dcid="IATITransactionTypeEnum",
+        expected_hierarchical=True,
+        disjoint_from_children=True,
+        summable=True,
+        absent_reading="not_declared",
+        declared_by_every_statvar_of=(_IATI,),
+        plain_name="transaction type",
+        # The types share the CRS measure partitions, so the partition label would call
+        # expenditure "gross disbursements". A bound type names the measure by its short name.
+        bound_code_names_measure=True,
+        # "disbursements" names the CRS measure, so it is no synonym of type 3, and a part
+        # saying it binds the disbursements parent through this default, as does a part naming
+        # no transaction type. Type 3 alone takes IATI's own words ("transaction type 3").
+        defaults=(
+            DeclaredDefault(
+                code=IATI_DISBURSEMENTS_ALL,
+                when_bound_under=(),
+                when_named=("disbursement", "disbursements", "disbursed"),
+            ),
+            DeclaredDefault(
+                code=IATI_DISBURSEMENTS_ALL,
+                when_bound_under=(),
+                when_open=True,
+                note=(
+                    "No transaction type was named, so the answer counts disbursements:"
+                    " IATI transaction types 3, 4, 7 and 8, the sum comparable to the CRS."
+                ),
+            ),
+        ),
+        # The export writes this parent while the graph holds no disbursements node. A graph
+        # node of the same dcid over types 3, 4, 7 and 8 takes its place, and one over other
+        # children is refused (`export.DECLARED_PARENT_IN_GRAPH`). IATI gives the sum no
+        # code, so a graph node of it carries none (`uncoded`).
+        uncoded=frozenset({IATI_DISBURSEMENTS_ALL}),
+        declared_parents=(
+            DeclaredParent(
+                dcid=IATI_DISBURSEMENTS_ALL,
+                name="disbursements of types 3, 4, 7 and 8 (IATI Transaction Type)",
+                children=(
+                    IATI_DISBURSEMENT,
+                    IATI_EXPENDITURE,
+                    IATI_REIMBURSEMENT,
+                    IATI_EQUITY,
+                ),
+                definition=(
+                    "The CRS-comparable disbursement: disbursements, expenditure,"
+                    " reimbursements and purchases of equity together, the four IATI"
+                    " transaction types that record funds placed at a recipient's disposal."
+                ),
+                # The IATI Standard calls type 3 alone a disbursement, so a sum holding any
+                # other type, such as a publisher filing expenditure alone, says so.
+                named_for=IATI_DISBURSEMENT,
+            ),
+        ),
     ),
 )
 
@@ -326,7 +460,13 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
 # answering from either reads the word and says the figure is wider than aid alone
 # (`DatasetDeclaration.noted_words`). A UNFCCC report totals what its party counts by its own
 # method, which can reach past official finance, so no one note holds and the words stay
-# unread there.
+# unread there. IATI is one graph Dataset whose member provenances are its publishers, each a
+# provider giving its own account of its transactions. Like the CRS it is a register of
+# transactions, in which no published transaction is a reported zero, so a missing row reads
+# as zero: UNFPA and UNRWA publish expenditure alone, and a sum over transaction types counts
+# their absent disbursements as nothing. Its StatVars share the CRS five-tuples but also
+# declare `iatiTransactionType`, so they form families of their own. It answers a question
+# that names it, or names a transaction type no other table offers.
 _AID_WORDS = ("aid", "oda", "official development assistance")
 
 
@@ -344,7 +484,7 @@ _MULTILATERAL_PROVIDER = PartyWord(
 )
 DATASETS: tuple[DatasetDeclaration, ...] = (
     DatasetDeclaration(
-        provenance=CRS,
+        id=CRS,
         label="OECD Creditor Reporting System (CRS)",
         description=(
             "Development finance that providers report to the OECD activity by activity, by"
@@ -361,7 +501,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         house_default_for=("sector",),
     ),
     DatasetDeclaration(
-        provenance=_IMPUTED_MULTILATERAL_SECTORS,
+        id=_IMPUTED_MULTILATERAL_SECTORS,
         label="ONE Imputed Multilateral Sectors",
         description=(
             "The share of each multilateral organisation's spending attributed back to a"
@@ -375,7 +515,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         invariants={"crsTypeOfFlow": "CRSTypeOfFlow10", "dac2aAidType": "DAC2aAidType106"},
     ),
     DatasetDeclaration(
-        provenance=DAC1,
+        id=DAC1,
         label="OECD DAC1",
         description=(
             "Donors' aggregate official and private flows reported to the OECD, as totals by"
@@ -389,7 +529,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         ratio_base_axis="origin",
     ),
     DatasetDeclaration(
-        provenance=DAC2A,
+        id=DAC2A,
         label="OECD DAC2a",
         description=(
             "Donors' official development assistance disbursements reported to the OECD, by"
@@ -409,7 +549,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         ratio_base_axis="destination",
     ),
     DatasetDeclaration(
-        provenance=_DAC2B,
+        id=_DAC2B,
         label="OECD DAC2b",
         description=(
             "Other official flows and officially supported export credits that providers report"
@@ -427,7 +567,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         party_words=(_MULTILATERAL_PROVIDER,),
     ),
     DatasetDeclaration(
-        provenance=_ONE_CLIMATE_FINANCE,
+        id=_ONE_CLIMATE_FINANCE,
         label="ONE Data Climate Finance",
         description=(
             "Climate finance each provider committed and paid out, by recipient, as ONE Data"
@@ -443,7 +583,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         ),
     ),
     DatasetDeclaration(
-        provenance=_OECD_CRDF,
+        id=_OECD_CRDF,
         label="OECD Climate-related Development Finance",
         description=(
             "Climate-related development finance commitments the OECD publishes by provider"
@@ -460,7 +600,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         ),
     ),
     DatasetDeclaration(
-        provenance=_UNFCCC_BTR,
+        id=_UNFCCC_BTR,
         label="UNFCCC Biennial Transparency Reports",
         description=(
             "Bilateral climate finance each party reports to the UNFCCC in its Biennial"
@@ -470,6 +610,22 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         absent_observation="unknown",
         account="provider",
         rank=70,
+    ),
+    DatasetDeclaration(
+        id=_IATI,
+        label="IATI",
+        description=(
+            "Development and humanitarian finance that organisations publish transaction by"
+            " transaction under the IATI Standard, by recipient, sector and transaction type."
+        ),
+        opt_in=True,
+        absent_observation="zero",
+        account="provider",
+        rank=80,
+        # Each member is an organisation reporting its own transactions, so one flow can
+        # appear as a donor's disbursement and again as the implementer's expenditure.
+        members_report_overlapping_accounts=True,
+        default_after_others=True,
     ),
 )
 
@@ -588,7 +744,9 @@ COMPOSITES: tuple[CompositeDeclaration, ...] = (
 # `Organization` (EUROFIMA), the administrative types beside `Country` (Hong Kong, Mayotte). IDS
 # publishes World Bank regions ("Sub-Saharan Africa, excluding high income") and lending groups
 # ("IDA total") as debtors beside the countries they hold, and its unidentified creditors
-# ("bondholders", "multiple lenders") as creditors that hold no other creditor's figures.
+# ("bondholders", "multiple lenders") as creditors that hold no other creditor's figures. IATI
+# gives each publisher its own unresolved party (`IATIUnresolvedParty/fcdo`) for the provider
+# organisations it names that resolve to no node.
 PARTY_TYPE_KINDS: Mapping[str, PartyKind | None] = {
     "Country": "party",
     "Organization": "party",
@@ -600,6 +758,7 @@ PARTY_TYPE_KINDS: Mapping[str, PartyKind | None] = {
     "WorldBankRegion": "total",
     "DACRecipientUnallocatedByCountry": "residual",
     "DACUnspecifiedParty": "residual",
+    "IATIUnresolvedParty": "residual",
     "IDSUnidentifiedCreditor": "residual",
     "AdministrativeArea": None,
     "AdministrativeArea1": None,
@@ -1192,6 +1351,21 @@ CODE_SYNONYMS: Mapping[str, tuple[str, ...]] = {
         "mitigation finance",
     ),
     "CrossCuttingClimateChangePolicyObjective": ("cross-cutting",),
+    # The graph names each IATI transaction type with an "(IATI Transaction Type)" suffix,
+    # which the label keeps, so each type's plain name is a synonym. "commitment" and
+    # "disbursement" are left out. They name the CRS measures (`financialObligationType`,
+    # `financialFlowType`), and a code synonym of the same text ties with the measure value
+    # in every vocabulary, so "commitments to Kenya" would read a flow. Every IATI commitment
+    # is an outgoing commitment, so its five-tuple pins type 2 (`CodeIndex.dataset_pins`), and
+    # "disbursements" binds the disbursements parent through the system's declared default.
+    # "spending" and "spend" name that parent too and "equity" type 8, on an IATI shape alone
+    # (`CODE_SYNONYMS_WITHIN_VOCABULARY`).
+    "IATITransactionType2": ("outgoing commitment",),
+    "IATITransactionType4": ("expenditure",),
+    "IATITransactionType7": ("reimbursement",),
+    "IATITransactionType8": ("purchase of equity", "equity"),
+    "IATITransactionType10": ("credit guarantee",),
+    IATI_DISBURSEMENTS_ALL: ("spending", "spend"),
 }
 
 # Code synonyms that name their code only on a shape of its own code system. Such a shape
@@ -1207,6 +1381,13 @@ CODE_SYNONYMS_WITHIN_VOCABULARY: Mapping[str, frozenset[str]] = {
     "ClimateChangePolicyObjective": frozenset({"climate"}),
     "AdaptationOnlyClimateChangePolicyObjective": frozenset({"adaptation"}),
     "MitigationOnlyClimateChangePolicyObjective": frozenset({"mitigation"}),
+    # "expenditure" names IATI's type 4 on an IATI shape. Read in every code system, it would
+    # bring the IATI family into a World Bank question on government expenditure, and
+    # "spending" would do the same for "health spending". "equity" would read type 8 beside
+    # a CRS question on equity investment.
+    "IATITransactionType4": frozenset({"expenditure"}),
+    "IATITransactionType8": frozenset({"equity"}),
+    IATI_DISBURSEMENTS_ALL: frozenset({"spending", "spend"}),
 }
 
 # Names a question uses for a code that no matcher reads, exported as `CodeRow.also_called`.
@@ -1328,6 +1509,15 @@ CODE_SHORT_NAMES: Mapping[str, str] = {
     "MitigationOnlyClimateChangePolicyObjective": "mitigation only",
     "CrossCuttingClimateChangePolicyObjective": "adaptation and mitigation",
     "UnspecifiedClimateChangePolicyObjective": "an unspecified objective",
+    # An IATI transaction type bound alone is the answer's measure label
+    # (`CodeSystemConfig.bound_code_names_measure`), so each short name is a noun naming a measure.
+    "IATITransactionType2": "outgoing commitments",
+    "IATITransactionType3": "type 3 disbursements",
+    "IATITransactionType4": "expenditure",
+    "IATITransactionType7": "reimbursements",
+    "IATITransactionType8": "purchases of equity",
+    "IATITransactionType10": "credit guarantees",
+    IATI_DISBURSEMENTS_ALL: "disbursements",
     # Finance types read after "as" in a heading ("to Nigeria as grants").
     "CRSTypeOfFinance0": "non-flow items",
     "CRSTypeOfFinance1": "gross national income",

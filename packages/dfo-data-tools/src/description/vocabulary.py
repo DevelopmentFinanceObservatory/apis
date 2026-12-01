@@ -27,6 +27,7 @@ from typing import Final
 from code_index.labels import (
     HOW_CONNECTIVES,
     ROLE_CLASS_PROPERTIES,
+    bound_code_label,
     compose_measure_label,
     held_codes,
 )
@@ -37,7 +38,7 @@ from dfo_platform.roles import GENERIC_ROLE_WORDING, ROLE_WORDING, FlowFamily, R
 from unit_words.currency_nouns import CURRENCY_NOUNS
 from unit_words.unit_class import classify_unit
 
-COMPOSER_VERSION: Final = "6"
+COMPOSER_VERSION: Final = "7"
 """The version of how the composer phrases sentences from the same words. Raising it moves
 every `voc_` revision. An edit to the packaged word tables moves the revision on its own
 (`vocabulary_revision`)."""
@@ -141,11 +142,14 @@ class Vocabulary:
             constraints: the values the definition fixes, by property.
 
         The measure is the partition label over the measure axes and the codes `constraints`
-        holds (`code_index.labels.held_codes`), each axis read from `shape` or `constraints` by its kind as Search keys a partition (`measure_label_for_partition`)
-        and worded by `code_index.labels.compose_measure_label` ("gross disbursements"), else
-        the measure noun (`MeasureIndex.nouns`) over the shape and constraints ("external
-        debt service"), as the Graph service names a variable's measure. Its definition is
-        the matched label's or noun's.
+        holds (`code_index.labels.held_codes`), each axis read from `shape` or `constraints`
+        by its kind as Search keys a partition (`measure_label_for_partition`) and worded by
+        `code_index.labels.compose_measure_label` ("gross disbursements"). A bound code that
+        names the measure renames the partition (`code_index.labels.bound_code_label`,
+        "expenditure" for IATI's type 4). Without a partition label the measure is the
+        measure noun (`MeasureIndex.nouns`) over the shape and constraints ("external debt
+        service"), as the Graph service names a variable's measure. Its definition is the
+        matched label's or noun's.
         """
         pairs = [
             (axis.axis, (shape if axis.kind == "shape" else constraints).get(axis.axis))
@@ -155,6 +159,9 @@ class Vocabulary:
         if (
             match := label_for_pairs(pairs, self.measure_index.partition_labels, held_codes=codes)
         ) is not None:
+            match = bound_code_label(
+                match, {prop: (value,) for prop, value in constraints.items()}, index=self.index
+            )
             return MeasureWords(
                 label=compose_measure_label(match, self.measure_index.values),
                 definition=_definition(match.definition),

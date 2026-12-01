@@ -128,6 +128,9 @@ _DATASET_STORE = {
     "0051_operation_submission_attempts.sql": (
         "1ed11e731b38dcb53ea578b2140b2024d70a2040a8d06ced4170b3dea0decdaf"
     ),
+    "0052_frame_run_warning.sql": (
+        "50467aad4e6317024b6309fdc5add62ea2ea0edffe11f6105c043407ccd3304e"
+    ),
 }
 
 _PRESENTATION_STORE = {

@@ -34,8 +34,11 @@ _COVERED = {
     ("jev.py", "quantity", "request.query_text"): (1, "jev"),
     ("jev_request.py", "bind_request", "request.query_text"): (3, "jev"),
     ("phase_election.py", "_part_basis", "state.query_text"): (1, "whole text"),
-    ("phase_election.py", "_repair_bindings", "state.query_text"): (2, "whole text"),
+    ("phase_election.py", "_default_disclosures", "state.query_text"): (1, "whole text"),
+    ("phase_election.py", "_query_rule_facts", "state.query_text"): (1, "whole text"),
     ("phase_election.py", "_settle_role_bindings", "state.query_text"): (1, "whole text"),
+    ("phase_election.py", "query_rule_bindings", "facts.query_text"): (1, "whole text"),
+    ("phase_rank_bind.py", "_completed_frame", "state.query_text"): (1, "whole text"),
     ("phase_rank_bind.py", "_house_dataset_step", "request.query_text"): (1, "words read"),
     ("phase_rank_bind.py", "_phase_bind", "state.query_text"): (2, "whole text"),
     ("phase_rank_bind.py", "_phase_bind", "state.role_query"): (1, "request"),
@@ -45,7 +48,7 @@ _COVERED = {
     ("phase_rank_bind.py", "_read_stated_quantity", "state.role_query"): (1, "request"),
     ("pipeline.py", "_run_phases", "state.role_query"): (1, "role signal"),
     ("place_roles.py", "_contradicted_names", "state.role_query"): (1, "role signal"),
-    ("value_labels.py", "model_only_values", "state.query_text"): (1, "whole text"),
+    ("value_labels.py", "_worded_values", "state.query_text"): (1, "whole text"),
 }
 
 

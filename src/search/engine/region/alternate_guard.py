@@ -21,10 +21,12 @@ stands:
 exemption, which a twin failing the normalisation pin does not get, and before the
 cross-population check, behind every entry point: nominated alternates
 (`inadmissible_alternates`), availability substitutes, re-election siblings and candidate
-admission. Residence and constraint properties are judged per member, and an
-admitted alternate is offered through its passing members (`offered_alternates`). An
-`AlternateJudge` holds one elected reading under one leg's pins, and every caller judging
-several sets of alternates under them reuses one.
+admission. Residence and constraint properties are judged per member, after the shape-level
+operations pass, on the members an alternate's own bindings select (`DerivedReading`) where
+its caller derives them, and a property those bindings name admits its specialisation. A
+registry twin is offered through its twin members (`offered_alternates`), and any other
+alternate whole. An `AlternateJudge` holds one elected reading under one leg's pins, and
+every caller judging several sets of alternates under them reuses one.
 
 This module depends on ``ShapeDraft``, the equivalent-series registry, the measure index
 and the retrieval layer's bound-value and member-fact readers.
@@ -40,6 +42,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from code_index.shared import get_index, get_measure_index
+from search.engine.bind import missing_value_reads_open
 from search.engine.extract import _words
 from search.engine.function_words import FUNCTION_WORDS
 from search.engine.qualifier_match import (
@@ -70,6 +73,7 @@ from search.engine.retrieval.bound_values import (
     narrowed_to,
     serving_member_rows,
     shape_five_tuple,
+    shape_member_facts,
     shape_population_arcs,
     shape_query,
     spans_ratio_twins,
@@ -476,12 +480,36 @@ def _index_members(
 
 
 @dataclass(frozen=True)
+class DerivedReading:
+    """An alternate as a question electing it reads: the shape and bindings the election's
+    pipeline settles the reply on it (`phase_election.settle_shape`), the role keys its
+    places bind under, and the properties those bindings name (`named`), from where each
+    binding came (`phase_election.binding_provenance`)."""
+
+    shape: ShapeDraft
+    bindings: tuple[SlotBindingDraft, ...]
+    role_keys: RoleKeys
+    named: frozenset[str]
+
+
+def _selects_no_member(reading: DerivedReading) -> str:
+    """The reason an alternate whose own bindings select no member of its shape is refused
+    (`AlternateJudge.selected_members`). A question electing it would bind nothing the
+    shape's members hold together, so it offers no series."""
+    bound = sorted(bound_values_from_bindings(reading.bindings))
+    axis = bound[0] if bound else "members"
+    return f"pin:{axis}: the alternate's own bindings select no member of its shape"
+
+
+@dataclass(frozen=True)
 class _Verdict:
-    """An alternate's first refusal, or `None`, and the members that pass the per-member
-    axes, in member order."""
+    """An alternate's first refusal, or `None`, the members that pass the per-member axes,
+    in member order, and whether it passed as a registry twin of the elected reading. An
+    alternate a shape-level operation refuses has no member judged."""
 
     reason: str | None
     passing: tuple[_Member, ...]
+    twin: bool = False
 
 
 class AlternateJudge:
@@ -496,6 +524,14 @@ class AlternateJudge:
     verdicts are memoised on object identity, since distinct shapes can share one `shape_id`.
     Each memo entry holds its shape, so no other shape takes the same identity while the
     judge lives.
+
+    `derive` gives an alternate's own reading (`DerivedReading`), the reason a question
+    electing it would refuse or drop it, which refuses it, or `None` for a shape its caller
+    holds off the menu. The per-member axes of an alternate with a reading are judged on the
+    members its bindings select, and a property counts as named where its bindings name it.
+    Without one, they are judged on the members `_serving_query` selects, and a property
+    counts as named where the leg's bindings name it (`named`). Either way the alternate
+    passes when any member passes.
     """
 
     def __init__(
@@ -504,10 +540,12 @@ class AlternateJudge:
         elected: ShapeDraft,
         *,
         role_keys: Callable[[ShapeDraft], RoleKeys] = lambda _shape: RoleKeys(),
+        derive: Callable[[ShapeDraft], DerivedReading | str | None] = lambda _shape: None,
     ) -> None:
         self.pins = pins
         self.elected = elected
         self._role_keys = role_keys
+        self._derive = derive
         self._members: dict[int, tuple[ShapeDraft, tuple[_Member, ...], bool]] = {}
         self._verdicts: dict[int, tuple[ShapeDraft, _Verdict]] = {}
         self._reading_properties = frozenset(
@@ -634,6 +672,59 @@ class AlternateJudge:
         _, members, index_sourced = self._members[key]
         return members, index_sourced
 
+    def selected_members(self, reading: DerivedReading) -> tuple[_Member, ...]:
+        """The members of `reading.shape` its bindings select under its role keys
+        (`shape_query`, `shape_member_facts`), each applying every value they bind. Each
+        claim resting on a recall sample reads open, as the walk reads it until it confirms
+        the claim (`phase_election.without_sampled_claims`, `candidates.walk_alternate`).
+
+        On a population short of the whole family a bound value no member read holds reads
+        open too (`bind.missing_value_reads_open`), since a member the read missed may hold
+        it, and a population none of whose members holds the bound values together selects
+        every member read: the walk settles which members the bindings select. A shape with
+        no member facts reads as one stand-in, which no per-member axis refuses, as in
+        `members`. A whole population none of whose members holds the bound values together
+        selects none, and `_judge` refuses it."""
+        # Imported here because `phase_election` imports this module through `phase_rank_bind`.
+        from search.engine.region.phase_election import without_sampled_claims
+
+        shape = reading.shape
+        bindings = without_sampled_claims(reading.bindings)
+        query = shape_query(
+            shape, bindings, reading.role_keys.bound, open_role_keys=reading.role_keys.open
+        )
+        facts, index_sourced = shape_member_facts(shape, query)
+        arcs = shape_population_arcs(shape)
+        bound = bound_values_from_bindings(bindings)
+        read = [
+            _read_member(
+                dcid,
+                member_facts,
+                shape.label if len(facts) == 1 else read_name(arcs.get(dcid) or {}, dcid) or "",
+                {} if index_sourced else shape.value_labels or {},
+            )
+            for dcid, member_facts in facts.items()
+        ]
+        reads_open = missing_value_reads_open(shape, index_decided=index_sourced)
+        if reads_open:
+            bound = {
+                prop: values
+                for prop, values in bound.items()
+                if any(member.constraints.get(prop) in values for member in read)
+            }
+        members = [
+            member
+            for member in read
+            if all(member.constraints.get(prop) in values for prop, values in bound.items())
+        ]
+        if not members and read and reads_open:
+            return tuple(read)
+        if members or facts or index_sourced or arcs:
+            return tuple(members)
+        return (
+            _Member(None, {}, frozenset(), _label_residence(shape.label), _RESIDENCE_LABEL_AXIS),
+        )
+
     def verdict(self, alternate: ShapeDraft) -> _Verdict:
         key = id(alternate)
         if key not in self._verdicts:
@@ -641,17 +732,41 @@ class AlternateJudge:
         return self._verdicts[key][1]
 
     def _judge(self, alternate: ShapeDraft) -> _Verdict:
-        members, _ = self.members(alternate)
+        shape_level = self._shape_verdict(alternate)
+        if shape_level is not None:
+            return shape_level
+        same_family = _family(alternate) == _family(self.elected)
+        reading = self._derive(alternate)
+        if isinstance(reading, str):
+            return _Verdict(reading, ())
+        if reading is None:
+            members, named = self.members(alternate)[0], self.named
+        else:
+            members, named = self.selected_members(reading), reading.named
+            if not members:
+                return _Verdict(_selects_no_member(reading), ())
+        failures = [
+            self._member_refusal(member, same_family=same_family, named=named) for member in members
+        ]
+        passing = tuple(m for m, failure in zip(members, failures, strict=True) if failure is None)
+        if passing:
+            return _Verdict(None, passing)
+        return _Verdict(min(f for f in failures if f is not None)[2], ())
+
+    def _shape_verdict(self, alternate: ShapeDraft) -> _Verdict | None:
+        """The verdict the shape-level checks give `alternate` with no member judged and
+        nothing derived. A registry twin that serves the quantity passes through its twin
+        members, and an alternate a shape-level check refuses is refused. `None` where the
+        members decide."""
         quantity = self._quantity_refusal(alternate)
         # A twin that serves the quantity passes for diversion through its twin members
         # alone, so its representative and its offered series are the registered encoding of
         # the elected reading.
         twins = _registry_twins(self.served_dcids, alternate)
         if twins and quantity is None:
-            return _Verdict(None, tuple(m for m in members if m.dcid in twins))
+            members, _ = self.members(alternate)
+            return _Verdict(None, tuple(m for m in members if m.dcid in twins), twin=True)
         same_family = _family(alternate) == _family(self.elected)
-        failures = [self._member_refusal(member, same_family=same_family) for member in members]
-        passing = tuple(m for m, failure in zip(members, failures, strict=True) if failure is None)
         refusals = [
             refusal
             for refusal in (
@@ -661,11 +776,12 @@ class AlternateJudge:
                 self._stat_type_concept(alternate),
                 self._default_refusal(alternate) if same_family else None,
                 self._cross_population(alternate),
-                None if passing else min(f for f in failures if f is not None),
             )
             if refusal is not None
         ]
-        return _Verdict(min(refusals)[2] if refusals else None, passing)
+        if refusals:
+            return _Verdict(min(refusals)[2], ())
+        return None
 
     def _quantity_refusal(self, alternate: ShapeDraft) -> _Refusal | None:
         """The materialise gate's rule (`quantity.serves_quantity`), as a pin: the
@@ -795,7 +911,9 @@ class AlternateJudge:
             "and role structure, leaving only label wording shared",
         )
 
-    def _member_refusal(self, member: _Member, *, same_family: bool) -> _Refusal | None:
+    def _member_refusal(
+        self, member: _Member, *, same_family: bool, named: frozenset[str]
+    ) -> _Refusal | None:
         strays = self.pins.stray_values
         refusals = [
             self._residence_refusal(member),
@@ -803,7 +921,7 @@ class AlternateJudge:
         ]
         if same_family:
             refusals += [
-                self._constraint_refusal(member, prop)
+                self._constraint_refusal(member, prop, named=named)
                 for prop in member.properties
                 if prop not in strays
             ]
@@ -853,16 +971,21 @@ class AlternateJudge:
             )
         return None
 
-    def _constraint_refusal(self, member: _Member, prop: str) -> _Refusal | None:
+    def _constraint_refusal(
+        self, member: _Member, prop: str, *, named: frozenset[str]
+    ) -> _Refusal | None:
+        """Refuse a member's value on `prop`: outside the values the query names on a reading
+        property, outside the elected reading's values on a property it holds (`concept`),
+        and on a property it leaves open that `named` does not hold (`specialisation`)."""
         value = member.constraints.get(prop)
         elected_values = self.values.get(prop, frozenset())
         if prop in self._reading_properties:
-            named = self.pins.constraint_matches.get(prop)
-            if named and elected_values <= named and value is not None and value not in named:
+            matched = self.pins.constraint_matches.get(prop)
+            if matched and elected_values <= matched and value is not None and value not in matched:
                 return (
                     _PIN,
                     _CONSTRAINT,
-                    f"pin:{prop}: the query names {sorted(named)} and a member holds {value}",
+                    f"pin:{prop}: the query names {sorted(matched)} and a member holds {value}",
                 )
             return None
         if prop in self.holds:
@@ -874,7 +997,7 @@ class AlternateJudge:
                 f"concept:{prop}: a member holds {value} where the elected reading holds "
                 f"{sorted(elected_values)}",
             )
-        if prop in self.named:
+        if prop in named:
             return None
         return (
             _SPECIALISATION,
@@ -884,14 +1007,20 @@ class AlternateJudge:
         )
 
     def offered(self, alternate: ShapeDraft) -> ShapeDraft:
-        """The alternate narrowed to its passing members among every member it stands for
-        (`shape_population_arcs`): those whose constraint map equals one a member of the
-        elected reading holds first, then member order. An alternate the index carries is
-        judged on its index rows and offered whole, as is one with no member facts and one
-        spanning a ratio family's classes (`spans_ratio_twins`), whose walk elects its class
-        (`bound_values.elected_role_class_shape`). A narrowed alternate stands for its
-        passing members alone (`narrowed_to`)."""
-        if spans_ratio_twins(alternate):
+        """The members a registry twin of the elected reading is offered through: its twin
+        members among every member it stands for (`shape_population_arcs`), those whose
+        constraint map equals one a member of the elected reading holds first, then member
+        order, standing for them alone (`narrowed_to`). A twin the index carries is offered
+        whole, as is one with no member facts and one spanning a ratio family's classes
+        (`spans_ratio_twins`), whose walk elects its class
+        (`bound_values.elected_role_class_shape`).
+
+        Any other alternate is offered whole, as recalled, since a question electing it
+        settles its bindings on the whole shape (`phase_election.settle_shape`). A narrowed
+        population would change the slots one value fills and the partition values. Only
+        the shape-level checks decide which alternate is a twin (`is_twin`), so offering
+        one settles nothing."""
+        if spans_ratio_twins(alternate) or not self.is_twin(alternate):
             return alternate
         _, index_sourced = self.members(alternate)
         facts = shape_population_arcs(alternate)
@@ -904,6 +1033,25 @@ class AlternateJudge:
         if list(narrowed) == list(facts):
             return alternate
         return narrowed_to(alternate, narrowed)
+
+    def is_twin(self, alternate: ShapeDraft) -> bool:
+        """Whether `alternate` passes as a registry twin of the elected reading
+        (`_shape_verdict`): offered through its twin members (`offered`) and walked under
+        the bindings of the StatVar it is offered as
+        (`phase_place_materialise._walk_plan`)."""
+        verdict = self._shape_verdict(alternate)
+        return verdict is not None and verdict.twin
+
+    def shape_inadmissible(self, alternates: Sequence[tuple[int, ShapeDraft]]) -> dict[int, str]:
+        """The alternate indices the shape-level checks refuse, mapped to their reasons,
+        with no member judged and no reading derived (`_shape_verdict`). An alternate they
+        pass may still fail on its members (`inadmissible`)."""
+        return {
+            index: verdict.reason
+            for index, alternate in alternates
+            if (verdict := self._shape_verdict(alternate)) is not None
+            and verdict.reason is not None
+        }
 
     def inadmissible(self, alternates: Sequence[tuple[int, ShapeDraft]]) -> dict[int, str]:
         """Refused alternate indices mapped to their reasons (`inadmissible_reason`)."""
@@ -935,8 +1083,9 @@ def inadmissible_reason(pins: QueryPins, elected: ShapeDraft, alternate: ShapeDr
 
     The reason opens with its code and a colon: `pin:<axis>`, `specialisation:<axis>`,
     `concept:<axis>`, `default:qualifier` or `cross_population`, where `<axis>` is
-    `normalisation`, `qualifier`, `statType`, `residence` (read from a label), or a
-    constraint property dcid. A registered equivalent-series twin passes for diversion.
+    `normalisation`, `qualifier`, `statType`, `residence` (read from a label), a
+    constraint property dcid, or `members` where an alternate's own bindings bind no value
+    and select no member. A registered equivalent-series twin passes for diversion.
     """
     return AlternateJudge(pins, elected).verdict(alternate).reason
 
@@ -967,12 +1116,8 @@ def twin_alternates(
 def offered_alternates(
     pins: QueryPins, elected: ShapeDraft, alternates: Mapping[int, ShapeDraft]
 ) -> dict[int, ShapeDraft]:
-    """Return each alternate narrowed to the members it is offered through, by index.
-
-    Passing members whose constraint map equals one the elected reading holds come first,
-    so an alternate is represented only by a member the guard passes. Nominal GDP, not a
-    sector's value added, stands for a 12-member nominal shape beside an
-    inflation-adjusted GDP election.
-    """
+    """Return each alternate as it is offered, by index (`AlternateJudge.offered`): a
+    registry twin narrowed to its twin members, those whose constraint map equals one the
+    elected reading holds first, and any other alternate whole."""
     judge = AlternateJudge(pins, elected)
     return {index: judge.offered(alternate) for index, alternate in alternates.items()}

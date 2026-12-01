@@ -1999,11 +1999,12 @@ def test_the_guard_admits_a_stray_value_exactly_where_the_ledger_judges_it_met(
         assert reason is not None and _code(reason) == f"pin:{prop}"
 
 
-def test_the_guard_offers_a_mixed_alternate_as_the_members_that_meet_the_stray():
+def test_the_guard_passes_a_mixed_alternate_on_the_members_that_meet_the_stray():
     """The bind drafted Male on gender, which the elected amount has no slot for. An
-    alternate whose members hold Male and Female is offered narrowed to the Male member
-    (`AlternateJudge.offered`), the one member that applies the stray, and the ledger
-    judges the stray met on the alternate as offered, and unmet on it whole."""
+    alternate whose members hold Male and Female passes on the Male member, the one member
+    that applies the stray, and is offered whole (`AlternateJudge.offered`), as a question
+    electing it settles its bindings on the whole shape. The ledger judges the stray met
+    on the Male member alone."""
     variable = "aid"
     stray = ("gender", "Male")
     pins = query_pins(variable, stray_values=[stray], quantity=quantity_requirement([variable]))
@@ -2028,8 +2029,8 @@ def test_the_guard_offers_a_mixed_alternate_as_the_members_that_meet_the_stray()
 
     assert verdict.reason is None
     assert [member.dcid for member in verdict.passing] == ["Amount_male"]
-    assert list(offered.sv_arc_facts or {}) == ["Amount_male"]
-    assert judge_value_requirements([requirement], offered, []) == ()
+    assert offered is mixed
+    assert judge_value_requirements([requirement], male, []) == ()
     assert judge_value_requirements([requirement], mixed, []) == (requirement,)
 
 

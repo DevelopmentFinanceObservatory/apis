@@ -224,6 +224,11 @@ class TestService:
 
         unregister = service.register_swap_guard(guard)
         service.on_swap(lambda release: events.append(f"swapped to {release.release_id[:6]}"))
+        service.before_serve(
+            lambda release: events.append(
+                f"prepare {release.release_id[:6]} serving {service._served.release.release_id[:6]}"
+            )
+        )
         second = build_test_release(root, tables=_other_tables())
 
         _recheck(service, clock)
@@ -231,6 +236,7 @@ class TestService:
         assert events == [
             "load",
             f"enter serving {first.release_id[:6]}",
+            f"prepare {second.release_id[:6]} serving {first.release_id[:6]}",
             f"exit serving {second.release_id[:6]}",
             f"swapped to {second.release_id[:6]}",
         ]
@@ -239,7 +245,29 @@ class TestService:
         events.clear()
         third = build_test_release(root, tables=sample_tables(), dc_serving_revision="third")
         _recheck(service, clock)
-        assert events == ["load", f"swapped to {third.release_id[:6]}"]
+        assert events == [
+            "load",
+            f"prepare {third.release_id[:6]} serving {second.release_id[:6]}",
+            f"swapped to {third.release_id[:6]}",
+        ]
+
+    def test_a_preparer_that_raises_keeps_the_served_release_until_it_succeeds(
+        self, root: str, local_dir: Path
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        failures = [RuntimeError("pack build failed")]
+
+        def prepare(release: object) -> None:
+            if failures:
+                raise failures.pop()
+
+        service.before_serve(prepare)
+        second = build_test_release(root, tables=_other_tables())
+
+        assert _recheck(service, clock).release_id == first.release_id
+        assert _recheck(service, clock).release_id == second.release_id
 
     def test_the_guard_is_free_while_the_new_release_loads(self, root: str, local_dir: Path):
         build_test_release(root, tables=sample_tables())

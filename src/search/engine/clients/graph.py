@@ -20,9 +20,10 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import pydantic
 
+from code_index.members import is_opt_in
 from code_index.query import CodeIndex, IndexFamily
 from code_index.scope_conventions import BasisMeasure
-from code_index.shared import get_index, per_index
+from code_index.shared import get_index, get_measure_index, per_index
 from code_index.types import CodeRow, StatVarRow
 from dc_graph import ArcTarget, Facet, FacetDefaultPolicy
 from origin_catalogue import Catalogue
@@ -170,6 +171,64 @@ def _rows_broadest_first(
     }
 
 
+@per_index
+def _measure_values(index: CodeIndex) -> dict[tuple[FiveTuple, frozenset[str]], dict[str, str]]:
+    """Each index family's measure values, keyed by five-tuple and family properties: the
+    value every row of the family states on each constraint measure axis
+    (`MeasureIndex.axes`), as gross disbursement on IATI's flows. An axis the rows state
+    differently, or some leave unstated, is left out."""
+    axes = [axis.axis for axis in get_measure_index().axes if axis.kind == "constraint"]
+    values: dict[tuple[FiveTuple, frozenset[str]], dict[str, str]] = {}
+    for families in index.families_by_five_tuple.values():
+        for family in families:
+            first, *rest = family.rows
+            values[family.five_tuple, family.properties] = {
+                axis: value
+                for axis in axes
+                if (value := first.constraint_properties.get(axis)) is not None
+                and all(row.constraint_properties.get(axis) == value for row in rest)
+            }
+    return values
+
+
+def family_measure_values(family: IndexFamily, *, index: CodeIndex) -> Mapping[str, str]:
+    """The value every row of `family` states on each constraint measure axis
+    (`_measure_values`)."""
+    return _measure_values(index)[family.five_tuple, family.properties]
+
+
+def opt_in_family(family: IndexFamily, *, index: CodeIndex) -> bool:
+    """Whether only opt-in datasets publish `family` (`is_opt_in`)."""
+    return bool(family.datasets) and all(is_opt_in(index, d) for d in family.datasets)
+
+
+def default_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFamily, ...]:
+    """The families of `family`'s five-tuple that a dataset which is not opt-in publishes
+    and that hold `family`'s measure values (`CodeIndex.default_families_on`)."""
+    return index.default_families_on(family.five_tuple, family_measure_values(family, index=index))
+
+
+def late_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFamily, ...]:
+    """The families of `family`'s five-tuple every dataset of which declares
+    `default_after_others` and among whose default families `family` is
+    (`default_families_of`), in serving order: the tables that answer `family`'s question
+    for the years after its datasets' last. On the CRS flows' five-tuple, IATI's gross
+    disbursements are the late family of the CRS, DAC1, DAC2a and DAC2b families, each of
+    which holds a gross disbursement row."""
+
+    def late(dataset: str) -> bool:
+        declared = index.datasets.get(dataset)
+        return declared is not None and declared.default_after_others
+
+    return tuple(
+        other
+        for other in index.families_by_five_tuple.get(family.five_tuple, ())
+        if other.datasets
+        and all(late(dataset) for dataset in other.datasets)
+        and family in default_families_of(other, index=index)
+    )
+
+
 def with_rival_families(
     hits: Sequence[DetectedSV], *, catalogue: Catalogue, index: CodeIndex
 ) -> tuple[DetectedSV, ...]:
@@ -227,9 +286,33 @@ def with_rival_families(
     of the reading the binder elects, so the binder does not read its shape while one of
     those families stands on the menu, and the shape joins the policies' pool only beside
     one of them (`phase_rank_bind._HousePolicyStep`): DAC1's ODA amounts at the tail of the
-    cut for "greenhouse gas emissions" put no grant equivalents before the binder."""
+    cut for "greenhouse gas emissions" put no grant equivalents before the binder.
+
+    A recalled family only opt-in datasets publish (`opt_in_family`) brings in a row of
+    each family of its five-tuple that a dataset which is not opt-in publishes and that
+    holds its measure values (`default_families_of`), as the CRS family holds IATI's gross
+    disbursements, whatever else recall returned there. A part naming no source answers an
+    opt-in table only when it names a breakdown no such family offers
+    (`phase_rank_bind._without_unasked_opt_in`), and that rule reads the same families, so
+    every family it compares an opt-in shape against is in the pool. "ODA to Kenya" that
+    recalls IATI's rows beside DAC1's donor totals gains the CRS, DAC2a and DAC2b families,
+    one of which answers once IATI leaves and DAC1 is refused for want of a recipient. Such
+    a row stands in for the opt-in families that brought it in, so it takes their best
+    score and no higher, whatever another recalled family of the five-tuple scored. Under a
+    source scope only the families a provenance in the scope publishes join, so a part
+    naming IATI gains none.
+
+    `Catalogue.scope` holds publisher provenances and a family lists the datasets that
+    publish it, so the scope compares as the datasets its provenances belong to
+    (`CodeIndex.dataset_of`). Under a scope of some members of a dataset, every family that
+    dataset publishes counts as in scope, whichever members file its series. A family whose
+    series only unselected members file therefore joins as an in-scope rival, and the scoped
+    read finds no series for it and refuses. It serves no other member's rows."""
     scope = catalogue.scope
+    # `scope` holds publisher provenance ids, and a family lists the datasets that publish it.
+    scope_datasets = None if scope is None else frozenset(map(index.dataset_of, scope))
     best: dict[FiveTuple, float] = {}
+    family_best: dict[int, float] = {}
     present: dict[FiveTuple, set[frozenset[str]]] = {}
     held: set[int] = set()
     recalled_in_scope: set[FiveTuple] = set()
@@ -243,23 +326,40 @@ def with_rival_families(
         held.add(id(family))
         present.setdefault(family.five_tuple, set()).add(_family_roles(family))
         best[family.five_tuple] = max(best.get(family.five_tuple, hit.score), hit.score)
-        if scope is not None and not scope.isdisjoint(family.datasets):
+        family_best[id(family)] = max(family_best.get(id(family), hit.score), hit.score)
+        if scope_datasets is not None and not scope_datasets.isdisjoint(family.datasets):
             recalled_in_scope.add(family.five_tuple)
+
+    # Each default family of a recalled opt-in family, with the best score of the opt-in
+    # families it stands in for.
+    defaults: dict[int, float] = {}
+    for family in recalled:
+        if not opt_in_family(family, index=index):
+            continue
+        score = family_best[id(family)]
+        for default in default_families_of(family, index=index):
+            defaults[id(default)] = max(defaults.get(id(default), score), score)
 
     rivals: list[DetectedSV] = []
     for five_tuple, score in best.items():
-        covered = present[five_tuple]
+        # The rival test reads the role sets recall returned, so a family joining here gives
+        # no later family a seat; `covered` keeps one family per role set.
+        recalled_roles = frozenset(present[five_tuple])
+        covered = set(recalled_roles)
         for family in index.families_by_five_tuple[five_tuple]:
             if id(family) in held:
                 continue
             roles = _family_roles(family)
-            rival = roles not in covered and any(roles < whole for whole in covered)
+            rival = roles not in covered and any(roles < whole for whole in recalled_roles)
             in_scope = (
-                scope is not None
+                scope_datasets is not None
                 and five_tuple not in recalled_in_scope
-                and not scope.isdisjoint(family.datasets)
+                and not scope_datasets.isdisjoint(family.datasets)
             )
-            if not (rival or in_scope):
+            default = id(family) in defaults and (
+                scope_datasets is None or not scope_datasets.isdisjoint(family.datasets)
+            )
+            if not (rival or in_scope or default):
                 continue
             row = _broadest_admitted_row(family, catalogue=catalogue, index=index)
             if row is not None:
@@ -268,7 +368,7 @@ def with_rival_families(
                 rivals.append(
                     DetectedSV(
                         dcid=row.dcid,
-                        score=score,
+                        score=score if rival or in_scope else defaults[id(family)],
                         type_of="StatisticalVariable",
                         sentence=None,
                         rival=True,

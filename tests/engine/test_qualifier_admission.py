@@ -49,7 +49,7 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region import RegionResult
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.party_aliases import bound_party_spans
-from search.engine.region.phase_election import _vet_election
+from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import (
     _admit_qualifier_matches,
     _admit_qualifier_matches_against_elected_shape,
@@ -64,13 +64,18 @@ from search.engine.region.phase_rank_bind import (
     _menu_choices,
     _read_sources,
     _resolve_query_qualifiers,
+    _unbindable_qualifiers,
     _undeclared_qualifiers,
 )
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_spans import provider_texts
 from search.engine.region.qualifier_readings import match_query_readings
 from search.engine.region.state import ResolveState, shape_vocabulary
-from search.engine.retrieval.bound_values import held_codes, shape_for_part
+from search.engine.retrieval.bound_values import (
+    held_codes,
+    shape_for_part,
+    vocabulary_datasets,
+)
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
@@ -84,8 +89,12 @@ from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snap
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._index_slots import (
+    CRS,
+    IATI,
     crs_flow_slot_keys,
     crs_vocabulary,
+    dataset_scopes,
+    dataset_vocabulary,
     own_variable_spans,
     query_qualifiers,
     read_text,
@@ -335,6 +344,53 @@ def test_a_code_no_row_holds_claims_no_word_on_a_shape(variable, everywhere, own
     ]
 
 
+def test_a_code_only_another_datasets_rows_hold_claims_no_word_on_a_crs_shape():
+    """Police (`CRSPurposeCode15132`) is a CRS purpose that only IATI rows hold. A CRS
+    shape's own reading of "police ODA" claims no purpose; an IATI shape's reads police."""
+    iati = dataset_vocabulary(IATI)
+    reading = read_text(
+        "police ODA", _REAL_INDEX, vocabularies=[_CRS, iati], datasets=dataset_scopes(CRS, IATI)
+    )
+
+    def purposes(vocabulary: frozenset[str]) -> set[str]:
+        return {
+            row.dcid
+            for span in reading.by_vocabulary[vocabulary].spans
+            for row in span.rows
+            if isinstance(row, CodeRow) and row.code_system == "crsPurpose"
+        }
+
+    assert purposes(_CRS) == set()
+    assert purposes(iati) == {"CRSPurposeCode15132"}
+
+
+@pytest.mark.parametrize(
+    ("variable", "unavailable"),
+    [
+        pytest.param("police aid to Kenya", [("police", "unavailable")], id="police"),
+        # "urban development" names 43032, which only IATI rows hold, and 43030, which CRS
+        # rows hold, so the CRS shape reads it.
+        pytest.param("urban development ODA to Kenya", [], id="urban-development"),
+    ],
+)
+def test_a_code_only_another_datasets_rows_hold_is_unavailable_on_a_crs_shape(
+    variable, unavailable
+):
+    """Police (`CRSPurposeCode15132`), which only IATI rows hold, is a purpose no CRS shape
+    binds, so the CRS shape records "police" as unavailable."""
+    state = _model_choice_state(variable, [])
+    records = _unbindable_qualifiers(
+        variable,
+        state.variable_spans_in_every_system,
+        state.capped_shapes[0],
+        state.variable_spans_by_vocabulary,
+        named=(),
+        denominators={},
+    )
+
+    assert [(record.text, record.evidence) for record in records] == unavailable
+
+
 # ---------------------------------------------------------------------------
 # A part naming the CRS refuses only terms no CRS shape reads and holds.
 # ---------------------------------------------------------------------------
@@ -555,7 +611,7 @@ def test_a_term_the_elected_crs_shape_reads_in_part_is_unavailable(named_at, var
         vocabulary: own.spans for vocabulary, own in reading.by_vocabulary.items()
     }
 
-    assert _vet_election(as_bound(state)) is None
+    assert asyncio.run(_phase_settle(as_bound(state))) is None
     assert state.settled_dataset() == crs
     state.bindings = list(state.bind_result.bindings)
 
@@ -706,9 +762,10 @@ def test_admit_qualifier_ties_narrows_a_four_row_tie_per_declaring_shape():
 
 
 def test_admit_qualifier_ties_keeps_only_the_codes_the_shapes_rows_hold():
-    """ "ODA" ties CRS's flow type and DAC2a's ODA code in the vocabulary of ONE's imputed
-    sectors table, which declares both systems. Its rows hold the flow type alone, so the
-    tie promotes to it and bind is never offered DAC2a's ODA code."""
+    """ "ODA" ties CRS's flow type and DAC2a's ODA code in the code systems of ONE's imputed
+    sectors table, which declares both. Its rows hold the flow type alone, so its own
+    reading, within its rows, matches the flow type, and a tie read over every row promotes
+    to it: bind is never offered DAC2a's ODA code."""
     sectors_sv = (
         "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_"
         "CRSPurposeCode11220_Nominal"
@@ -718,6 +775,14 @@ def test_admit_qualifier_ties_keeps_only_the_codes_the_shapes_rows_hold():
     )
     (sectors,) = derive_shapes(confirmed_svs=[sectors_sv], graph=graph)
     vocabulary = shape_vocabulary(sectors)
+    own = read_text(
+        "ODA to Kenya",
+        _REAL_INDEX,
+        vocabularies=[vocabulary],
+        datasets=vocabulary_datasets([sectors]),
+    ).by_vocabulary[vocabulary]
+    assert [match.code_dcid for match in own.matches] == ["CRSTypeOfFlow10"]
+    assert own.ties == ()
     ties = (
         read_text("ODA to Kenya", _REAL_INDEX, vocabularies=[vocabulary])
         .by_vocabulary[vocabulary]
@@ -739,7 +804,7 @@ def test_admit_qualifier_ties_keeps_only_the_codes_the_shapes_rows_hold():
 _DAC2A_NET_NODES = {
     row.dcid: _index_row_node(row.dcid)
     for row in _REAL_INDEX.statvars
-    if "provenance/OECDDAC2A" in row.provenances
+    if "provenance/OECDDAC2A" in row.datasets
     and row.constraint_properties.get("nettingBasis") == "Net"
 }
 
@@ -832,7 +897,7 @@ def test_a_term_naming_codes_no_row_holds_follows_the_coverage_mode(search_setti
 
 
 # ---------------------------------------------------------------------------
-# _vet_election verifies the binder's choice for admitted ties.
+# `_phase_settle` verifies the binder's choice for admitted ties.
 # ---------------------------------------------------------------------------
 
 
@@ -883,8 +948,8 @@ def _vet_state(
 
 
 def _run_vet(state: ResolveState) -> None:
-    result = _vet_election(as_bound(state))
-    assert result is None, "expected _vet_election to fall through"
+    result = asyncio.run(_phase_settle(as_bound(state)))
+    assert result is None, "expected _phase_settle to fall through"
     depart_requirements(state)
 
 
@@ -941,7 +1006,7 @@ def test_vet_election_drops_a_tie_the_model_never_bound():
 def test_vet_election_zero_count_stays_silent_when_the_tie_is_owned_elsewhere():
     # variable_matched_qualifier_phrases empty here mirrors a tie found only
     # in a dropped_qualifier_phrase -- entry/raw_text.py already warns on
-    # that phrase unconditionally, so _vet_election must not warn a
+    # that phrase unconditionally, so `_phase_settle` must not warn a
     # second time.
     state = _vet_state(
         variable="ODA to Kenya",
@@ -2038,7 +2103,7 @@ def test_e2e_admitted_matches_reach_the_wire_as_forced_value_slots(caplog, monke
     # crsTypeOfFlow and crsTypeOfFinance are pinned to the admitted values
     # above, the real fixture index carries no FinancialFlow row without
     # financialFlowType=Disbursement, so the constraint measure axis election
-    # in _repair_bindings forces it. This binding is engine-authored,
+    # in `settle_shape` forces it. This binding is engine-authored,
     # not an admitted match.
     flow_type_slot = _slot("financialFlowType")
     assert flow_type_slot.binding.kind == "value"
@@ -2197,8 +2262,10 @@ def _model_choice_state(
         for sv in svs
         for derived in derive_shapes(confirmed_svs=[sv], graph=graph)
     ]
-    vocabulary = shape_vocabulary(shape)
-    reading = read_text(variable, _REAL_INDEX, get_measure_index(), vocabularies=[vocabulary])
+    scopes = vocabulary_datasets([shape])
+    reading = read_text(
+        variable, _REAL_INDEX, get_measure_index(), vocabularies=scopes, datasets=scopes
+    )
     bindings = (
         [
             SlotBindingDraft(
@@ -2226,6 +2293,12 @@ def _model_choice_state(
     state.query_qualifier_matches = {
         vocabulary: own.matches for vocabulary, own in reading.by_vocabulary.items()
     }
+    recalled = [shape, *elsewhere]
+    state.pinned_part_matches = query_qualifiers(
+        variable,
+        vocabularies=[shape_vocabulary(s) for s in recalled],
+        datasets=vocabulary_datasets(recalled),
+    ).matches
     return state
 
 
@@ -2412,6 +2485,10 @@ _IMPUTED_SECTORS_SV = (
     "CRSPurposeCode11220_Nominal"
 )
 _DAC1_MULTILATERAL_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType2000_Nominal"
+_IATI_CULTURE_SV = (
+    "Amount_FinancialFlow_Gross_Disbursement_IATITransactionType3_CRSTypeOfFlow10_"
+    "CRSTypeOfFinance110_CRSCooperationModalityB01_CRSPurposeCode16066_Nominal"
+)
 
 
 @pytest.mark.parametrize(
@@ -2429,6 +2506,11 @@ _DAC1_MULTILATERAL_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType2000
         ("imputed education aid", [], ["imputed education"]),
         ("ODA loans for education", [], ["loans"]),
         ("ODA loans for education", [_IMPUTED_SECTORS_SV], ["loans"]),
+        # "culture" is purpose 16066, which only IATI rows hold. An unnamed part has no
+        # need of the opt-in IATI shape, so it binds nothing elsewhere and "culture" keeps
+        # its menu.
+        ("culture ODA", [], ["culture"]),
+        ("culture ODA", [_IATI_CULTURE_SV], ["culture"]),
         ("equity investment ODA", [], ["equity investment"]),
         ("technical cooperation ODA", [], ["technical cooperation"]),
         # A word naming data itself is read (subj-health-data), and a run reaches past an

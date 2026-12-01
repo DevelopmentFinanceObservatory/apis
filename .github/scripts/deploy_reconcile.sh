@@ -1,62 +1,74 @@
 #!/usr/bin/env bash
-# Points the scheduled origin catalogue job at the image the apis service
-# serves, when it runs another one. A job writes only its own image's format
-# root, and the serving revision reads its own image's root, so a job on any
-# other image leaves the served catalogue unrefreshed. deploy.yml runs this
+# Points each scheduled job in JOBS at the image the apis service serves, when
+# it runs another one. A job writes only its own image's format root, and the
+# serving revision reads its own image's root, so a scheduled job on any other
+# image leaves what the serving image reads unrefreshed. deploy.yml runs this
 # right after the decide step, before anything else moves, so a deploy that
-# stopped between the traffic move and the job's update, or whose update
-# failed, is repaired before this run builds or stops.
+# stopped between the traffic move and a job's update, or whose update failed,
+# is repaired before this run builds or stops. It runs it again, over the graph
+# release and search catalogue jobs, after a failure or a cancellation before
+# the traffic move, since those two jobs move to the new image before traffic
+# does.
 #
 # The serving image comes from serving_image.sh: the image of every revision
 # that `status.traffic` gives more than 0 percent. Traffic split across
 # revisions running different images has no one serving image. The script then
-# prints `::warning::`, leaves the job alone and exits 0: traffic moved by hand
-# or a deploy mid-rollout, and the deploy moves the job after its own traffic
-# move.
+# prints `::warning::`, leaves every job alone and exits 0: traffic moved by
+# hand or a deploy mid-rollout, and the deploy moves the jobs after its own
+# traffic move.
 #
 # Env:
 #   SERVICE      Cloud Run service name (vars.SERVICE_APIS) -- required
-#   JOB          scheduled origin catalogue job name (vars.JOB_ORIGIN_CATALOGUE)
-#                -- required
+#   JOBS         the scheduled job names, separated by spaces
+#                (vars.JOB_ORIGIN_CATALOGUE, vars.JOB_GRAPH_RELEASE,
+#                vars.JOB_SEARCH_CATALOGUE) -- required
 #   REGION       Cloud Run region (vars.REGION) -- required
 #   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
 #
-# Exits non-zero when the service, a serving revision or the job can't be
-# read, or when the update fails. Exits 0 when traffic splits across images.
+# Exits non-zero when the service, a serving revision or a job can't be read,
+# or when an update fails. Exits 0 when traffic splits across images.
 
 set -euo pipefail
 
 : "${SERVICE:?SERVICE is required}"
-: "${JOB:?JOB is required}"
+: "${JOBS:?JOBS is required}"
 : "${REGION:?REGION is required}"
 : "${PROJECT_ID:?PROJECT_ID is required}"
+read -r -a jobs <<<"$JOBS"
+[ "${#jobs[@]}" -gt 0 ] || {
+  echo "::error::JOBS names no job."
+  exit 1
+}
 
 # serving_image.sh exits 3 when traffic splits across images.
 rc=0
 serving="$("$(dirname "$0")/serving_image.sh")" || rc=$?
 if [ "$rc" -eq 3 ]; then
-  echo "::warning::Traffic on '$SERVICE' is split across revisions running different images, so no one image serves. Leaving job '$JOB' as it is."
+  echo "::warning::Traffic on '$SERVICE' is split across revisions running different images, so no one image serves. Leaving jobs ${jobs[*]} as they are."
   exit 0
 elif [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
 
-job_image="$(gcloud run jobs describe "$JOB" \
-  --region="$REGION" \
-  --project="$PROJECT_ID" \
-  --format='value(spec.template.spec.template.spec.containers[0].image)')" || {
-  echo "::error::gcloud run jobs describe failed for job '$JOB'."
-  exit 1
-}
+for job in "${jobs[@]}"; do
+  job_image="$(gcloud run jobs describe "$job" \
+    --region="$REGION" \
+    --project="$PROJECT_ID" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')" || {
+    echo "::error::gcloud run jobs describe failed for job '$job'."
+    exit 1
+  }
 
-if [ "$job_image" = "$serving" ]; then
-  echo "Job '$JOB' runs the serving image $serving."
-  exit 0
-fi
+  if [ "$job_image" = "$serving" ]; then
+    echo "Job '$job' runs the serving image $serving."
+    continue
+  fi
 
-echo "::notice::Job '$JOB' runs ${job_image:-no image}, not the serving image $serving. Pointing it at the serving image."
-gcloud run jobs update "$JOB" \
-  --image="$serving" \
-  --region="$REGION" \
-  --project="$PROJECT_ID" \
-  --quiet
+  echo "::notice::Job '$job' runs ${job_image:-no image}, not the serving image $serving. Pointing it at the serving image."
+  gcloud run jobs update "$job" \
+    --image="$serving" \
+    --region="$REGION" \
+    --project="$PROJECT_ID" \
+    --quiet
+done
+echo "Checked ${#jobs[@]} scheduled jobs."

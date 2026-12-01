@@ -1,0 +1,147 @@
+- id: iati-disbursements-kenya-2024
+  query: IATI disbursements to Kenya in 2024
+  why: Naming IATI elects the IATI dataset across its publishers; "disbursements" binds the IATI disbursements parent of transaction types 3, 4, 7 and 8, the sum comparable to the CRS.
+  tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
+      provenance: {bound: true}
+      entities: [{dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2024, end: 2024}
+      operations: []
+
+- id: iati-unfpa-expenditure-2024
+  query: IATI expenditure by UNFPA in 2024
+  why: Naming IATI elects the IATI dataset, which reads "expenditure" as its transaction type 4, with UNFPA as the provider.
+  tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {iatiTransactionType: IATITransactionType4}
+      provenance: {bound: true}
+      entities: [{dcid: UnitedNationsPopulationFund, role: origin}]
+      window: {kind: range, start: 2024, end: 2024}
+      operations: []
+
+- id: iati-unfpa-spending-2024
+  query: IATI spending by UNFPA in 2024
+  why: The word spending reads the IATI disbursements parent of types 3, 4, 7 and 8, so UNFPA, which publishes expenditure alone, answers from its expenditure and says so (codes_summed).
+  tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
+      provenance: {bound: true}
+      entities: [{dcid: UnitedNationsPopulationFund, role: origin}]
+      window: {kind: range, start: 2024, end: 2024}
+      operations: []
+
+- id: iati-unfpa-disbursements-2024
+  query: IATI disbursements by UNFPA in 2024
+  why: Disbursements reads the IATI parent of types 3, 4, 7 and 8, the sum comparable to the CRS, so UNFPA, which files expenditure alone, answers from it and says so (codes_summed).
+  tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
+      provenance: {bound: true}
+      entities: [{dcid: UnitedNationsPopulationFund, role: origin}]
+      window: {kind: range, start: 2024, end: 2024}
+      operations: []
+
+- id: iati-crs-control-sanitation-uk-kenya-2023
+  query: basic sanitation disbursements from the UK to Kenya in 2023
+  known_failure: {issue: 514, checks: [disposition]}
+  why: The question names no dataset, so the opt-in IATI dataset stays out and the CRS answers the basic sanitation sector in gross disbursements.
+  tags: {theme: health, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
+  expect:
+    definite:
+      measure:
+        family: crs.disbursement_gross
+        bound: {crsPurpose: CRSPurposeCode14032}
+      provenance: {origin: dfo, dataset: provenance/OECDCreditorReportingSystem}
+      entities: [{dcid: country/GBR, role: origin}, {dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2023, end: 2023}
+
+- id: iati-default-after-crs-gross-kenya-2026
+  query: gross disbursements to Kenya in 2026
+  why: The CRS publishes up to 2024, so a pass within IATI, which declares default_after_others and holds 2026, answers the same gross disbursements and states dataset_defaulted.
+  tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: none}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+      entities: [{dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2026, end: 2026}
+      operations: []
+
+- id: iati-default-after-crs-nutrition-kenya-2026
+  query: basic nutrition disbursements to Kenya in 2026
+  activation: pending_data:iati
+  why: The CRS publishes up to 2024, so a pass within IATI answers basic nutrition gross disbursements for 2026 and states dataset_defaulted once IATI's publishers report that sector at Kenya.
+  tags: {theme: health, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual, dataset: none}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {crsPurpose: CRSPurposeCode12240}
+      entities: [{dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2026, end: 2026}
+      operations: []
+
+- id: iati-aid-kenya-2026-answers-iati-gross
+  query: aid to Kenya in 2026
+  why: Aid to a recipient reads DAC2a net ODA, which ends before 2026, so IATI answers 2026 in gross disbursements, stating the gross measure and dataset_defaulted.
+  tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: none}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+      entities: [{dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2026, end: 2026}
+      operations: []
+
+- id: iati-oda-kenya-2026-answers-iati-gross
+  query: ODA to Kenya in 2026
+  why: ODA to a recipient reads DAC2a net ODA, which ends before 2026, so IATI answers 2026 in gross disbursements, stating the gross measure and dataset_defaulted.
+  tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: none}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+      entities: [{dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2026, end: 2026}
+      operations: []
+
+- id: iati-disbursements-uk-kenya-2024
+  query: IATI disbursements from the UK to Kenya in 2024
+  why: Naming IATI elects the IATI dataset; the UK stands for its agency FCDO, which IATI's publishers report under, and the closure from the country reaches it through parentEntity.
+  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
+      provenance: {bound: true}
+      entities: [{dcid: ForeignCommonwealthAndDevelopmentOffice, role: origin}, {dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2024, end: 2024}
+      operations: []
+
+- id: iati-disbursements-sweden-kenya-2023
+  query: IATI disbursements from Sweden to Kenya in 2023
+  why: Naming IATI elects the IATI dataset; Sweden stands for its agency Sida, which IATI's publishers report under, and the closure from the country reaches it through parentEntity.
+  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
+      provenance: {bound: true}
+      entities: [{dcid: SwedishInternationalDevelopmentCooperationAgency, role: origin}, {dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2023, end: 2023}
+      operations: []

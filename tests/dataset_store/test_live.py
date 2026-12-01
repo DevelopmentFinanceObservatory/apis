@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import json
+import secrets
 import shutil
 import tempfile
 import threading
@@ -24,7 +25,7 @@ from uuid import uuid4
 import pg8000.exceptions
 import pytest
 
-from artifact_store import ArtifactLocation, ArtifactNotFoundError, CopyBounds
+from artifact_store import ArtifactLocation, ArtifactNotFoundError, ArtifactStore, CopyBounds
 from artifact_store.errors import ArtifactWriteError
 from artifact_store.inventory import LiveArtifactInventory
 from artifact_store.store import StoredArtifact, Tier
@@ -48,7 +49,9 @@ from datasets_api.allowance import (
     Spend,
 )
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.derived import DerivedReads, manifest_body, read_derived_manifest
 from datasets_api.doors.definition import DefinitionDeps
+from datasets_api.doors.derived import DerivedManifest
 from datasets_api.doors.heads import head_content_version
 from datasets_api.doors.pin import pin_artifact
 from datasets_api.kinds.spec_id import served_spec_id
@@ -62,14 +65,20 @@ from datasets_api.operations import worker as worker_module
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.worker import OperationSuperseded, run_operation
 from datasets_api.principals import Principal
+from datasets_api.publish_models import MAX_RECIPE_BYTES, PostedRecipe, Recipe
 from datasets_api.recipe_store import (
+    MAX_RUN_WARNING_BYTES,
     AnswerRecord,
     LiveRecipeStore,
     RecipeRecord,
     ReplayedFrame,
     ReplayKeyHeld,
+    RunWarnings,
+    RunWarningsRefused,
+    run_warnings_breach,
 )
 from datasets_api.reference_store import PIN_REFERENCE_KIND, LiveArtifactReferenceWriter
+from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.render_ahead import heads_read_since
 from datasets_api.retention_admission import CopyClaimUnsettled, PreparingCopy
 from datasets_api.store_errors import DatasetsStoreUnavailable
@@ -87,6 +96,7 @@ from datasets_api.versions import (
     VersionRecord,
 )
 from dfo_platform.caller import Caller
+from materialise import EnrichmentLookup
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from series_coverage.index import Estimate
 from spec_registry import (
@@ -1117,6 +1127,249 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
         spec_id=new, content_version="ocv1"
     )
     assert recipes.read_recipe(spec_id=old, content_version="ocv1") == record(old)
+
+
+def _recipe_frame(live_store) -> str:
+    """A fresh `ops_` pair's version row, which a recipe row needs."""
+    subject_id = f"ops_{uuid4().hex}"
+    with live_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record "
+            "(subject_id, subject_kind, content_version, schema_version, immutable_body, "
+            "recorded_at) VALUES (%s, %s, %s, %s, %s, now())",
+            (subject_id, "spec", "ocv1", 1, {"prepared_at": "2026-01-01T00:00:00Z"}),
+        )
+    return subject_id
+
+
+_STORED_OCV = "ocv_" + "1" * 32
+
+
+def _recipe_frame_stored(live_store) -> str:
+    """A fresh `ops_` pair at `_STORED_OCV` whose canonical frame is stored in the working tier, so a
+    derived manifest read of it answers."""
+    subject_id = f"ops_{uuid4().hex}"
+    digest = f"sha256:{uuid4().hex}"
+    stored_at = datetime.now(UTC)
+    with live_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, %s)",
+            (digest, 7),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_location "
+            "(artifact_digest, tier, bucket, object_name, stored_at) VALUES (%s, %s, %s, %s, %s)",
+            (digest, Tier.working.value, "bucket", digest, stored_at),
+        )
+    LiveVersionRecordWriter(store=live_store, now=lambda: stored_at).record_version(
+        VersionRecord(
+            subject_id=subject_id,
+            subject_kind="spec",
+            content_version=_STORED_OCV,
+            schema_version=1,
+            facts=FrameLineage(input_content_versions=[]),
+            artifacts=(
+                ArtifactRecord(
+                    artifact_digest=digest,
+                    rendering=dict(CANONICAL_FRAME_RENDERING),
+                    media_type="application/vnd.apache.parquet",
+                ),
+            ),
+        )
+    )
+    return subject_id
+
+
+def _full_size_recipe(replay_key: str) -> dict[str, object]:
+    """A recipe whose compact JSON is exactly `MAX_RECIPE_BYTES`, as a client posts it."""
+    recipe: dict[str, object] = {
+        "schema_version": 1,
+        "normal_form_hash": "rnf_" + "0" * 32,
+        "replay_key": replay_key,
+        "execution_identity": "engine-3|grammar-1.0.0|reduction-2",
+        "tree": {"pad": ""},
+        "roots": [],
+        "anchor": None,
+    }
+    padding = MAX_RECIPE_BYTES - len(json.dumps(recipe, separators=(",", ":")).encode())
+    recipe["tree"] = {"pad": "x" * padding}
+    return PostedRecipe.model_validate(recipe).stored_body()
+
+
+_SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "Summed."}
+
+
+def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
+    """A client posts a recipe of exactly `MAX_RECIPE_BYTES`, and an Analysis run of the frame
+    then writes it with a warning. The body stays the posted one byte for byte, so every read
+    of it parses, the warning is a row of its own under the run's policy, whose text a later
+    run under that policy replaces, and the derived manifest answers with the later text."""
+    subject_id = _recipe_frame_stored(live_store)
+    recipes = LiveRecipeStore(store=live_store)
+    replay_key = f"rpk_{uuid4().hex}"
+    posted = _full_size_recipe(replay_key)
+    record = RecipeRecord(
+        spec_id=subject_id,
+        content_version=_STORED_OCV,
+        normal_form_hash="rnf_" + "0" * 32,
+        replay_key=replay_key,
+        body=posted,
+    )
+    warned = RunWarnings(
+        policy_key="a" * 64,
+        overlapping_reporters=frozenset(
+            {"provenance/East", "provenance/North", "provenance/South"}
+        ),
+        summed_reporters=frozenset(
+            {
+                frozenset({"provenance/North", "provenance/South"}),
+                frozenset({"provenance/East", "provenance/North"}),
+            }
+        ),
+        warnings=(_SUMMED_WARNING,),
+    )
+
+    assert recipes.write_recipe(record)
+    assert not recipes.write_recipe(record, run_warnings=warned)
+    other = replace(warned, warnings=({**_SUMMED_WARNING, "message": "Other."},))
+    assert not recipes.write_recipe(record, run_warnings=other)
+
+    stored = recipes.read_recipe(spec_id=subject_id, content_version=_STORED_OCV)
+    assert stored is not None
+    compact = json.dumps(dict(stored.body), separators=(",", ":"), sort_keys=True).encode()
+    assert compact == json.dumps(posted, separators=(",", ":"), sort_keys=True).encode()
+    assert len(compact) == MAX_RECIPE_BYTES
+    Recipe.model_validate(stored.body)
+    assert recipes.read_recipe_with_warnings(spec_id=subject_id, content_version=_STORED_OCV) == (
+        stored,
+        [other],
+    )
+    reads = DerivedReads(
+        snapshot_reader=LiveSnapshotReader(store=live_store),
+        version_writer=LiveVersionRecordWriter(store=live_store),
+        artifact_store=cast(ArtifactStore, None),
+        recipe_reader=recipes,
+        enrichment=cast(EnrichmentLookup, None),
+        now=lambda: datetime.now(UTC),
+        fold_max_rows=1_000_000,
+    )
+    manifest = DerivedManifest.model_validate(
+        manifest_body(
+            read_derived_manifest(
+                spec_id=subject_id,
+                content_version=_STORED_OCV,
+                reads=reads,
+                serving_policy=warned.overlapping_reporters,
+            )
+        )
+    ).model_dump(mode="json")
+    assert manifest["warnings"] == list(other.warnings)
+
+
+@pytest.mark.parametrize(
+    ("warnings", "constraint"),
+    [
+        pytest.param((_SUMMED_WARNING,) * 17, "frame_run_warning_count", id="seventeen"),
+        pytest.param(
+            ({**_SUMMED_WARNING, "message": secrets.token_urlsafe(30_000)},),
+            "frame_run_warning_bytes",
+            id="over-16-kib",
+        ),
+    ],
+)
+def test_a_run_warning_row_past_a_check_is_refused_and_stores_nothing(
+    live_store, warnings: tuple[dict[str, object], ...], constraint: str
+):
+    subject_id = _recipe_frame(live_store)
+    recipes = LiveRecipeStore(store=live_store)
+    replay_key = f"rpk_{uuid4().hex}"
+    record = RecipeRecord(
+        spec_id=subject_id,
+        content_version="ocv1",
+        normal_form_hash="rnf_" + "0" * 32,
+        replay_key=replay_key,
+        body={"replay_key": replay_key},
+    )
+
+    with pytest.raises(RunWarningsRefused) as refused:
+        recipes.write_recipe(
+            record,
+            run_warnings=RunWarnings(
+                policy_key="b" * 64,
+                overlapping_reporters=frozenset(),
+                summed_reporters=frozenset(),
+                warnings=warnings,
+            ),
+        )
+
+    assert (refused.value.code, refused.value.constraint) == ("internal_error", constraint)
+    assert recipes.read_recipe_with_warnings(spec_id=subject_id, content_version="ocv1") is None
+    with live_store.transaction() as tx:
+        assert (
+            tx.fetch_all(
+                "SELECT policy_key FROM datasets.frame_run_warning WHERE subject_id = %s",
+                (subject_id,),
+            )
+            == []
+        )
+
+
+def _warnings_of_text_bytes(size: int) -> tuple[dict[str, object], ...]:
+    """One warning whose JSON text, as the store sends it, is `size` UTF-8 bytes, its message
+    holding two- and three-byte characters, a quote and a control character."""
+    prefix = 'Résumé € "summed"\t'
+    warning = {**_SUMMED_WARNING, "message": prefix}
+    padding = size - len(json.dumps([warning], ensure_ascii=False).encode())
+    return ({**warning, "message": prefix + "x" * padding},)
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        pytest.param(MAX_RUN_WARNING_BYTES, id="at-the-bound"),
+        pytest.param(MAX_RUN_WARNING_BYTES + 1, id="one-byte-over"),
+    ],
+)
+def test_the_runner_and_the_check_measure_a_run_warning_row_alike(live_store, size: int):
+    """A warning row of exactly `MAX_RUN_WARNING_BYTES` of JSON text, non-ASCII included,
+    passes `run_warnings_breach` and the Postgres CHECK, and is stored at that size; one byte
+    more and both refuse it under the same constraint name."""
+    warnings = _warnings_of_text_bytes(size)
+    assert len(json.dumps(list(warnings), ensure_ascii=False).encode()) == size
+    subject_id = _recipe_frame(live_store)
+    recipes = LiveRecipeStore(store=live_store)
+    replay_key = f"rpk_{uuid4().hex}"
+    record = RecipeRecord(
+        spec_id=subject_id,
+        content_version="ocv1",
+        normal_form_hash="rnf_" + "0" * 32,
+        replay_key=replay_key,
+        body={"replay_key": replay_key},
+    )
+    run_warnings = RunWarnings(
+        policy_key="c" * 64,
+        overlapping_reporters=frozenset(),
+        summed_reporters=frozenset(),
+        warnings=warnings,
+    )
+    breach = run_warnings_breach(warnings)
+
+    if size <= MAX_RUN_WARNING_BYTES:
+        assert breach is None
+        recipes.write_recipe(record, run_warnings=run_warnings)
+        with live_store.transaction() as tx:
+            stored = tx.fetch_one(
+                "SELECT octet_length(warnings::text) AS size FROM datasets.frame_run_warning "
+                "WHERE subject_id = %s",
+                (subject_id,),
+            )
+        assert stored == {"size": size}
+        return
+    assert breach == "frame_run_warning_bytes"
+    with pytest.raises(RunWarningsRefused) as refused:
+        recipes.write_recipe(record, run_warnings=run_warnings)
+    assert refused.value.constraint == breach
+    assert recipes.read_recipe_with_warnings(spec_id=subject_id, content_version="ocv1") is None
 
 
 def test_subject_head_table_exists_after_migration(live_store):

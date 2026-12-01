@@ -732,7 +732,7 @@ def _main_building(
     monkeypatch.setattr(job, "build_commit", lambda: "c1")
     monkeypatch.setattr(job, "load_examples", lambda: load_examples(EXAMPLES))
     monkeypatch.setattr(job, "_load_origin_catalogue", lambda _settings: setup.catalogue)
-    monkeypatch.setattr(job, "_pointed_release_id", lambda: released[-1])
+    monkeypatch.setattr(job, "pointed_release_id", lambda: released[-1])
     monkeypatch.setattr(job, "_release_service", _Service)
     monkeypatch.setattr(
         job, "get_coverage_service", lambda: replace(setup.coverage, release_id=released[-1])

@@ -474,7 +474,7 @@ async def _elected_flagged_match(
         facets=None,
         resolved_sources=[],
         plan=None,
-        pin_served_provenance=False,
+        pin_scope=None,
         named_groups=named_groups,
     )
     # The election and the scope read coverage and scan families, so they run off the

@@ -18,12 +18,12 @@ requirements only an answer can meet (`settle_unanswered`), and the rest depart.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from code_index.labels import PRICE_BASIS_AXIS, PRICES_BY_QUALIFIER
-from code_index.shared import get_measure_index
+from code_index.shared import get_index, get_measure_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.departures import (
     WarningKey,
@@ -31,7 +31,7 @@ from search.engine.departures import (
     qualifier_property,
     warning_key,
 )
-from search.engine.qualifier_match import _normalize
+from search.engine.qualifier_match import _normalize, bindable_codes
 from search.engine.region.materialise_step import Departed
 from search.engine.region.phase_rank_bind import judge_value_requirements
 from search.engine.region.qualifier_readings import answer_reads_measure, shape_reads_measure_axis
@@ -47,7 +47,7 @@ from search.engine.region.state import (
     shape_vocabulary,
     with_requirement,
 )
-from search.engine.retrieval.bound_values import applies_value
+from search.engine.retrieval.bound_values import applies_value, shape_datasets
 from search.engine.shape import ShapeDraft
 from search.engine.unit.conversion import PriceBasis
 from search.models import GraphRef, ResolvedQualifier
@@ -325,12 +325,18 @@ def judge(
     names it by its slot when its shape has one (`_value_term`). A value of a drafted set
     (origin ``set_value``) is met when the answer's bindings or some selected member hold
     it, or the answer leaves its set unmet, and is outside an answer that meets the set by
-    membership without it, so it departs and refuses nothing. A query record of the elected
+    membership without it, so it departs and refuses nothing. A `ValueRule` naming only values the
+    answer's bindings removed from a set the bind drafted (`SlotBindingDraft.narrowed_out`) is
+    outside the answer. Each value's own requirement (`phase_election.require_narrowed_out`)
+    departs it and refuses nothing, so "male" in "male and female literacy rate" does not
+    refuse a reading whose family holds Female alone. A query record of the elected
     reading no binding covers ("unbound") is unmet on every answer, but for a coverage
     record, which an answer names by its own record of the phrase (`_unbound_outcome`), and
     a term no answer is judged on (`None`) is outside
     every answer. A requirement that does not refuse (`Requirement.refuses`) is outside an
-    answer that leaves it unmet, so it departs and refuses nothing."""
+    answer that leaves it unmet, so it departs and refuses nothing. An answer is outside
+    each requirement of a run the request asked to leave out that names only codes its
+    shape cannot bind (`_unread_exclusions`)."""
     requirements = tuple(requirements)
     answers = tuple(answers)
     served = tuple(served) or (None,) * len(answers)
@@ -352,6 +358,9 @@ def judge(
             if binding.property_dcid is not None:
                 bound.setdefault(binding.property_dcid, set()).update(binding.value_dcids)
         unmet_values = {id(r) for r in judge_value_requirements(values, shape, bindings, state)}
+        narrowed_out = {
+            (binding.property_dcid, value) for binding in bindings for value in binding.narrowed_out
+        }
         # The drafted sets this answer leaves unmet, whose own values it discloses nothing for.
         unmet_sets = [
             r.rule.values
@@ -394,6 +403,10 @@ def judge(
                 set_unmet = any(rule.values <= drafted for drafted in unmet_sets)
                 applies = id(requirement) not in unmet_values
                 answer.append("met" if applies or set_unmet else "outside")
+            elif isinstance(rule, ValueRule) and rule.values <= narrowed_out:
+                # Values the bindings narrowed out of a drafted set have requirements of their
+                # own, which depart them and refuse nothing.
+                answer.append("outside")
             elif isinstance(rule, ValueRule):
                 if id(requirement) in unmet_values:
                     answer.append("unmet")
@@ -412,7 +425,15 @@ def judge(
                 # A value only the bind model read is disclosed and refuses nothing.
                 answer[-1] = "outside"
                 named.pop(j, None)
-        outcomes.append(tuple(answer))
+        unread = _unread_exclusions(requirements, shape_datasets(shape))
+        outcomes.append(
+            tuple(
+                "outside"
+                if (requirement.phrase, excluded_run(requirement.rule)) in unread
+                else outcome
+                for requirement, outcome in zip(requirements, answer, strict=True)
+            )
+        )
         slot_terms.append(named)
     return Judgement(
         requirements=requirements, outcomes=tuple(outcomes), slot_terms=tuple(slot_terms)
@@ -473,6 +494,35 @@ def _serves_price_basis(rule: CodeRule, prices: PriceBasis) -> bool:
         for code in rule.codes
         for value in index.reading_set(code)
     )
+
+
+def _unread_exclusions(
+    requirements: Sequence[Requirement], datasets: Collection[str]
+) -> frozenset[tuple[str, str]]:
+    """Each phrase the request asked to leave out, with each run of it, that names on code
+    systems only codes a shape built from the rows of `datasets` cannot bind
+    (`qualifier_match.bindable_codes`), codes that only other datasets' rows hold. Such a
+    shape reads no code in the run's words, so its answer is outside the run's
+    requirements, as every answer is outside a phrase a word of which names no code
+    (`state.exclusion_requirements`). "excluding police" names `CRSPurposeCode15132`, which
+    only IATI rows hold, so a CRS answer neither meets nor leaves it unmet. The phrase's
+    other runs are judged as they stand. In "excluding education and police" a CRS answer
+    binding education (`CRSPurposeCode110`) leaves "education" unmet."""
+    index = get_index()
+    bindable = bindable_codes(index, datasets=datasets)
+    reads: dict[tuple[str, str], bool] = {}
+    for requirement in requirements:
+        rule = requirement.rule
+        if requirement.origin != "exclusion" or (run := excluded_run(rule)) is None:
+            continue
+        read = (
+            any(code in bindable for code in rule.codes)
+            if isinstance(rule, CodeRule) and rule.property_dcid in index.declarations
+            else True
+        )
+        key = (requirement.phrase, run)
+        reads[key] = reads.get(key, False) or read
+    return frozenset(key for key, read in reads.items() if not read)
 
 
 def _code_outcome(rule: CodeRule, held: frozenset[str], bound: Mapping[str, set[str]]) -> Outcome:

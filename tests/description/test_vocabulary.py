@@ -274,6 +274,30 @@ def test_measure_is_the_partition_label_else_the_measure_noun(
     assert _vocabulary().measure(shape=shape, constraints=constraints) == measure
 
 
+def test_a_bound_iati_transaction_type_names_the_measure():
+    """IATI's transaction types share the gross disbursement partition, so a definition
+    fixing expenditure (type 4) names its measure by the type's short name and definition,
+    and states the type (`code_index.labels.bound_code_label`)."""
+    words = _vocabulary(
+        index=load_index(INDEX_FIXTURE), measure_index=load_measure_axes(INDEX_FIXTURE)
+    )
+
+    measure = words.measure(
+        shape=_FLOW_SHAPE,
+        constraints={
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross",
+            "iatiTransactionType": "IATITransactionType4",
+        },
+    )
+
+    assert measure == MeasureWords(
+        "expenditure",
+        frozenset({"financialFlowType", "nettingBasis", "iatiTransactionType"}),
+        "Outgoing funds that are spent on goods and services for the activity.",
+    )
+
+
 @pytest.mark.parametrize(
     ("unit", "noun"),
     [
