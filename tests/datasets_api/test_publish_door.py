@@ -28,8 +28,10 @@ from dataset_store.snapshot import (
     SnapshotRevoked,
     select_servable_locations,
 )
+from datasets_api import publish_body
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_store import LiveDescriptionStore
+from datasets_api.doors import publish as publish_door_module
 from datasets_api.doors.publish import (
     PublishBytesDiverge,
     PublishFrameInvalid,
@@ -1106,6 +1108,43 @@ def test_http_over_ceiling_maps_to_over_ceiling_422() -> None:
     body = response.json()
     assert body["code"] == "over_ceiling"
     assert body["retryable"] is False
+
+
+@pytest.mark.parametrize("limit", ["body", "members", "row"])
+def test_http_each_publish_size_limit_names_its_own_ceiling_kind(
+    monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    """A body past the decoded-bytes cap, members other than `rows` past
+    `MEMBERS_MAX_CHARS` characters, and a row past `OFF_SHAPE_ROW_MAX_CHARS` each refuse
+    `over_ceiling` (422) with a `ceiling_kind` of their own, so a client names the remedy for
+    the limit it crossed."""
+    deps = _Deps()
+    client = _build_client(deps)
+    body = _publish_body()
+    if limit == "body":
+        monkeypatch.setattr(publish_door_module, "MAX_PUBLISH_BODY_BYTES", 1_000)
+        body = _publish_body(rows=_distinct_grain_rows(20))
+    elif limit == "members":
+        body["exemplar"] = "x" * publish_body.MEMBERS_MAX_CHARS
+    else:
+        # A list of empty lists is the row shape that decodes to the most bytes per character.
+        empties = [[] for _ in range(publish_body.OFF_SHAPE_ROW_MAX_CHARS // 3 + 1)]
+        body["rows"] = [*_rows(), {"value": empties}]
+    response = client.post("/api/datasets/frames/publish", json=body, headers=_AUTH_HEADERS)
+
+    assert response.status_code == 422, response.text
+    problem = response.json()
+    assert problem["code"] == "over_ceiling"
+    assert (
+        problem["ceiling_kind"]
+        == {
+            "body": "publish_body_decoded_bytes",
+            "members": "publish_members_chars",
+            "row": "publish_row_chars",
+        }[limit]
+    )
+    assert problem["count"] > problem["cap"]
+    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
 
 
 def test_http_publish_without_a_principal_header_refuses_publish_not_permitted() -> None:

@@ -385,7 +385,7 @@ def test_members_other_than_rows_past_their_bound_refuse_before_they_decode(
         with pytest.raises(OverCeilingError) as refused:
             _READER.decoded([sent], content_type="application/json", ceiling=_CEILING)
         assert (refused.value.ceiling_kind, refused.value.cap) == (
-            "publish_body_decoded_bytes",
+            "publish_members_chars",
             publish_body.MEMBERS_MAX_CHARS,
         )
         assert refused.value.count is not None
@@ -442,7 +442,7 @@ def test_a_row_past_its_bound_refuses_before_it_decodes(
         with pytest.raises(OverCeilingError) as refused:
             _READER.decoded([sent], content_type="application/json", ceiling=_CEILING)
         assert (refused.value.ceiling_kind, refused.value.cap) == (
-            "publish_body_decoded_bytes",
+            "publish_row_chars",
             cap,
         )
         assert refused.value.count is not None

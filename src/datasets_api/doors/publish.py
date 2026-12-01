@@ -133,10 +133,11 @@ rows the stores owe, reads the version's lineage and any stored version, reads t
 description names, and writes the version row and its description in one transaction.
 The members other than rows are decoded whole, and together may span at most
 `publish_body.MEMBERS_MAX_CHARS` characters of JSON: a body past it refuses `over_ceiling`
-(`publish_body_decoded_bytes`) before the member that passes it is decoded. A row may span at
+(`publish_members_chars`) before the member that passes it is decoded. A row may span at
 most `publish_body.ROW_MAX_CHARS` characters, the widest row the schema admits, and a row not
 shaped as the schema allows at most `publish_body.OFF_SHAPE_ROW_MAX_CHARS`: a row past its bound
-refuses the same way before it is decoded.
+refuses `over_ceiling` (`publish_row_chars`) before it is decoded. Both count characters of
+JSON: `count` the characters spanned, or one past `cap` when the bound was found first.
 The ledger sees only measured bytes, the reservation's grant labels the request's timings line,
 and the wait counts as `permit_wait_ms`. A body whose decoding or validation fails answers what
 FastAPI's own body handling answers (`_BodyReader`). The decode runs on the seat's thread, and
@@ -1119,7 +1120,7 @@ def _publish_members_too_long(chars: int) -> OverCeilingError:
     return OverCeilingError(
         detail,
         detail=detail,
-        ceiling_kind="publish_body_decoded_bytes",
+        ceiling_kind="publish_members_chars",
         count=chars,
         cap=MEMBERS_MAX_CHARS,
     )
@@ -1135,7 +1136,7 @@ def _publish_row_too_long(*, row: int, chars: int, cap: int) -> OverCeilingError
     return OverCeilingError(
         detail,
         detail=detail,
-        ceiling_kind="publish_body_decoded_bytes",
+        ceiling_kind="publish_row_chars",
         count=chars,
         cap=cap,
     )
