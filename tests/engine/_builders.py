@@ -359,24 +359,31 @@ def materialise_alternates(
     return read.candidates, read.blocking
 
 
-def slow_related_reads(monkeypatch: pytest.MonkeyPatch) -> list[RelatedRead]:
+def slow_related_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[RelatedRead], asyncio.Event]:
     """Every related-measures read the pass starts from here on, each a task that settles
-    after 0.2 s, so a read nothing cancels ends uncancelled. The answers here qualify for
-    none of their own."""
+    only once the returned event is set, so a read nothing cancels stays pending until the
+    test releases it. The timeout only fails a test that never does. The answers here
+    qualify for none of their own."""
     started: list[RelatedRead] = []
+    release = asyncio.Event()
+
+    async def settle() -> None:
+        await asyncio.wait_for(release.wait(), timeout=30)
 
     def slow(state: Any, *, stat_vars: Any, date_request: Any, **_kwargs: Any) -> RelatedRead:
         read = RelatedRead(
             stat_var=stat_vars[0],
             window=requested_window_from_date_request(date_request),
-            task=asyncio.create_task(asyncio.sleep(0.2, result=None)),
+            task=asyncio.create_task(settle()),
         )
         state.related_reads.append(read)
         started.append(read)
         return read
 
     monkeypatch.setattr(related_read_module, "start_related_read", slow)
-    return started
+    return started, release
 
 
 def raise_answer_warnings(state: Any) -> None:

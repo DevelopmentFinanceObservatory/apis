@@ -48,7 +48,8 @@ sdmx = ["httpx>=0.28.1", "pyarrow>=18", "google-auth[requests]>=2.55"]
 # materialise.formats's spreadsheet writer needs openpyxl on top of sdmx's
 # own pyarrow (every format writer reads the same pyarrow Table).
 formats = ["dfo-data-tools[sdmx]", "openpyxl>=3.1.5"]
-surface = ["fastapi>=0.138", "starlette", "uvicorn"]
+# 0.139.2 locks the route table an included router builds on its first request.
+surface = ["fastapi>=0.139.2", "starlette", "uvicorn"]
 # entity_resolution's custom BYOD pack. Exact pin -- 0.1.x is pre-1.0 and its
 # API edges move; both the engine and graph extras pull this in through
 # dfo-data-tools, so the whole repo resolves to one version.
