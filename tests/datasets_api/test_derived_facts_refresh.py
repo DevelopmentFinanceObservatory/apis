@@ -365,3 +365,39 @@ def test_a_refresh_of_a_recipe_a_storing_run_refuses_writes_nothing(
 
     assert outcome is refresh.RefreshOutcome.GATED
     assert _pair_link(rig, member) == link
+
+
+def test_a_record_read_earlier_never_replaces_one_read_later(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Two runs of the pair write in the reverse order of their reads: the first reads the
+    root's deferred facts, the root gains them, and the second reads and writes them before the
+    first writes. The first run's write finds the record of a run that began reading later,
+    leaves it, and logs `superseded`, so the record states the facts the root carries."""
+    caplog.set_level(logging.INFO, logger="datasets_api.version_store")
+    rig, deps, root, member = _deferred_pair(monkeypatch)
+    pair = {"subject_id": member["spec"]["spec_id"], "content_version": member["content_version"]}
+    stamp = derived_facts_stamp(deps.code_index)
+    compute = refresh.compute_analysis
+    later: list[refresh.RefreshOutcome] = []
+
+    def computed_then_overtaken(*args: Any, **kwargs: Any) -> Any:
+        result = compute(*args, **kwargs)
+        if not later:
+            monkeypatch.setattr(refresh, "compute_analysis", compute)
+            assert _refill(rig, deps, root) is RefillOutcome.STORED
+            later.append(refresh.refresh_derived_facts(**pair, stamp=stamp, deps=deps))
+            assert _derived(rig, member).json()["move_facts"]["dimensionless"] is False
+        return result
+
+    monkeypatch.setattr(refresh, "compute_analysis", computed_then_overtaken)
+
+    refresh.refresh_derived_facts(**pair, stamp=stamp, deps=deps)
+
+    assert later == [refresh.RefreshOutcome.REFRESHED]
+    assert _derived(rig, member).json()["move_facts"]["dimensionless"] is False
+    assert [
+        record.getMessage().split()[1]
+        for record in caplog.records
+        if record.getMessage().startswith("datasets_derived_facts_record")
+    ] == ["outcome=superseded"]

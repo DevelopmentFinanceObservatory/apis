@@ -77,6 +77,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -100,6 +101,7 @@ from datasets_api.description_store import (
 )
 from datasets_api.manifest import version_body, with_held_back
 from datasets_api.manifest_models import (
+    READ_FROM,
     move_facts_deferral,
     move_facts_read,
     year_coverage_counted,
@@ -146,6 +148,9 @@ from materialise.trace import (
 from spec_registry.reader import StoredDefinition, read_stored_definitions
 
 Clock = Callable[[], datetime]
+
+
+logger = logging.getLogger(__name__)
 
 
 def utc_now() -> datetime:
@@ -661,6 +666,25 @@ def _as_stored(value: object) -> object:
     return json.loads(json.dumps(value))
 
 
+_DERIVED_RECORD_SQL = (
+    "SELECT move_facts FROM datasets.version_artifact "
+    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s"
+)
+
+
+def _read_later(held: object, incoming: Mapping[str, object]) -> bool:
+    """Whether `held`, the record a derived frame's link stores, was written by a run that began
+    reading its roots after the run writing `incoming` did (`analysis.READ_FROM`). A record
+    holding no marker is older than any."""
+    if not isinstance(held, Mapping):
+        return False
+    held_from = held.get(READ_FROM)
+    incoming_from = incoming.get(READ_FROM)
+    return (
+        isinstance(held_from, int) and isinstance(incoming_from, int) and held_from > incoming_from
+    )
+
+
 class LiveVersionRecordWriter:
     def __init__(self, *, store: DatasetStore, now: Clock = utc_now) -> None:
         self._store = store
@@ -827,39 +851,46 @@ class LiveVersionRecordWriter:
         move_facts: Mapping[str, object],
         roots: Sequence[tuple[str, str]],
     ) -> Mapping[str, object] | None:
-        """See `VersionRecordWriter.store_derived_facts`. The link is written and read back
-        under `lock_version_links`, which every link write takes (`_insert_artifact`), so the
-        record read back is the one the link stores after this write, or after a concurrent
-        run's that took the lock later. A render's null read keeps stored facts
+        """See `VersionRecordWriter.store_derived_facts`. The link is compared, written and
+        read back under `lock_version_links`, which every link write takes (`_insert_artifact`),
+        so no write lands between the comparison and the update, and the record read back is
+        the one the link stores after this call. A render's null read keeps stored facts
         (`_insert_artifact`); this write replaces them, since a recompute that states none
         states the frame's facts under its stamp."""
         failure: str | None = None
         sqlstate: str | None = None
         stored: object = None
+        superseded = False
         now = self._now()
+        key = (subject_id, content_version, artifact_digest)
         try:
             with self._store.transaction() as tx:
                 lock_version_links(tx, subject_id=subject_id, content_version=content_version)
-                tx.execute(
-                    "UPDATE datasets.version_artifact SET move_facts = %s "
-                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
-                    (dict(move_facts), subject_id, content_version, artifact_digest),
-                )
-                for root_subject_id, root_content_version in dict.fromkeys(roots):
+                held = tx.fetch_one(_DERIVED_RECORD_SQL, key)
+                superseded = held is not None and _read_later(held["move_facts"], move_facts)
+                if not superseded:
                     tx.execute(
-                        "INSERT INTO datasets.derived_root_read (root_subject_id, "
-                        "root_content_version, subject_id, content_version, recorded_at) "
-                        "VALUES (%s, %s, %s, %s, %s) "
-                        "ON CONFLICT (root_subject_id, root_content_version, subject_id, "
-                        "content_version) DO UPDATE SET recorded_at = EXCLUDED.recorded_at",
-                        (root_subject_id, root_content_version, subject_id, content_version, now),
+                        "UPDATE datasets.version_artifact SET move_facts = %s "
+                        "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+                        (dict(move_facts), *key),
                     )
-                row = tx.fetch_one(
-                    "SELECT move_facts FROM datasets.version_artifact "
-                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
-                    (subject_id, content_version, artifact_digest),
-                )
-                stored = None if row is None else row["move_facts"]
+                    for root_subject_id, root_content_version in dict.fromkeys(roots):
+                        tx.execute(
+                            "INSERT INTO datasets.derived_root_read (root_subject_id, "
+                            "root_content_version, subject_id, content_version, recorded_at) "
+                            "VALUES (%s, %s, %s, %s, %s) "
+                            "ON CONFLICT (root_subject_id, root_content_version, subject_id, "
+                            "content_version) DO UPDATE SET recorded_at = EXCLUDED.recorded_at",
+                            (
+                                root_subject_id,
+                                root_content_version,
+                                subject_id,
+                                content_version,
+                                now,
+                            ),
+                        )
+                    held = tx.fetch_one(_DERIVED_RECORD_SQL, key)
+                stored = None if held is None else held["move_facts"]
         except Exception as exc:
             failure = (
                 f"storing derived move facts subject_id {subject_id!r} content_version "
@@ -868,6 +899,12 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        if superseded:
+            logger.info(
+                "datasets_derived_facts_record outcome=superseded spec_id=%s content_version=%s",
+                subject_id,
+                content_version,
+            )
         return cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None
 
     def derived_readers(

@@ -1005,6 +1005,12 @@ class RecordRead:
     facts: Mapping[str, object] | None
 
 
+READ_FROM = "read_from"
+"""The member of a derived frame's record holding the read marker of the run that wrote it
+(`analysis.read_marker`), by which `VersionRecordWriter.store_derived_facts` keeps the record of
+the run that began reading its roots last."""
+
+
 def derived_frame_facts(
     stored: Mapping[str, object] | None,
     *,

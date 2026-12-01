@@ -168,6 +168,7 @@ import copy
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -224,7 +225,7 @@ from datasets_api.doors.publish import (
     write_frame_recipe,
 )
 from datasets_api.ledger import ByteLedger
-from datasets_api.manifest_models import RecordRead, derived_frame_facts
+from datasets_api.manifest_models import READ_FROM, RecordRead, derived_frame_facts
 from datasets_api.mint_models import (
     PARTY_TOTALS,
     GroupbyOptions,
@@ -3193,6 +3194,15 @@ def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] 
     }
 
 
+def read_marker() -> int:
+    """The read marker of a run that computes a derived frame, taken before it reads any root:
+    the wall clock in nanoseconds. A write of a root's facts queues a refresh of each derived
+    frame read from it (`operations.derived_facts_refresh`), which takes its marker after that
+    write, so the record of the run that began reading last states every root fact written
+    before any record that run keeps."""
+    return time.time_ns()
+
+
 def derived_facts_stamp(index: CodeIndex) -> str:
     """The stamp a derived frame's move facts record is written and read under: the facts
     stamp of `index` (`move_facts.facts_stamp`), the answer format and the engine's execution
@@ -3387,12 +3397,14 @@ class PreparedAnalysis:
     """A request planned and resolved, no frame read: its working tree, its roots at the
     versions they are read at, and its request key. `latest` is the engine's policy, true only
     for a `latest: true` request: a `"stored"` request runs as the pinned request naming the
-    versions it resolved to does."""
+    versions it resolved to does. `read_from` is the run's read marker (`read_marker`), taken
+    before it read any root."""
 
     working: dict[str, Any]
     resolved: tuple[ResolvedRoot, ...]
     latest: bool
     key: str
+    read_from: int
 
 
 def prepare_analysis(
@@ -3410,6 +3422,7 @@ def prepare_analysis(
         SeveralMembers, FrameUnavailable, RecipeNotMigrated, RecipeFrozen, AnalysisTooLarge:
             As their docstrings say.
     """
+    read_from = read_marker()
     with phase("resolve_roots"):
         working, roots = plan_roots(request, source=source, bounds=bounds, stores_answer=True)
         working, roots = _read_anchors_only(working, roots)
@@ -3418,7 +3431,9 @@ def prepare_analysis(
     latest = request.latest is True
     with phase("request_key"):
         key = request_key(working, resolved, latest=latest)
-    return PreparedAnalysis(working=working, resolved=tuple(resolved), latest=latest, key=key)
+    return PreparedAnalysis(
+        working=working, resolved=tuple(resolved), latest=latest, key=key, read_from=read_from
+    )
 
 
 def stored_heads(prepared: PreparedAnalysis) -> list[StoredHead]:
@@ -3608,7 +3623,7 @@ def _stored_run[T](
     )
     with phase("store_frame"):
         stored = _store(computed, stores, trace_id=trace_id)
-        record = _recorded_facts(computed, stored, stores)
+        record = _recorded_facts(computed, stored, stores, read_from=prepared.read_from)
     evaluation = replace(
         computed.evaluation,
         ref=stored.ref,
@@ -3650,14 +3665,15 @@ def _stored_run[T](
 
 
 def _recorded_facts(
-    computed: Computed, stored: _StoredFrame, stores: AnalysisStores
+    computed: Computed, stored: _StoredFrame, stores: AnalysisStores, *, read_from: int
 ) -> RecordRead | None:
     """Write the record of the move facts of `computed`'s frame, its top step's summary facts,
     on the link of the frame file `stored` names, under the derived stamp, in place of what the
     link holds, a read of none for a result stating none, and record the root versions the run
-    read (`VersionRecordWriter.store_derived_facts`); return the record as the link holds it
-    after the write (`manifest_models.derived_frame_facts`), `None` when it holds none this
-    build reads. A failed write is logged and returns `None`: the frame stands, the answer
+    read (`VersionRecordWriter.store_derived_facts`), unless the link holds the record of a run
+    that began reading its roots later (`read_from`, `read_marker`); return the record as the
+    link holds it after the call (`manifest_models.derived_frame_facts`), `None` when it holds
+    none this build reads. A failed write is logged and returns `None`: the frame stands, the answer
     states no move facts, and the next request of the answer misses on the record it reads
     unread (`_record_stands`), so its run writes the record again.
     """
@@ -3671,6 +3687,7 @@ def _recorded_facts(
                 "artifact_digest": stored.artifact_digest,
                 "stamp": stores.facts_stamp,
                 "facts": computed.evaluation.summary.get("move_facts"),
+                READ_FROM: read_from,
             },
             roots=[(root.dataset.spec_id, root.dataset.content_version) for root in computed.roots],
         )

@@ -1053,7 +1053,8 @@ def test_version_revocation_fk_rejects_an_unknown_version(live_store):
 def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_store):
     """`store_derived_facts` replaces what the frame file's link stores, a record of none
     included, returns what the link holds after the write, and records each root version the
-    run read, which `derived_readers` lists newest first under Postgres, up to its limit."""
+    run read, which `derived_readers` lists newest first under Postgres, up to its limit. A
+    record whose run began reading later than the writing run's is kept."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-derived-record-{suffix}"
     pairs = [(f"ops_{suffix}_{n}", "ocv1") for n in range(2)]
@@ -1086,7 +1087,7 @@ def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_sto
                 ),
             )
     record = {"artifact_digest": digest, "stamp": "serving", "facts": None}
-    clock = iter([datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC)])
+    clock = iter([datetime(2026, 1, day, tzinfo=UTC) for day in range(1, 5)])
     writer = LiveVersionRecordWriter(store=live_store, now=lambda: next(clock))
 
     held = [
@@ -1104,6 +1105,25 @@ def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_sto
     assert writer.derived_readers(spec_id=root[0], content_version=root[1], limit=3) == pairs[::-1]
     assert writer.derived_readers(spec_id=root[0], content_version=root[1], limit=1) == pairs[1:]
     assert writer.derived_readers(spec_id=root[0], content_version="cv0", limit=3) == []
+
+    newer = {**record, "read_from": 2}
+    subject_id, content_version = pairs[0]
+    stored = writer.store_derived_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact_digest=digest,
+        move_facts=newer,
+        roots=[root],
+    )
+    assert stored == newer
+    kept = writer.store_derived_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact_digest=digest,
+        move_facts={**record, "read_from": 1, "facts": {"rows": 2}},
+        roots=[root],
+    )
+    assert kept == newer
 
 
 def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version(live_store):
