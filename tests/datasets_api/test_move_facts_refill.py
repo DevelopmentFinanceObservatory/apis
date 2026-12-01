@@ -331,45 +331,111 @@ def test_a_refill_whose_own_frame_left_every_tier_reads_the_base_frame(
     assert refilled["facts"] == rendered["facts"]
 
 
-def test_a_refill_prices_only_the_frame_it_reads(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The summed root's file links to the version its groupby derives, served by its own
-    frame and then its base version's. With the base frame priced past the worker's ledger and
-    its own frame within it, the refill prices and reads its own frame alone and stores the
-    facts a render with time to read them states."""
-    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
-    identity, _target = _refill_target(operations, tasks)
+def _derived_frames(deps: Any, identity: dict[str, Any]) -> tuple[list[Any], list[Any]]:
+    """The canonical frame links of the derived version the refill names and of its base."""
     subject_id, content_version = identity["subject_id"], identity["content_version"]
     version = deps.snapshot_reader.read_version(subject_id, content_version)
     assert version is not None and version.base_content_version is not None
-    base_frames = {
-        location.artifact_digest
-        for location in deps.snapshot_reader.read_artifact_locations(
-            subject_id, version.base_content_version
-        )
-        if render.is_canonical_frame_rendering(location.rendering)
-    }
-    assert base_frames
-    asked: list[bool] = []
-    priced = pricing.facts_refill
 
-    def base_past_the_ledger(copies: Any, **kwargs: Any) -> pricing.Price:
-        base = any(copy.artifact_digest in base_frames for copy in copies)
-        asked.append(base)
-        return priced(copies, **{**kwargs, "rows": 10**12 if base else kwargs["rows"]})
+    def frames(content: str) -> list[Any]:
+        return [
+            location
+            for location in deps.snapshot_reader.read_artifact_locations(subject_id, content)
+            if render.is_canonical_frame_rendering(location.rendering)
+        ]
 
-    monkeypatch.setattr(pricing, "facts_refill", base_past_the_ledger)
+    own, base = frames(content_version), frames(version.base_content_version)
+    assert own and base
+    return own, base
 
-    run_operation(
-        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
-    )
 
-    assert asked == [False]
+def _states_the_rendered_facts(store: FakeVersionRecordDatasetStore) -> None:
+    """The summed file's link stores the facts a render with time to read them states."""
     (refilled,) = _stored_envelopes(store)
     fresh_client, fresh_store, fresh_root = _rig()
     assert _post(fresh_client, _aggregate(fresh_root, group_by=["recipient"])).status_code == 200
     (rendered,) = _stored_envelopes(fresh_store)
     assert refilled["facts"] is not None
     assert refilled["facts"] == rendered["facts"]
+
+
+@pytest.mark.parametrize(
+    ("past", "asked_base"),
+    [
+        pytest.param("base", [False], id="base-past-reads-own"),
+        pytest.param("own", [False, True], id="own-past-reads-base"),
+    ],
+)
+def test_a_refill_prices_each_frame_before_it_reads_it(
+    monkeypatch: pytest.MonkeyPatch, past: str, asked_base: list[bool]
+) -> None:
+    """The summed root's file links to the version its groupby derives, served by its own
+    frame and then its base version's. The refill prices each frame alone, in that order, just
+    before it reads it: with the base frame priced past the worker's ledger it reads its own
+    frame and never prices the base; with its own frame past the ledger it passes over it and
+    reads the base. Either way it stores the facts a render with time to read them states."""
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    identity, _target = _refill_target(operations, tasks)
+    own, base = _derived_frames(deps, identity)
+    priced_past = {location.artifact_digest for location in (base if past == "base" else own)}
+    base_digests = {location.artifact_digest for location in base}
+    asked: list[bool] = []
+    priced = pricing.facts_refill
+
+    def one_past_the_ledger(copies: Any, **kwargs: Any) -> pricing.Price:
+        asked.append(any(copy.artifact_digest in base_digests for copy in copies))
+        over = any(copy.artifact_digest in priced_past for copy in copies)
+        return priced(copies, **{**kwargs, "rows": 10**12 if over else kwargs["rows"]})
+
+    monkeypatch.setattr(pricing, "facts_refill", one_past_the_ledger)
+
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+
+    assert asked == asked_base
+    _states_the_rendered_facts(store)
+
+
+def test_a_refill_whose_own_frame_is_left_as_a_frame1_past_the_decode_bound_reads_the_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The derived version's canonical frame left every tier and its one other copy is a frame1
+    document recorded past the decode bound, which `render.linked_stored_frame` refuses
+    (`Frame1PastDecodeBound`). The refill counts that frame as gone and reads the base
+    version's frame, as a render of the version would."""
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    identity, _target = _refill_target(operations, tasks)
+    own, _base = _derived_frames(deps, identity)
+    for location in own:
+        del deps.artifact_store._objects[(location.artifact_digest, location.tier)]
+    own_digests = {location.artifact_digest for location in own}
+    frame1 = dataclasses.replace(
+        own[0],
+        media_type=formats.FRAME1_MEDIA_TYPE,
+        rendering={},
+        size_bytes=deps.settings.frame1_decode_max_bytes + 1,
+    )
+    refused: list[str] = []
+    linked = move_facts_refill.linked_stored_frame
+
+    def with_frame1(links: Any, **kwargs: Any) -> Any:
+        if not any(link.artifact_digest in own_digests for link in links):
+            return linked(links, **kwargs)
+        try:
+            return linked([*links, frame1], **kwargs)
+        except render.Frame1PastDecodeBound:
+            refused.append("own")
+            raise
+
+    monkeypatch.setattr(move_facts_refill, "linked_stored_frame", with_frame1)
+
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+
+    assert refused == ["own"]
+    _states_the_rendered_facts(store)
 
 
 def _mint_links(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:

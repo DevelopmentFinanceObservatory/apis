@@ -39,16 +39,20 @@ its version records and the summed read's fold. A reservation the ledger decline
 `MintBackgroundDeclined`, which releases the operation for a later delivery. The worker's
 one-holder ledger holds `DatasetsBuildSettings.single_holder_bytes`, sized to hold a refill of
 `DATASETS_ASYNC_MAX_ROWS` rows whose file holds at most `config.REFILL_FILE_BYTES_PER_ROW` a
-row, so a price past its class's cap fits no worker of these settings: it reads nothing,
-settles a stamped null and returns `RefillOutcome.OVER_LEDGER`, which the worker logs and
-completes as a settled read. The graph is never read under the reservation: a first pass
+row, so a price past its class's cap fits no worker of these settings. A frame priced past
+it is passed over for the next serving frame; when every frame not found gone is, the refill
+reads nothing, settles a stamped null and returns `RefillOutcome.OVER_LEDGER`, which the
+worker logs and completes as a settled read. That null holds until the code index changes:
+raising the worker's memory or `DATASETS_ASYNC_MAX_ROWS` reads none of those links again
+until the next index's stamp. The graph is never read under the reservation: a first pass
 answers no name and ends at the first ref the facts ask for, the names are read holding
 nothing, and a second pass under a new reservation reads the facts with them (`_ReadNames`);
 a pass that asks a ref the names lack, or a name read that fails for any reason, defers the
 read. It reads within `REFILL_BUDGET_S` of its first reservation: the first stored frame a
 tier holds of those that serve the version (`recorded_rendering.serving_frames`), a derived
 version's own and then its base version's (`render.linked_stored_frame`), each priced and
-reserved alone just before it is read, so a frame never read prices nothing, and the linked
+reserved alone just before it is read, so a frame it never reads refuses nothing, a frame
+whose only copy left is a frame1 document past the decode bound counting as gone, and the linked
 file's bytes from any tier that holds them intact, whose row groups go through the
 tap the render's writer feeds (`render.file_move_facts`), with the version's trace, coverage
 and judged record as the render read them. It stores the read with the link only while the
@@ -592,32 +596,47 @@ def refill_move_facts(
     deadline = _refill_deadline(deps)
 
     def read_with(names: _ReadNames) -> FileMoveFacts | None:
-        """The facts of the file read with the first stored frame a tier still holds of
-        `frames`, each priced and reserved alone before it is read, so a frame never read
-        prices nothing, their names answered by `names`. Deferred when the read asks a ref
-        `names` lacks, which ends it (`_NamesUnread`). `None` when the frames or the file
-        left every tier."""
+        """The facts of the file read with the first stored frame of `frames` a tier still
+        holds and the worker's ledger holds, each priced and reserved alone before it is read,
+        so a frame it never reads refuses nothing, their names answered by `names`. Deferred when
+        the read asks a ref `names` lacks, which ends it (`_NamesUnread`). `None` when the
+        frames or the file left every tier.
+
+        Raises:
+            _PastLedger: Every frame not found gone prices past the ledger's cap.
+        """
+        past: CapacityOverCeiling | None = None
         for links, copies, mode, rows in frames:
-            price = pricing.facts_refill(
-                copies,
-                rows=rows,
-                file_bytes=location.size_bytes,
-                fold_max_rows=deps.settings.groupby_fold_max_rows,
-                ledger=deps.materialise_ledger,
-                groups=groups,
-            )
+            try:
+                price = pricing.facts_refill(
+                    copies,
+                    rows=rows,
+                    file_bytes=location.size_bytes,
+                    fold_max_rows=deps.settings.groupby_fold_max_rows,
+                    ledger=deps.materialise_ledger,
+                    groups=groups,
+                )
+            except CapacityOverCeiling as over:
+                # A later frame, as a cut version's own frame's base, may fit.
+                past = over
+                continue
             with bounded_materialise_slot(
                 deps.materialise_ledger,
                 charge=price,
                 wait_seconds=deps.settings.materialise_wait_seconds,
                 deadline=deps.deadline,
             ):
-                frame = linked_stored_frame(
-                    links,
-                    artifact_store=deps.artifact_store,
-                    now=deps.now(),
-                    frame1_max_bytes=deps.settings.frame1_decode_max_bytes,
-                )
+                try:
+                    frame = linked_stored_frame(
+                        links,
+                        artifact_store=deps.artifact_store,
+                        now=deps.now(),
+                        frame1_max_bytes=deps.settings.frame1_decode_max_bytes,
+                    )
+                except Frame1PastDecodeBound:
+                    # Its only copy left is a frame1 document no read here decodes, as a
+                    # frame that left every tier.
+                    frame = None
                 if frame is None:
                     continue
                 data = _file_bytes(deps, locations, artifact_digest=location.artifact_digest)
@@ -653,6 +672,8 @@ def refill_move_facts(
                 # The frame and the file are freed within the reservation that priced them.
                 del frame, data
             return read
+        if past is not None:
+            raise _PastLedger(str(past)) from past
         return None
 
     with admitting_as(CallerClass.background):
@@ -669,7 +690,7 @@ def refill_move_facts(
                     if fetched is None
                     else read_with(_ReadNames(fetched))
                 )
-        except CapacityOverCeiling as over:
+        except _PastLedger as over:
             # The worker's settings decide it (`CapacityOverCeiling`): its one-holder ledger
             # holds `single_holder_bytes`, so no worker of these settings reads these bytes,
             # and the link states none for good under this index. A reservation the ledger
@@ -717,6 +738,11 @@ def refill_move_facts(
     ):
         return RefillOutcome.NOTHING
     return RefillOutcome.DEFERRED
+
+
+class _PastLedger(Exception):
+    """Raised by a refill's pass when every serving frame it did not find gone prices past
+    the worker's ledger (`pricing.facts_refill`)."""
 
 
 class _NamesUnread(BaseException):
