@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal, NotRequired, cast, get_args
 
 from pydantic import (
@@ -777,6 +777,19 @@ def _states_move_facts(rendering: Mapping[str, object]) -> bool:
     )
 
 
+def shared_move_facts(
+    files: Iterable[tuple[Mapping[str, object], MoveFactsModel | None]],
+) -> MoveFactsModel | None:
+    """The move facts a version's listed files share, given each file's rendering and the
+    facts its link states: those every bare frame-layout Parquet file states, `None` when none
+    is listed, one states none or two differ. `Manifest.move_facts` states them, and the
+    derived manifest reads them again for a root that carried them (`derived._link_facts`)."""
+    stated = [facts for rendering, facts in files if _states_move_facts(rendering)]
+    if not stated or any(facts is None or facts != stated[0] for facts in stated):
+        return None
+    return stated[0]
+
+
 FILE_FACTS_CONTEXT = "file_move_facts"
 """The serialization context key under which each artifact entry states its own
 `move_facts` (`ArtifactEntryModel`). The snapshot door dumps with it set."""
@@ -1336,10 +1349,7 @@ class Manifest(BaseModel):
         """The move facts every listed bare frame-layout Parquet file states, the files whose
         rendering states them (`render.states_move_facts`), `None` when none is listed, one
         states none or two differ, so the facts hold for whichever of them a reader takes."""
-        stated = [a.move_facts for a in self.artifacts if _states_move_facts(a.rendering)]
-        if not stated or any(facts is None or facts != stated[0] for facts in stated):
-            return None
-        return stated[0]
+        return shared_move_facts((a.rendering, a.move_facts) for a in self.artifacts)
 
 
 class OptionsEnvelope(BaseModel):

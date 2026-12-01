@@ -23,8 +23,9 @@ stored under an `ops_` id and an `ocv_` content version.
   newest answer it stored naming the pair under the serving answer format and execution
   identity (`recipe_store.AnswerFactsReader`), stated again under the facts the links its
   roots read carry now (`analysis.restated_answer_facts`), as a repeat of that analysis states
-  them. The answer's facts basis names those links (`analysis.FactsLink`), so the read
-  resolves no root and reads no frame. Null when: no such answer names the pair, as for a
+  them. The answer's facts basis names those links (`analysis.FactsLink`), a file a root
+  read or the files whose shared facts it carried (`manifest_models.shared_move_facts`), so
+  the read resolves no root and reads no frame. Null when: no such answer names the pair, as for a
   frame a client published or one only an earlier format or engine computed; that answer
   states no facts; it was stored before facts bases named their links; a root's link was
   not named, is gone, or stores facts this build cannot read (a shape it does not read, or a
@@ -90,6 +91,7 @@ from datasets_api.manifest_models import (
     MoveFactsModel,
     RetentionModel,
     move_facts_read,
+    shared_move_facts,
     stored_move_facts,
 )
 from datasets_api.mint_models import MintOptions
@@ -360,40 +362,46 @@ def _linked_roots(reads: DerivedReads, basis: Mapping[str, object]) -> list[Carr
 
 
 def _link_facts(reads: DerivedReads, link: object) -> CarriedFacts | None:
-    """The facts the link `link` (`analysis.FactsLink` as JSON) carries now, as a run reading
-    its file carries them (`analysis_roots.carried_facts`): every fact unknown for a rendering
-    that reads no link, or a link storing no facts under the serving index. `None` when no link
-    is named, the link is gone, or its stored facts are unreadable
-    (`manifest_models.stored_move_facts`)."""
+    """The facts the link `link` (`analysis.FactsLink` as JSON) carries now, read as the run's
+    root source read them (`analysis_roots._root`): the facts the first of its
+    `artifact_digests` whose link states facts under the serving index stores, else, when it
+    names `shared_digests`, the facts those files share now (`manifest_models.
+    shared_move_facts`, the rule of `Manifest.move_facts`), else every fact unknown. `None`
+    when `link` names no version, a file it names is no longer linked, or a file's stored
+    facts are unreadable (`manifest_models.stored_move_facts`)."""
     if not isinstance(link, Mapping):
         return None
-    named = cast("Mapping[str, object]", link)
+    named = cast("Mapping[str, Any]", link)
     spec_id, content_version = str(named["spec_id"]), str(named["content_version"])
-    digest = named.get("artifact_digest")
-    if digest is None:
-        return CarriedFacts()
-    location = next(
-        (
-            location
-            for location in reads.snapshot_reader.read_artifact_locations(spec_id, content_version)
-            if location.artifact_digest == digest
-        ),
-        None,
-    )
-    if location is None:
-        return None
-    stored = location.move_facts
-    if (
-        stored is None
-        or not move_facts_read(stored, artifact_digest=str(digest), stamp=reads.facts_stamp)
-        or stored.get("facts") is None
-    ):
-        return CarriedFacts()
-    facts = stored_move_facts(
-        stored.get("facts"), row=f"subject_id={spec_id} artifact_digest={digest}"
-    )
+    digests = [str(digest) for digest in named.get("artifact_digests") or ()]
+    shared = named.get("shared_digests")
+    listed = [] if shared is None else [str(digest) for digest in shared]
+    locations = {
+        location.artifact_digest: location
+        for location in reads.snapshot_reader.read_artifact_locations(spec_id, content_version)
+    }
+    read: dict[str, MoveFactsModel | None] = {}
+    for digest in [*digests, *listed]:
+        location = locations.get(digest)
+        if location is None:
+            return None
+        stored = location.move_facts
+        if stored is None or not move_facts_read(
+            stored, artifact_digest=digest, stamp=reads.facts_stamp
+        ):
+            read[digest] = None
+            continue
+        facts = stored_move_facts(
+            stored.get("facts"), row=f"subject_id={spec_id} artifact_digest={digest}"
+        )
+        if facts is None and stored.get("facts") is not None:
+            return None
+        read[digest] = facts
+    facts = next((read[digest] for digest in digests if read[digest] is not None), None)
+    if facts is None and shared is not None:
+        facts = shared_move_facts((locations[digest].rendering, read[digest]) for digest in listed)
     if facts is None:
-        return None
+        return CarriedFacts()
     return CarriedFacts(
         additive_across_entities=facts.additive_across_entities,
         dimensionless=facts.dimensionless,

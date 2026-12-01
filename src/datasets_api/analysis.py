@@ -967,16 +967,20 @@ class StoredHead:
 
 @dataclass(frozen=True, kw_only=True)
 class FactsLink:
-    """The link a root's move facts were read from: the file `artifact_digest` linked under
-    the version `{spec_id, content_version}` that lists the rendering the root read, its
-    stored facts those of `datasets.version_artifact.move_facts`. `artifact_digest` is `None`
-    for a rendering that states no facts and reads no link. A stored answer keeps one per root
-    in its facts basis (`facts_basis`), so a reader restates its facts against those links'
-    current facts (`derived.read_derived_manifest`) without resolving a root."""
+    """Where a root's move facts were read from, under the version `{spec_id,
+    content_version}` that lists the rendering the root read, as the source reads them
+    (`analysis_roots._root`): the facts the link of the first of `artifact_digests` stating
+    facts stores (`datasets.version_artifact.move_facts`), else, when `shared_digests` is
+    given, the facts the files it names share (`manifest_models.shared_move_facts`, the rule
+    of `Manifest.move_facts`), the files the version's manifest listed when the root was read,
+    else every fact unknown. A stored answer keeps one per root in its facts basis
+    (`facts_basis`), so a reader restates its facts against those links' current facts
+    (`derived.read_derived_manifest`) without resolving a root."""
 
     spec_id: str
     content_version: str
-    artifact_digest: str | None
+    artifact_digests: tuple[str, ...] = ()
+    shared_digests: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -3179,7 +3183,7 @@ def facts_basis(
     state when it is read (`restated_summary`), `None` when its summary states none:
     `carry`, how the result's facts were read from its roots' (`Evaluation.carry`); `roots`,
     the position among the request's resolved roots of each root index `carry` names
-    (`order`); `links`, the link each root index read its facts from (`links`,
+    (`order`); `links`, where each root index read its facts from (`links`,
     `ResolvedRoot.facts_link`), null where none is named; and `periods`, the result's distinct
     periods, which its `periods.complete_through` reads."""
     if evaluation.shape.move_facts is None:

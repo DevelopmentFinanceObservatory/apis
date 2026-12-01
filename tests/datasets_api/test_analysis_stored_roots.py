@@ -732,25 +732,38 @@ def _answer_links(rig: _Rig) -> list[dict[str, Any]]:
     return basis["links"]
 
 
+def _named_files(link: dict[str, Any]) -> list[str]:
+    """Every file `link` reads facts from: its own, then those whose facts it shares."""
+    return [*link["artifact_digests"], *(link["shared_digests"] or ())]
+
+
 def _refill(rig: _Rig, links: list[dict[str, Any]], **facts: Any) -> None:
-    """Rewrite the facts each of `links` stores, as a refill reading them anew would, with
-    `facts` in place, `periods` members by their own names."""
+    """Rewrite the facts each file `links` name stores, as a refill reading them anew would,
+    with `facts` in place, `periods` members by their own names. A file whose link stores no
+    facts is left as it is."""
+    periods = facts.pop("periods", {})
     with rig.store.transaction() as tx:
         for link in links:
-            row = tx.fetch_one(
-                "SELECT rendering_key, move_facts FROM datasets.version_artifact "
-                "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
-                (link["spec_id"], link["content_version"], link["artifact_digest"]),
-            )
-            assert row is not None
-            stored = cast("dict[str, Any]", row["move_facts"])
-            periods = {**stored["facts"]["periods"], **facts.pop("periods", {})}
-            stored = {**stored, "facts": {**stored["facts"], **facts, "periods": periods}}
-            tx.execute(
-                "UPDATE datasets.version_artifact SET move_facts = %s "
-                "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-                (stored, link["spec_id"], link["content_version"], row["rendering_key"]),
-            )
+            for digest in _named_files(link):
+                row = tx.fetch_one(
+                    "SELECT rendering_key, move_facts FROM datasets.version_artifact "
+                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+                    (link["spec_id"], link["content_version"], digest),
+                )
+                assert row is not None
+                stored = cast("dict[str, Any] | None", row["move_facts"])
+                if stored is None or stored.get("facts") is None:
+                    continue
+                read = stored["facts"]
+                stored = {
+                    **stored,
+                    "facts": {**read, **facts, "periods": {**read["periods"], **periods}},
+                }
+                tx.execute(
+                    "UPDATE datasets.version_artifact SET move_facts = %s "
+                    "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+                    (stored, link["spec_id"], link["content_version"], row["rendering_key"]),
+                )
 
 
 def _derived(rig: _Rig, member: dict[str, Any]) -> httpx.Response:
@@ -772,7 +785,7 @@ def test_the_derived_manifest_states_the_facts_a_stored_hit_states_from_records(
     assert rig.pinned(step).status_code == 200
     links = _answer_links(rig)
     assert all(link["content_version"] not in (rig.raw, None) for link in links)
-    assert all(link["artifact_digest"] for link in links)
+    assert all(_named_files(link) for link in links)
     if aged:
         rig.age_rendered_files()
     hit = rig.stored(step)
@@ -826,3 +839,141 @@ def test_the_derived_manifest_states_the_facts_a_repeat_analysis_states_after_a_
         assert evaluations == []
         assert stated == facts
         assert facts["additive_across_entities"] is True
+
+
+def _frame_file(rig: _Rig, content_version: str) -> dict[str, Any]:
+    """The link row of the one bare frame-layout Parquet file of `content_version`."""
+    with rig.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT * FROM datasets.version_artifact "
+            "WHERE subject_id = %s AND content_version = %s",
+            (rig.spec_id, content_version),
+        )
+    (row,) = [
+        row
+        for row in rows
+        if cast("dict[str, Any]", row["rendering"]).get("layout") == "frame"
+        and cast("dict[str, Any]", row["rendering"]).get("format") == "parquet"
+    ]
+    return dict(row)
+
+
+def _state_facts(rig: _Rig, row: dict[str, Any], facts: dict[str, Any] | None) -> None:
+    """Store `facts` as what the file of the link `row` states, read under its stamp."""
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_artifact SET move_facts = %s "
+            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+            (
+                {**row["move_facts"], "facts": facts},
+                row["subject_id"],
+                row["content_version"],
+                row["rendering_key"],
+            ),
+        )
+
+
+def _twin(rig: _Rig, row: dict[str, Any]) -> dict[str, Any]:
+    """Link a second bare frame-layout Parquet file beside the link `row`, stating its facts
+    and stored as its file is, and return the twin's link row."""
+    digest = "sha256:" + "f" * 64
+    twin = {
+        **row,
+        "artifact_digest": digest,
+        "rendering_key": "f" * 64,
+        "rendering": {**row["rendering"], "columns": ["provider"]},
+        "move_facts": {**row["move_facts"], "artifact_digest": digest},
+    }
+    with rig.store.transaction() as tx:
+        (stored,) = tx.fetch_all(
+            "SELECT * FROM datasets.artifact_location WHERE artifact_digest = %s",
+            (row["artifact_digest"],),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, %s)",
+            (digest, 1),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_location "
+            "(artifact_digest, tier, bucket, object_name, stored_at) VALUES (%s, %s, %s, %s, %s)",
+            (digest, stored["tier"], stored["bucket"], digest, stored["stored_at"]),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, "
+            "artifact_digest, rendering_key, rendering, media_type, move_facts) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            tuple(twin[column] for column in _LINK_COLUMNS),
+        )
+    return twin
+
+
+_LINK_COLUMNS = (
+    "subject_id",
+    "content_version",
+    "artifact_digest",
+    "rendering_key",
+    "rendering",
+    "media_type",
+    "move_facts",
+)
+
+
+def test_the_derived_manifest_drops_the_facts_once_the_files_a_root_shared_them_from_diverge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root that carried the facts its version's listed files shared names those files, so
+    once a refill leaves two of them stating different facts the derived manifest states the
+    root's facts unknown, as a read of the version's manifest then would
+    (`Manifest.move_facts`): what the root alone decided, `dimensionless` here, is unknown.
+    The listing names a second frame-layout file, as one listing two links of a rendering
+    would."""
+    rig = _Rig(monkeypatch)
+    first = rig.pinned(_UNSUMMED)
+    assert first.status_code == 200
+    row = _frame_file(rig, rig.cut)
+    twin = _twin(rig, row)
+    with rig.store.transaction() as tx:
+        (answer,) = tx.fetch_all(
+            "SELECT request_key, facts_basis FROM datasets.analysis_answer", ()
+        )
+        basis = cast("dict[str, Any]", answer["facts_basis"])
+        (link,) = basis["links"]
+        assert link["artifact_digests"] == []
+        assert row["artifact_digest"] in link["shared_digests"]
+        link = {**link, "shared_digests": [*link["shared_digests"], twin["artifact_digest"]]}
+        tx.execute(
+            "UPDATE datasets.analysis_answer SET facts_basis = %s WHERE request_key = %s",
+            ({**basis, "links": [link]}, answer["request_key"]),
+        )
+    member = first.json()["ref"]["members"][0]
+    shared = _derived(rig, member).json()["move_facts"]
+
+    _state_facts(rig, twin, {**twin["move_facts"]["facts"], "additive_across_entities": True})
+    diverged = _derived(rig, member)
+
+    assert shared == first.json()["summary"]["move_facts"]
+    assert diverged.status_code == 200, diverged.text
+    assert diverged.json()["move_facts"] == {**shared, "dimensionless": None}
+
+
+def test_the_derived_manifest_states_the_facts_a_roots_files_came_to_share(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root whose version's files stated no facts when it was read names those files, so
+    once a refill gives them facts the derived manifest states the facts a repeat of the
+    analysis states."""
+    rig = _Rig(monkeypatch)
+    row = _frame_file(rig, rig.cut)
+    facts = row["move_facts"]["facts"]
+    _state_facts(rig, row, None)
+    first = rig.pinned(_UNSUMMED)
+    assert first.status_code == 200
+    assert first.json()["summary"]["move_facts"]["dimensionless"] is None
+    _state_facts(rig, row, facts)
+
+    stated = _derived(rig, first.json()["ref"]["members"][0]).json()["move_facts"]
+    repeat = rig.pinned(_UNSUMMED)
+
+    assert repeat.status_code == 200, repeat.text
+    assert repeat.json()["summary"]["move_facts"]["dimensionless"] is False
+    assert stated == repeat.json()["summary"]["move_facts"]
