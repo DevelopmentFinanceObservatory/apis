@@ -667,15 +667,22 @@ def stored_frame_read_bytes(location: StoredArtifactLocation, *, rows: int | Non
     return stored_render_bytes(rows, folds=False, fold_max_rows=0)
 
 
+class Frame1PastDecodeBound(OverCeilingError):
+    """`over_ceiling` (`bytes`) for a frame1 document recorded past the decode bound
+    (`refuse_frame1_past_decode_bound`). It is a fact about the stored document, the same for
+    every caller and every load, so a caller tells it apart from a refusal for capacity, which
+    depends on what the ledger holds. It answers as every `OverCeilingError` does."""
+
+
 def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_bytes: int) -> None:
-    """Raises `OverCeilingError` (`bytes`) when `location` holds a frame1 document past
+    """Raises `Frame1PastDecodeBound` (`bytes`) when `location` holds a frame1 document past
     `max_bytes` (`config.Frame1DecodeSettings.frame1_decode_max_bytes`), on its recorded size,
     before its object is requested. A canonical frame passes: its rows are bounded where they
     are read."""
     if location.media_type != FRAME1_MEDIA_TYPE:
         return
     if location.size_bytes > max_bytes:
-        raise OverCeilingError(
+        raise Frame1PastDecodeBound(
             f"the stored frame holds more than {max_bytes} bytes, past the ceiling of a read "
             "that decodes it. Narrow the identity (another slot binding, a shorter window) "
             "to bring the frame under the ceiling.",
@@ -3888,6 +3895,25 @@ def _configured_frame1_max_bytes() -> int:
     return Frame1DecodeSettings.from_env().frame1_decode_max_bytes
 
 
+def frame1_only_past_decode_bound(
+    locations: Sequence[StoredArtifactLocation], *, frame1_max_bytes: int | None = None
+) -> bool:
+    """Whether every stored frame copy among a version's links `locations` is a frame1 document
+    recorded past `frame1_max_bytes`, the process's
+    `Frame1DecodeSettings.frame1_decode_max_bytes` unless given, so the records alone say that
+    `linked_stored_frame` would request no copy and refuse (`Frame1PastDecodeBound`). False
+    when the links hold no stored frame copy."""
+    max_bytes = _configured_frame1_max_bytes() if frame1_max_bytes is None else frame1_max_bytes
+    copies = [
+        link
+        for link in locations
+        if is_canonical_frame_rendering(link.rendering) or link.media_type == FRAME1_MEDIA_TYPE
+    ]
+    return bool(copies) and all(
+        link.media_type == FRAME1_MEDIA_TYPE and link.size_bytes > max_bytes for link in copies
+    )
+
+
 def linked_stored_frame(
     locations: Sequence[StoredArtifactLocation],
     *,
@@ -3920,13 +3946,13 @@ def linked_stored_frame(
     so every caller states how the read is priced; `None` prices nothing.
 
     Raises:
-        OverCeilingError: `bytes`, when a frame1 copy past the cap was passed over and no other
-            copy reads.
+        Frame1PastDecodeBound: `bytes`, when a frame1 copy past the cap was passed over and no
+            other copy reads.
         StoredFrameUnreadable: A copy does not decode as a stored frame and no later copy reads.
     """
     max_bytes = _configured_frame1_max_bytes() if frame1_max_bytes is None else frame1_max_bytes
     unreadable: StoredFrameUnreadable | None = None
-    past_cap: OverCeilingError | None = None
+    past_cap: Frame1PastDecodeBound | None = None
     servable = select_servable_locations(locations, now=now)
     aged_out = [link for link in locations if link not in servable]
     # The bytes the copies that did not decode may still hold through their kept error.
@@ -3944,7 +3970,7 @@ def linked_stored_frame(
         for link in frames:
             try:
                 refuse_frame1_past_decode_bound(link, max_bytes=max_bytes)
-            except OverCeilingError as exc:
+            except Frame1PastDecodeBound as exc:
                 past_cap = exc
                 continue
             copy_bytes = stored_frame_read_bytes(link, rows=None)

@@ -1098,14 +1098,14 @@ def test_verify_reads_the_stored_frame_with_no_root_rendered_in_memory_alive(
         monkeypatch.setattr(analysis_roots, name, tracked(getattr(analysis_roots, name)))
     monkeypatch.setattr(current, "UnstoredRendering", tracked(current.UnstoredRendering))
     reachable_at_read: list[int] = []
-    stored_frame = analysis._stored_frame
+    compared = analysis._compared
 
     def recorded(*args: Any, **kwargs: Any) -> Any:
         gc.collect()
         reachable_at_read.append(sum(ref() is not None for ref in alive))
-        return stored_frame(*args, **kwargs)
+        return compared(*args, **kwargs)
 
-    monkeypatch.setattr(analysis, "_stored_frame", recorded)
+    monkeypatch.setattr(analysis, "_compared", recorded)
     store = FakeVersionRecordDatasetStore()
     artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     client = _client(

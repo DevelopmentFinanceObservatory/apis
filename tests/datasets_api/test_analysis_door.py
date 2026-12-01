@@ -1426,13 +1426,12 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     monkeypatch: pytest.MonkeyPatch, computed: bool, hashed: bool
 ) -> None:
     """Every read of the stored frame a verification compares with is made while it holds a
-    ledger reservation, and is priced: a read beside the computed frame, of its frame hash
-    where the pair records none and of its output digest, runs in a scope of its own priced
-    before it allocates (`render.stored_frame_read_bytes`), its object and then its render,
-    the object included, and gives its bytes back when its frame is freed, so each read starts
-    from the reservation alone. The frame hash of a pair recording none, read for a refused
-    computation with no computed frame held, is priced by the reservation's own charge and adds
-    nothing."""
+    ledger reservation, and is priced: the read beside the computed frame runs in a scope of
+    its own priced before it allocates (`render.stored_frame_read_bytes`), its object and then
+    its render, the object included, and gives its bytes back when its frame is freed. A pair
+    recording no frame hash is decoded once, its frame hash and its output digest taken from
+    that one read. The frame hash of a pair recording none, read for a refused computation with
+    no computed frame held, is priced by the reservation's own charge and adds nothing."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
@@ -1449,8 +1448,11 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
         reads.append([held()])
         return linked(*args, **kwargs)
 
+    decodes: list[str] = []
+
     def decoded(data: bytes, *, media_type: str, digest: str) -> Frame:
         frame = decode(data, media_type=media_type, digest=digest)
+        decodes.append(digest)
         reads[-1].extend([digest, frame.num_rows, held()])
         return frame
 
@@ -1481,8 +1483,8 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
 
     assert response.status_code == 200, response.text
     assert response.json()["outcome"] == ("same" if computed else "different")
-    assert len(reads) == (2 if computed and not hashed else 1)
-    assert len({at_start for at_start, *_ in reads}) == 1
+    assert len(reads) == 1
+    assert len(decodes) == 1
     for at_start, digest, rows, at_decode in reads:
         assert at_start > 0
         location = locations[digest]

@@ -483,13 +483,17 @@ def test_a_run_of_a_stored_replay_key_answers_the_stored_frame_in_every_field(
     )
 
 
+@pytest.mark.parametrize("refusal", ["decode-cap", "capacity"])
 def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, refusal: str
 ) -> None:
     """A stored frame recorded before frame hashes is named by reading it
     (`render.linked_stored_frame`). When its only copy is a frame1 document recorded past the
-    decode cap, the document is never requested, and the run refuses `over_ceiling`: a read
-    that cannot run compares nothing, so the replay key stays with the stored pair."""
+    decode cap, no instance can read it, which its links say: the document is never
+    requested, the replay key's pair gives up the key, and the run publishes under its own
+    pair, which takes it. The same pair recorded within the cap, read beside a run whose own
+    charge fills its class's cap, refuses for capacity, plain `over_ceiling` before any
+    request, and keeps the key."""
     stores = Stores()
     first = _run(stores, _PER_PERSON)
     stored = first.evaluation.ref
@@ -501,23 +505,38 @@ def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
         content_version=stored.content_version,
         partial=True,
     )
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.version_record SET frame_sha256 = NULL "
-            "WHERE subject_id = %s AND content_version = %s",
-            (stored.spec_id, stored.content_version),
-        )
-    record_frame1_size(stores.store, digest=digest, size_bytes=FRAME1_PAST_DECODE_CAP)
+    _hashless(stores, stored)
+    if refusal == "decode-cap":
+        record_frame1_size(stores.store, digest=digest, size_bytes=FRAME1_PAST_DECODE_CAP)
     requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
     _computed_under(monkeypatch, _ELSEWHERE)
+    ledger = ByteLedger.single(512 * 1024 * 1024) if refusal == "capacity" else None
+    roots = source(stores)
+    prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
 
-    with pytest.raises(OverCeilingError) as refused:
-        _run(stores, _PER_PERSON)
+    def run():
+        return run_prepared(
+            prepared,
+            source=roots,
+            stores=dataclasses.replace(stores.analysis(), ledger=ledger),
+            permit=functools.partial(
+                bounded_materialise_slot, ledger, charge=Charge.flat, wait_seconds=0
+            ),
+        )
 
-    assert refused.value.ceiling_kind == "bytes"
+    replays = stores.analysis().recipe_store
+    if refusal == "decode-cap":
+        moved = run()
+        assert moved.created
+        assert moved.evaluation.ref == _ELSEWHERE
+        assert replays.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(_ELSEWHERE))
+    else:
+        with pytest.raises(OverCeilingError) as refused:
+            run()
+        assert type(refused.value) is OverCeilingError
+        assert refused.value.ceiling_kind == "bytes"
+        assert replays.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(stored))
     assert requested == []
-    replayed = stores.analysis().recipe_store.read_replay(replay_key=replay_key)
-    assert replayed == ReplayedFrame(**pair(stored))
 
 
 def _hashless(stores: Stores, ref: FrameRef) -> None:
