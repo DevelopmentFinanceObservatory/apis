@@ -2274,6 +2274,107 @@ def test_a_root_revoked_between_staging_and_its_read_is_named_unavailable(
     ] == [(root["content_version"], "snapshot_revoked")]
 
 
+def _two_renderings(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict, list[tuple[int, int]]]:
+    """A verifying client, a tree over two roots each rendered in memory from one stored frame
+    (a rendering naming a column, and an implied sum no record names), and the ledger's flat
+    charge beside the bytes each verification reservation asks for, as it is taken."""
+    client, _, root, _ = _verifying(monkeypatch)
+    asked: list[tuple[int, int]] = []
+    permit = analysis_door.analysis_permit
+
+    def asking(current: Any, deps: Any) -> Callable[..., Any]:
+        inner = permit(current, deps)
+        held = current.materialise_ledger
+
+        def taking(**kwargs: Any) -> Any:
+            charge = kwargs.get("charge", ledger.Charge.flat)
+            asked.append((held.flat_charge, held.bytes_for(charge)))
+            return inner(**kwargs)
+
+        return taking
+
+    monkeypatch.setattr(analysis_door, "analysis_permit", asking)
+    tree = {
+        "verb": "share_of",
+        "arguments": {"on": ["recipient"]},
+        "inputs": {
+            "data": _filter({**root, "rendering": {"columns": ["recipient_type"]}}),
+            "other": _aggregate(root, group_by=["recipient"]),
+        },
+    }
+    return client, tree, asked
+
+
+def _priced(monkeypatch: pytest.MonkeyPatch, price: Callable[[Any, Any], int]) -> dict[str, int]:
+    """Each in-memory rendering's plan priced by `price(deps, planned)`, keyed by its options."""
+    charges: dict[str, int] = {}
+    plan = analysis_roots.plan_unstored
+
+    def priced(**kwargs: Any) -> Any:
+        planned = plan(**kwargs)
+        if planned is None:
+            return None
+        planned = replace(planned, charge=price(kwargs["deps"], planned))
+        charges[planned.options.model_dump_json()] = planned.charge
+        return planned
+
+    monkeypatch.setattr(analysis_roots, "plan_unstored", priced)
+    return charges
+
+
+def test_a_verification_over_two_unstored_roots_reserves_their_summed_charge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A verification whose roots render in memory reserves the flat charge for its output and
+    each rendering's own charge (`current.plan_unstored`), since every root is alive while the
+    tree computes."""
+    client, tree, asked = _two_renderings(monkeypatch)
+    charges = _priced(monkeypatch, lambda deps, planned: planned.charge)
+
+    verified = client.post(
+        "/api/datasets/analysis", json={"tree": tree, "verify": True}, headers=_PROBE
+    )
+
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["refusal_code"] is None, verified.json()
+    assert len(charges) == 2, charges
+    assert all(charge > 0 for charge in charges.values()), charges
+    ((flat, ask),) = asked
+    assert ask == flat + sum(charges.values())
+
+
+def test_a_verification_whose_renderings_pass_the_cap_refuses_before_any_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two renderings each within the outside cap, whose charges with the flat charge pass it,
+    refuse the verification `over_ceiling` (`bytes`) from records: no reservation is taken and
+    no frame is read."""
+    client, tree, asked = _two_renderings(monkeypatch)
+    _priced(
+        monkeypatch,
+        lambda deps, planned: deps.materialise_ledger.cap(ledger.CallerClass.outside) // 2,
+    )
+    reads: list[int] = []
+    for module in (analysis_roots, current):
+
+        def reading(*args: Any, read: Any = module.read_stored_frame, **kwargs: Any) -> Any:
+            reads.append(1)
+            return read(*args, **kwargs)
+
+        monkeypatch.setattr(module, "read_stored_frame", reading)
+
+    verified = client.post(
+        "/api/datasets/analysis", json={"tree": tree, "verify": True}, headers=_PROBE
+    )
+
+    assert verified.status_code == 200, verified.text
+    body = verified.json()
+    assert body["refusal_code"] == "over_ceiling", body
+    assert body["refusal_reason"].startswith("bytes: ")
+    assert reads == []
+    assert asked == []
+
+
 @pytest.mark.parametrize("expired", ["file", "every_file"], ids=["its_file", "its_frame_too"])
 def test_a_recorded_sum_whose_files_expired_is_rendered_again(
     monkeypatch: pytest.MonkeyPatch, expired: str

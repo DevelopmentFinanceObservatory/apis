@@ -146,8 +146,8 @@ class Frame1DecodeSettings(BaseSettings):
     # peaks at `FRAME1_DECODE_BYTES_PER_BYTE` per byte, so a render's base plus that peak must
     # fit the flat charge: unset, it is the largest that does (`frame1_decode_fitting`, 38.4
     # MiB at the default charge), and a larger value refuses to load. The maintenance job's
-    # `backfill-frame1` converts every frame1-only version to a canonical frame, which no cap
-    # bounds.
+    # `backfill-frame1` gives every version a frame1 copy could serve a canonical frame that
+    # outlives it, which no cap bounds.
     frame1_decode_max_bytes: int = Field(default=DEFAULT_FRAME1_DECODE_MAX_BYTES, ge=1)
 
     @model_validator(mode="before")
