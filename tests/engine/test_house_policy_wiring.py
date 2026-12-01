@@ -1801,7 +1801,7 @@ def test_a_channel_the_query_names_keeps_the_crs_s_channel(
     measure by the channel, and the question's own text lists the parts that narrow
     nothing without the channel it asks about (`jev_request.narrow_question`), so a judge
     reading its criteria finds "through NGOs" narrows by channel and the CRS keeps the
-    election and the channel."""
+    election and the channel. The query asks no breakdown, so no split question goes out."""
     search_settings(move_decision_model="gemini-decision-1")
     monkeypatch.setattr(phase_rank_bind, "decide", judge := _ByCriteria())
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
@@ -1810,9 +1810,82 @@ def test_a_channel_the_query_names_keeps_the_crs_s_channel(
 
     assert asyncio.run(_phase_bind(state)) is None
 
-    assert [sorted(call) for call in judge.calls] == [["narrow|crsChannel", "split|crsChannel"]]
+    assert [sorted(call) for call in judge.calls] == [["narrow|crsChannel"]]
     assert _elected_index(state) == state.bind_result.chosen_shape_index == 0
     assert [line["verdict"] for line in _seat_lines(caplog)] == ["refuse"]
+
+
+class _Splitting:
+    """The decision model on the Gemini route, recording each call; it answers every
+    ``split|`` question true and every ``narrow|`` question false."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def __call__(self, state, questions, *, settings, deadline=None) -> DecisionAnswers:
+        self.calls.append(dict(questions))
+        nouls = {qid: 0.9 if qid.startswith("split|") else 0.1 for qid in questions}
+        return DecisionAnswers(nouls=nouls, input_tokens=0, ms=0)
+
+
+@pytest.mark.parametrize(
+    ("query", "asked", "verdict"),
+    [
+        pytest.param("aid to Uganda", ["narrow|crsChannel"], "move", id="no-breakdown"),
+        pytest.param(
+            "aid to Uganda by donor", ["narrow|crsChannel"], "move", id="a-role-breakdown"
+        ),
+        pytest.param(
+            "aid to Uganda for each donor country",
+            ["narrow|crsChannel"],
+            "move",
+            id="a-party-breakdown",
+        ),
+        pytest.param(
+            "aid to Uganda by aid type",
+            ["narrow|crsChannel"],
+            "move",
+            id="a-breakdown-the-house-table-gives",
+        ),
+        pytest.param(
+            "aid to Uganda by channel",
+            ["narrow|crsChannel", "split|crsChannel"],
+            "refuse",
+            id="a-breakdown-the-house-table-lacks",
+        ),
+        pytest.param(
+            "aid to Uganda by region",
+            ["narrow|crsChannel", "split|crsChannel"],
+            "refuse",
+            id="an-unplaced-breakdown",
+        ),
+    ],
+)
+def test_the_move_asks_a_split_only_of_a_breakdown_the_house_table_lacks(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    search_settings,
+    query: str,
+    asked: list[str],
+    verdict: str,
+):
+    """Gemini elects a CRS shape keying by a channel, which DAC2a, the recipient default,
+    lacks. The move asks ``split|crsChannel`` only where the query holds a breakdown phrase
+    that names neither a flow party nor a slot DAC2a keys by
+    (`phase_rank_bind._asks_unplaced_split`), so a decision model reading every split as
+    asked keeps the CRS on "by channel" and on a phrase naming no slot, and moves to DAC2a
+    on a donor breakdown, an aid-type breakdown, or none."""
+    search_settings(move_decision_model="gemini-decision-1")
+    monkeypatch.setattr(phase_rank_bind, "decide", judge := _Splitting())
+    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
+    state.query_text = query
+
+    assert asyncio.run(_phase_bind(state)) is None
+
+    assert [sorted(call) for call in judge.calls] == [asked]
+    assert [line["verdict"] for line in _seat_lines(caplog)] == [verdict]
+    assert _elected_index(state) == (1 if verdict == "move" else 0)
 
 
 @pytest.mark.parametrize("route", ["gemini", "jev"])

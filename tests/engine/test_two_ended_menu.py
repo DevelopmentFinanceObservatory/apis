@@ -1879,7 +1879,8 @@ def test_jev_is_asked_alone_whether_the_query_splits_or_narrows_the_pick(
     line logs the answers by question id with the rule's verdict
     (`phase_rank_bind._move_verdict`). Where every answer is under 0.3 the election moves
     to DAC2a; where Jev reads "climate" as narrowing the CRS purpose, the CRS stays. Jev
-    binds once either way."""
+    binds once either way. Neither query asks a breakdown, so Jev is asked no split
+    question (`phase_rank_bind._asks_unplaced_split`)."""
     binder = _JevDouble(_CRS_SV, others=1.0, answers=answers)
 
     with caplog.at_level(logging.INFO):
@@ -1900,8 +1901,7 @@ def test_jev_is_asked_alone_whether_the_query_splits_or_narrows_the_pick(
     asked = {
         qid: answers.get(qid, _JevDouble.MOVE_ANSWER)
         for prop, _label in _CRS_SLOTS_DAC2A_LACKS
-        for kind in ("split", "narrow")
-        if (qid := f"{kind}|{prop}")
+        if (qid := f"narrow|{prop}")
     }
     assert len(binder.calls) == 1
     (request,) = binder.requests
@@ -1950,9 +1950,9 @@ def test_a_house_dataset_shape_on_the_menu_takes_the_move_after_the_election(
     assert [menu[i] for i in line["menu"]] == [(_DAC2A_ODA_SV,)]
 
 
-_MOVE_IDS = [
-    f"{kind}|{prop}" for prop, _label in _CRS_SLOTS_DAC2A_LACKS for kind in ("split", "narrow")
-]
+# "ODA from France to Kenya" asks no breakdown, so the move asks no split question
+# (`phase_rank_bind._asks_unplaced_split`).
+_MOVE_IDS = [f"narrow|{prop}" for prop, _label in _CRS_SLOTS_DAC2A_LACKS]
 
 
 @pytest.mark.parametrize(
@@ -2056,7 +2056,8 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     and reading quoted in each, and the seat line logs the answers, the call and the
     rule's verdict (`phase_rank_bind._move_verdict`). Answers all under 0.3 move the
     election; one at 0.3 or over keeps the CRS, logged as a refusal from 0.7. A failed
-    call answers nothing and keeps the CRS."""
+    call answers nothing and keeps the CRS. The query asks no breakdown, so only the
+    narrowing questions go out (`phase_rank_bind._asks_unplaced_split`)."""
     search_settings(move_decision_model=model)
     asked: list[tuple[dict, dict]] = []
 

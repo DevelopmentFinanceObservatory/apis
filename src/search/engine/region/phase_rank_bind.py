@@ -266,7 +266,7 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.retrieval.facts import read_constraints, read_five_tuple, read_name
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
-from search.engine.role_text import role_axis_for_text
+from search.engine.role_text import names_flow_parties, role_axis_for_text
 from search.engine.shape import (
     ShapeDraft,
     SlotKeyDraft,
@@ -5698,16 +5698,46 @@ def _asked_breakdown_properties(
     "CRS" alone of each other CRS property; "by CRS" names a dataset, every CRS property
     alike, so none. `query_text` is the raw query (`ResolveState.query_text`)."""
     names = {prop: _property_name_words(prop) for prop in properties}
-    asked: set[str] = set()
-    for words in _asked_breakdown_words(state, query_text=query_text):
-        covered = {
-            prop: sum(_has_word(word, name) for word in words) for prop, name in names.items()
-        }
-        most = max(covered.values(), default=0)
-        named = [prop for prop, count in covered.items() if count == most]
-        if most and len(named) == 1:
-            asked.update(named)
-    return frozenset(asked)
+    return frozenset(
+        prop
+        for words in _asked_breakdown_words(state, query_text=query_text)
+        if (prop := _breakdown_property(words, names)) is not None
+    )
+
+
+def _breakdown_property(
+    words: AbstractSet[str], names: Mapping[str, AbstractSet[str]]
+) -> str | None:
+    """The property of `names`, each property's name words (`_property_name_words`), whose
+    name covers more of a breakdown phrase's content words `words` than any other's, None
+    on a tie or where no name covers a word."""
+    covered = {prop: sum(_has_word(word, name) for word in words) for prop, name in names.items()}
+    most = max(covered.values(), default=0)
+    named = [prop for prop, count in covered.items() if count == most]
+    return named[0] if most and len(named) == 1 else None
+
+
+def _asks_unplaced_split(
+    state: ResolveState, pick: ShapeDraft, added: ShapeDraft, *, query_text: str | None
+) -> bool:
+    """Whether the part asks a breakdown the house move's ``split|P`` questions judge
+    (`_judge_move`): a breakdown phrase of the part (`_asked_breakdown_words`) whose words
+    name no flow role and no slot `added`, the house rule's table, keys by. A phrase whose
+    nouns all name a role or a place ("by donor", "for each donor", "by recipient
+    country", `role_text.names_flow_parties`) asks one value per party, which no slot
+    holds. A phrase naming a slot of `added` more than any other slot of `pick` and `added`
+    (`_breakdown_property`) asks a split that table gives, so "which sectors got the most
+    aid" asks none of a move to the CRS, whose purpose slot it names, and asks one of a
+    move from the CRS to DAC2a. A phrase naming no slot, or two alike, is unplaced and
+    asks. "ODA to Kenya by donor in 2022" and "Korea's top donors" ask none, so the move
+    asks only the ``narrow|P`` questions and no wording of the tables' descriptions
+    reaches a split."""
+    held = _slot_properties(added)
+    names = {prop: _property_name_words(prop) for prop in held | _slot_properties(pick)}
+    return any(
+        not names_flow_parties(words) and _breakdown_property(words, names) not in held
+        for words in _asked_breakdown_words(state, query_text=query_text)
+    )
 
 
 def _asked_breakdown_words(state: ResolveState, *, query_text: str | None) -> list[frozenset[str]]:
@@ -7492,9 +7522,10 @@ async def _judge_move(
     jev: JevBinder | None,
 ) -> _MoveJudgement | None:
     """The answers to the ``split|P`` and ``narrow|P`` questions on each slot `pick` keys
-    by and `candidate`'s shape lacks (`_house_move_slots`), asked alone over the bind's
-    variable phrase `variable` and the query `query_text` with the house rule's table and
-    its reading quoted in each question (`_house_move_context`,
+    by and `candidate`'s shape lacks (`_house_move_slots`), the ``split|P`` ones only where
+    the part asks a breakdown that shape cannot place (`_asks_unplaced_split`), asked
+    alone over the bind's variable phrase `variable` and the query `query_text` with the
+    house rule's table and its reading quoted in each question (`_house_move_context`,
     `jev_request.move_questions`): of Jev on a part Jev bound (`JevBinder.judge`), else of
     the decision model `SearchSettings.move_decision_model` (`gemini_decision.decide`),
     each within the time left before the part's deadline (`ResolveState.deadline`). A
@@ -7525,6 +7556,7 @@ async def _judge_move(
         slots,
         field="query" if query is not None else "variable_phrase",
         context=_house_move_context(candidate),
+        splits=_asks_unplaced_split(state, pick, candidate.shape, query_text=query),
     )
     started = time.perf_counter()
     if jev is not None:
@@ -7580,7 +7612,8 @@ def _log_house_dataset_seat(record: Mapping[str, object]) -> None:
     shapes so found (``derived``), the one standing beside the pick (``standing``) and the
     one the election moves to (``added``), each None when none does, the slots the
     questions asked about (``move_slots``, `_house_move_slots`), the answers by question
-    id (``nouls``, ``split|P`` and ``narrow|P``, empty when the questions went unanswered),
+    id (``nouls``, ``split|P`` and ``narrow|P``, no ``split|P`` where the part asks no
+    breakdown the house table lacks, empty when the questions went unanswered),
     the call's record (``decision``: who answered, its time, input tokens and cost, or its
     error; absent when no decision model is set), the rule's verdict (``verdict``:
     ``move``, ``keep`` or ``refuse``, `_move_verdict`, None when no shape stood), the
