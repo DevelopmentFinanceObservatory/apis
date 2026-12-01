@@ -360,7 +360,9 @@ class DerivedVersion:
     `party_totals_left_out` holds the trace entries of the totals the cut left out
     (`PartyTotalsCut.trace_entries`), empty when none. `adds` says whether a collapse added
     StatVars together (`GroupbyCollapseRendering.adds`). `groupby` is the groupby that summed a
-    collapse, whose `codes` select the StatVars it adds, `None` for a cut alone."""
+    collapse, whose `codes` select the StatVars it adds, `None` for a cut alone. `held_bytes`
+    is what its frame holds in memory between passes: a collapse's whole frame, and nothing for
+    a cut, which each pass cuts afresh from the frame the render read."""
 
     frame_chunks: Callable[[], Iterator[Frame]]
     role_columns: tuple[str, ...]
@@ -372,6 +374,7 @@ class DerivedVersion:
     party_totals_left_out: tuple[PartyTotalsLeftOutModel, ...]
     adds: bool = True
     groupby: GroupbyOptions | None = None
+    held_bytes: int = 0
 
 
 class FrameMode(StrEnum):
@@ -3566,6 +3569,7 @@ def _derived_version(
             party_totals_left_out=left_out,
             adds=collapse.adds,
             groupby=groupby,
+            held_bytes=frame.table.get_total_buffer_size(),
         )
     if cut is None or cut_version is None:
         return None

@@ -38,6 +38,7 @@ from datasets_api.ledger import (
     admitting_as,
     caller_class,
     hand_over_held,
+    shrink_held,
 )
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.pricing import Price, PriceKind
@@ -363,6 +364,26 @@ def test_a_shrunk_reservation_gives_its_bytes_back_and_wakes_a_waiter() -> None:
         held.shrink_to(5 * _UNIT)
     held.release()
     woken.release()
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+
+
+@pytest.mark.parametrize("scope", ["outside-any-scope", "inside-a-scope"])
+def test_shrinking_the_held_reservation_gives_back_only_its_holders_own_bytes(scope: str) -> None:
+    """A holder shrinks the reservation in context to the bytes it keeps and learns what it
+    gave back. Inside a scope beside that reservation the code is a nested holder, which knows
+    nothing of the outer holder's bytes, so the reservation keeps them all."""
+    ledger = _small_ledger()
+    held = ledger.try_reserve(4 * _UNIT, caller=_OUTSIDE)
+    assert held is not None
+    with held:
+        if scope == "inside-a-scope":
+            with held.beside(_UNIT):
+                assert shrink_held(_UNIT) == 0
+            assert held.ask == 4 * _UNIT
+        else:
+            assert shrink_held(_UNIT) == 3 * _UNIT
+            assert held.ask == _UNIT
+            assert shrink_held(2 * _UNIT) == 0
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 

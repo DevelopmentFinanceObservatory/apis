@@ -116,7 +116,7 @@ from datasets_api.doors.snapshot import (
     read_snapshot_manifest,
     read_stored_version,
 )
-from datasets_api.ledger import ByteLedger, holding
+from datasets_api.ledger import ByteLedger, holding, shrink_held
 from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
@@ -487,6 +487,7 @@ def _record_head_hit_derived(
     base_content_version: str,
     deps: DefinitionDeps,
     trace_id: str | None,
+    base_frame_bytes: int,
 ) -> Manifest:
     """Record and return a head-hit derived version (`render.DerivedVersion`): a groupby
     collapse, a party-totals cut, or a collapse of the cut.
@@ -502,7 +503,11 @@ def _record_head_hit_derived(
     derived version's `incomplete_after` derives from the base version's stored one
     (`collapsed_incomplete_after`) and takes its build's `built_at`. The
     derived version's description record derives from the base version's in the transaction
-    that records it (`version_descriptions.collapse_describer`).
+    that records it (`version_descriptions.collapse_describer`). Its label read waits on the
+    graph after every file is stored, so the reservation in context shrinks first to the
+    bytes still live (`ledger.shrink_held`): the base frame the caller read
+    (`base_frame_bytes`), the derived frame (`render.DerivedVersion.held_bytes`) and its
+    statistics file.
     """
     derived_frame_record = render_and_store_canonical_frame(
         frame_chunks=derived.frame_chunks(),
@@ -547,6 +552,7 @@ def _record_head_hit_derived(
     )
     with phase("snapshot_state"):
         base = deps.snapshot_reader.read_version(subject_id, base_content_version)
+    shrink_held(base_frame_bytes + derived.held_bytes + len(derived_statistics.data))
     created = record_collapsed_head_version(
         manifest=derived_manifest,
         subject_id=subject_id,
@@ -1008,6 +1014,7 @@ def _render_frame(
             base_content_version=content_version,
             deps=deps,
             trace_id=trace_id,
+            base_frame_bytes=frame.frame.table.get_total_buffer_size(),
         )
     deps.version_writer.record_artifact(
         subject_id=subject_id,

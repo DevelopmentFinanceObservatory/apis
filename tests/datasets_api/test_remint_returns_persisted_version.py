@@ -19,6 +19,7 @@ from artifact_store import ArtifactWriteError, LiveArtifactInventory, Tier
 from dataset_store.snapshot import WORKING_TIER_RETENTION, LiveSnapshotReader
 from datasets_api import current, serve
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.ledger import held_reservation
 from datasets_api.manifest_models import WarningModel
 from datasets_api.render import RENDITION_KEY
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
@@ -559,9 +560,12 @@ class _RaceObservingWriter:
 _LOST_THEN_RENDERED = [False, True]
 
 
-def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(version_store):
+def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
+    version_store, monkeypatch: pytest.MonkeyPatch
+):
     """A concurrent first mint recorded the version before this call's write; the response
-    uses its stored record.
+    uses its stored record. The second render runs after the label read shrank the
+    reservation, beside it, holding the bytes the shrink gave back.
     """
     stat_vars = ["dcid:RemintRace"]
     arcs = _arcs(stat_vars)
@@ -579,10 +583,25 @@ def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(vers
         version_writer=writer,
     )
 
+    held_at_render: list[tuple[int, int]] = []
+    render_and_store = serve.render_and_store
+
+    def rendering(**kwargs):
+        held = held_reservation()
+        assert held is not None
+        held_at_render.append((held.ask, held.beside_bytes))
+        return render_and_store(**kwargs)
+
+    monkeypatch.setattr(serve, "render_and_store", rendering)
+
     lost = loser.post("/api/datasets", json=_bundled(stat_vars))
 
     assert lost.status_code == 200, lost.text
     assert [written.rendered for written in writer.written] == _LOST_THEN_RENDERED
+    (granted, none_beside), (kept, beside) = held_at_render
+    assert none_beside == 0
+    assert 0 < kept < granted
+    assert kept + beside == granted
     assert lost.json()["content_version"] == won.json()["content_version"]
     assert [source["label"] for source in lost.json()["citation"]["sources"]] == [_FIRST_NAME]
     assert _stored_fields(lost.json()) == _stored_fields(won.json())

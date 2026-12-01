@@ -13,6 +13,11 @@ ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
 outside class's cap here, and one whose price fits that cap but not its own declines at the
 reservation, since a foreground caller could run it.
 
+A holder waits only on the store reads and writes of the bytes it prices: before it waits on a
+client or the graph it shrinks to the bytes that outlive the wait (`ledger.shrink_held`) or
+gives them back. An enrichment read inside a render keeps its whole price, since every byte
+the render priced is still live while it reads.
+
 - A build, rebuild or refresh reserves the build charge (`build`), which the row ceiling
   bounds.
 - A render from a stored frame reserves `STORED_RENDER_BASE_BYTES` and

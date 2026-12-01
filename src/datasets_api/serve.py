@@ -40,7 +40,11 @@ materialising and passes its `content_version`, or `None`, for compare-and-set, 
 `serve_definition` holds one ledger reservation of the build charge (`ServeDeps.materialise_ledger`,
 `pricing.build`) from before its first SDMX request to its last artifact write, since the
 frame stays alive through citation, canonical frame, statistics and rendering. The ledger bounds
-the bytes those frames hold at once, and so peak memory.
+the bytes those frames hold at once, and so peak memory. Once every file is stored, the
+reservation shrinks to the frame and its statistics file before the description labels' graph
+read (`ledger.shrink_held`), and a rendering made again after a concurrent first mint recorded
+the version holds the bytes given back beside it (`ledger.Reservation.beside`), which answers
+retryable `MintBackpressure` when they are no longer free.
 
 `ServeDeps.deadline` bounds every SDMX, graph and metadata read of a serve; a bundle whose
 metadata reads run out of time is linked as incomplete (`incomplete_artifact`). `ServeDeps.work_deadline` bounds a whole
@@ -54,13 +58,15 @@ import contextvars
 import logging
 import math
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
 from typing import cast
+
+from dfo_frame_grammar import Frame
 
 from artifact_store import ArtifactStore, ArtifactStoreError
 from artifact_store.inventory import InventoryBatch, InventoryEntry
@@ -92,7 +98,7 @@ from datasets_api.adapter import (
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.default_enrichment import resolve_enrichment
-from datasets_api.ledger import ByteLedger
+from datasets_api.ledger import ByteLedger, shrink_held
 from datasets_api.manifest import (
     JudgedIncompleteAfter,
     assemble_manifest,
@@ -1250,11 +1256,12 @@ def _write_definition_artifacts(
     frame_context = contextvars.copy_context()
     statistics_artifact: ArtifactEntryModel | None = None
     rendered: _RenderPass | None = None
+    frame_bytes = _PassBytes()
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="datasets-frame") as frame_pool:
         frame_future = frame_pool.submit(
             frame_context.run,
             render_and_store_canonical_frame,
-            frame_chunks=result.frame_chunks(),
+            frame_chunks=frame_bytes.counted(result.frame_chunks()),
             subject_id=stored.spec_id,
             content_version=result.content_version,
             artifact_store=artifact_store,
@@ -1274,6 +1281,9 @@ def _write_definition_artifacts(
                     artifact_store=artifact_store,
                     persisted=prewrite.persisted,
                     statistics_artifact=statistics_artifact,
+                    citations=_pass_citations(
+                        prewrite, options=options, deps=deps, persisted=prewrite.persisted
+                    ),
                 )
         except BaseException:
             frame_record = _failed_frame_result(
@@ -1310,6 +1320,9 @@ def _write_definition_artifacts(
     assert statistics_artifact is not None
     option_free = _option_free(statistics_artifact, frame_record)
     _check_work_deadline(deps, "recording the version")
+    # Every file is stored, and the label read waits on the graph, so the reservation keeps
+    # only the frame and its statistics file, which outlive it.
+    given_back = shrink_held(frame_bytes.bytes + len(result.series_statistics.data))
     describers = _describers(prewrite, deps=deps, rendered=rendered)
     if rendered is None:
         with phase("record"):
@@ -1336,16 +1349,30 @@ def _write_definition_artifacts(
             trace_id=trace_id,
         )
     if not written.rendered:
-        # A concurrent first mint recorded the version first. Render again from its record.
+        # A concurrent first mint recorded the version first. Render again from its record,
+        # its citations read on the shrunk reservation and the render beside it, holding the
+        # bytes the shrink gave back.
         rebatch = InventoryBatch()
-        rendered = _render_pass(
-            prewrite,
-            options=options,
-            deps=deps,
-            artifact_store=deps.artifact_store.deferred(rebatch),
-            persisted=written.state,
-            statistics_artifact=statistics_artifact,
-        )
+        citations = _pass_citations(prewrite, options=options, deps=deps, persisted=written.state)
+        with (
+            bounded_materialise_slot(
+                deps.materialise_ledger,
+                charge=pricing.build(given_back),
+                wait_seconds=deps.settings.materialise_wait_seconds,
+                deadline=deps.deadline,
+            )
+            if given_back
+            else nullcontext()
+        ):
+            rendered = _render_pass(
+                prewrite,
+                options=options,
+                deps=deps,
+                artifact_store=deps.artifact_store.deferred(rebatch),
+                persisted=written.state,
+                statistics_artifact=statistics_artifact,
+                citations=citations,
+            )
         _check_work_deadline(deps, "recording the rendering")
         with phase("record"):
             written = deps.version_writer.write_version(
@@ -1443,28 +1470,19 @@ class _RenderPass:
         )
 
 
-def _render_pass(
+def _pass_citations(
     prewrite: DefinitionPrewrite,
     *,
     options: MintOptions,
     deps: ServeDeps,
-    artifact_store: ArtifactStore,
     persisted: VersionState | None,
-    statistics_artifact: ArtifactEntryModel,
-) -> _RenderPass:
-    """Render and store the rendering `options` asks for from `persisted`'s facts when the
-    version is on record, else from the prewrite manifest, and assemble the manifest it
-    answers. A render whose graph metadata reads failed is linked as incomplete
-    (`incomplete_artifact`), so the next render of this version reads again."""
-    stored = prewrite.stored
-    result = prewrite.result
+) -> tuple[dict[str, CitationSource], bool]:
+    """The sources a render pass (`_render_pass`) of `options` cites, from `persisted`'s
+    citation when the version is on record, else the prewrite manifest's, and whether the
+    graph reads behind them answered (`bundle_citations`)."""
     persisted_version = persisted.version if persisted is not None else None
-    render_citation = _render_citation(persisted_version, assembled=prewrite.manifest.citation)
-    render_prepared_at = _render_prepared_at(
-        persisted_version, assembled=prewrite.manifest.prepared_at
-    )
-    citations, documentation_complete = bundle_citations(
-        render_citation,
+    return bundle_citations(
+        _render_citation(persisted_version, assembled=prewrite.manifest.citation),
         options=options,
         on_record=persisted is not None,
         linked=persisted is not None
@@ -1480,6 +1498,45 @@ def _render_pass(
         deadline=deps.deadline,
         coverage_index=prewrite.coverage_index,
     )
+
+
+class _PassBytes:
+    """The bytes the chunks of one pass over a frame hold, counted as the pass yields them
+    (`counted`). A frame held in memory holds them all between passes; one read again from a
+    spill file each pass holds at most that."""
+
+    def __init__(self) -> None:
+        self.bytes = 0
+
+    def counted(self, chunks: Iterator[Frame]) -> Iterator[Frame]:
+        for chunk in chunks:
+            self.bytes += chunk.table.get_total_buffer_size()
+            yield chunk
+
+
+def _render_pass(
+    prewrite: DefinitionPrewrite,
+    *,
+    options: MintOptions,
+    deps: ServeDeps,
+    artifact_store: ArtifactStore,
+    persisted: VersionState | None,
+    statistics_artifact: ArtifactEntryModel,
+    citations: tuple[dict[str, CitationSource], bool],
+) -> _RenderPass:
+    """Render and store the rendering `options` asks for from `persisted`'s facts when the
+    version is on record, else from the prewrite manifest, citing `citations`
+    (`_pass_citations`), and assemble the manifest it answers. A render whose graph metadata
+    reads failed is linked as incomplete (`incomplete_artifact`), so the next render of this
+    version reads again."""
+    stored = prewrite.stored
+    result = prewrite.result
+    persisted_version = persisted.version if persisted is not None else None
+    render_citation = _render_citation(persisted_version, assembled=prewrite.manifest.citation)
+    render_prepared_at = _render_prepared_at(
+        persisted_version, assembled=prewrite.manifest.prepared_at
+    )
+    sources, documentation_complete = citations
     _check_work_deadline(deps, "rendering the requested rendering")
     rendered = render_and_store(
         frame_chunks=result.frame_chunks,
@@ -1487,7 +1544,7 @@ def _render_pass(
         spec=prewrite.spec_dict,
         provenance_refs=prewrite.provenance_refs,
         citation_refs=prewrite.citation_refs,
-        citations=citations,
+        citations=sources,
         reproducing_call=(
             ReproducingCall(
                 path=f"/api/datasets/{stored.spec_id}",

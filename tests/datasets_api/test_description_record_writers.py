@@ -26,7 +26,7 @@ from datasets_api import version_descriptions
 from datasets_api.description_record import publish_record
 from datasets_api.description_store import DESCRIPTION_RECORD_INVALID_MARKER
 from datasets_api.doors.publish import publish_charge
-from datasets_api.ledger import held_reservation
+from datasets_api.ledger import ByteLedger, held_reservation
 from datasets_api.version_descriptions import MintDescriber, PublishDescriber
 from datasets_api.versions import DESCRIPTION_BUILD_FAILED_MARKER
 from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
@@ -150,6 +150,57 @@ def test_a_collapsed_head_writes_a_record_derived_from_its_base_versions_record(
     assert raw is not None
     assert derived is not None
     _assert_derived_from_raw(derived, raw)
+
+
+def _watch_label_reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
+    """For each description label read from here on, the bytes the reservation in context
+    holds and the bytes it was granted."""
+    granted: dict[int, int] = {}
+    reads: list[tuple[int, int]] = []
+    reservation = ByteLedger._reservation
+    read_labels = version_descriptions.read_labels
+
+    def granting(self: ByteLedger, waiter):
+        held = reservation(self, waiter)
+        granted[id(held)] = held.ask
+        return held
+
+    def reading(*args, **kwargs):
+        held = held_reservation()
+        assert held is not None
+        reads.append((held.ask, granted[id(held)]))
+        return read_labels(*args, **kwargs)
+
+    monkeypatch.setattr(ByteLedger, "_reservation", granting)
+    monkeypatch.setattr(version_descriptions, "read_labels", reading)
+    return reads
+
+
+@pytest.mark.parametrize("served", ["mint", "head"])
+def test_a_collapse_label_read_holds_only_the_frames_that_outlive_it(
+    monkeypatch: pytest.MonkeyPatch, served: str
+) -> None:
+    """A mint's and a head render's description label reads wait on the graph after every file
+    is stored, so each reservation shrinks first to the frames still live, below its grant,
+    and both records are stored with the labels read."""
+    store = FakeVersionRecordDatasetStore()
+    client = datasets_client(store, fixture="family")
+    if served == "mint":
+        reads = _watch_label_reads(monkeypatch)
+        manifest = mint_family(client, options=GROUPBY_OPTIONS)
+    else:
+        raw = mint_family(client, options={"bundle": False})
+        reads = _watch_label_reads(monkeypatch)
+        response = client.get(f"/api/datasets/{raw['definition']['spec_id']}?{GROUPBY_QUERY}")
+        assert response.status_code == 200, response.text
+        manifest = response.json()
+        assert manifest["trace"]["served_from"] == "head"
+
+    (read,) = reads
+    held, granted = read
+    assert 0 < held < granted
+    spec_id = manifest["definition"]["spec_id"]
+    assert read_record(store, subject_id=spec_id, content_version=manifest["content_version"])
 
 
 def test_a_collapsed_head_whose_base_holds_no_record_is_logged_without_one(

@@ -364,11 +364,17 @@ def hand_over_held(owner: object, *, keep: int) -> HandedBytes:
     return reservation.hand_over(owner, keep=keep)
 
 
-def shrink_held(kept: int) -> None:
+def shrink_held(kept: int) -> int:
     """`Reservation.shrink_to` of the reservation the context holds, to `kept` bytes when it
     holds more outside any scope, for a holder about to wait on what it does not price, a
-    graph read or a client, keeping only the bytes that outlive the wait. Nothing where it
-    holds none, as on a process with no ledger, or holds no more than `kept`.
+    graph read or a client, keeping only the bytes that outlive the wait. Return the bytes it
+    gave back, which a holder that must compute again after the wait holds beside the
+    reservation for that work (`Reservation.beside`).
+
+    It gives back nothing where the context holds no reservation, as on a process with no
+    ledger, holds no more than `kept`, or holds a scope open beside the reservation
+    (`Reservation.beside`): code inside a scope is a nested holder, which knows the bytes it
+    keeps of its own work and none of the outer holder's.
 
     Raises:
         ValueError: `kept` is negative.
@@ -377,10 +383,18 @@ def shrink_held(kept: int) -> None:
         raise ValueError("a reservation shrinks to a count of bytes")
     reservation = _held.get()
     if reservation is None:
-        return
+        return 0
     with reservation.ledger._cond:
-        if not reservation.exclusive and kept < reservation.ask:
-            reservation.shrink_to(kept)
+        if (
+            reservation.exclusive
+            or reservation.released
+            or reservation.beside_bytes
+            or kept >= reservation.ask
+        ):
+            return 0
+        given_back = reservation.ask - kept
+        reservation.shrink_to(kept)
+        return given_back
 
 
 def holding() -> bool:
