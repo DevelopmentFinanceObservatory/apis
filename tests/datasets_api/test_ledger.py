@@ -582,6 +582,81 @@ def test_a_swap_cuts_off_sends_handed_over_and_waits_on_holders_alone() -> None:
     assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
 
 
+@pytest.mark.parametrize("seed", range(25))
+def test_a_swap_a_hand_over_and_a_lapsing_lift_racing_conserve_every_byte(seed: int) -> None:
+    """A send hands over, a release swap queues and a rebuild granted as Studio loses its
+    Studio caller, all at once on three threads. Whichever order the ledger sees them in, none
+    deadlocks: the hand-over is cut off or refused, the lift moves back to its class or keeps
+    Studio's bytes, and the swap holds the whole budget as Studio alone. Every byte and every
+    holder comes back."""
+    rng = random.Random(seed)
+    ledger = _small_ledger(_CheckedLedger)
+    lifted = ledger.reserve(2 * _UNIT, caller=_OUTSIDE, timeout=5, lift=lambda: True)
+    assert lifted is not None and lifted.caller is _STUDIO
+    # Six outside units leave no room for the lifted two until the send shrinks or ends.
+    sending = ledger.try_reserve(6 * _UNIT, caller=_OUTSIDE)
+    assert sending is not None
+    start = threading.Barrier(3)
+    cut = threading.Event()
+    held_in_swap: list[dict[CallerClass, int]] = []
+    outcomes: dict[str, object] = {}
+    errors: list[BaseException] = []
+
+    def jitter() -> None:
+        time.sleep(rng.random() / 1000)
+
+    def send() -> None:
+        try:
+            file = _Owner()
+            start.wait(5)
+            jitter()
+            try:
+                with sending:
+                    handed = hand_over_held(file, keep=2 * _UNIT)
+            except MintBackpressure:
+                outcomes["send"] = "refused"
+                return
+            # The swap's thread runs this; like the derived send's, it does not wait.
+            handed.on_cut_off(cut.set)
+            assert cut.wait(5), "the swap never cut the send off"
+            handed()
+            outcomes["send"] = "cut"
+        except BaseException as exc:
+            errors.append(exc)
+
+    def swap() -> None:
+        try:
+            start.wait(5)
+            jitter()
+            with ledger.exclusive():
+                held_in_swap.append(ledger.held_by_class())
+        except BaseException as exc:
+            errors.append(exc)
+
+    def lapse() -> None:
+        try:
+            start.wait(5)
+            jitter()
+            outcomes["unlifted"] = lifted.unlift()
+            lifted.release()
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run, daemon=True) for run in (send, swap, lapse)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert not any(thread.is_alive() for thread in threads), outcomes
+    assert errors == []
+    assert outcomes["send"] in {"cut", "refused"}
+    assert held_in_swap == [{**dict.fromkeys(CallerClass, 0), _STUDIO: 10 * _UNIT}]
+    assert getattr(ledger, "violations", []) == []
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+    assert (ledger._holders, ledger._non_studio_holders) == (0, 0)
+    assert ledger.try_reserve(7 * _UNIT, caller=_OUTSIDE) is not None
+
+
 def test_a_release_of_more_than_was_granted_changes_nothing_and_stalls_no_waiter() -> None:
     """A give-back past what a class holds raises and leaves every balance as it was, so a
     later honest release still frees its bytes and the waiter behind them is granted."""
