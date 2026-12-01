@@ -10,8 +10,9 @@ from typing import Any
 import pytest
 
 from datasets_api.analysis import AnalysisRequest, run_analysis
+from datasets_api.config import frame1_decode_fitting
 from datasets_api.doors.publish import publish_built_frame
-from datasets_api.maintenance import run_record_recipe_golden
+from datasets_api.maintenance import _job_budget_bytes, run_record_recipe_golden
 from datasets_api.recipe_golden import cases, recorded_facts, replay_case
 from datasets_api.recipe_replay import StoredRootSource
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -28,7 +29,7 @@ from ._analysis_doubles import (
     source,
     step,
 )
-from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
+from ._frame_doubles import link_frame1_only, spy_on_requests
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 
 _CASES = cases(Path(__file__).parents[1] / "fixtures" / "analysis_golden")
@@ -113,9 +114,10 @@ def test_a_recorded_recipe_replays_to_its_stored_output(
 def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A root stored as a frame1 document recorded one byte past `frame1_decode_max_bytes` is
-    past the decode bound, and the recording locates every root before it reads one, so the
-    case is skipped with its document never requested."""
+    """A root stored as a frame1 document recorded one byte past the largest document whose
+    decode fits the job's budget (`maintenance._job_budget_bytes`) is past the decode bound,
+    and the recording locates every root before it reads one, so the case is skipped with its
+    document never requested."""
     stores = Stores()
     ref = _stored_quotient(stores)
     digest = link_frame1_only(
@@ -124,7 +126,7 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (FRAME1_PAST_DECODE_CAP, digest),
+            (frame1_decode_fitting(_job_budget_bytes()) + 1, digest),
         )
     requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 

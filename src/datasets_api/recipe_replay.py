@@ -7,8 +7,8 @@ the root's recorded frame pair names, so a file a later format rendered is never
 earlier pair; a root record carrying `artifact_digest` reads the file of those bytes. A version with no record answers `RootNotStored`, a frame or file the version no
 longer holds `RootExpired`, and a frame pair named under no format this build knows
 `RootRenderingUnreadable`.
-A root read from a stored frame1 document past `StoredRootSource.frame1_max_bytes` refuses
-`over_ceiling` (`bytes`) when it is located, before any root is read
+A root or stored frame read from a frame1 document past `StoredRootSource.frame1_max_bytes`
+refuses `over_ceiling` (`bytes`) before its document is requested
 (`render.Frame1PastDecodeBound`, a refusal for capacity), and each root carries the
 rows its version's coverage records, so `analysis.locate_roots` checks the run's root-row cap
 first.
@@ -28,12 +28,14 @@ reports the stored frame's `cv_` alone. Its `Replay.outcome` is one of:
 - `differs`: either differs, or the runner refuses or fails on a recipe whose roots and stored
   frame it read, an output past the rows the publish door stores (`analysis_output_rows`)
   included, since the stored output, published under that cap, holds fewer;
-- `unavailable`: the run could not compute now, for a reason outside the recipe: a refusal for
-  capacity (`ledger.CapacityOverCeiling`), a root stored as a frame1 document past the decode
-  bound the process derives from its flat charge included, a store that failed
-  (`store_errors.DatasetsStoreUnavailable`, `SpecRegistryStoreError`), or any failure a door
-  answers as retryable, backpressure (`MintBackpressure`) included (`_unavailable`), its
-  `detail` naming it. It says nothing about the recipe, so a later run computes it again;
+- `over_job_budget`: a refusal for capacity (`ledger.CapacityOverCeiling`) under the caller's
+  budget, before anything is compared: a stored frame or root stored as a frame1 document past
+  `frame1_max_bytes` included. Its `detail` names the bytes priced, the bound they pass and the
+  budget. It says nothing about the recipe, and every run under the same budget refuses alike;
+- `unavailable`: the run could not compute now, for a transient reason outside the recipe: a
+  store that failed (`store_errors.DatasetsStoreUnavailable`, `SpecRegistryStoreError`), or
+  any failure a door answers as retryable, backpressure (`MintBackpressure`) included
+  (`_unavailable`), its `detail` naming it, so a later run computes it again;
 - `roots_unreadable`: a root version or its frame is no longer held, or the recipe reads a
   root with options the runner does not read;
 - `over_ceiling`: the runner refuses past a bound every instance shares before anything is
@@ -261,13 +263,19 @@ class StoredRootSource:
             ) from None
 
     def stored_output(self, *, spec_id: str, content_version: str) -> Frame | None:
-        """The stored frame of the derived version, or `None` when it is no longer held."""
+        """The stored frame of the derived version, or `None` when it is no longer held, with
+        a frame1 document past `frame1_max_bytes` refused on its recorded size.
+
+        Raises:
+            Frame1PastDecodeBound: `bytes`, for a frame1 document past the bound.
+        """
         state = self.snapshot_reader.read_version_state(spec_id, content_version)
         if state is None:
             return None
         location = stored_frame_location(select_servable_locations(state.locations, now=self.now()))
         if location is None:
             return None
+        refuse_frame1_past_decode_bound(location, max_bytes=self.frame1_max_bytes)
         try:
             data = self._bytes(location, spec_id=spec_id, content_version=content_version)
         except RootExpired:
@@ -362,6 +370,7 @@ class ReplayOutcome(StrEnum):
     DIFFERS = "differs"
     ROOTS_UNREADABLE = "roots_unreadable"
     OVER_CEILING = "over_ceiling"
+    OVER_JOB_BUDGET = "over_job_budget"
     FRAME_UNREADABLE = "frame_unreadable"
     UNAVAILABLE = "unavailable"
 
@@ -369,7 +378,8 @@ class ReplayOutcome(StrEnum):
 def _unavailable(exc: Exception) -> bool:
     """Whether `exc`, a failure other than a refusal for capacity, says the run could not
     compute now rather than anything about the recipe (`ReplayOutcome.UNAVAILABLE`): a store
-    failure, or a failure the mint door answers as retryable."""
+    failure, or a failure the mint door answers as retryable, each of which a rerun can get
+    past."""
     if isinstance(exc, DatasetsStoreUnavailable | SpecRegistryStoreError):
         return True
     problem = classify_mint_exception(exc)
@@ -444,26 +454,49 @@ def replay_recipe(
     recipe: Mapping[str, Any],
     source: StoredRootSource,
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+    budget_bytes: int | None = None,
 ) -> Replay:
     """Compute the stored recipe of `{spec_id, content_version}` again and compare. See the
     module docstring. The stored frame, the roots and the computed frame are read and compared
-    inside one `permit`, and live only in `_replayed`, so they are freed before it is given
-    back."""
+    inside one `permit`, of `budget_bytes` when the caller sizes it, which an `over_job_budget`
+    detail names, and live only in `_replayed`, so they are freed before it is given back."""
     with permit():
         return _replayed(
-            spec_id=spec_id, content_version=content_version, recipe=recipe, source=source
+            spec_id=spec_id,
+            content_version=content_version,
+            recipe=recipe,
+            source=source,
+            budget_bytes=budget_bytes,
         )
 
 
+def _over_budget(capacity: CapacityOverCeiling, *, budget_bytes: int | None) -> str:
+    """An `over_job_budget` detail: the ceiling kind, the count priced, the bound it passes,
+    the caller's budget when given, and the refusal's message."""
+    budget = "" if budget_bytes is None else f", job budget {budget_bytes}"
+    return f"{capacity.ceiling_kind}: {capacity.count} past {capacity.cap}{budget}: {capacity}"
+
+
 def _replayed(
-    *, spec_id: str, content_version: str, recipe: Mapping[str, Any], source: StoredRootSource
+    *,
+    spec_id: str,
+    content_version: str,
+    recipe: Mapping[str, Any],
+    source: StoredRootSource,
+    budget_bytes: int | None,
 ) -> Replay:
     """`replay_recipe` under its caller's reservation."""
     family = recipe_family(recipe["tree"])
     replay = functools.partial(
         Replay, spec_id=spec_id, content_version=content_version, family=family
     )
-    stored_frame = source.stored_output(spec_id=spec_id, content_version=content_version)
+    try:
+        stored_frame = source.stored_output(spec_id=spec_id, content_version=content_version)
+    except CapacityOverCeiling as capacity:
+        return replay(
+            outcome=ReplayOutcome.OVER_JOB_BUDGET,
+            detail=_over_budget(capacity, budget_bytes=budget_bytes),
+        )
     if stored_frame is None:
         return replay(outcome=ReplayOutcome.FRAME_UNREADABLE)
     stored = {"frame_content_version": derive_frame_content_version(stored_frame)}
@@ -474,9 +507,9 @@ def _replayed(
         return replay(outcome=ReplayOutcome.ROOTS_UNREADABLE, stored=stored, detail=str(unreadable))
     except CapacityOverCeiling as capacity:
         return replay(
-            outcome=ReplayOutcome.UNAVAILABLE,
+            outcome=ReplayOutcome.OVER_JOB_BUDGET,
             stored=stored,
-            detail=f"{capacity.ceiling_kind}: {capacity}",
+            detail=_over_budget(capacity, budget_bytes=budget_bytes),
         )
     except (AnalysisTooLarge, OverCeilingError) as bounded:
         return replay(

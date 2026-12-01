@@ -20,7 +20,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from artifact_store import Tier
-from datasets_api import analysis, ledger, recipe_replay
+from datasets_api import analysis, ledger, maintenance, recipe_replay
 from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisRequest,
@@ -33,7 +33,7 @@ from datasets_api.analysis import (
     run_analysis,
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
-from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, frame1_decode_fitting
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.publish import publish_built_frame
 from datasets_api.ledger import CapacityOverCeiling, Reservation
@@ -59,7 +59,12 @@ from ._analysis_doubles import (
     source,
     step,
 )
-from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    record_frame1_size,
+    spy_on_requests,
+)
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 
 _PER_PERSON = step(
@@ -174,35 +179,55 @@ def test_a_stored_frame_past_retention_is_unreadable(capsys: pytest.CaptureFixtu
     assert _counts(capsys)["frame_unreadable"] == 1
 
 
-def test_a_root_past_the_decode_bound_is_unavailable_and_compared_with_nothing(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("held_as", "size", "outcome"),
+    [
+        pytest.param("root", "past-serving-cap", "equal", id="root-within-job-budget"),
+        pytest.param("root", "past-job-budget", "over_job_budget", id="root-past-job-budget"),
+        pytest.param("stored", "past-job-budget", "over_job_budget", id="stored-past-job-budget"),
+    ],
+)
+def test_a_frame1_document_is_read_within_the_job_budget(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    held_as: str,
+    size: str,
+    outcome: str,
 ) -> None:
-    """A root stored as a frame1 document recorded one byte past `frame1_decode_max_bytes`
-    refuses as it is located, before its document is requested. The bound is the process's,
-    derived from its flat charge, so the refusal is for capacity: the replay compares nothing,
-    reports `unavailable` and fails the task, as any capacity refusal does."""
+    """A root or stored frame held as a frame1 document is bounded by the largest document
+    whose decode fits the job's budget (`maintenance._job_budget_bytes`), so one past the
+    serving decode cap replays. One past the job's bound refuses before it is requested: the
+    replay compares nothing and reports `over_job_budget`, which every run refuses alike, so
+    it fails nothing and the line is at `WARNING`."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
     _analysed(stores, _PER_PERSON)
+    budget = maintenance._job_budget_bytes()
+    bound = frame1_decode_fitting(budget)
+    assert bound >= FRAME1_PAST_DECODE_CAP
+    [(spec_id, content_version)] = maintenance.stored_recipe_pairs(stores.store)
+    pair = (AID, AID_V1) if held_as == "root" else (spec_id, content_version)
     digest = link_frame1_only(
-        stores.store, stores.artifact_store, subject_id=AID, content_version=AID_V1
+        stores.store, stores.artifact_store, subject_id=pair[0], content_version=pair[1]
     )
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (FRAME1_PAST_DECODE_CAP, digest),
-        )
+    recorded = FRAME1_PAST_DECODE_CAP if size == "past-serving-cap" else bound + 1
+    record_frame1_size(stores.store, digest=digest, size_bytes=recorded)
     requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 
     found, lines = _diff(stores)
 
-    assert found == 1
-    (line,) = lines
-    assert (line["outcome"], line["computed"]) == ("unavailable", None)
-    assert line["detail"].startswith("bytes: ")
     counts = _counts(capsys)
-    assert (counts["unavailable"], counts["over_ceiling"], counts["severity"]) == (1, 0, "ERROR")
+    assert found == 0
+    assert counts[outcome] == 1
+    if outcome == "equal":
+        assert lines == [] and counts["severity"] == "INFO"
+        assert requested
+        return
+    (line,) = lines
+    assert (line["outcome"], line["computed"]) == ("over_job_budget", None)
+    assert line["detail"].startswith(f"bytes: {recorded} past {bound}, job budget {budget}: ")
+    assert counts["severity"] == "WARNING"
     assert requested == []
 
 
@@ -251,7 +276,7 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
         pytest.param(DatasetsStoreUnavailable("store down"), "unavailable", id="store-down"),
         pytest.param(
             CapacityOverCeiling("past the cap", ceiling_kind="bytes", count=2, cap=1),
-            "unavailable",
+            "over_job_budget",
             id="capacity",
         ),
         pytest.param(RuntimeError("a defect"), "differs", id="defect"),
@@ -263,10 +288,12 @@ def test_a_run_that_cannot_compute_now_is_unavailable_and_a_defect_differs(
     failure: Exception,
     outcome: str,
 ) -> None:
-    """A run refused for capacity, backpressure or a store that failed says nothing about the
-    recipe, so it counts as `unavailable` and differs from nothing. A failure of any other
-    kind is a fault in the runner and differs. Either fails the task: a run whose every recipe
-    was unavailable compared nothing, so it exits non-zero at `ERROR` as a difference does."""
+    """Backpressure or a store that failed says nothing about the recipe and a rerun can get
+    past it, so it counts as `unavailable`. A failure of any other kind is a fault in the
+    runner and differs. Either fails the task: a run whose every recipe was unavailable
+    compared nothing, so it exits non-zero at `ERROR` as a difference does. A refusal for
+    capacity under the job's budget refuses every run alike, so it counts as
+    `over_job_budget` and fails nothing, at `WARNING`."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -281,12 +308,13 @@ def test_a_run_that_cannot_compute_now_is_unavailable_and_a_defect_differs(
 
     (line,) = lines
     assert (line["outcome"], line["computed"]) == (outcome, None)
-    assert found == 1
+    fails = outcome != "over_job_budget"
+    assert found == int(fails)
     counts = _counts(capsys)
-    assert (counts["unavailable"], counts["differs"]) == (
-        (1, 0) if outcome == "unavailable" else (0, 1)
-    )
-    assert (counts["equal"], counts["severity"]) == (0, "ERROR")
+    assert [counts[name] for name in ("unavailable", "differs", "over_job_budget")] == [
+        int(outcome == name) for name in ("unavailable", "differs", "over_job_budget")
+    ]
+    assert (counts["equal"], counts["severity"]) == (0, "ERROR" if fails else "WARNING")
 
 
 @pytest.mark.parametrize("command", ["diff-recipes", "record-recipe-golden"])
