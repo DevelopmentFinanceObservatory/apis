@@ -122,6 +122,7 @@ from datasets_api.doors.snapshot import (
     read_snapshot_manifest,
     read_stored_version,
 )
+from datasets_api.groupby import recorded_fold_groups
 from datasets_api.ledger import ByteLedger, holding
 from datasets_api.manifest import (
     collapsed_head_manifest,
@@ -754,8 +755,9 @@ def located_frame_charge(
 ) -> Price:
     """The price of a render of `options` from the stored frame at `location`, of `rows`
     recorded rows (`pricing.render`), by whether the render folds it (`render_folds`), its fold
-    priced up to `groupby_fold_max_rows` rows. Every render from a stored frame prices itself
-    here before it reserves.
+    priced up to `groupby_fold_max_rows` rows and the groups the plan's records bound it to
+    keep (`StoredRenderPlan.fold_groups`). Every render from a stored frame prices itself here
+    before it reserves.
 
     Raises:
         OverCeilingError: `rows`, past the cap of the caller's class (`pricing.render`).
@@ -766,6 +768,7 @@ def located_frame_charge(
         folds=render_folds(options, plan),
         fold_max_rows=deps.settings.groupby_fold_max_rows,
         ledger=deps.materialise_ledger,
+        groups=plan.fold_groups,
     )
 
 
@@ -798,11 +801,14 @@ class StoredRenderPlan:
     collapse with (`StoredVersion.frame_sha256`), and how a render reads the version's own
     stored frame (`render.FrameMode`), as the version's serving frames say
     (`recorded_rendering.serving_frames`). `frame_mode` is `None` when the version's own frame
-    does not serve it, so the version renders from its base version's frame alone."""
+    does not serve it, so the version renders from its base version's frame alone.
+    `fold_groups` is the most groups a groupby's fold keeps as the records bound them
+    (`groupby.recorded_fold_groups`), `None` where they bound none, which prices one a row."""
 
     output_profile: OutputProfile | None
     frame_sha256: str | None
     frame_mode: FrameMode | None = FrameMode.RAW
+    fold_groups: int | None = None
 
 
 def plan_stored_render(
@@ -823,7 +829,9 @@ def plan_stored_render(
     which a render needs for the groupby population. A pivot, a groupby, a party-totals cut, or
     a plain long `xlsx` whose identity has an axis to split reads the version record once
     (`read_version`); a groupby or a cut reads whether the version is a derived one, and a
-    derived one reads its links (`read_locations`) for its serving frames. With
+    derived one reads its links (`read_locations`) for its serving frames. A groupby of a
+    version that is no derived one bounds its fold's groups from the version's stored output
+    profile (`_recorded_fold_groups`). With
     no `groupby`, no `columns` and no party-totals cut, a pivot refuses its caps from the
     stored pivot facts (`refuse_pivot_over_stored_caps`). A plain long `xlsx` (no `groupby`,
     no `pivot`, no `columns`, no party-totals cut) refuses `excel_limit` from the stored row
@@ -876,6 +884,32 @@ def plan_stored_render(
         output_profile=output_profile,
         frame_sha256=stored.frame_sha256 if stored is not None else None,
         frame_mode=frame_mode,
+        fold_groups=_recorded_fold_groups(manifest, options=options, stored=stored, deps=deps),
+    )
+
+
+def _recorded_fold_groups(
+    manifest: Manifest, *, options: MintOptions, stored: StoredVersion | None, deps: DefinitionDeps
+) -> int | None:
+    """The most groups the groupby of `options` keeps of the stored frame of the version
+    `manifest`, from its stored output profile (`groupby.recorded_fold_groups`). `None`, which
+    prices one group a row, with no groupby, for a version stored without a profile, and for a
+    derived version, whose profile counts its own rows and not those of the frame it renders
+    from."""
+    if options.groupby is None or stored is None or stored.base_content_version is not None:
+        return None
+    profile = stored_output_profile(stored_manifest_facts(stored))
+    if profile is None:
+        return None
+    return recorded_fold_groups(
+        by=options.groupby.by,
+        levels=options.groupby.levels,
+        rows=manifest.coverage.rows,
+        profile=profile,
+        resolved_stat_var_refs=refs_from_resolved_stat_vars(
+            cast("list[dict[str, object]]", manifest.trace["resolved_stat_vars"])
+        ),
+        index=deps.code_index,
     )
 
 

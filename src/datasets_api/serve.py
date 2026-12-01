@@ -541,9 +541,12 @@ def labelled_profile(
     deadline: float | None,
     subject_id: str,
     content_version: str,
+    resolved_stat_vars: Iterable[str] | None = None,
 ) -> tuple[OutputProfile, LabelsIncomplete | None]:
     """`profile` with its graph fields read through `enrichment` within `deadline`
-    (`MeasuredProfile.labelled`), and `None`. A read the graph client fails, by
+    (`MeasuredProfile.labelled`), stating whether its frame's StatVars are all among
+    `resolved_stat_vars`, the trace's, when they are given, and `None`. A read the graph
+    client fails, by
     `GraphReadError` or `GraphCapExceededError`, gives the profile with every
     ref missing each graph field (`MeasuredProfile.unlabelled`) and why it failed, logged as
     `PROFILE_LABELS_INCOMPLETE_MARKER`, so a call whose frame and statistics are stored still
@@ -551,7 +554,10 @@ def labelled_profile(
     later write of it whose read succeeds replaces the profile
     (`version_store._refresh_labelled_profile`)."""
     try:
-        return profile.labelled(enrichment, deadline=deadline), None
+        return (
+            profile.labelled(enrichment, deadline=deadline, resolved_stat_vars=resolved_stat_vars),
+            None,
+        )
     except (GraphReadError, GraphCapExceededError) as exc:
         reason = (
             LabelsIncomplete.deadline
@@ -566,7 +572,7 @@ def labelled_profile(
             reason,
             exc_info=True,
         )
-        return profile.unlabelled(), reason
+        return profile.unlabelled(resolved_stat_vars=resolved_stat_vars), reason
 
 
 @dataclass(frozen=True)
@@ -583,7 +589,9 @@ def _labelled(
     built: BuiltVersion, *, subject_id: str, enrichment: EnrichmentLookup, deadline: float | None
 ) -> LabelledVersion:
     """`built` with its output profile's graph fields read through `enrichment`, within
-    `deadline` (`labelled_profile`). Every build's profile is labelled here, once, holding
+    `deadline` (`labelled_profile`), stating whether every StatVar of its frame is one its
+    trace resolved (`OutputProfile.stat_vars_within_trace`), which bounds a groupby's groups
+    (`groupby.recorded_fold_groups`). Every build's profile is labelled here, once, holding
     nothing."""
     profile, labels_incomplete = labelled_profile(
         built.output_profile,
@@ -591,6 +599,7 @@ def _labelled(
         deadline=deadline,
         subject_id=subject_id,
         content_version=built.content_version,
+        resolved_stat_vars=refs_from_resolved_stat_vars(built.trace.resolved_stat_vars),
     )
     facts = {
         member.name: getattr(built, member.name)

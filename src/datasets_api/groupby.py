@@ -32,8 +32,10 @@ from code_index.types import (
     StatVarRow,
     summable_axes,
 )
+from datasets_api.decode import build_decode_plan
 from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.reshape import RollupNotSummableError, TableLike
+from materialise.profile import OutputProfile
+from materialise.reshape import RollupNotSummableError, Table, TableLike
 from materialise.roles import KNOWN_ROLE_NAMES
 
 _STAT_VAR_COLUMN = "stat_var"
@@ -485,6 +487,87 @@ def roll_up_levels(
                 new_cells[code_system] = ancestor
         rolled[ref] = new_cells
     return rolled
+
+
+def recorded_fold_groups(
+    *,
+    by: Sequence[str],
+    levels: Mapping[str, int] | None,
+    rows: int,
+    profile: OutputProfile,
+    resolved_stat_var_refs: Sequence[str],
+    index: CodeIndex,
+) -> int:
+    """The most groups a groupby keeping `by`, rolled up to `levels`, keeps of a stored frame of
+    `rows` rows, from the records alone: the version's stored output `profile`, the StatVars its
+    trace resolved (`resolved_stat_var_refs`) and the code index, at most `rows`.
+
+    A sum keys its groups by every grain and role column but `stat_var`, which it collapses,
+    and by each decoded code column it does not sum away (`collapse_axes`): the kept summable
+    axes and the axes no declaration lets it sum (`unsummed_axes`). Facets and units pass
+    through, one value a group. So the groups are at most the profile's distinct count of each
+    of those frame columns, multiplied, times the distinct code tuples the kept code columns
+    hold. Each StatVar decodes to one tuple, so the tuples are at most the frame's StatVars.
+
+    Where the build recorded every StatVar of the frame among the trace's
+    (`OutputProfile.stat_vars_within_trace`), the tuples are also at most those the resolved
+    StatVars decode to after the roll-up, and one of empty cells for a StatVar the decode does
+    not read. The decode is the render's (`decode.build_decode_plan`) over the resolved
+    StatVars, so it leaves no composite's component axes out, which only adds tuples. A
+    profile that records a StatVar outside the trace, or records nothing, as one stored before
+    profiles did, is bounded by its StatVars alone.
+
+    The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var`, when
+    a counted column has no distinct count, and when the trace's StatVars bound the tuples and
+    decode no code system."""
+    if _STAT_VAR_COLUMN in by:
+        return rows
+    distinct = {
+        column.name: column.distinct
+        for column in profile.columns
+        if column.kind in ("grain", "role")
+    }
+    tuples = distinct.pop(_STAT_VAR_COLUMN, None)
+    if tuples is None:
+        return rows
+    if profile.stat_vars_within_trace:
+        traced = _traced_code_tuples(by, levels=levels, refs=resolved_stat_var_refs, index=index)
+        if traced is None:
+            return rows
+        tuples = min(tuples, traced)
+    groups = tuples
+    for count in distinct.values():
+        if count is None:
+            return rows
+        groups *= count
+    return min(rows, groups)
+
+
+def _traced_code_tuples(
+    by: Sequence[str],
+    *,
+    levels: Mapping[str, int] | None,
+    refs: Sequence[str],
+    index: CodeIndex,
+) -> int | None:
+    """The distinct code tuples the columns a groupby keeping `by` keeps decode to over the
+    StatVars `refs`, after the roll-up to `levels`, with one of empty cells for a StatVar the
+    decode does not read, `None` when `refs` decode no code system."""
+    plan = build_decode_plan(Table(columns=(), rows=()), index=index, extra_refs=refs)
+    if plan is None:
+        return None
+    decoded = tuple(code_system for _column, code_system in plan.requests)
+    lookup: Mapping[str, Mapping[str, str]] = plan.lookup
+    rolled = levels_in_frame(levels=levels, decoded_code_systems=decoded)
+    if rolled:
+        lookup = roll_up_levels(lookup, index=index, levels=rolled)
+    summed = frozenset(
+        collapse_axes(by=by, decoded_code_systems=decoded, declarations=index.declarations)
+    )
+    kept = tuple(code_system for code_system in decoded if code_system not in summed)
+    tuples = {tuple(cells.get(code_system) for code_system in kept) for cells in lookup.values()}
+    tuples.add((None,) * len(kept))
+    return len(tuples)
 
 
 def contributing_dcids(table: TableLike) -> frozenset[str]:

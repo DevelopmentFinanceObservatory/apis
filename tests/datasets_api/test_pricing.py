@@ -17,6 +17,7 @@ from dfo_frame_grammar import Frame
 from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api import analysis, exports, pricing
 from datasets_api.config import (
+    ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
     FRAME1_DECODE_BYTES_PER_BYTE,
     STORED_RENDER_BASE_BYTES,
@@ -59,13 +60,27 @@ def _ledger() -> ByteLedger:
 # --- Prices from their constants -----------------------------------------------------------------
 
 
-def test_a_render_is_priced_by_its_rows_and_a_frame1_document_at_least_by_its_decode() -> None:
+@pytest.mark.parametrize(
+    ("groups", "kept"),
+    [
+        pytest.param(40, 40, id="few-groups"),
+        pytest.param(5_000, 600, id="many-groups-at-most-the-folded-rows"),
+        pytest.param(None, 600, id="no-recorded-groups-one-a-folded-row"),
+    ],
+)
+def test_a_render_is_priced_by_its_rows_and_groups_and_a_frame1_document_at_least_by_its_decode(
+    groups: int | None, kept: int
+) -> None:
+    """A fold pays its share a row for the rows up to the fold ceiling and its share a group for
+    the groups its records bound, at most one a folded row and one a folded row where they
+    bound none."""
     canonical = pricing.render(
         _location(CANONICAL_FRAME_MEDIA_TYPE),
         rows=1_000,
         folds=True,
         fold_max_rows=600,
         ledger=None,
+        groups=groups,
     )
     frame1 = pricing.render(
         _location(FRAME1_MEDIA_TYPE, size_bytes=4_000_000),
@@ -78,7 +93,8 @@ def test_a_render_is_priced_by_its_rows_and_a_frame1_document_at_least_by_its_de
     assert canonical == pricing.Price(
         STORED_RENDER_BASE_BYTES
         + 1_000 * STORED_RENDER_BYTES_PER_ROW
-        + 600 * ARROW_FOLD_BYTES_PER_ROW,
+        + 600 * ARROW_FOLD_BYTES_PER_ROW
+        + kept * ARROW_FOLD_BYTES_PER_GROUP,
         PriceKind.render,
     )
     assert frame1.bytes == STORED_RENDER_BASE_BYTES + FRAME1_DECODE_BYTES_PER_BYTE * 4_000_000
@@ -403,6 +419,39 @@ def test_a_price_past_its_class_cap_refuses_before_any_reservation(priced, calle
     assert refused.value.code == "over_ceiling"
 
     assert sum(ledger.held_by_class().values()) == 0
+
+
+def test_a_fold_of_2_000_000_rows_to_100_groups_is_admitted_where_one_a_row_refuses() -> None:
+    """On a ledger whose outside class may hold 1,920 MiB, a render folding a 2,000,000-row frame
+    to the 100 groups its records bound fits, and the same render priced one group a row, as a
+    version recording no counts is, refuses `over_ceiling` on its rows."""
+    ledger = ByteLedger(
+        budget_bytes=2_400 * _MIB,
+        studio_reserve_bytes=480 * _MIB,
+        background_cap_bytes=480 * _MIB,
+        build_charge=480 * _MIB,
+        flat_charge=480 * _MIB,
+    )
+    location = _location(CANONICAL_FRAME_MEDIA_TYPE)
+
+    def render(groups: int | None) -> pricing.Price:
+        return pricing.render(
+            location,
+            rows=2_000_000,
+            folds=True,
+            fold_max_rows=2_000_000,
+            ledger=ledger,
+            groups=groups,
+        )
+
+    with admitting_as(CallerClass.outside):
+        admitted = render(100)
+        with pytest.raises(CapacityOverCeiling) as refused:
+            render(None)
+
+    assert admitted.bytes <= ledger.cap(CallerClass.outside)
+    assert (refused.value.ceiling_kind, refused.value.count) == ("rows", 2_000_000)
+    assert refused.value.cap is not None and refused.value.cap < 2_000_000
 
 
 class _Unread:

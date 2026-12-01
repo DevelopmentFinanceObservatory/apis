@@ -558,9 +558,12 @@ def _stream_first_axis_collapse(
     whole-table error order.
 
     The fold holds the whole decoded frame at once, and the outcome's table is Arrow when the
-    sums need no row fold, so memory grows with the frame. On spec_09ff's 488,979 rows, whose
-    first axis keeps one group a row, it peaks at about 1 KiB a row (430 MiB of Arrow above its
-    input and 75 MiB of Python)."""
+    sums need no row fold, so memory grows with the frame and with the groups the last sum
+    keeps. A head-hit render folding 488,979 rows to one group a row, as spec_09ff's first axis
+    does, peaked 743 MiB above the idle process on the production image, 417 MiB of it in
+    Arrow's pool (`scripts/measure_fold_rss.py`), and the same rows folded to 101 groups
+    peaked at 438 MiB. The render prices the fold at `config.ARROW_FOLD_BYTES_PER_ROW` a row
+    and `config.ARROW_FOLD_BYTES_PER_GROUP` a group."""
     return _fold_frame_slices(
         [cast(_FrameSlice, chunk) for chunk in frame_chunks],
         axis=axis,
