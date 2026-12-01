@@ -45,7 +45,7 @@ from entity_resolution.group_wordings import (
 )
 from entity_resolution.groups import GroupRegistry, build_group_registry
 from entity_resolution.membership import MembershipPolicy, build_policy
-from entity_resolution.pack import AliasIndex
+from entity_resolution.pack import PACKS_KEPT, AliasIndex
 from graph_release.context import bound_release_or_none, current_views
 from graph_release.entities import ReleaseEntities
 
@@ -149,12 +149,6 @@ class ResolverPack:
         return shared_memberships().policy
 
 
-PACKS_KEPT = 3
-"""The packs `SharedResolver` indexes at once, the newest first: the served release's and those
-of the releases it replaced, which requests bound before a swap still read. An evicted pack's
-resolver closes once no request holds the pack."""
-
-
 class SharedResolver:
     """Composed resolvers with a dedicated single-worker executor and their pack cache
     directory: one `ResolverPack` per graph release `entities` part, so a request resolves names
@@ -165,7 +159,8 @@ class SharedResolver:
     `prepare` builds the pack of a release before a release service serves it
     (`follow_swaps`), so every request bound to a served release finds its pack built. A
     request bound to a release no service prepared builds that release's pack when it first
-    asks, and waits for the build.
+    asks, and waits for the build. It keeps `PACKS_KEPT` packs; an evicted pack's resolver
+    closes once no request holds the pack.
 
     Resolvekit's query cache requires serial calls. Use `acquire_shared` and `release_shared`
     for its reference-counted lifecycle."""

@@ -10,6 +10,7 @@ import dataclasses
 import json
 import os
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
@@ -127,6 +128,53 @@ def test_name_reads_follow_the_bound_releases_records(monkeypatch: pytest.Monkey
         assert not pack.is_organisation_name("IMF")
         assert not pack.is_stored_name("International Monetary Fund")
     assert pack.is_organisation_name("IMF")
+
+
+def _entities(digest: str) -> ReleaseEntities:
+    return ReleaseEntities(records=_records(), digest=digest)
+
+
+def _counted_builds(monkeypatch: pytest.MonkeyPatch, during=lambda: None) -> list[None]:
+    """Start `names_of` with no names kept and append to the returned list on each build;
+    `during` runs inside each build."""
+    builds: list[None] = []
+    build = pack.stored_names
+
+    def counted(records):
+        builds.append(None)
+        during()
+        return build(records)
+
+    monkeypatch.setattr(pack, "_names", {})
+    monkeypatch.setattr(pack, "stored_names", counted)
+    return builds
+
+
+def test_names_of_builds_each_kept_release_once(monkeypatch: pytest.MonkeyPatch):
+    """Requests bound to every release a pack is kept for read their names without a rebuild,
+    however they alternate."""
+    builds = _counted_builds(monkeypatch)
+    parts = [_entities(f"release-{i}") for i in range(pack.PACKS_KEPT)]
+    for _ in range(2):
+        for part in parts:
+            pack.names_of(part)
+    assert len(builds) == pack.PACKS_KEPT
+
+
+def test_names_of_reads_a_kept_release_while_another_builds(monkeypatch: pytest.MonkeyPatch):
+    kept = _entities("kept")
+    read: list[pack.StoredNames] = []
+
+    def read_kept_from_another_thread() -> None:
+        if "kept" in pack._names:
+            reader = threading.Thread(target=lambda: read.append(pack.names_of(kept)))
+            reader.start()
+            reader.join(timeout=5)
+
+    _counted_builds(monkeypatch, during=read_kept_from_another_thread)
+    pack.names_of(kept)
+    pack.names_of(_entities("new"))
+    assert len(read) == 1
 
 
 @pytest.mark.parametrize(

@@ -424,10 +424,10 @@ async def _recover_entity_surfaces(
         # The English name with the source's qualifier, for a translated span: "Asia (DAC)"
         # for "Asie (DAC)".
         qualified_text = f"{entity.text} {surface[surface.index('(') :]}"
-        if resolver.is_exact_registered_name(surface):
+        if await resolver.is_exact_registered_name(surface):
             # The registry, rather than a bare parse surface, confirms a distinct entity.
             recovered.append(entity.model_copy(update={"text": surface, "span": surface}))
-        elif "(" not in entity.text and resolver.is_exact_registered_name(qualified_text):
+        elif "(" not in entity.text and await resolver.is_exact_registered_name(qualified_text):
             recovered.append(entity.model_copy(update={"text": qualified_text, "span": surface}))
         elif _normalize(entity.text) == _normalize(surface):
             recovered.append(entity.model_copy(update={"span": surface}))
