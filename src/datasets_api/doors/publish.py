@@ -207,7 +207,7 @@ from dataset_store.snapshot import (
     StoredVersion,
 )
 from datasets_api import pricing
-from datasets_api.admission import StoredReads, bounded_materialise_slot, stored_read_scope
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.backpressure import Backpressure
 from datasets_api.config import DatasetsBuildSettings, Frame1DecodeSettings
 from datasets_api.deps import Deps, DepsCell
@@ -661,79 +661,6 @@ def publish_frame(
     )
 
 
-def publish_built_frame(
-    *,
-    frame: Frame,
-    spec_id: str,
-    content_version: str,
-    input_content_versions: Sequence[str],
-    artifact_store: ArtifactStore,
-    snapshot_reader: SnapshotReader,
-    version_writer: VersionRecordWriter,
-    trace_id: str | None = None,
-    ceiling: int = PUBLISH_MAX_ROWS,
-    recipe: Recipe | None = None,
-    recipe_store: RecipeStore | None = None,
-    steps: Sequence[Step] | None = None,
-    enrichment: EnrichmentLookup | None = None,
-    site: PublicSiteSettings,
-    prepared_at: datetime,
-    reserve_stored_read: StoredReads | None,
-) -> PublishResult:
-    """`store_published_frame`, then `record_published_frame`, for a frame already built and
-    held under the caller's own reservation, as the analysis runner holds its evaluated frame
-    (`analysis._store`). A `recipe` with no `recipe_store` raises `PublishRecipeStoreMissing`
-    before any write.
-
-    A pair that records no frame hash is compared by reading its stored frame while `frame` is
-    held, in a scope `reserve_stored_read` opens beside the caller's reservation, which prices
-    the read before its bytes are allocated (`render.linked_stored_frame`'s `reserve`), may
-    refuse it, and gives the bytes back once the frame read is hashed and freed
-    (`admission.stored_read_reserver`). `None` is for a process no ledger bounds.
-
-    Raises:
-        StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
-            read to take one, does not decode and no other copy reads
-            (`render.linked_stored_frame`).
-    """
-    if recipe is not None and recipe_store is None:
-        raise PublishRecipeStoreMissing(spec_id=spec_id, content_version=content_version)
-    stored = store_published_frame(
-        frame=frame,
-        spec_id=spec_id,
-        content_version=content_version,
-        artifact_store=artifact_store,
-        site=site,
-        prepared_at=prepared_at,
-        ceiling=ceiling,
-    )
-
-    def hashed_beside(locations: Sequence[StoredArtifactLocation]) -> str | None:
-        # The frame read lives only inside `stored_frame_sha256`, so it is freed before its
-        # scope gives its bytes back.
-        with stored_read_scope(reserve_stored_read) as reserve:
-            return stored_frame_sha256(
-                lambda: linked_stored_frame(
-                    locations, artifact_store=artifact_store, now=prepared_at, reserve=reserve
-                ),
-                recorded=None,
-                locations=locations,
-            )
-
-    return record_published_frame(
-        stored,
-        input_content_versions=input_content_versions,
-        snapshot_reader=snapshot_reader,
-        version_writer=version_writer,
-        stored_frame_hash=hashed_beside,
-        trace_id=trace_id,
-        recipe=recipe,
-        recipe_store=recipe_store,
-        steps=steps,
-        enrichment=enrichment,
-    )
-
-
 def store_published_frame(
     *,
     frame: Frame,
@@ -800,6 +727,21 @@ def store_published_frame(
     )
 
 
+def comparable_frame_copies(
+    locations: Sequence[StoredArtifactLocation], *, frame1_max_bytes: int
+) -> list[StoredArtifactLocation]:
+    """The links of a pair a read of its stored frame may request
+    (`render.linked_stored_frame`): its canonical frames, and its frame1 documents within
+    `frame1_max_bytes`, which the read passes over unread past it. These are the copies a
+    comparison prices (`pricing.stored_frame_compare`)."""
+    return [
+        location
+        for location in locations
+        if is_canonical_frame_rendering(location.rendering)
+        or (location.media_type == FRAME1_MEDIA_TYPE and location.size_bytes <= frame1_max_bytes)
+    ]
+
+
 def held_stored_frame_hash(
     *,
     ledger: ByteLedger | None,
@@ -824,15 +766,11 @@ def held_stored_frame_hash(
 
     def hashed(locations: Sequence[StoredArtifactLocation]) -> str | None:
         frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
-        copies = [
-            location
-            for location in locations
-            if is_canonical_frame_rendering(location.rendering)
-            or (
-                location.media_type == FRAME1_MEDIA_TYPE and location.size_bytes <= frame1_max_bytes
-            )
-        ]
-        charge = pricing.stored_frame_compare(copies, rows=PUBLISH_MAX_ROWS, ledger=ledger)
+        charge = pricing.stored_frame_compare(
+            comparable_frame_copies(locations, frame1_max_bytes=frame1_max_bytes),
+            rows=PUBLISH_MAX_ROWS,
+            ledger=ledger,
+        )
         with contextlib.ExitStack() as stack:
             try:
                 stack.enter_context(
@@ -1831,8 +1769,8 @@ __all__ = [
     "StoredFrameHash",
     "build_publish_door",
     "classify_publish_exception",
+    "comparable_frame_copies",
     "held_stored_frame_hash",
-    "publish_built_frame",
     "publish_charge",
     "publish_decoded_cap",
     "publish_frame",

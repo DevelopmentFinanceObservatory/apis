@@ -11,7 +11,6 @@ import pytest
 
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.config import frame1_decode_fitting
-from datasets_api.doors.publish import publish_built_frame
 from datasets_api.maintenance import _job_budget_bytes, run_record_recipe_golden
 from datasets_api.recipe_golden import cases, recorded_facts, replay_case
 from datasets_api.recipe_replay import StoredRootSource
@@ -26,11 +25,11 @@ from ._analysis_doubles import (
     aid_frame,
     dataset,
     population_frame,
+    record_frame,
     source,
     step,
 )
 from ._frame_doubles import link_frame1_only, spy_on_requests
-from ._render_inputs import PREPARED_AT, SITE
 
 _CASES = cases(Path(__file__).parents[1] / "fixtures" / "analysis_golden")
 
@@ -54,18 +53,7 @@ def _stored_quotient(stores: Stores) -> FrameRef:
         (AID, AID_V1, aid_frame()),
         (POPULATION, POPULATION_V1, population_frame()),
     ):
-        publish_built_frame(
-            frame=frame,
-            spec_id=spec_id,
-            content_version=content_version,
-            input_content_versions=[],
-            artifact_store=stores.artifact_store,
-            snapshot_reader=stores.snapshot_reader,
-            version_writer=stores.version_writer,
-            site=SITE,
-            prepared_at=PREPARED_AT,
-            reserve_stored_read=None,
-        )
+        record_frame(stores, spec_id=spec_id, content_version=content_version, frame=frame)
     tree = step(
         "quotient_of",
         dataset(AID, AID_V1),

@@ -27,13 +27,18 @@ from datasets_api.analysis import (
     recorded_dataset_root,
 )
 from datasets_api.analysis_roots import mint_options
+from datasets_api.doors.publish import (
+    held_stored_frame_hash,
+    record_published_frame,
+    store_published_frame,
+)
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.frame_build import build_frame
 from tests.artifact_store.conftest import FakeGCSClient
 
-from ._render_inputs import ENRICHMENT, SITE
+from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 from ._version_record_store import FakeVersionRecordDatasetStore
 
 AID = "spec_" + "a" * 32
@@ -234,6 +239,28 @@ class Stores:
             row = tx.fetch_one("SELECT COUNT(*) AS n FROM datasets.version_record", ())
         assert row is not None
         return int(row["n"])  # ty: ignore[invalid-argument-type] -- the fake returns an int
+
+
+def record_frame(stores: Stores, *, spec_id: str, content_version: str, frame: Frame) -> None:
+    """Store `frame` as the canonical frame and frame file of `spec_id` at `content_version`,
+    and record the version, as a publish does (`doors.publish.publish_frame`)."""
+    stored = store_published_frame(
+        frame=frame,
+        spec_id=spec_id,
+        content_version=content_version,
+        artifact_store=stores.artifact_store,
+        site=SITE,
+        prepared_at=PREPARED_AT,
+    )
+    record_published_frame(
+        stored,
+        input_content_versions=[],
+        snapshot_reader=stores.snapshot_reader,
+        version_writer=stores.version_writer,
+        stored_frame_hash=held_stored_frame_hash(
+            ledger=None, wait_seconds=0.0, artifact_store=stores.artifact_store, now=PREPARED_AT
+        ),
+    )
 
 
 def source(stores: Stores, **overrides: Any) -> FakeRootSource:

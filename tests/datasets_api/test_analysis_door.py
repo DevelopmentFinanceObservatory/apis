@@ -30,14 +30,18 @@ import datasets_api.doors.analysis as analysis_door
 import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
-from dataset_store.snapshot import SnapshotRevoked
+from dataset_store.snapshot import SnapshotRevoked, StoredArtifactLocation
 from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import DatasetsBuildSettings, Frame1DecodeSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
-from datasets_api.doors.publish import PublishRecordMissing
+from datasets_api.doors.publish import (
+    PUBLISH_MAX_ROWS,
+    PublishRecordMissing,
+    comparable_frame_copies,
+)
 from datasets_api.ledger import CallerClass, Reservation, holding
 from datasets_api.pricing import Price, PriceKind, stored_frame_read_bytes
 from datasets_api.render import Frame1PastDecodeBound
@@ -85,6 +89,7 @@ def _client(
     monkeypatch: pytest.MonkeyPatch,
     *,
     shared: tuple[DepsCell, RunningAnalyses] | None = None,
+    graph: object | None = None,
     **settings: Any,
 ) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: roots)
@@ -96,6 +101,7 @@ def _client(
         deps_cell=cell,
         running_analyses=running,
         materialise_builds=builds,
+        graph=graph,
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
         settings=resolved,
         artifact_store=stores.artifact_store,
@@ -1604,8 +1610,8 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     its render, the object included, and gives its bytes back when its frame is freed. A pair
     recording no frame hash is decoded once, its frame hash and its output digest taken from
     that one read. The frame hash of a pair recording none, read for a refused computation with
-    no computed frame held, is read in a scope of its own beside a reservation of the base, so
-    it is priced as the read beside a computed frame is."""
+    no computed frame held, is read under a reservation of its own, priced on the pair's links
+    before any is read (`pricing.stored_frame_compare`)."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
@@ -1662,11 +1668,27 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     for at_start, digest, rows, at_decode in reads:
         assert at_start > 0
         location = locations[digest]
+        if not computed:
+            # Read under a reservation of its own, priced on the pair's links before any read.
+            assert at_start == at_decode == _compare_price(list(locations.values())).bytes
+            continue
         priced = max(
             stored_frame_read_bytes(location, rows=None),
             stored_frame_read_bytes(location, rows=rows),
         )
         assert at_decode - at_start == priced
+
+
+def _compare_price(locations: list[StoredArtifactLocation]) -> Price:
+    """What a comparison's read of a pair's stored frame over `locations` reserves."""
+    return pricing.stored_frame_compare(
+        comparable_frame_copies(
+            locations,
+            frame1_max_bytes=Frame1DecodeSettings.from_env().frame1_decode_max_bytes,
+        ),
+        rows=PUBLISH_MAX_ROWS,
+        ledger=None,
+    )
 
 
 class _CopyingSource(_RenamingSource):

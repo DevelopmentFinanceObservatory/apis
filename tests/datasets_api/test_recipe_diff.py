@@ -35,7 +35,6 @@ from datasets_api.analysis import (
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, frame1_decode_fitting
 from datasets_api.doors.mint_errors import MintBackpressure
-from datasets_api.doors.publish import publish_built_frame
 from datasets_api.ledger import CapacityOverCeiling, Reservation
 from datasets_api.maintenance import main, run_diff_recipes, run_record_recipe_golden
 from datasets_api.mint_models import MintOptions
@@ -56,6 +55,7 @@ from ._analysis_doubles import (
     aid_frame,
     dataset,
     population_frame,
+    record_frame,
     source,
     step,
 )
@@ -66,7 +66,7 @@ from ._frame_doubles import (
     spy_on_requests,
 )
 from ._held_io import refuse_held_transactions
-from ._render_inputs import PREPARED_AT, SITE
+from ._render_inputs import SITE
 
 _PER_PERSON = step(
     "quotient_of",
@@ -80,18 +80,7 @@ _COMPARED = step("compare", dataset(AID, AID_V1), dataset(AID, AID_V1), on=["fin
 
 def _store_root(stores: Stores, spec_id: str, content_version: str, frame: Frame) -> None:
     """Record a root version holding `frame` as its stored frame."""
-    publish_built_frame(
-        frame=frame,
-        spec_id=spec_id,
-        content_version=content_version,
-        input_content_versions=[],
-        artifact_store=stores.artifact_store,
-        snapshot_reader=stores.snapshot_reader,
-        version_writer=stores.version_writer,
-        site=SITE,
-        prepared_at=PREPARED_AT,
-        reserve_stored_read=None,
-    )
+    record_frame(stores, spec_id=spec_id, content_version=content_version, frame=frame)
 
 
 def _analysed(stores: Stores, *trees: dict[str, Any]) -> None:

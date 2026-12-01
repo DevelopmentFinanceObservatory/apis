@@ -15,6 +15,7 @@ import collections.abc
 import contextvars
 import dataclasses
 import gc
+import logging
 import types
 import typing
 import weakref
@@ -30,12 +31,16 @@ from pydantic import BaseModel
 from artifact_store import LiveArtifactInventory, StoredArtifact, Tier
 from artifact_store.inventory import InventoryBatch
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api import current, render, serve
+from datasets_api import analysis, current, render, serve, version_descriptions
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_record import PublishedFrameFacts
+from datasets_api.doors import analysis as analysis_door_module
 from datasets_api.doors import publish as publish_door
-from datasets_api.ledger import holding
+from datasets_api.ledger import Reservation, holding
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.recipe import pair
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import ParquetFrameChunks
 from materialise.pipeline import ConcatenatedFrameChunks, MaterialisationResult
@@ -52,9 +57,11 @@ from ._description_doubles import (
     publish_body,
     store_as_frame1_era,
 )
+from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, record_frame1_size
 from ._graph_doubles import FakeMintGraphReader
 from ._held_io import refuse_held_transactions
 from ._version_record_store import FakeVersionRecordDatasetStore
+from .test_analysis import _ELSEWHERE, _computed_apart, _computed_under, _hashless
 from .test_analysis_door import _client as analysis_door_client
 from .test_definition_door import _client as definition_door_client
 from .test_description_record_writers import _summing_steps
@@ -722,3 +729,272 @@ def test_a_stored_frame_holds_no_frame():
     assert {bytes, bytearray, memoryview} & held == set()
     assert not any(issubclass(kind, collections.abc.Callable) for kind in held), held
     assert PublishedFrameFacts in held
+
+
+@dataclasses.dataclass
+class _Asks:
+    """Each ledger ask an analysis door makes (`doors.analysis.analysis_permit`), by its price's
+    kind and whether the context already held a reservation, and each scope opened beside a
+    held reservation (`ledger.Reservation.beside`)."""
+
+    made: list[tuple[str, bool]] = dataclasses.field(default_factory=list)
+    beside: list[int] = dataclasses.field(default_factory=list)
+
+
+def _record_asks(monkeypatch: pytest.MonkeyPatch) -> _Asks:
+    asks = _Asks()
+    slot, beside = analysis_door_module.bounded_materialise_slot, Reservation.beside
+
+    @contextmanager
+    def recorded_slot(ledger, *, charge, **kwargs) -> Iterator[object]:
+        asks.made.append((charge.kind.value, holding()))
+        with slot(ledger, charge=charge, **kwargs) as reservation:
+            yield reservation
+
+    def recorded_beside(self: Reservation, ask: int):
+        asks.beside.append(ask)
+        return beside(self, ask)
+
+    monkeypatch.setattr(analysis_door_module, "bounded_materialise_slot", recorded_slot)
+    monkeypatch.setattr(Reservation, "beside", recorded_beside)
+    return asks
+
+
+_ANALYSIS_PATH = "/api/datasets/analysis"
+
+
+@dataclasses.dataclass
+class _AnalysisScenario:
+    """A Datasets surface over fresh analysis stores whose artifacts go to a `_DeferringStore`
+    and whose label reads go to a `_RecordingGraph`, with `_ANALYSIS_TREE` run and stored
+    once and its answer forgotten, so the next request computes the tree again."""
+
+    client: RunningClient
+    stores: analysis_doubles.Stores
+    patched: pytest.MonkeyPatch
+    stored: FrameRef
+
+
+class _AnalysisScenarios:
+    """The guarded analysis door scenarios of one test, and what each recorded."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _record_lookups(monkeypatch)
+        # A derived frame's record here names no ref, so each names the root's StatVar too,
+        # and every record written reads a label.
+        named_refs = version_descriptions.named_refs
+        monkeypatch.setattr(
+            version_descriptions,
+            "named_refs",
+            lambda record: sorted({*named_refs(record), "dcid:Amount_ODA"}),
+        )
+        self.held = refuse_held_transactions(monkeypatch)
+        self.asks = _record_asks(monkeypatch)
+        self.reads: dict[str, list[_Read]] = {}
+        self.made: dict[str, list[tuple[str, bool]]] = {}
+        self.artifacts: list[_DeferringStore] = []
+        self._monkeypatch = monkeypatch
+
+    @contextmanager
+    def __call__(self, name: str, **settings) -> Iterator[_AnalysisScenario]:
+        stores = analysis_doubles.Stores()
+        artifacts = _DeferringStore(inventory=LiveArtifactInventory(store=stores.store))
+        stores.artifact_store = artifacts  # ty: ignore[invalid-assignment] -- a store double
+        self.artifacts.append(artifacts)
+        graph = _RecordingGraph(self.reads.setdefault(name, []), labels={})
+        with self._monkeypatch.context() as patched:
+            roots = analysis_doubles.source(stores)
+            with analysis_door_client(stores, roots, patched, graph=graph, **settings) as client:
+                first = client.post(_ANALYSIS_PATH, json={"tree": _ANALYSIS_TREE})
+                assert first.status_code == 200, first.text
+                member = first.json()["ref"]["members"][0]
+                stored = FrameRef(
+                    spec_id=member["spec"]["spec_id"], content_version=member["content_version"]
+                )
+                with stores.store.transaction() as tx:
+                    tx.execute("DELETE FROM datasets.analysis_answer", ())
+                self.asks.made.clear()
+                yield _AnalysisScenario(
+                    client=client, stores=stores, patched=patched, stored=stored
+                )
+                self.made[name] = list(self.asks.made)
+
+    def unexpected(self) -> dict[str, object]:
+        """What any scenario did that a holder may not: a transaction or an undeferred store
+        write under a reservation, a graph read under one, a slot entered while one is held, or
+        a scope beside one."""
+        found: dict[str, object] = {
+            "transactions": self.held,
+            "undeferred_writes": [store.refused for store in self.artifacts if store.refused],
+            "graph_reads": {
+                name: [read for read in made if read.held]
+                for name, made in self.reads.items()
+                if any(read.held for read in made)
+            },
+            "nested_asks": {
+                name: [ask for ask in made if ask[1]]
+                for name, made in self.made.items()
+                if any(ask[1] for ask in made)
+            },
+            "beside": self.asks.beside,
+        }
+        return {key: value for key, value in found.items() if value}
+
+
+def _renamed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> None:
+    """Make every later run compute the frame it computes now under the pair `ref`, as one
+    whose root a later derivation of `analysis_roots.frame_ref_for` names apart does."""
+    evaluated = analysis._evaluated
+
+    def renamed(*args, **kwargs):
+        computed = evaluated(*args, **kwargs)
+        moved = dataclasses.replace(computed.evaluation, ref=ref)
+        return dataclasses.replace(computed, evaluation=moved)
+
+    monkeypatch.setattr(analysis, "_evaluated", renamed)
+
+
+def _answered(response) -> tuple[int, object]:
+    """A run's status and the pair its answer names, or its refusal's code."""
+    body = response.json()
+    if response.status_code != 200:
+        return response.status_code, body["code"]
+    member = body["ref"]["members"][0]
+    return 200, (member["spec"]["spec_id"], member["content_version"])
+
+
+def test_an_analysis_run_reads_and_writes_no_record_and_reads_no_graph_under_its_reservation(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """An analysis run holds its reservation only while it reads its roots, computes and stores
+    its frame (`analysis._stored_run`), and reads and writes every record holding nothing
+    (`analysis._record_run`). A run whose pair is held with its frame hash recorded and
+    without, a replayed pair matching by its recorded hash and by its output digest, one that
+    differs and gives up its key, one whose stored frame the comparison refuses for capacity,
+    and a run diverging from its own held pair each open no database transaction under a
+    reservation (`refuse_held_transactions`), read the graph for no label under one, and store
+    every artifact under one through a `deferred` view (`_DeferringStore`), as the first run of
+    each does. The ledger sees the run's `analysis` ask, then a `stored_read` ask for each run
+    that reads a stored frame to compare it, each taken holding nothing, and no scope beside a
+    held reservation. A run answered from a replayed pair whose frame file is not the one it
+    stored logs that it left its own stored frame unlinked."""
+    scenario = _AnalysisScenarios(monkeypatch)
+    outcomes: dict[str, tuple[int, object]] = {}
+    owns: dict[str, tuple[str, str]] = {}
+
+    def run(name: str, at: _AnalysisScenario) -> None:
+        owns[name] = (at.stored.spec_id, at.stored.content_version)
+        outcomes[name] = _answered(at.client.post(_ANALYSIS_PATH, json={"tree": _ANALYSIS_TREE}))
+
+    with scenario("held_recorded") as at:
+        run("held_recorded", at)
+    with scenario("held_hashless") as at:
+        _hashless(at.stores, at.stored)
+        run("held_hashless", at)
+    with scenario("replayed_by_hash") as at:
+        _renamed_under(at.patched, _ELSEWHERE)
+        run("replayed_by_hash", at)
+    with scenario("replayed_by_digest") as at, caplog.at_level(logging.INFO):
+        _computed_under(at.patched, _ELSEWHERE)
+        run("replayed_by_digest", at)
+    with scenario("replayed_gives_up_its_key") as at:
+        _computed_apart(at.patched, _ELSEWHERE)
+        run("replayed_gives_up_its_key", at)
+    with scenario("replayed_refused_for_capacity") as at:
+        digest = link_frame1_only(
+            at.stores.store,
+            at.stores.artifact_store,
+            subject_id=at.stored.spec_id,
+            content_version=at.stored.content_version,
+        )
+        record_frame1_size(at.stores.store, digest=digest, size_bytes=FRAME1_PAST_DECODE_CAP)
+        _hashless(at.stores, at.stored)
+        _computed_under(at.patched, _ELSEWHERE)
+        run("replayed_refused_for_capacity", at)
+        replays = at.stores.recipe_store
+        assert replays.read_recipe(**pair(_ELSEWHERE)) is None
+    with scenario("diverging") as at:
+        _computed_apart(at.patched)
+        run("diverging", at)
+
+    elsewhere = (_ELSEWHERE.spec_id, _ELSEWHERE.content_version)
+    assert outcomes == {
+        "held_recorded": (200, owns["held_recorded"]),
+        "held_hashless": (200, owns["held_hashless"]),
+        "replayed_by_hash": (200, owns["replayed_by_hash"]),
+        "replayed_by_digest": (200, owns["replayed_by_digest"]),
+        "replayed_gives_up_its_key": (200, elsewhere),
+        "replayed_refused_for_capacity": (422, "over_ceiling"),
+        "diverging": (500, "internal_error"),
+    }
+    assert scenario.unexpected() == {}
+    assert all(store.deferred_while_held > 0 for store in scenario.artifacts)
+    # Each scenario's first run records a description, reading its labels holding nothing.
+    # A run answered from a stored pair, or refused, records none.
+    assert all(any(read.method == "lookup" for read in made) for made in scenario.reads.values())
+    compared = {
+        "held_hashless",
+        "replayed_by_digest",
+        "replayed_gives_up_its_key",
+        "replayed_refused_for_capacity",
+    }
+    assert scenario.made == {
+        name: [("analysis", False), *([("stored_read", False)] if name in compared else [])]
+        for name in outcomes
+    }
+    left = [
+        getattr(record, JSON_FIELDS_ATTR)
+        for record in caplog.records
+        if getattr(record, JSON_FIELDS_ATTR, {}).get("event")
+        == "datasets_analysis_frame_left_unlinked"
+    ]
+    assert [(one["answered_spec_id"], one["spec_id"]) for one in left] == [
+        (owns["replayed_by_digest"][0], _ELSEWHERE.spec_id)
+    ]
+
+
+def test_an_analysis_run_s_frame_is_freed_when_its_slot_exits(monkeypatch: pytest.MonkeyPatch):
+    """The frame an analysis run computes is alive while the run stores it and unreferenced once
+    the run's slot exits, before the run reads or writes any record."""
+    tables: list[weakref.ref[object]] = []
+    stored_alive: list[bool] = []
+    freed: list[bool] = []
+    store_frame, slot = (
+        analysis.store_published_frame,
+        analysis_door_module.bounded_materialise_slot,
+    )
+
+    def watched_store(*, frame: Frame, **kwargs):
+        tables.append(weakref.ref(frame.table))
+        stored = store_frame(frame=frame, **kwargs)
+        stored_alive.append(all(table() is not None for table in tables))
+        return stored
+
+    @contextmanager
+    def watched_slot(*args, **kwargs) -> Iterator[object]:
+        with slot(*args, **kwargs) as reservation:
+            yield reservation
+        gc.collect()
+        freed.append(all(table() is None for table in tables))
+
+    monkeypatch.setattr(analysis, "store_published_frame", watched_store)
+    monkeypatch.setattr(analysis_door_module, "bounded_materialise_slot", watched_slot)
+    stores = analysis_doubles.Stores()
+    with analysis_door_client(stores, analysis_doubles.source(stores), monkeypatch) as client:
+        response = client.post(_ANALYSIS_PATH, json={"tree": _ANALYSIS_TREE})
+
+    assert response.status_code == 200, response.text
+    assert len(tables) == 1
+    assert stored_alive == [True]
+    assert freed == [True]
+
+
+def test_what_an_analysis_run_hands_on_from_its_slot_holds_no_frame():
+    """`analysis._Evaluated`, which a run's reservation hands to its record, and
+    `analysis.AnalysisResult` name no type that holds a frame's rows, in any field or any field
+    of the dataclasses their fields name, while `analysis.Computed` does."""
+    computed = _held_types(analysis.Computed, seen=set())
+    for handed in (analysis._Evaluated, analysis.AnalysisResult):
+        held = _held_types(handed, seen=set()) - {handed}
+        assert set(_FRAME_HOLDERS) & held == set(), handed
+    assert Frame in computed
