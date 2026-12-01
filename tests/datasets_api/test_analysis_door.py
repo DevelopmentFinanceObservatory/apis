@@ -40,6 +40,7 @@ from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
 from datasets_api.ledger import CallerClass, Reservation
 from datasets_api.pricing import Price, PriceKind, stored_frame_read_bytes
+from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.op_spec import Verb
@@ -1089,7 +1090,8 @@ def _writes(stores: Stores) -> tuple[int, int]:
 class _ExpiringSource(FakeRootSource):
     """`base`, with each version in `expired` refused `RootExpired` by the step it maps to
     (`locate` or `read`), refused `SnapshotRevoked` as it resolves (`revoked`), or refused
-    `OverCeilingError` as it is located, a frame1 document past the decode bound (`decode`)."""
+    `Frame1PastDecodeBound` as it is located, a frame1 document past the decode bound
+    (`decode`)."""
 
     def __init__(self, base: FakeRootSource) -> None:
         super().__init__(frames=base.frames, newest=base.newest, recipes=base.recipes)
@@ -1114,7 +1116,7 @@ class _ExpiringSource(FakeRootSource):
         if self.expired.get(pair) == "locate":
             raise RootExpired(spec_id=pair[0], content_version=pair[1], reason="aged out")
         if self.expired.get(pair) == "decode":
-            raise OverCeilingError("frame1 too large", ceiling_kind="bytes", count=2, cap=1)
+            raise Frame1PastDecodeBound("frame1 too large", ceiling_kind="bytes", count=2, cap=1)
         return super().locate(root)
 
     def read(self, root: LocatedRoot) -> Frame:
@@ -1379,22 +1381,14 @@ def test_verify_names_every_root_whose_pinned_version_cannot_be_read(
     assert _writes(stores) == writes
 
 
-@pytest.mark.parametrize(
-    ("aid_at", "outcome", "unavailable"),
-    [
-        (None, "different", []),
-        ("revoked", "roots_unavailable", [(AID, AID_V1, "snapshot_revoked")]),
-    ],
-)
-def test_verify_records_a_root_past_the_decode_bound_as_over_ceiling(
-    monkeypatch: pytest.MonkeyPatch,
-    aid_at: str | None,
-    outcome: str,
-    unavailable: list[tuple[str, str, str]],
+@pytest.mark.parametrize("aid_at", [None, "revoked"])
+def test_verify_refuses_a_root_past_the_decode_bound_422_with_no_outcome(
+    monkeypatch: pytest.MonkeyPatch, aid_at: str | None
 ) -> None:
-    """A root refused as located for a frame1 document past the decode bound ends the
-    verification with `over_ceiling` recorded, and a root found unreadable before it is still
-    named."""
+    """A root refused as located for a frame1 document past the decode bound refuses the
+    verification 422 `over_ceiling` (`bytes`) with no outcome, a root found unreadable before
+    it or not: the bound is the instance's, derived from its flat charge, so the refusal is
+    for capacity and says nothing about the computation."""
     stores = Stores()
     roots = _ExpiringSource(source(stores))
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
@@ -1404,15 +1398,10 @@ def test_verify_records_a_root_past_the_decode_bound_as_over_ceiling(
             roots.expired[(AID, AID_V1)] = aid_at
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == 422, response.text
     body = response.json()
-    assert body["outcome"] == outcome
-    assert body["refusal_code"] == "over_ceiling"
-    assert body["refusal_reason"].startswith("bytes: ")
-    assert [
-        (root["spec_id"], root["content_version"], root["code"])
-        for root in body["unavailable_roots"]
-    ] == unavailable
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert "outcome" not in body
 
 
 def test_verify_reports_a_stored_frame_whose_roots_it_named_under_older_pairs_as_the_same(

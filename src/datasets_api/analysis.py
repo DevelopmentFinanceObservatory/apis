@@ -2424,12 +2424,14 @@ def _replayed(
     publishes at its own pair, whose recipe then takes the key. The output digest compares the
     frames, since their bytes differ where a minting step's rows name its own pair. Both facts
     come from one read of the pair's stored frame (`_stored_facts`). A pair whose only stored
-    frame copy is a frame1 document past the decode cap cannot be read on any instance, so it
-    gives up the key too: decided from its links before any read
-    (`render.frame1_only_past_decode_bound`), or when the read finds every other copy gone
-    (`render.Frame1PastDecodeBound`). A read refused for capacity compares nothing, so it gives
-    up no key: a read past the caller's class cap or bytes not free raise as they do, and the
-    key stays. A pair whose recorded frame hash names the run's own `cv_` serves the same frame,
+    frame copy is a frame1 document past this process's decode bound gives up the key too:
+    decided from its links before any read (`render.frame1_only_past_decode_bound`), or when
+    the read finds every other copy gone (`render.Frame1PastDecodeBound`). That refusal is for
+    capacity, since another instance's bound may admit the document, so a comparison records
+    no verdict from it (`verify_analysis`). Giving up a key records no verdict either: the run
+    publishes the frame it computed at its own pair, so the key moves to a pair this process
+    can read. Any other read refused for capacity compares nothing and gives up no key: a read
+    past the caller's class cap or bytes not free raise as they do, and the key stays. A pair whose recorded frame hash names the run's own `cv_` serves the same frame,
     so it answers from that record and reads no frame (`_stored_facts`' `same_as`).
 
     Raises:
@@ -3823,9 +3825,13 @@ def verify_analysis(
 
     A refusal for capacity is no verdict on the computation, so it raises and the verification
     answers no outcome: a price past the class cap, renderings whose exact price passes the
-    bytes reserved from records (`_located_again`), and a scope beside the reservation that
-    cannot open (`ledger.Reservation.beside`), each a `ledger.CapacityOverCeiling` or a
-    `MintBackpressure`. Only a refusal the computation's content decides becomes an outcome.
+    bytes reserved from records (`_located_again`), a scope beside the reservation that
+    cannot open (`ledger.Reservation.beside`), and a frame1 document past the decode bound,
+    which the process derives from its flat charge (`render.Frame1PastDecodeBound`), each a
+    `ledger.CapacityOverCeiling` or a `MintBackpressure`. Only a refusal the computation's
+    content decides becomes an outcome: the engine's, and the bounds the settings fix alike
+    for every instance, never from its memory: `bounds.max_nodes`, `bounds.max_root_rows` and
+    the rows the publish door stores.
 
     The outcome is:
 
@@ -3834,8 +3840,9 @@ def verify_analysis(
       rows under other `ops_` ids, so its bytes differ from a reproducing computation's while
       its output digest, which names those variables by what was computed, matches.
     - `different`: neither matches, or the computation is refused (the engine's refusal, or
-      `over_ceiling` for roots, a frame1 document or an output past their bounds, none of them
-      a capacity refusal) while a frame is stored under the pair compared with. The refusal is recorded in `refusal_code` and `refusal_reason`.
+      `over_ceiling` for roots or an output past their bounds, neither a capacity refusal)
+      while a frame is stored under the pair compared with. The refusal is recorded in
+      `refusal_code` and `refusal_reason`.
     - `roots_unavailable`: a root cannot be read at its version, its stored frame or file
       aged out or its version taken down, and nothing is computed. Every root is still
       resolved and read, the frames read dropped, so every such root is named in
@@ -3849,7 +3856,8 @@ def verify_analysis(
         FrameUnavailable: A derived root holds no stored recipe, or names a rendering this
             runner does not read.
         SnapshotRevoked: The pair compared with is taken down.
-        CapacityOverCeiling: `bytes` or `rows`, a refusal for capacity, as above.
+        CapacityOverCeiling: `bytes` or `rows`, a refusal for capacity, as above, a
+            `render.Frame1PastDecodeBound` among them.
         MintBackpressure: A reservation or a scope beside it cannot be taken now.
     """
     identity = asdict(current_execution_identity())

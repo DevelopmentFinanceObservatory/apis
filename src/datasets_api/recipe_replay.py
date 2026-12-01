@@ -8,7 +8,8 @@ earlier pair; a root record carrying `artifact_digest` reads the file of those b
 longer holds `RootExpired`, and a frame pair named under no format this build knows
 `RootRenderingUnreadable`.
 A root read from a stored frame1 document past `StoredRootSource.frame1_max_bytes` refuses
-`over_ceiling` (`bytes`) when it is located, before any root is read, and each root carries the
+`over_ceiling` (`bytes`) when it is located, before any root is read
+(`render.Frame1PastDecodeBound`, a refusal for capacity), and each root carries the
 rows its version's coverage records, so `analysis.locate_roots` checks the run's root-row cap
 first.
 It renders nothing and refreshes nothing, so a run through it writes to no store. It serves
@@ -28,16 +29,16 @@ reports the stored frame's `cv_` alone. Its `Replay.outcome` is one of:
   frame it read, an output past the rows the publish door stores (`analysis_output_rows`)
   included, since the stored output, published under that cap, holds fewer;
 - `unavailable`: the run could not compute now, for a reason outside the recipe: a refusal for
-  capacity (`ledger.CapacityOverCeiling`), a store that failed
+  capacity (`ledger.CapacityOverCeiling`), a root stored as a frame1 document past the decode
+  bound the process derives from its flat charge included, a store that failed
   (`store_errors.DatasetsStoreUnavailable`, `SpecRegistryStoreError`), or any failure a door
   answers as retryable, backpressure (`MintBackpressure`) included (`_unavailable`), its
   `detail` naming it. It says nothing about the recipe, so a later run computes it again;
 - `roots_unreadable`: a root version or its frame is no longer held, or the recipe reads a
   root with options the runner does not read;
-- `over_ceiling`: the runner refuses past a bound before anything is compared, a tree past the
-  node cap (`analysis_nodes`), roots past the root-row cap (`analysis_root_rows`), or a root
-  stored as a frame1 document past the decode bound (`bytes`), its `detail` naming the ceiling
-  kind;
+- `over_ceiling`: the runner refuses past a bound every instance shares before anything is
+  compared, a tree past the node cap (`analysis_nodes`) or roots past the root-row cap
+  (`analysis_root_rows`), its `detail` naming the ceiling kind;
 - `frame_unreadable`: the stored frame itself is no longer held.
 
 `recipe_family` sorts a recipe as `compare` when any of its steps is a `compare`, else `sum_of`
@@ -220,7 +221,7 @@ class StoredRootSource:
         `frame1_max_bytes` refused on its recorded size.
 
         Raises:
-            OverCeilingError: `bytes`, for a frame1 document past the bound.
+            Frame1PastDecodeBound: `bytes`, for a frame1 document past the bound.
         """
         located = root.source
         assert isinstance(located, _Located)

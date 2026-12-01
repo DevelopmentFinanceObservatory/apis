@@ -174,12 +174,13 @@ def test_a_stored_frame_past_retention_is_unreadable(capsys: pytest.CaptureFixtu
     assert _counts(capsys)["frame_unreadable"] == 1
 
 
-def test_a_root_past_the_decode_bound_is_over_ceiling_and_compared_with_nothing(
+def test_a_root_past_the_decode_bound_is_unavailable_and_compared_with_nothing(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A root stored as a frame1 document recorded one byte past `frame1_decode_max_bytes`
-    refuses as it is located, before its document is requested, so the replay compares nothing
-    and differs from nothing."""
+    refuses as it is located, before its document is requested. The bound is the process's,
+    derived from its flat charge, so the refusal is for capacity: the replay compares nothing,
+    reports `unavailable` and fails the task, as any capacity refusal does."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -194,13 +195,14 @@ def test_a_root_past_the_decode_bound_is_over_ceiling_and_compared_with_nothing(
         )
     requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 
-    differs, lines = _diff(stores)
+    found, lines = _diff(stores)
 
-    assert differs == 0
+    assert found == 1
     (line,) = lines
-    assert (line["outcome"], line["computed"]) == ("over_ceiling", None)
+    assert (line["outcome"], line["computed"]) == ("unavailable", None)
     assert line["detail"].startswith("bytes: ")
-    assert _counts(capsys)["severity"] == "INFO"
+    counts = _counts(capsys)
+    assert (counts["unavailable"], counts["over_ceiling"], counts["severity"]) == (1, 0, "ERROR")
     assert requested == []
 
 

@@ -131,10 +131,12 @@ def admitting_as(caller: CallerClass) -> Iterator[None]:
 class CapacityOverCeiling(OverCeilingError):
     """`over_ceiling` refused for capacity: the bytes a holder would hold pass what its class
     may hold on this instance (`ByteLedger.cap`), as a price (`pricing`) or a scope beside a
-    held reservation (`Reservation.beside`) finds, or pass what the holder reserved. The
-    instance and its settings decide it, never the content of the work, so a comparison lets
-    it propagate and records no verdict from it (`analysis.verify_analysis`,
-    `recipe_replay.replay_recipe`). It answers as any `OverCeilingError` does."""
+    held reservation (`Reservation.beside`) finds, or pass what the holder reserved, or pass a
+    bound the instance derives from its memory, as a frame1 document past the decode bound
+    does (`render.Frame1PastDecodeBound`). The instance and its settings decide it, never the
+    content of the work alone, so a comparison lets it propagate and records no verdict from
+    it (`analysis.verify_analysis`, `recipe_replay.replay_recipe`). It answers as any
+    `OverCeilingError` does."""
 
 
 class AskAboveCap(ValueError):

@@ -136,6 +136,7 @@ from datasets_api.groupby import (
     unsummed_axes,
     yields_grammar_frame,
 )
+from datasets_api.ledger import CapacityOverCeiling
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CitationModel,
@@ -629,11 +630,15 @@ def refuse_past_fold_ceiling(rows: int, *, cap: int) -> None:
         )
 
 
-class Frame1PastDecodeBound(OverCeilingError):
+class Frame1PastDecodeBound(CapacityOverCeiling):
     """`over_ceiling` (`bytes`) for a frame1 document recorded past the decode bound
-    (`refuse_frame1_past_decode_bound`). It is a fact about the stored document, the same for
-    every caller and every load, so a caller tells it apart from a refusal for capacity, which
-    depends on what the ledger holds. It answers as every `OverCeilingError` does."""
+    (`refuse_frame1_past_decode_bound`). The bound is the process's
+    `Frame1DecodeSettings.frame1_decode_max_bytes`, derived from its flat charge, so another
+    instance can read what this one refuses: it is a refusal for capacity, and a comparison
+    records no verdict from it (`ledger.CapacityOverCeiling`). Whether a version's every copy
+    is past it is still known from records before any read
+    (`frame1_only_past_decode_bound`), which a caller that gives up a replay key acts on. It
+    answers as every `OverCeilingError` does."""
 
 
 def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_bytes: int) -> None:
