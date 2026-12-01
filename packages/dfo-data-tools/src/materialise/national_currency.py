@@ -9,7 +9,7 @@ it (`narrow_to_national_currency`).
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Literal, Protocol
 
 from materialise.errors import FacetBindingUnsupportedError, UpstreamResponseError
@@ -153,6 +153,39 @@ def _require_subject_probe(probe: MemberProbe, national_currency: NationalCurren
         )
 
 
+def national_currency_facets(
+    facets: Sequence[Facet], held: frozenset[str]
+) -> tuple[list[Facet], GapReason | None]:
+    """The facets of one place in its one national currency, `Currency<ISO>` units first
+    (`facets.currency_native_matches`), and why none serve: `held` is the ISO codes of the
+    currencies whose `nationalCurrencyOf` names the place, and a place two or none name holds
+    no facet. A mint (`narrow_to_currencies`) and a Search read under a national-currency
+    hold (`NationalCurrencyHold`) keep the same facets."""
+    if len(held) != 1:
+        return [], "no_national_currency" if not held else "several_national_currencies"
+    (code,) = held
+    own = currency_native_matches(facets, "unit", code)
+    return own, None if own else "no_facet_in_national_currency"
+
+
+@dataclass(frozen=True)
+class NationalCurrencyHold:
+    """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping, at each place, its facets
+    in its one national currency (`national_currency_facets`). `codes` is the ISO codes of
+    the currencies whose `nationalCurrencyOf` names each place. It is one map per graph
+    generation, so the hold's key and equality leave it out."""
+
+    codes: Mapping[str, frozenset[str]] = field(compare=False)
+
+    @property
+    def key(self) -> str:
+        return "national_currency"
+
+    def admit(self, entity: str, facets: Sequence[Facet]) -> list[Facet]:
+        own, _ = national_currency_facets(facets, self.codes.get(entity, frozenset()))
+        return own
+
+
 def narrow_to_currencies(
     probe: MemberProbe,
     national_currency: NationalCurrency,
@@ -176,18 +209,11 @@ def narrow_to_currencies(
     narrowed: dict[str, list[Facet]] = {}
     left_out: dict[GapReason, list[str]] = {}
     for place, facets in probe.by_place.items():
-        held = codes.get(place, frozenset())
-        if len(held) != 1:
-            reason: GapReason = (
-                "no_national_currency" if not held else "several_national_currencies"
-            )
+        own, reason = national_currency_facets(facets, codes.get(place, frozenset()))
+        if reason is not None:
             left_out.setdefault(reason, []).append(place)
-            continue
-        (code,) = held
-        own = currency_native_matches(facets, "unit", code)
-        if not own:
-            left_out.setdefault("no_facet_in_national_currency", []).append(place)
-        narrowed[place] = own
+        if reason in (None, "no_facet_in_national_currency"):
+            narrowed[place] = own
     gaps = tuple(
         CoverageGap(role=_SUBJECT_ROLE, reason=reason, entities=tuple(sorted(left_out[reason])))
         for reason in _GAP_REASONS

@@ -2292,13 +2292,17 @@ class _AdmittingGraph(FakeGraph):
         facets = super().observation_facets(
             stat_var=stat_var, entity=entity, needs_dates=needs_dates
         )
-        return admit_facets(current_catalogue(), facets)
+        return admit_facets(current_catalogue(), facets, stat_var=stat_var, entity=entity)
 
 
-def _weo_graph(others: Mapping[str, Sequence[tuple[str, str]]] = MappingProxyType({})) -> FakeGraph:
+def _weo_graph(
+    others: Mapping[str, Sequence[tuple[str, str]]] = MappingProxyType({}),
+    years: Mapping[str, range] = MappingProxyType({}),
+) -> FakeGraph:
     """WEO's GDP StatVar, carrying both codes, with a facet per unit `_WEO_UNITS` names at
-    each place, and at each place of `others` a facet of each (provenance, unit) it lists,
-    with more observations than WEO's, so an election by coverage prefers it."""
+    each place, over the years `years` gives its unit, 2020 to 2022 by default, and at each
+    place of `others` a facet of each (provenance, unit) it lists, with more observations
+    than WEO's, so an election by coverage prefers it."""
     arcs = {
         "name": {"nodes": [{"value": "Gross domestic product"}]},
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -2318,16 +2322,17 @@ def _weo_graph(others: Mapping[str, Sequence[tuple[str, str]]] = MappingProxyTyp
         obs={
             f"{_WEO_GDP}|{place}": [
                 {
-                    "earliestDate": "2020",
-                    "latestDate": "2022",
-                    "obsCount": 3,
-                    "dates": ["2020", "2021", "2022"],
-                    "values": [1.0, 2.0, 3.0],
+                    "earliestDate": str(span[0]),
+                    "latestDate": str(span[-1]),
+                    "obsCount": len(span),
+                    "dates": [str(year) for year in span],
+                    "values": [float(year) for year in span],
                     "provenanceId": _WEO,
                     "unit": unit,
                     "facetId": f"weo-{unit}",
                 }
                 for unit in units
+                for span in [years.get(unit, range(2020, 2023))]
             ]
             + [
                 {
@@ -2354,17 +2359,20 @@ def _weo_answer(
     monkeypatch: pytest.MonkeyPatch,
     unit_text: str | None = None,
     others: Mapping[str, Sequence[tuple[str, str]]] = MappingProxyType({}),
+    *,
+    years: Mapping[str, range] = MappingProxyType({}),
+    time_text: str | None = None,
 ):
-    """The answer to GDP under `code` at `places`, stating `unit_text`, through the parsed
-    door, with each place's national currency loaded and the facets of other provenances
-    `others` names beside WEO's (`_weo_graph`)."""
+    """The answer to GDP under `code` at `places`, stating `unit_text` and `time_text`,
+    through the parsed door, with each place's national currency loaded and the facets of
+    other provenances `others` names beside WEO's, over `years` (`_weo_graph`)."""
     from search.engine.unit.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
 
     _serving_index(monkeypatch, _weo_index())
-    graph = _weo_graph(others)
+    graph = _weo_graph(others, years)
     catalogue = ConversionCatalogue(
         recipes=MappingProxyType({}),
         tables=MappingProxyType({}),
@@ -2376,6 +2384,7 @@ def _weo_answer(
         entities=[ParsedEntity(text=place) for place in places],
         source_code=code,
         unit_text=unit_text,
+        time_text=time_text,
     )
     with bound_conversion_catalogue(catalogue):
         response = asyncio.run(
@@ -2526,6 +2535,7 @@ def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
         ("NGDPD", ["Kenya"], "constant 2015 US dollars", "source_code_not_held", "in US dollars"),
         ("NGDPD", ["Ghana"], None, "facet_not_available", None),
         ("NGDPD", ["Kenya"], "local currency", "source_code_not_held", "in US dollars"),
+        ("NGDPD", ["Kenya"], "constant prices", "source_code_not_held", "in US dollars"),
     ],
     ids=[
         "ngdp-world-alone",
@@ -2535,6 +2545,7 @@ def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
         "ngdpd-in-constant-us-dollars",
         "ngdpd-ghana-alone",
         "ngdpd-kenya-in-local-currency",
+        "ngdpd-at-constant-prices-with-no-base-year-read",
     ],
 )
 def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
@@ -2542,7 +2553,13 @@ def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
 ):
     """A stated unit naming another currency than the code's pin refuses, naming the
     code's unit, and never converts. A code whose places hold no facet in its pinned unit
-    refuses as no data in that unit."""
+    refuses as no data in that unit. A pinned part never reads the default base year."""
+    import search.engine.region.phase_place_materialise as phase
+
+    def _unread(*args, **kwargs):
+        raise AssertionError("a pinned part read the default base year")
+
+    monkeypatch.setattr(phase, "declared_base_year", _unread)
     answer = _weo_answer(code, places, monkeypatch, unit_text)
 
     assert answer.status == "no_data", answer
@@ -2552,7 +2569,71 @@ def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
         assert f'"{code}" of "{_WEO}" names its values {unit_words}' in answer.no_data.message
 
 
+@pytest.mark.parametrize("asked", ["2020", "2016"])
+def test_a_code_pin_states_its_own_unit_s_years_for_a_window_outside_them(asked, monkeypatch):
+    """Kenya's GDP runs 2017 to 2019 in US dollars and 2020 to 2022 in shillings. NGDPD
+    reads only the US dollar series, so a year outside it answers the window gap, naming
+    the years it runs, whether the shilling series holds that year or not."""
+    years = {"CurrencyUSD": range(2017, 2020), "CurrencyKES": range(2020, 2023)}
+    answer = _weo_answer("NGDPD", ["Kenya"], monkeypatch, years=years, time_text=asked)
+
+    assert answer.status == "no_data", answer
+    assert answer.no_data.reason == "no_observations"
+    (departure,) = answer.departures
+    assert (departure.code, departure.asked) == ("year_unavailable", asked)
+    assert "2017 to 2019" in departure.text, departure.text
+
+
 _DAC1 = "provenance/OECDDAC1"
+
+
+@pytest.mark.parametrize("place", ["country/KEN", "country/USA", "Earth"])
+def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(place):
+    """NGDP's pin holds Search's facet reads to each place's national currency
+    (`pipeline._unit_hold`, `admit_facets`), and a Datasets mint of the identity's
+    national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
+    United States and World both keep the same facets, none at World."""
+    from materialise.facets import NationalCurrency as MintNationalCurrency
+    from materialise.facets import subject_probe
+    from materialise.national_currency import narrow_to_currencies
+    from origin_catalogue import bound_catalogue, unit_held_reads
+    from search.engine.source_code import SeriesCodeMembers
+    from search.engine.unit.conversion_catalogue import (
+        ConversionCatalogue,
+        bound_conversion_catalogue,
+    )
+    from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+
+    graph = _weo_graph(others={place: [(_DAC1, "CurrencyKES"), (_DAC1, "CurrencyUSD")]})
+    published = FakeGraph.observation_facets(graph, stat_var=_WEO_GDP, entity=place)
+    code = SeriesCodeMembers(
+        code="NGDP",
+        provenance=_WEO,
+        dcids=(_WEO_GDP,),
+        unit=NationalCurrency(role="observationAbout"),
+    )
+    conversion = ConversionCatalogue(
+        recipes=MappingProxyType({}),
+        tables=MappingProxyType({}),
+        national_currencies=MappingProxyType(_NATIONAL_CURRENCIES),
+        default_base_year=2024,
+    )
+    with (
+        bound_conversion_catalogue(conversion),
+        bound_catalogue(FakeCatalogue()),
+        unit_held_reads(pipeline._unit_hold(code)),
+    ):
+        searched = graph.observation_facets(stat_var=_WEO_GDP, entity=place)
+    minted, _gaps = narrow_to_currencies(
+        subject_probe({place: published}, [place]),
+        MintNationalCurrency(role="observationAbout"),
+        codes={p: frozenset({iso}) for p, iso in _NATIONAL_CURRENCIES.items()},
+    )
+
+    served = [facet.facet_id for facet in searched]
+    assert served == [facet.facet_id for facet in minted.by_place.get(place, ())]
+    assert bool(served) == (place != "Earth")
+    assert len(published) > len(served)
 
 
 @pytest.mark.parametrize("code", ["NGDPD", "NGDP"])

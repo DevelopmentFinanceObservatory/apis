@@ -35,7 +35,9 @@ request's catalogue does not admit is dropped (`admit_facets`), and DFO's and
 base facets for one variable and place are kept alike, so the election
 (`materialise.facets.dfo_precedence`) chooses between them. A catalogue under
 a source scope (`Catalogue.scope`) drops every provenance outside it first, so
-the election runs among the provenances the request allows. Facet reads to
+the election runs among the provenances the request allows. A catalogue holding
+a series code's unit pin (`Catalogue.unit_hold`) then keeps only the facets the
+pin keeps at each place, and records each pair it leaves empty. Facet reads to
 our mixer send the catalogue's admitted hostnames as `filter.domains`, which
 only shrinks the response. Admission decides what serves. With the UN
 origin off, UN dcids read as absent and go to neither backend.
@@ -95,6 +97,7 @@ from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.context import (
     current_catalogue,
     note_un_blocked_places,
+    note_unit_emptied,
     record_un_read_failure,
 )
 from origin_catalogue.frozen_arcs import serves_arcs
@@ -1431,7 +1434,12 @@ class OriginGraphClient:
         merged = {**(from_ours or {}), **(from_un or {})}
         return {
             stat_var: {
-                entity: admit_facets(catalogue, merged.get(stat_var, {}).get(entity, []))
+                entity: admit_facets(
+                    catalogue,
+                    merged.get(stat_var, {}).get(entity, []),
+                    stat_var=stat_var,
+                    entity=entity,
+                )
                 for entity in entities
             }
             for stat_var in stat_vars
@@ -1460,7 +1468,12 @@ class OriginGraphClient:
             variable: [
                 entity
                 for entity in entities
-                if admit_facets(catalogue, facets.get(variable, {}).get(entity, []))
+                if admit_facets(
+                    catalogue,
+                    facets.get(variable, {}).get(entity, []),
+                    stat_var=variable,
+                    entity=entity,
+                )
             ]
             for variable in variables
         }
@@ -1488,27 +1501,44 @@ class OriginGraphClient:
         return dfo, base, un
 
 
+def _reads_live(catalogue: Catalogue) -> bool:
+    """Whether every place is read live: the variable table knows no provenance and no unit,
+    so a catalogue under a source scope or a unit hold cannot read presence from it."""
+    return catalogue.scope is not None or catalogue.unit_hold is not None
+
+
 def _reads_scan_tables(catalogue: Catalogue, place: str) -> bool:
-    """Whether presence at `place` comes from the variable table. It knows no provenance,
-    so a catalogue under a source scope reads every place live."""
-    return catalogue.scope is None and catalogue.is_scan_place(place)
+    """Whether presence at `place` comes from the variable table, never under a source scope
+    or a unit hold (`_reads_live`)."""
+    return not _reads_live(catalogue) and catalogue.is_scan_place(place)
 
 
 def _scan_places(catalogue: Catalogue, variable: str) -> tuple[str, ...]:
-    """The scan places the variable table holds `variable` at, none under a source scope
-    (`_reads_scan_tables`)."""
-    return (catalogue.base_places(variable) or ()) if catalogue.scope is None else ()
+    """The scan places the variable table holds `variable` at, none under a source scope or
+    a unit hold (`_reads_live`)."""
+    return () if _reads_live(catalogue) else (catalogue.base_places(variable) or ())
 
 
-def admit_facets(catalogue: Catalogue, facets: Sequence[Facet]) -> list[Facet]:
-    """The facets of one variable at one place that `catalogue` admits, in input
-    order, DFO's and base's alike. A facet with no provenance is dropped."""
+def admit_facets(
+    catalogue: Catalogue, facets: Sequence[Facet], *, stat_var: str, entity: str
+) -> list[Facet]:
+    """The facets of `stat_var` at `entity` that `catalogue` admits, in input order, DFO's
+    and base's alike. A facet with no provenance is dropped. Under a unit hold
+    (`Catalogue.unit_hold`) only the admitted facets the hold keeps are, and a pair the hold
+    leaves with none of the admitted ones is recorded (`context.note_unit_emptied`)."""
     admitted = set(
         catalogue.admit_series(
             facet.provenance_id for facet in facets if facet.provenance_id is not None
         ).admitted
     )
-    return [facet for facet in facets if facet.provenance_id in admitted]
+    kept = [facet for facet in facets if facet.provenance_id in admitted]
+    hold = catalogue.unit_hold
+    if hold is None or not kept:
+        return kept
+    held = hold.admit(entity, kept)
+    if not held:
+        note_unit_emptied(stat_var, entity)
+    return held
 
 
 LABEL_TYPE_CACHE_SIZE: Final[int] = 50_000

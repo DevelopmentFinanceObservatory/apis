@@ -1597,6 +1597,11 @@ async def _read_alternates_presence(
     return unread
 
 
+# Completes a constant-price phrase under a series-code pin without reading the
+# conversion tables; the completed request is refused, never served.
+_PINNED_PART_BASE_YEAR = 2000
+
+
 async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     """Bind parsed-door unit text or return its terminal refusal.
 
@@ -1617,9 +1622,15 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     # such read in a process goes to the graph.
     if state.unit_text is not None:
         graph, deadline = state.graph, state.deadline
+        # A pinned part reads no base year: `_states_pin` refuses stated constant prices
+        # whatever year completes them, so the stand-in is never served.
         policy = UnitDefaultPolicy(
             currency=settings().unit_default_currency,
-            base_year=lambda: declared_base_year(graph, deadline=deadline),
+            base_year=(
+                (lambda: _PINNED_PART_BASE_YEAR)
+                if pin is not None
+                else (lambda: declared_base_year(graph, deadline=deadline))
+            ),
         )
         unit_outcome = await asyncio.to_thread(
             bind_unit_text,

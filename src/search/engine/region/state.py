@@ -24,7 +24,7 @@ from entity_resolution import Admission, EntityResolver, Resolution
 from materialise import GraphReader
 from materialise.facets import FacetSelection
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import Catalogue, UnUnserved
+from origin_catalogue import Catalogue, UnUnserved, unit_emptied_record
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, BindResult, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient
@@ -1835,8 +1835,16 @@ class ResolveState:
     ) -> RegionResult | None:
         """The ``source_code_not_held`` refusal a no-data result of `reason` becomes for a part
         whose series code named its StatVars (`source_code`), or `None` for any other part and
-        reason. Every no-data exit builds its result through this or `no_data`."""
-        if self.source_code is None or reason != "variable_not_resolved":
+        reason. Every no-data exit builds its result through this or `no_data`.
+
+        A part whose code pins a unit answers ``no_observations`` as ``facet_not_available``
+        when the pin emptied every place it reads (`emptied_by_unit_pin`): each holds data,
+        none in the pinned unit. A place holding no facet at all keeps ``no_observations``."""
+        if self.source_code is None:
+            return None
+        if reason == "no_observations" and self.emptied_by_unit_pin():
+            return self.no_data("facet_not_available", llm_usage=llm_usage)
+        if reason != "variable_not_resolved":
             return None
         refusal = not_held(
             self.source_code.code,
@@ -1850,6 +1858,17 @@ class ResolveState:
             warnings=tuple(self.warnings),
             llm_usage=llm_usage,
         )
+
+    def emptied_by_unit_pin(self) -> bool:
+        """Whether the series code's unit pin (`pipeline._unit_hold`) left every place the
+        part reads without the facets the code's StatVars hold there
+        (`origin_catalogue.unit_emptied_record`). False for a part reading no place or
+        under no pin."""
+        record = unit_emptied_record()
+        places = self.standard_place_dcids
+        if record is None or self.source_code is None or not places:
+            return False
+        return set(places) <= record.entities(self.source_code.dcids)
 
     def no_data(
         self,

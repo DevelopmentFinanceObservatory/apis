@@ -30,7 +30,7 @@ from materialise.recipes import (
     RoleAxisNotDeclaredError,
     cause_from_recipe_error,
 )
-from origin_catalogue import current_catalogue, recording_un_blocked_places
+from origin_catalogue import current_catalogue, recording_un_blocked_places, unit_lifted_reads
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.materialise_bridge import observation_facets_via_materialise
 from search.engine.config import settings
@@ -663,15 +663,19 @@ def _observation_about_options_set(
     # date it reads none, since no election there judges a facet by its dates. A read for
     # membership alone reads none either: `facets_satisfy_bindings` reads no dates.
     date_request = _date_request_from_window(target.requested_window)
-    facets_batch, warning = _fetch_facets_batch(
-        facet_bindings,
-        include_coverage=include_coverage,
-        sv_dcids=sv_dcids,
-        present=present,
-        materialise_graph=materialise_graph,
-        needs_dates=include_coverage and reads_dates(date_request),
-        deadline=deadline,
-    )
+    # The unit menu lists every currency the scope admits, so the read lifts a series code's
+    # unit hold (`origin_catalogue.unit_lifted_reads`) and narrows by the identity's own unit
+    # (`_in_national_currency`).
+    with unit_lifted_reads():
+        facets_batch, warning = _fetch_facets_batch(
+            facet_bindings,
+            include_coverage=include_coverage,
+            sv_dcids=sv_dcids,
+            present=present,
+            materialise_graph=materialise_graph,
+            needs_dates=include_coverage and reads_dates(date_request),
+            deadline=deadline,
+        )
     if facets_batch is not None:
         # A member of an index-resolved family is judged on its elected dataset's facets.
         facets_batch = {

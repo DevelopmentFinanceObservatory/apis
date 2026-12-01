@@ -27,7 +27,7 @@ from code_index.shared import get_index
 from materialise import GraphReader, facet_axis_value
 from materialise.enrichment import read_party_kinds
 from materialise.facets import currency_native_matches, role_bearing_facet_candidates_of
-from origin_catalogue import recording_un_blocked_places
+from origin_catalogue import recording_un_blocked_places, unit_lifted_reads
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -1354,7 +1354,11 @@ def _observed_facets(
     by_sv: dict[str, list[Facet]] = {}
     windowed: list[tuple[str, Facet, int]] = []
     if subject:
-        facets_batch = graph.observation_facets_batch(list(sv_dcids), subject, needs_dates=True)
+        # The unit menu lists every currency the scope admits, so the read lifts a series
+        # code's unit hold (`origin_catalogue.unit_lifted_reads`) and narrows by the
+        # identity's own unit below.
+        with unit_lifted_reads():
+            facets_batch = graph.observation_facets_batch(list(sv_dcids), subject, needs_dates=True)
         for sv in sv_dcids:
             by_sv[sv] = published(
                 datasets,

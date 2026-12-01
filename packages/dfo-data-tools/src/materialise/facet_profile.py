@@ -387,12 +387,14 @@ def _profile(
 
 
 class ProfileKey(NamedTuple):
-    """A cached profile's key. The cache adds the graph generation."""
+    """A cached profile's key. The cache adds the graph generation. `unit_hold` is the key of
+    the catalogue's unit hold (`Catalogue.unit_hold`, `UnitHold.key`), `None` for none."""
 
     stat_var: str
     catalogue_build: str
     coverage_build: str
     source_scope: frozenset[str] | None
+    unit_hold: str | None = None
 
 
 class FacetProfileCache:
@@ -488,6 +490,7 @@ class FacetProfileCache:
                 catalogue_build=catalogue.build_id,
                 coverage_build=coverage.manifest.build_id,
                 source_scope=catalogue.scope,
+                unit_hold=None if catalogue.unit_hold is None else catalogue.unit_hold.key,
             )
             for sv in dict.fromkeys(sv.removeprefix(_STAT_VAR_REF_PREFIX) for sv in stat_vars)
         ]

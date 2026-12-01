@@ -18,11 +18,15 @@ from code_index.types import PartyWord
 from dc_sdmx import SdmxCapExceededError
 from entity_resolution import Admission, EntityResolver, Resolution
 from materialise.member_conversion import request_conversion_reader
+from materialise.national_currency import NationalCurrencyHold
 from origin_catalogue import (
+    UnitHold,
+    UnitRefHold,
     current_catalogue,
     note_un_unserved,
     recording_un_blocked_places,
     scoped_reads,
+    unit_held_reads,
 )
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient
@@ -73,7 +77,7 @@ from search.engine.region.phase_rank_bind import (
     _phase_prune_and_rank,
     exclusion_records,
 )
-from search.engine.region.phase_shared import settle_unjudged_refusal
+from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
 from search.engine.region.place_roles import (
     bound_entity_refs,
@@ -107,9 +111,10 @@ from search.engine.region.whole_totals import whole_total_unpublished_facts
 from search.engine.region.withheld import elected_series, with_withheld_warning
 from search.engine.retrieval.bound_values import RoleClassWalks, elects_within, held_family_memo
 from search.engine.role_text import DoorRole
-from search.engine.shape import Pool, ShapeDraft
+from search.engine.shape import Pool, ShapeDraft, is_role_bearing
 from search.engine.source_code import SeriesCodeMembers
 from search.engine.source_scope import SourceScope
+from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.models import Entry, EntryPath, Operation, PartScope, RoleAxis, Warning
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope
@@ -404,6 +409,7 @@ async def resolve_variable(
                 held_family_memo(),
                 recording_degraded_reads() as lost,
                 scoped_reads(_read_scope(source_scope, source_code)),
+                unit_held_reads(_unit_hold(source_code)),
             ):
                 if carried is not None:
                     carry(carried, consulted=carried_consulted)
@@ -550,6 +556,55 @@ def _read_scope(
     if source_scope is not None and source_scope.named:
         return source_scope.allowed
     return None
+
+
+def _unit_hold(source_code: SeriesCodeMembers | None) -> UnitHold | None:
+    """The hold every read of a part admits facets under from its start (`unit_held_reads`):
+    the unit its series code pins (`SeriesCodeMembers.unit`), one unit dcid or each place's
+    national currency, read from the loaded conversion catalogue
+    (`ConversionCatalogue.national_currencies`); none for a part naming no pinning code.
+    Raises a retryable `EngineInfraError` for a national-currency pin with no conversion
+    catalogue loaded."""
+    if source_code is None or source_code.unit is None:
+        return None
+    if isinstance(source_code.unit, str):
+        return UnitRefHold(source_code.unit)
+    catalogue = current_conversion_catalogue()
+    if catalogue is None or catalogue.national_currencies is None:
+        raise EngineInfraError(
+            "no conversion catalogue is loaded, so each place's national currency is unread"
+        )
+    return NationalCurrencyHold(
+        codes={place: frozenset({code}) for place, code in catalogue.national_currencies.items()}
+    )
+
+
+_SUBJECT_ROLE: Final = "observationAbout"
+
+
+async def _phase_unit_hold_shape(state: ResolveState) -> RegionResult | None:
+    """Refuse `facet_binding_unsupported` for a part whose series code pins a unit
+    (`_unit_hold`) when the elected shape is role-bearing or a national-currency pin names
+    a role other than the subject's: a hold admits facets by place, which a role-bearing
+    read does not reach through. Every declared pin is subject-only."""
+    code = state.source_code
+    if code is None or code.unit is None:
+        return None
+    if not is_role_bearing(state.shape_draft) and (
+        isinstance(code.unit, str) or code.unit.role == _SUBJECT_ROLE
+    ):
+        return None
+    return _unsupported(
+        state,
+        "facet_binding_unsupported",
+        pointer="/identity/facets/unit",
+        detail=(
+            f"the series code {code.code!r} pins a unit, which serves a subject-only variable "
+            "at its observationAbout places; this answer binds other roles"
+        ),
+        llm_usage=state.var_usage,
+        facets={"unit": state.code_unit} if state.code_unit is not None else None,
+    )
 
 
 def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResult:
@@ -1239,6 +1294,7 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
     _phase_settle,
     _phase_place_bindings,
     _phase_facet_requests,
+    _phase_unit_hold_shape,
     _phase_materialise,
     _phase_outcome,
 )
