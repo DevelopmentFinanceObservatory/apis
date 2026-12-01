@@ -482,7 +482,7 @@ class EntityResolver:
         """The shared membership policy, which answers a group's or a region's members."""
         return self._shared.policy
 
-    def is_exact_registered_name(self, text: str) -> bool:
+    async def is_exact_registered_name(self, text: str) -> bool:
         """Whether ``text`` is an exact name held by the membership policy, the group registry
         or the graph pack. The registry still names a group the policy answers by a region
         ("Africa (DAC)" by `africa`, `membership.build_policy`).
@@ -494,7 +494,8 @@ class EntityResolver:
         memberships = (*self.membership, *self._shared.groups)
         if any(_normalize_key(membership.label) == normalized for membership in memberships):
             return True
-        return bool(self._shared.pack().alias_index.owners_of(text))
+        pack = await asyncio.to_thread(self._shared.pack)
+        return bool(pack.alias_index.owners_of(text))
 
     def stats(self) -> Mapping[str, int]:
         with self._cache_lock:
@@ -519,7 +520,8 @@ class EntityResolver:
         return (await self._group_node_lookup()).names
 
     async def _group_node_lookup(self) -> _GroupNodes:
-        pack = self._shared.pack()
+        # A pack no release service prepared builds for seconds; build it off the loop.
+        pack = await asyncio.to_thread(self._shared.pack)
         found = self._group_nodes.get(pack.digest)
         if found is None:
             found = await asyncio.get_running_loop().run_in_executor(
@@ -561,7 +563,7 @@ class EntityResolver:
         if code_system is not None and self._code_index is None:
             raise ValueError("code_system needs the code index, and this resolver has none")
         stamp = self._generation.stamp()
-        pack = self._shared.pack()
+        pack = await asyncio.to_thread(self._shared.pack)
         code_index = self._code_index() if self._code_index is not None else None
         index_key = code_index.stamp.content_hash if code_index is not None else None
         results: dict[int, Resolution] = {}
