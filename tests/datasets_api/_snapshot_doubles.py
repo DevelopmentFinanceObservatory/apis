@@ -229,10 +229,6 @@ class RecordingVersionWriter:
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         self._record(write.record)
-        for artifact in write.rendered:
-            self._link(write.record.subject_id, write.record.content_version, artifact)
-        if write.collapsed is not None:
-            self._record(write.collapsed)
         return self.inner.write_version(write, trace_id=trace_id)
 
 

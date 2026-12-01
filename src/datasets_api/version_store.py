@@ -102,10 +102,8 @@ from datasets_api.manifest import version_body, with_held_back
 from datasets_api.manifest_models import year_coverage_counted
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.versions import (
-    COLLAPSED_FACT_FIELDS,
     NO_PARTY_ROLE,
     RENDER_FORMAT,
-    RENDERED_FACT_FIELDS,
     ArtifactRecord,
     DescriptionDiverges,
     HeadFence,
@@ -610,17 +608,6 @@ def _state(tx: Transaction, record: VersionRecord) -> VersionState:
     return state
 
 
-def _holds_rendered_facts(state: VersionState, write: VersionWrite) -> bool:
-    """Whether the stored version carries the facts `write`'s artifacts render, and with a
-    collapse the facts the collapsed version takes from it. Each is compared as stored JSON."""
-    stored, written = state.version.facts, write.record.facts
-    fields = RENDERED_FACT_FIELDS if write.collapsed is None else COLLAPSED_FACT_FIELDS
-    return all(
-        _as_stored(getattr(stored, field, None)) == _as_stored(getattr(written, field, None))
-        for field in fields
-    )
-
-
 def _as_stored(value: object) -> object:
     """`value` as a JSON column stores it: tuples read back as lists. `prepared_at`, a timestamp
     column, compares as the datetime it is."""
@@ -666,22 +653,7 @@ class LiveVersionRecordWriter:
                 for entry in write.inventory:
                     write_entry(tx, entry, now=now)
                 created = _insert_version(tx, record, trace_id=trace_id, now=now)
-                rendered = created or _holds_rendered_facts(_state(tx, record), write)
-                served = record
-                if rendered:
-                    for artifact in write.rendered:
-                        _insert_artifact(
-                            tx,
-                            subject_id=record.subject_id,
-                            content_version=record.content_version,
-                            artifact=artifact,
-                            now=now,
-                        )
-                    if write.collapsed is not None:
-                        served = write.collapsed
-                        created = _insert_version(tx, served, trace_id=trace_id, now=now)
-                state = _state(tx, served)
-                written = WrittenVersion(created=created, rendered=rendered, state=state)
+                written = WrittenVersion(created=created, state=_state(tx, record))
         except ArtifactRecordConflictError as exc:
             exc.subject_id = record.subject_id
             exc.content_version = record.content_version

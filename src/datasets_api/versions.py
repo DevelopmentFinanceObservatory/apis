@@ -252,45 +252,28 @@ class VersionDescriber(Protocol):
         ...
 
 
-# The facts a rendered artifact carries. An artifact links to a version only when the stored
-# record holds the same values, so every linked artifact dates and cites as its record.
-RENDERED_FACT_FIELDS = ("prepared_at", "citation")
-# The facts a collapsed version takes from its base record beyond those
-# (`manifest.collapsed_head_manifest`). A collapse is written only when the stored base holds the
-# same values, so a collapsed version warns and traces as the base on record does.
-COLLAPSED_FACT_FIELDS = (*RENDERED_FACT_FIELDS, "warnings", "trace")
-
-
 @dataclass(frozen=True)
 class VersionWrite:
     """Everything one serve writes for a version, for `VersionRecordWriter.write_version`.
 
     `record` is inserted once, and its `artifacts` (the canonical frame and series statistics, which
-    depend on no option and carry no fact a render reads) are linked whoever inserted it. `rendered`
-    are artifacts rendered from `record`'s `RENDERED_FACT_FIELDS`, and `collapsed` the full-collapse
-    version recorded from that render with its own artifacts. Both are written only when the stored
-    record holds those fields, and `COLLAPSED_FACT_FIELDS` with a collapse. That is so when this call inserts it, or when `record` carries the
-    stored facts it was read from. `inventory` holds the inventory row each written artifact owes.
+    depend on no option and carry no fact a render reads) are linked whoever inserted it.
+    `inventory` holds the inventory row each written artifact owes.
     """
 
     record: VersionRecord
     inventory: tuple[InventoryEntry, ...] = ()
-    rendered: tuple[ArtifactRecord, ...] = ()
-    collapsed: VersionRecord | None = None
 
 
 @dataclass(frozen=True)
 class WrittenVersion:
     """What a `write_version` call stored.
 
-    `rendered` says whether the rendered artifacts and the collapsed version were written.
-    `state` is the version the response serves, read in the same transaction. It is the collapsed
-    version when written, else the record. `created` says this call inserted that version, so
-    `state` holds this call's body. Otherwise it holds the stored one.
+    `state` is the version the response serves, read in the same transaction. `created` says
+    this call inserted it, so `state` holds this call's body. Otherwise it holds the stored one.
     """
 
     created: bool
-    rendered: bool
     state: VersionState
 
 
@@ -316,8 +299,7 @@ class VersionRecordWriter(Protocol):
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         """Store `write` in one transaction. It writes the inventory rows, the record and its
-        links, then the rendered links and collapsed version when the stored record holds the
-        rendered body fields, and reads back the version the response serves."""
+        links, and reads back the version the response serves."""
         ...
 
 
@@ -343,8 +325,7 @@ class NullVersionRecordWriter:
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.
-        served = write.collapsed if write.collapsed is not None else write.record
-        return WrittenVersion(created=True, rendered=True, state=unlinked_state(served))
+        return WrittenVersion(created=True, state=unlinked_state(write.record))
 
 
 def unlinked_state(record: VersionRecord) -> VersionState:
