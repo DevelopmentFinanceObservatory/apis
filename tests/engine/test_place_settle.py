@@ -1311,8 +1311,12 @@ def _closure_state(
     metadata = {provenance: FacetMetadata(provenance_id=provenance) for provenance in filers}
 
     def series_years(*, variables, admits, **_):
-        held = any(admits(variable, facet) for variable in variables for facet in metadata)
-        return object() if held else None
+        kept = {
+            variable: SimpleNamespace(facet_ids=facets)
+            for variable in variables
+            if (facets := tuple(facet for facet in metadata if admits(variable, facet)))
+        }
+        return SimpleNamespace(variables=kept) if kept else None
 
     index = SimpleNamespace(
         covers=lambda _variable: True, facet_metadata=metadata, series_years=series_years

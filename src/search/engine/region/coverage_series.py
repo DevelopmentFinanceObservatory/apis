@@ -196,27 +196,49 @@ def reporters_at(
     if query is None:
         return frozenset()
     covered, by_role = query
-    window = requested_window(state.date_request)
+    return _filing_provenances(
+        coverage,
+        variables=covered,
+        bound=by_role,
+        provenances=frozenset(provenances),
+        window=requested_window(state.date_request),
+    )
+
+
+def _filing_provenances(
+    coverage: CoverageIndex,
+    *,
+    variables: Sequence[str],
+    bound: BoundRoles,
+    provenances: frozenset[str],
+    window: TimeWindow | None,
+) -> frozenset[str]:
+    """The provenances of `provenances` with a facet among those one read of `variables`
+    under `bound` serves inside `window` (`CoverageIndex.series_years`). The read filters
+    roles, window and held-back years once, and a row keeps or loses its year on its own
+    facet, so the facets left name each provenance that files a series."""
     metadata = coverage.facet_metadata
 
-    def files(provenance: str) -> bool:
-        def admits(_variable: str, facet: str) -> bool:
-            named = metadata.get(facet)
-            return named is not None and named.provenance_id == provenance
+    def admits(_variable: str, facet: str) -> bool:
+        named = metadata.get(facet)
+        return named is not None and named.provenance_id in provenances
 
-        return (
-            coverage.series_years(
-                variables=covered,
-                bound=by_role,
-                admits=admits,
-                first_year=None if window is None else window.start_year,
-                last_year=None if window is None else window.end_year,
-                include=frozenset() if window is None else window.opt_in,
-            )
-            is not None
-        )
-
-    return frozenset(provenance for provenance in provenances if files(provenance))
+    found = coverage.series_years(
+        variables=variables,
+        bound=bound,
+        admits=admits,
+        first_year=None if window is None else window.start_year,
+        last_year=None if window is None else window.end_year,
+        include=frozenset() if window is None else window.opt_in,
+    )
+    if found is None:
+        return frozenset()
+    return frozenset(
+        named.provenance_id
+        for kept in found.variables.values()
+        for facet in kept.facet_ids
+        if (named := metadata.get(facet)) is not None and named.provenance_id is not None
+    )
 
 
 def elected_measure_values(
