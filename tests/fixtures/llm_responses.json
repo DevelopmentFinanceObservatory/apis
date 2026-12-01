@@ -26496,5 +26496,96 @@
         "end": "2024"
       }
     ]
+  },
+  "ExclusionRead@3c024839b279:195e46e3a0493025d00d2c6295665f6fe0cc0ea7": {
+    "exclusions": []
+  },
+  "Extraction@840d8db0c01a:abc7d38210952667282bd90a7141cff54b67a8e2": {
+    "kind": "resolution",
+    "variables": [
+      "gross disbursements"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2026",
+        "end": "2026"
+      }
+    ]
+  },
+  "ExclusionRead@3c024839b279:d9db5af04f530daf3dc55df707857183822f8b0d": {
+    "exclusions": []
+  },
+  "Extraction@840d8db0c01a:8fbb491e6ad8a4b9d244c7dcb050605cf990e6fc": {
+    "kind": "resolution",
+    "variables": [
+      "basic nutrition disbursements"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2026",
+        "end": "2026"
+      }
+    ]
+  },
+  "ExclusionRead@3c024839b279:0283ce75b631dd9c432fd3539b1b438abdb5f98b": {
+    "exclusions": []
+  },
+  "Extraction@840d8db0c01a:8aaf7b5ae5d82cdec82fdcc98e5e76ef01e144eb": {
+    "kind": "resolution",
+    "variables": [
+      "aid"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [
+      {
+        "verb": "forecast",
+        "variable": 0,
+        "phrase": "in 2026",
+        "over": null
+      }
+    ],
+    "dropped_qualifiers": [],
+    "dates": []
   }
 }

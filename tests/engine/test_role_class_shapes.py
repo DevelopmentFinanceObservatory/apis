@@ -73,6 +73,7 @@ from search.engine.retrieval.bound_values import (
     measure_family_cache_key,
     measure_family_partitions,
     query_phrases_read,
+    role_classes_tie,
     shape_five_tuple,
     shape_member_facts,
     shape_population_arcs,
@@ -2168,6 +2169,85 @@ def test_shapes_of_other_five_tuples_and_role_classes_are_not_rivals():
     kept = elect_five_tuple_family(shapes, _reads())
 
     assert [shape.pop_type_dcid for shape in kept] == ["FinancialPosition", "FinancialFlow"]
+
+
+# World Bank IDS disbursements: a series by creditor and recipient keyed on the financing
+# resource, and a recipient total keyed on the creditor type. Neither role set's
+# constraint keys hold the other's, so a question binding only the recipient ties.
+_IDS_DISBURSEMENT_NODES = {
+    "Ids_Disbursement_DebtInstrument": _node(
+        "Disbursements on external debt (debt instrument)",
+        _PAIR,
+        population_type="FinancialFlow",
+        financialFlowType="Disbursement",
+        financingResource="DebtInstrument",
+    ),
+    "Ids_Disbursement_Bilateral": _node(
+        "Disbursements on external debt, bilateral creditors",
+        _RECIPIENT,
+        population_type="FinancialFlow",
+        financialFlowType="Disbursement",
+        idsCreditorType="IDSCreditorTypeBLAT",
+    ),
+}
+_DAC2A_ODA_GROSS = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+
+
+def _disbursement_shapes() -> tuple[ShapeDraft, ShapeDraft]:
+    """The IDS disbursements shape, recalled at 0.9, and DAC2a's gross ODA, at 0.7."""
+    nodes = {**_IDS_DISBURSEMENT_NODES, _DAC2A_ODA_GROSS: _index_row_node(_DAC2A_ODA_GROSS)}
+    scores = dict.fromkeys(_IDS_DISBURSEMENT_NODES, 0.9) | {_DAC2A_ODA_GROSS: 0.7}
+    ids, dac2a = sorted(
+        derive_shapes(
+            confirmed_svs=list(nodes),
+            graph=FakeGraph(nodes=nodes, obs={}, detect={}, resolve={}),
+            sv_scores=scores,
+        ),
+        key=index_carries_shape,
+    )
+    return ids, dac2a
+
+
+def _ties(*role_keys: str) -> Callable[[ShapeDraft], bool]:
+    return lambda shape: role_classes_tie(shape, shape_query(shape, [], role_keys))
+
+
+@pytest.mark.parametrize(
+    ("role_keys", "tied"), [(("destination",), True), (("origin", "destination"), False)]
+)
+def test_role_classes_tie_where_no_role_set_answers_the_bound_roles(role_keys, tied):
+    ids, dac2a = _disbursement_shapes()
+
+    assert _ties(*role_keys)(ids) is tied
+    assert _ties(*role_keys)(dac2a) is False
+
+
+@pytest.mark.parametrize(
+    ("role_keys", "kept"),
+    [
+        pytest.param(("destination",), "dac2a", id="disbursements to Kenya"),
+        pytest.param(("origin", "destination"), "ids", id="disbursements from China to Kenya"),
+    ],
+)
+def test_a_family_whose_role_classes_tie_leaves_for_one_that_answers(role_keys, kept):
+    """ "Disbursements to Kenya" reads alike on IDS and DAC2a, and IDS scores higher. With the
+    recipient alone bound, the IDS members tie and the walk would refuse, so IDS leaves for
+    DAC2a. With the creditor bound too, the by-creditor series answer and the score keeps
+    IDS."""
+    ids, dac2a = _disbursement_shapes()
+
+    elected = elect_five_tuple_family([ids, dac2a], _reads(), ties=_ties(*role_keys))
+
+    assert elected == [{"ids": ids, "dac2a": dac2a}[kept]]
+
+
+def test_a_family_whose_role_classes_tie_stays_with_no_rival_that_answers():
+    """ "External debt disbursements to Kenya" recalls IDS alone, and "IDS disbursements"
+    reads under a scope DAC2a is outside of, so the tied family stays and its walk
+    decides."""
+    ids, _dac2a = _disbursement_shapes()
+
+    assert elect_five_tuple_family([ids], _reads(), ties=_ties("destination")) == [ids]
 
 
 _DAC2A_IMPUTED = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
