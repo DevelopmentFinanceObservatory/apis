@@ -7,7 +7,7 @@ one the query meant for it.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Sequence
 
 from code_index.shared import get_index, get_measure_index
 from search.engine.bind import SlotBindingDraft
@@ -18,6 +18,7 @@ from search.engine.qualifier_match import (
     _normalize,
     match_qualifier_readings,
 )
+from search.engine.region.place_spans import place_spans, readings_outside_places
 from search.engine.retrieval.bound_values import (
     _MEASURE_AXIS_DRAFT_FIELDS,
     index_carries_shape,
@@ -132,18 +133,25 @@ def match_query_readings(
     dropped_qualifier_phrases: Sequence[str] = (),
     *,
     query_text: str | None = None,
+    places: Iterable[str] = (),
+    providers: Collection[str] = (),
 ) -> tuple[tuple[QualifierReadings, ...], frozenset[str]]:
     """Collect two-reading spans from `variable`, `query_text` and each dropped phrase.
 
     Sources are matched separately, as `_match_query_qualifiers` matches them. The second
     value holds the normalised phrases of `variable` and `query_text` readings, and the
-    raw-text path owns dropped phrases.
+    raw-text path owns dropped phrases. A reading of `query_text` naming only some of the
+    words of one of `places`, the part's place names, or all of the words of one of
+    `providers`, those it directs to the origin end, is left out (`place_spans`).
     """
     index = get_index()
     measure_index = get_measure_index()
     owned = match_qualifier_readings(variable, index, measure_index)
     if query_text:
-        owned += match_qualifier_readings(query_text, index, measure_index)
+        owned += readings_outside_places(
+            match_qualifier_readings(query_text, index, measure_index, located=True),
+            place_spans(query_text, places, providers=providers),
+        )
     readings = owned
     for phrase in dropped_qualifier_phrases:
         readings += match_qualifier_readings(phrase, index, measure_index)

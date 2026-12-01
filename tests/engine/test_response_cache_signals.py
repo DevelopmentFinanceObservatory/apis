@@ -10,47 +10,119 @@ import pytest
 
 from search.engine.extract import ExtractedEntity
 from search.engine.response_cache_flow import Layer2Signals, compute_layer2_signals
+from search.engine.response_cache_keys import layer2_key
 from search.engine.role_text import DoorRole
 from tests.engine._entity_roles import linked, part_roles
 
-_REGION_DIR = Path(__file__).parents[2] / "src" / "search" / "engine" / "region"
+_ENGINE_DIR = Path(__file__).parents[2] / "src" / "search" / "engine"
+_RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
+
+# How the response cache covers each read of the request's own text in the region and
+# binder packages, by (module, function, expression): the read count and the reason.
+# - "whole text": a single-variable request's `ResolveState.query_text`, which the layer-2
+#   key holds whole (`Layer2Signals.query_text_value_source`).
+# - "role signal": the role contradictions computed from the text
+#   (`Layer2Signals.role_contradictions`).
+# - "jev": a request field only Jev reads, and a binder that reads the query's text looks
+#   up nothing on layer 2 (`Binder.reads_query_text`).
+# - "words read": the house move's questions, which note the text they read
+#   (`degraded_reads.note_words_read`), so layer 2 stores none of the answer where its key
+#   lacks that text (`CacheScope._unkeyed_words`).
+# - "request": building a binder request (`BindRequest.query_text`,
+#   `QuantityRequest.query_text`), each of whose readers is listed here.
+_COVERED = {
+    ("jev.py", "quantity", "request.query_text"): (1, "jev"),
+    ("jev_request.py", "bind_request", "request.query_text"): (3, "jev"),
+    ("phase_election.py", "_part_basis", "state.query_text"): (1, "whole text"),
+    ("phase_election.py", "_repair_bindings", "state.query_text"): (2, "whole text"),
+    ("phase_election.py", "_settle_role_bindings", "state.query_text"): (1, "whole text"),
+    ("phase_rank_bind.py", "_house_dataset_step", "request.query_text"): (1, "words read"),
+    ("phase_rank_bind.py", "_phase_bind", "state.query_text"): (2, "whole text"),
+    ("phase_rank_bind.py", "_phase_bind", "state.role_query"): (1, "request"),
+    ("phase_rank_bind.py", "_phase_prune_and_rank", "state.query_text"): (1, "whole text"),
+    ("phase_rank_bind.py", "_query_records", "state.query_text"): (1, "whole text"),
+    ("phase_rank_bind.py", "_read_stated_quantity", "state.query_text"): (1, "request"),
+    ("phase_rank_bind.py", "_read_stated_quantity", "state.role_query"): (1, "request"),
+    ("pipeline.py", "_run_phases", "state.role_query"): (1, "role signal"),
+    ("place_roles.py", "_contradicted_names", "state.role_query"): (1, "role signal"),
+    ("value_labels.py", "model_only_values", "state.query_text"): (1, "whole text"),
+}
 
 
-def _count_state_attribute_reads(attr: str) -> int:
-    """Count loaded `state.<attr>` references across the region package."""
-    count = 0
-    for path in sorted(_REGION_DIR.rglob("*.py")):
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for node in ast.walk(tree):
+def _raw_text_reads() -> dict[tuple[str, str | None, str], int]:
+    """Each loaded `<name>.query_text` and `<name>.role_query` reference in the region and
+    binder packages, counted by module, enclosing function and expression."""
+    reads: dict[tuple[str, str | None, str], int] = {}
+
+    def walk(node: ast.AST, path: Path, function: str | None) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = (
+                child.name
+                if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef)
+                else function
+            )
             if (
-                isinstance(node, ast.Attribute)
-                and isinstance(node.ctx, ast.Load)
-                and isinstance(node.value, ast.Name)
-                and node.value.id == "state"
-                and node.attr == attr
+                isinstance(child, ast.Attribute)
+                and isinstance(child.ctx, ast.Load)
+                and isinstance(child.value, ast.Name)
+                and child.attr in _RAW_TEXT_ATTRIBUTES
             ):
-                count += 1
-    return count
+                key = (path.name, function, f"{child.value.id}.{child.attr}")
+                reads[key] = reads.get(key, 0) + 1
+            walk(child, path, inner)
+
+    for package in ("region", "binders"):
+        for path in sorted((_ENGINE_DIR / package).rglob("*.py")):
+            walk(ast.parse(path.read_text(), filename=str(path)), path, None)
+    return reads
 
 
-def test_query_text_and_role_query_reader_counts_are_covered() -> None:
-    """Pin the 7 `query_text` readers and 2 `role_query` readers covered by cache signals,
-    plus the two reads of each that fill `QuantityRequest.query_text` in
-    `_read_stated_quantity` and `BindRequest.query_text` in `_phase_bind`. Those two reach
-    a model only through a binder that reads the query text, which looks up nothing on
-    layer 2 (`CacheScope`), so they need no signal."""
-    query_text_reads = _count_state_attribute_reads("query_text")
-    role_query_reads = _count_state_attribute_reads("role_query")
-    assert query_text_reads == 9, (
-        f"state.query_text has {query_text_reads} readers in src/search/engine/region/, "
-        "not the 7 compute_layer2_signals computes signals for and the binder requests' 2. "
-        "Update compute_layer2_signals (and this test) to cover the new reader."
-    )
-    assert role_query_reads == 4, (
-        f"state.role_query has {role_query_reads} readers in src/search/engine/region/, "
-        "not the 2 compute_layer2_signals computes signals for and the binder requests' 2. "
-        "Update compute_layer2_signals (and this test) to cover the new reader."
-    )
+def test_every_read_of_the_request_s_text_is_covered_by_the_response_cache() -> None:
+    """Every read of the request's own text in the region and binder packages is one the
+    response cache covers (`_COVERED`): the layer-2 key holds the text or a signal computed
+    from it, the binder that reads it looks up nothing on layer 2, or the read is noted so
+    layer 2 stores nothing of the request. A read added anywhere else, or a reader moved,
+    fails here until it is covered and listed."""
+    found = _raw_text_reads()
+
+    assert found == {key: count for key, (count, _reason) in _COVERED.items()}
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        pytest.param(("ODA to Kenya", "ODA to Kenya by sector"), id="a-breakdown-phrase"),
+        pytest.param(("ODA to Kenya", "ODA to Kenya, please"), id="words-no-signal-reads"),
+    ],
+)
+def test_single_variable_texts_that_differ_key_apart_on_one_extraction(
+    texts: tuple[str, str],
+) -> None:
+    """Two single-variable requests with one extraction whose texts differ key apart on
+    layer 2, whatever the words, since the key holds the text whole
+    (`Layer2Signals.query_text_value_source`): every read of `ResolveState.query_text`,
+    the breakdown words the bind's house policies read among them
+    (`phase_rank_bind._asked_breakdown_properties`), reads text the key holds."""
+    keys = set()
+    for text in texts:
+        signals = compute_layer2_signals(
+            query=text, entity_roles=(), query_text=text, variables=["ODA"]
+        )
+        keys.add(
+            layer2_key(
+                variables=["ODA"],
+                entities=[ExtractedEntity(text="Kenya")],
+                dates=[],
+                dropped_qualifiers=[],
+                variable_qualifiers=[()],
+                operations=[()],
+                sources=[()],
+                scope={},
+                **{f.name: getattr(signals, f.name) for f in fields(signals)},
+            )
+        )
+
+    assert len(keys) == 2
 
 
 def test_no_role_bearing_entities_yields_no_role_contradictions() -> None:

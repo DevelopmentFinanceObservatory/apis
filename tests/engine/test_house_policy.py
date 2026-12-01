@@ -27,7 +27,7 @@ from search.engine.frame import Frame, door_frame
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import RoleAxis, TimeWindow
+from search.models import Operation, RoleAxis, TimeWindow
 from search.scope.basis import elect_basis, elect_part_basis
 
 _AUDIT_CASES = Path(__file__).parents[1] / "fixtures" / "house_policy" / "policy_audit_cases.json"
@@ -422,6 +422,8 @@ def _frame(
     window: TimeWindow | None = None,
     latest: bool = False,
     places: Mapping[str, tuple[str, ...]] | None = None,
+    open_axes: frozenset[RoleAxis] = frozenset(),
+    operations: tuple[Operation, ...] = (),
 ) -> Frame:
     places = places or {}
     date_request = DateRequest(window=window, latest=latest) if window or latest else None
@@ -437,8 +439,8 @@ def _frame(
         date_request=date_request,
         unit_text=None,
         scope=None,
-        operations=(),
-        open_axes=frozenset(),
+        operations=operations,
+        open_axes=open_axes,
     )
 
 
@@ -553,6 +555,44 @@ def test_the_part_names_the_kind_of_question_its_default_dataset_answers(
     assert context.dataset_case == expected
     assert context.wanted_dataset == wanted
     assert (context.basis is not None) == (wanted in _CONVENTION_DATASETS.values())
+
+
+_TOP_RECIPIENTS = Operation(verb="rank", phrase="top recipients", over="destination")
+
+
+@pytest.mark.parametrize(
+    ("open_axes", "operations", "breakdown_systems", "expected"),
+    [
+        pytest.param(frozenset(), (), (), "donor", id="donor-only"),
+        pytest.param(frozenset({"destination"}), (), (), "recipient", id="every-recipient"),
+        pytest.param(frozenset(), (_TOP_RECIPIENTS,), (), "recipient", id="top-recipients"),
+        pytest.param(frozenset({"destination"}), (), ("purposeCode",), "sector", id="by-sector"),
+    ],
+)
+def test_an_open_axis_and_a_breakdown_name_the_kind_of_question(
+    open_axes: frozenset[RoleAxis],
+    operations: tuple[Operation, ...],
+    breakdown_systems: tuple[str, ...],
+    expected: HouseDefaultCase,
+):
+    """ "Top recipients of US aid" names only a donor and asks every recipient or ranks
+    them, so it is a recipient question as "US aid to Kenya" is, and is counted on the
+    recipient's basis convention. A breakdown by a sector system makes it a sector
+    question as a sector code does."""
+    context = context_of(
+        _frame(places={"United States": ("origin",)}, open_axes=open_axes, operations=operations),
+        [],
+        [0, 1],
+        wanted_datasets=_WANTED,
+        case_systems=_CASE_SYSTEMS,
+        pool_datasets=tuple(_CONVENTION_DATASETS.values()),
+        breakdown_systems=breakdown_systems,
+    )
+
+    assert context.dataset_case == expected
+    assert context.wanted_dataset == _CONVENTION_DATASETS[expected]
+    assert context.basis is not None
+    assert context.basis.convention.dataset == _CONVENTION_DATASETS[expected]
 
 
 # A recipient's grant equivalents are the CRS's, and its amounts DAC2a's.

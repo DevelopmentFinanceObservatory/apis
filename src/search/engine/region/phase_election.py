@@ -47,6 +47,7 @@ from search.engine.region.coverage_series import holds_series, requested_window,
 from search.engine.region.named_source import with_named_source, without_dataset_drafts
 from search.engine.region.phase_rank_bind import (
     _admit_qualifier_matches_against_elected_shape,
+    _asked_breakdown_properties,
     _bound_code_records,
     _coverage_reading,
     _coverage_records,
@@ -61,6 +62,7 @@ from search.engine.region.phase_rank_bind import (
     _resolve_query_qualifiers,
     _selected_members,
     _shape_qualifiers,
+    _slot_properties,
     _unchosen_matches,
     _unheld_bound_codes,
     _unrated_words,
@@ -1407,9 +1409,11 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
     (`note_degraded_read`), so the response cache stores no answer read without it. A read
     that leaves a word unrated is noted the same way, once: Jev leaving its question
     unanswered or holding none for a shape outside the menu, or Gemini answering no index
-    for the word or answering it both ways. The basis sibling the house policies moved the
-    election to (`ResolveState.basis_seat`) is off the binder's menu
-    (`StatedWordsRequest.on_bind_menu`), and the bind rated none of its words. The request names every member the read served
+    for the word or answering it both ways. A shape seated after the binder's menu
+    (`ResolveState.bind_menu_size`), such as the basis sibling or the house rule's dataset
+    the election moved to, or a stand-in for a declined menu, is off that menu
+    (`StatedWordsRequest.on_bind_menu`), and the bind rated none of its words. The
+    request names every member the read served
     (`served_member_names`), and the binder rates the words on them wherever they differ
     from the shape's label (`stated_words_read.serves_beyond_label`), so a word one of them
     does not state reads as narrower than the answer. Where a served member has no name,
@@ -1445,7 +1449,7 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
         bindings=tuple(answer.bindings),
         decision=state.bind_decision,
         served=served,
-        on_bind_menu=index is None or index != state.basis_seat,
+        on_bind_menu=index is None or state.bind_menu_size is None or index < state.bind_menu_size,
         part=state.variable_index,
         pool=state.pool,
     )
@@ -1823,17 +1827,24 @@ def _install_settled(
 
 def _part_basis(state: ResolveState, shape: ShapeDraft) -> BasisElection | None:
     """The measure basis the part is counted on (`scope.basis.elect_part_basis`): read from
-    the shape its places (a place named without a direction on the axis read for it,
-    `ResolveState.undirected_axis`) and admitted codes give it, its window and the
-    datasets `shape` is answered from (`scope.basis.applicable_convention`), or from its explicit or
-    carried measure-basis entry when `shape` measures the basis the entry asks for, else
-    from the convention alone. None for a part the conventions read no shape of, and for a
+    the shape the flow axes it asks about (`Frame.asked_directions`, a place named without
+    a direction on the axis read for it, `ResolveState.undirected_axis`), its admitted
+    codes and the code systems it asks of `shape` as a breakdown
+    (`phase_rank_bind._asked_breakdown_properties`) give it, its window and the datasets
+    `shape` is answered from (`scope.basis.applicable_convention`), or from its explicit
+    or carried measure-basis entry when `shape` measures the basis the entry asks for,
+    else from the convention alone. The house policies' context reads the part so too
+    (`house_policy.context_of`), so the record is judged against the convention that
+    elected the dataset. None for a part the conventions read no shape of, and for a
     `shape` no dataset the conventions read publishes."""
     index = get_index()
+    breakdowns = _asked_breakdown_properties(
+        state, _slot_properties(shape), query_text=state.query_text
+    )
     election = elect_part_basis(
         datasets=shape_part_datasets(shape, index),
-        directions=state.frame.directions(state.undirected_axis),
-        admitted_systems={match.code_system for match in state.admitted_qualifiers},
+        directions=state.frame.asked_directions(state.undirected_axis),
+        admitted_systems={match.code_system for match in state.admitted_qualifiers} | breakdowns,
         sector_systems=sector_systems(index),
         window=state.frame.window.value,
         entries=state.scope_selection.entries_on("measure_basis"),

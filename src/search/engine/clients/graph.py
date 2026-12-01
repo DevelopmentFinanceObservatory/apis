@@ -297,6 +297,29 @@ def _broadest_admitted_row(
     return next((r for r in rows if catalogue.admit_candidate(r.dcid) is not None), None)
 
 
+def house_family_rows(
+    five_tuple: FiveTuple, dataset: str, *, catalogue: Catalogue, index: CodeIndex
+) -> tuple[StatVarRow, ...]:
+    """One row for each family of `five_tuple` that `dataset` publishes, in serving order,
+    the family's broadest row `catalogue` admits (`_broadest_admitted_row`); none when the
+    scope (`Catalogue.scope`) leaves `dataset` out. It reads no graph.
+
+    The house policies elect a dataset by the kind of question a part asks
+    (`house_policy.default_dataset`), while recall ranks sentences: "ODA from the United
+    States to Kenya" recalls the CRS flows alone and none of DAC2a's, the recipient's
+    house default. Once the binder elects the CRS flows, the bind derives these rows'
+    shapes and seats the one standing beside the CRS (`phase_rank_bind._house_dataset_step`)."""
+    scope = catalogue.scope
+    if scope is not None and dataset not in scope:
+        return ()
+    return tuple(
+        row
+        for family in index.families_by_five_tuple.get(five_tuple, ())
+        if dataset in family.datasets
+        and (row := _broadest_admitted_row(family, catalogue=catalogue, index=index)) is not None
+    )
+
+
 def with_reading_families(
     hits: Sequence[DetectedSV],
     *,
