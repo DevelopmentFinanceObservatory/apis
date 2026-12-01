@@ -241,6 +241,7 @@ class Stores:
             enrichment=ENRICHMENT,
             site=SITE,
             now=lambda: self.now,
+            ledger=None,
         )
 
     def version_count(self) -> int:

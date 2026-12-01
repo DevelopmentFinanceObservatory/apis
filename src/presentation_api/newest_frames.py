@@ -16,7 +16,7 @@ last check is due (`presentation_api.share_slots`):
   root with `latest=true`: the run is keyed (`datasets_api.analysis.prepare_analysis`), a key
   holding a stored answer whose frame file is still served answers that frame
   (`datasets_api.analysis.stored_answer`), and only a new key computes its stored recipe again
-  on its datasets' newest versions (`datasets_api.analysis.run_prepared`). So an unchanged
+  on its datasets' newest versions (`datasets_api.analysis.answer_prepared`). So an unchanged
   recipe on unchanged roots computes nothing, and a key that another check or a
   `POST /api/datasets/analysis` in this process is computing answers `NewestPending` after the
   analysis door's join wait (both hold one `RunningAnalyses`).
@@ -60,8 +60,8 @@ from datasets_api.analysis import (
     RecipeFrozen,
     RecipeNotMigrated,
     RootRenderingUnreadable,
+    answer_prepared,
     prepare_analysis,
-    run_prepared,
     stored_answer,
 )
 from datasets_api.analysis_roots import LiveRootSource, newest_spec_version
@@ -242,14 +242,14 @@ class DatasetsNewestFrames:
         if answer is not None:
             return answer
         with self._running.claim(prepared.key):
-            return run_prepared(
+            return answer_prepared(
                 prepared,
                 source=source,
                 stores=stores,
                 bounds=bounds,
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
-            ).body()
+            )
 
 
 class NewestNotReady(Exception):
