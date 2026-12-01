@@ -30,6 +30,8 @@ from dc_graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dc_sdmx.errors import SdmxQueryError, SdmxTransportError
 from dc_sdmx.results import SdmxDataResult, SdmxObservation
 from dfo_platform.roles import ROLE_AXES
+from entity_resolution import pack as entity_pack
+from entity_resolution import shared as entity_shared
 from graph_release.coverage import role_map
 from graph_release.dfo import build_dfo_parts, dfo_inputs, stage_dfo_parts
 from graph_release.format import StagedPart, conform_part
@@ -728,6 +730,26 @@ def test_entity_records_the_service_cannot_read_fail_the_gate(tmp_path, entities
         staged.remove(part)
     else:
         part.path.write_bytes(entities)
+
+    assert _codes(check_views(parts, staged=staged)) == ["entities_refused"]
+
+
+@pytest.mark.parametrize(
+    ("target", "name"),
+    [(entity_pack, "build_pack"), (entity_shared.Resolver, "lite")],
+    ids=["pack", "resolver"],
+)
+def test_entity_records_whose_resolver_pack_does_not_build_fail_the_gate(
+    tmp_path, monkeypatch, target, name
+):
+    """Records that parse but whose pack or resolver does not build would stop every serving
+    instance from opening the release, so the gate refuses them."""
+    parts, staged = _staged_release(tmp_path)
+
+    def fail(*_args, **_kwargs):
+        raise ValueError("resolvekit refused the pack")
+
+    monkeypatch.setattr(target, name, fail)
 
     assert _codes(check_views(parts, staged=staged)) == ["entities_refused"]
 

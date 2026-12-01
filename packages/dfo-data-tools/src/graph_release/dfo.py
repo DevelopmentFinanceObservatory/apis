@@ -236,14 +236,27 @@ ENTITY_POPULATION_CEILING: Final[int] = 5000
 """The most nodes `read_base_parties` reads of one entity population (`ENTITY_TYPES`)."""
 
 
+class EntityPopulationOverCeiling(PlatformRefusal):
+    """An entity population (`ENTITY_TYPES`) holds more than `ENTITY_POPULATION_CEILING` nodes.
+    The graph's state refuses the release, whatever the code under build: a cut population would
+    leave out an arbitrary share of the organisations, so the release is refused with code
+    `entities_refused`, and `graph_release.rebuild` exits as for a graph that cannot answer."""
+
+    def __init__(self, graph_type: str) -> None:
+        super().__init__(
+            "entities_refused",
+            f"the {graph_type} population has more than {ENTITY_POPULATION_CEILING} nodes",
+        )
+
+
 def read_base_parties(party_ids: Sequence[str], *, graph: ArcReader) -> bytes:
     """The `alternateName`, `dacCode`, `name`, `parentEntity` and `typeOf` of each party and of
     each node of the graph's entity populations (`ENTITY_TYPES`, read by `<-typeOf`) as `graph`
     answers them, and the same arcs of every node on their `parentEntity` chains, as JSON with
     sorted keys and sorted values. The ancestors let `export_parties` walk a chain through a node
     no dataset publishes up to a party that one does. Raises `MissingBaseParties` when `graph`
-    holds no node for a party or population node, and `PlatformRefusal` with code
-    `entities_refused` when a population has more than `ENTITY_POPULATION_CEILING` nodes; an
+    holds no node for a party or population node, and `EntityPopulationOverCeiling` when a
+    population has more than `ENTITY_POPULATION_CEILING` nodes; an
     ancestor `graph` holds no node for is left out, ending its chain. A read error propagates."""
     population: set[str] = set()
     for graph_type in ENTITY_TYPES:
@@ -251,10 +264,7 @@ def read_base_parties(party_ids: Sequence[str], *, graph: ArcReader) -> bytes:
             graph_type, property=_TYPE_OF, max_results=ENTITY_POPULATION_CEILING
         )
         if page.truncated:
-            raise PlatformRefusal(
-                "entities_refused",
-                f"the {graph_type} population has more than {ENTITY_POPULATION_CEILING} nodes",
-            )
+            raise EntityPopulationOverCeiling(graph_type)
         population.update(page.dcids)
     ids = sorted(set(party_ids) | population)
     found = graph.node_arcs_many(ids, properties=list(_BASE_PARTY_PROPERTIES))
@@ -764,6 +774,7 @@ __all__ = [
     "ArcReader",
     "DfoInputs",
     "DfoParts",
+    "EntityPopulationOverCeiling",
     "MissingBaseParties",
     "ReleaseGraphReader",
     "base_party_ids",

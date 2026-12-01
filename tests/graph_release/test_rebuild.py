@@ -184,16 +184,25 @@ def test_the_base_parties_are_read_from_the_graph_not_the_stored_part(source: Pa
     assert manifest.release_id != stored.manifest.release_id
 
 
-# `None` answers no node for any party, so `read_base_parties` raises `MissingBaseParties`.
+# `None` answers no node for any party, so `read_base_parties` raises `MissingBaseParties`; a
+# truncated population raises `EntityPopulationOverCeiling`.
 @pytest.mark.parametrize(
-    "failure", [GraphReadError("mixer down"), None], ids=["read_error", "missing_party"]
+    ("failure", "truncated"),
+    [(GraphReadError("mixer down"), False), (None, False), (GraphReadError("unread"), True)],
+    ids=["read_error", "missing_party", "population_over_ceiling"],
 )
 def test_a_graph_that_cannot_answer_the_base_parties_exits_unavailable(
-    source: Path, tmp_path: Path, monkeypatch, failure
+    source: Path, tmp_path: Path, monkeypatch, failure, truncated
 ):
     class Graph(NoEntityPopulation):
         def __init__(self, **_kwargs):
             pass
+
+        def node_subjects(self, dcid, *, property, filters=None, max_results):
+            page = super().node_subjects(
+                dcid, property=property, filters=filters, max_results=max_results
+            )
+            return dataclasses.replace(page, truncated=truncated)
 
         def __enter__(self):
             return self

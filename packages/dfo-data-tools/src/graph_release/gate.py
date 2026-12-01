@@ -34,10 +34,11 @@ from dc_graph.visible_arcs import mixer_target, visible_mask
 from dc_sdmx.errors import SdmxClientError, SdmxQueryError
 from dc_sdmx.results import SdmxDataResult
 from dfo_platform.roles import RoleAxis
+from entity_resolution.shared import PackRefused, check_pack
 from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations
 from graph_release.dfo import build_dfo_parts, dfo_inputs
-from graph_release.entities import ENTITIES_PART, EntityRefused, parse_entities
+from graph_release.entities import ENTITIES_PART, EntityRefused, ReleaseEntities, parse_entities
 from graph_release.format import DFO, PLATFORM, LoadedRelease, StagedPart, join_part_files
 from graph_release.origin import ReleaseOrigin, origin_view
 from graph_release.platform import PlatformParts, PlatformRefusal
@@ -488,7 +489,7 @@ def check_views(parts: PlatformParts, *, staged: Sequence[StagedPart]) -> tuple[
     published release, and names each view that does not build: `coverage_view_refused` for
     the `CoverageIndex`, `code_index_unloadable` for the code and measure indexes,
     `origin_view_refused` for the `ReleaseOrigin`, and `entities_refused` for entity records
-    that do not parse.
+    that do not parse or whose resolver pack does not build (`entity_resolution.shared.check_pack`).
 
     The coverage view takes its role axes from the staged `declarations` file. The build year
     only bounds what a read elects, so the view is built without one."""
@@ -522,11 +523,15 @@ def _views(
     except ViewRefused as refusal:
         findings.append(GateFinding(GateCode.CODE_INDEX_UNLOADABLE, str(refusal)))
     try:
-        entities = written.get(ENTITIES_PART)
+        entities = next(
+            (part for part in staged if part.ref.layer == DFO and part.ref.name == ENTITIES_PART),
+            None,
+        )
         if entities is None:
             raise EntityRefused(f"no {ENTITIES_PART} part is staged")
-        parse_entities(entities.read_bytes())
-    except EntityRefused as refusal:
+        records = parse_entities(entities.path.read_bytes())
+        check_pack(ReleaseEntities(records=records, digest=entities.ref.sha256))
+    except (EntityRefused, PackRefused) as refusal:
         findings.append(GateFinding(GateCode.ENTITIES_REFUSED, str(refusal)))
     try:
         origin = origin_view(series=parts.series, edges=parts.edges, nodes=parts.nodes)

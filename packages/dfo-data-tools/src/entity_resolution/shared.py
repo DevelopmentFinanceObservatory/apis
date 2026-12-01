@@ -377,15 +377,45 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
     )
 
 
-def _build(cache_dir: Path | None) -> SharedResolver:
+def _prepare_process(cache_dir: Path | None) -> Path:
+    """Read the memberships and point resolvekit at the cache directory, offline, as a pack
+    build needs; return the directory."""
     resolved = _resolve_cache_dir(cache_dir)
-    entities = current_views().entities
     # Read the memberships with the resolver, so no request is the one that reads them.
     shared_memberships()
     os.environ[_OFFLINE_ENV] = "1"
     # Resolvekit reads its bundled modules' composed store from here; nothing is written to it.
     os.environ[_CACHE_DIR_ENV] = str(resolved)
     pack.warm_geo_forms()
+    return resolved
+
+
+class PackRefused(Exception):
+    """The pack of a release's entity records, or the resolver over it, does not build."""
+
+
+def check_pack(entities: ReleaseEntities, *, cache_dir: Path | None = None) -> None:
+    """Build the pack of `entities`, its resolver, alias index and group wordings as a serving
+    process builds them (`acquire_shared`, `SharedResolver.prepare`), then discard them, so the
+    release gate refuses entity records serving cannot load. Raises `PackRefused` when the build
+    fails, and `RuntimeError` when neither `cache_dir` nor `RESOLVEKIT_CACHE_DIR` names a cache
+    directory."""
+    _prepare_process(cache_dir)
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_WORKER_PREFIX)
+    try:
+        built = _build_pack(entities, executor=executor)
+    except Exception as exc:
+        raise PackRefused(
+            f"the resolver pack of the entity records does not build: {exc!r}"
+        ) from exc
+    finally:
+        executor.shutdown(wait=True)
+    _discard(built.resolver, built.pack_dir)
+
+
+def _build(cache_dir: Path | None) -> SharedResolver:
+    resolved = _prepare_process(cache_dir)
+    entities = current_views().entities
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_WORKER_PREFIX)
     try:
         built = _build_pack(entities, executor=executor)
