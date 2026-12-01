@@ -123,7 +123,7 @@ class GeminiBinder:
         ratings = shape_ratings(output, len(shapes))
         if pick_rating(shapes, output, ratings) < DECLINE_FLOOR:
             return BindResult(output=declined(output), binder=self.name), usage
-        pool, holds = rated_pool(shapes, output, ratings)
+        pool, holds = rated_pool(shapes, output, ratings, availability=request.availability)
         choice = request.apply_policies(pool, ratings=ratings, holds=holds, drafts=output.bindings)
         elected = nominated_near_best(
             reelect(output, choice, shapes, request.admitted_qualifiers), ratings
@@ -212,15 +212,26 @@ def pick_rating(
 
 
 def rated_pool(
-    shapes: Sequence[ShapeDraft], output: _UniversalBindOutput, ratings: Mapping[int, float]
+    shapes: Sequence[ShapeDraft],
+    output: _UniversalBindOutput,
+    ratings: Mapping[int, float],
+    *,
+    availability: Sequence[bool | None] = (),
 ) -> tuple[PolicyPool, dict[int, bool]]:
     """The rated pool of the shape `output` elects, and whether each pool shape holds the
     chosen shape's constraints (`holds_mentioned_values`). The pool is that shape first,
     then in menu order every menu shape rated above `RATED_POOL_FLOOR` and near the best
-    rating of the menu (`near_best` with `RATED_POOL_FRACTION`), that states the chosen
+    rating (`near_best` with `RATED_POOL_FRACTION`), that states the chosen
     shape's denominator (`bind.stated_reading`). The chosen shape stays whatever its rating, and so does each
     shape the menu states as its reading (`bind._states_same_reading`), so the menu-rank
     tie-break (`bind.rank_elected`) can choose between the two.
+
+    The best rating is that of a shape that may have data where the part asks
+    (`availability`, the menu's data-where-asked list, empty when the part names no place)
+    when one such shape rates at least `DECLINE_FLOOR`, the rating a pick needs to stand,
+    else the best of the menu. A shape with no data there sets no bar, so a top-rated pick
+    without data leaves the readings rated near the best with data to the house policies
+    (`house_policy` ``data_at_places``).
 
     A rated shape joins only when it holds every value the phrase names as the chosen shape
     does, so the phrase's own words stand before any policy runs, and so holds them. A twin
@@ -228,7 +239,7 @@ def rated_pool(
     chosen = output.chosen_shape_index
     pick = shapes[chosen]
     denominator = stated_reading(pick).denominator
-    best = max(ratings.values(), default=0.0)
+    best = _best_rating(ratings, availability)
     holds = {chosen: True}
     for index, shape in enumerate(shapes):
         if index == chosen:
@@ -245,6 +256,21 @@ def rated_pool(
         ):
             holds[index] = True
     return PolicyPool(measuring=tuple(holds)), holds
+
+
+def _best_rating(ratings: Mapping[int, float], availability: Sequence[bool | None]) -> float:
+    """The rating `rated_pool` reads its bar from: the best of the shapes `availability`
+    does not state as without data where the part asks, when it reaches `DECLINE_FLOOR`,
+    else the best of `ratings`."""
+    may_answer = max(
+        (
+            rating
+            for index, rating in ratings.items()
+            if index >= len(availability) or availability[index] is not False
+        ),
+        default=0.0,
+    )
+    return may_answer if may_answer >= DECLINE_FLOOR else max(ratings.values(), default=0.0)
 
 
 def nominated_near_best(
