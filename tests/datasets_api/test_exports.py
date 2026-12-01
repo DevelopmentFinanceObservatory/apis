@@ -1431,22 +1431,18 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
     monkeypatch: pytest.MonkeyPatch, encoding: str
 ):
     """The file route sends the file in slices, gzip-encoded as one stream for a client that
-    accepts gzip, and at every slice the server sends, the ledger reservation its render took,
-    shrunk at hand-over to the file, what its chunks hold beside it and one slice, is held
-    exactly while the file's bytes are alive. The layers that re-emit a response as a
-    stream carry one slice past the bytes' end."""
+    accepts gzip, and at every slice the server sends, the ledger holds the reservation its
+    render took, shrunk at hand-over to the file, what its chunks hold beside it and one slice.
+    The response gives it back once the send ends (`_HeldFileResponse`), so the ledger is empty
+    when the response has been received. The layers that re-emit a response as a stream carry
+    one slice past the send's end, which may leave after the reservation is given back."""
     rig = _Rig("derived", monkeypatch)
     ledgers: list[Any] = []
-    alive: set[int] = set()
-    at_send: list[tuple[bool, int]] = []
+    at_send: list[int] = []
     sent: list[bytes] = []
     files: list[bytes] = []
     slot = derived_door.bounded_materialise_slot
     render = derived_door.render_derived_file
-
-    class _Bytes(bytes):
-        def __del__(self) -> None:
-            alive.discard(id(self))
 
     def watched(ledger: Any, **kwargs: Any) -> Any:
         ledgers.append(ledger)
@@ -1455,15 +1451,13 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
     def rendered(*args: Any, **kwargs: Any) -> Any:
         file = render(*args, **kwargs)
         files.append(bytes(file.data))
-        tracked = _Bytes(file.data)
-        alive.add(id(tracked))
-        return replace(file, data=tracked)
+        return file
 
     def recording(app: Any) -> Any:
         async def recorded(scope: Any, receive: Any, send: Any) -> None:
             async def sending(message: Any) -> None:
                 if message["type"] == "http.response.body" and message["body"]:
-                    at_send.append((bool(alive), sum(ledgers[0].held_by_class().values())))
+                    at_send.append(sum(ledgers[0].held_by_class().values()))
                     sent.append(bytes(message["body"]))
                 await send(message)
 
@@ -1489,8 +1483,8 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
     assert at_send
     (file,) = files
     kept = len(file) + 16 + derived_door._stream_bytes(gzip=encoding == "gzip")
-    assert at_send[:-1] == [(True, kept)] * (len(at_send) - 1)
-    assert at_send[-1] in {(True, kept), (False, 0)}
+    assert at_send[:-1] == [kept] * (len(at_send) - 1)
+    assert at_send[-1] in {kept, 0}
     assert response.content == file
     assert response.headers["vary"] == "Accept-Encoding"
     if encoding == "gzip":
@@ -1502,7 +1496,6 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
         assert response.headers["content-length"] == str(len(file))
         assert b"".join(sent) == file
         assert len(at_send) == -(-len(file) // 16)
-    assert not alive
     assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
@@ -1589,6 +1582,11 @@ def test_stalled_derived_downloads_hold_their_file_alone_and_admit_an_outside_re
     client = TestClient(stalling(rig.client.app), raise_server_exceptions=False)
     client.app_state.update(rig.client.app_state)
     path = _derived_file_path(rig)
+    # FastAPI builds an included router's route table on the first request that reaches it,
+    # unlocked, so concurrent first requests can find it half built and answer 404. One
+    # download first builds it, and gives every byte back before the stalled ones start.
+    assert rig.client.get(path).status_code == 200
+    assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
 
     with ThreadPoolExecutor(3) as pool:
         downloads = [pool.submit(client.get, path) for _ in range(3)]
