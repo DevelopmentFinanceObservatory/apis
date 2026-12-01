@@ -204,6 +204,8 @@ _OMITTED_WHEN_NONE = {
         "move_facts",
     },
     ("manifest", "Retention"): {"held_until"},
+    # Stated only on a snapshot entry whose file states facts.
+    ("manifest", "ArtifactEntry"): {"move_facts"},
     # Stated only when false, for facts no check over the frame's rows read.
     ("manifest", "MoveFactsModel"): {"checked"},
     ("options_envelope", "OptionsEnvelope"): {"output_options"},

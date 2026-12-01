@@ -156,7 +156,9 @@ CREATE TABLE datasets.analysis_answer (
     content_version TEXT NOT NULL,
     body TEXT NOT NULL,
     facts_basis TEXT,
-    recorded_at TEXT NOT NULL
+    recorded_at TEXT NOT NULL,
+    answer_format TEXT,
+    execution_identity TEXT
 );
 CREATE TABLE datasets.export (
     export_id TEXT PRIMARY KEY,

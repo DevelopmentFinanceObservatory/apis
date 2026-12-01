@@ -20,9 +20,13 @@ stored under an `ops_` id and an `ocv_` content version.
 - `citation`: the sources of every root, the root versions' own citations merged, each source
   once;
 - `move_facts`: the move facts of the frame the analysis route stated in the `summary` of the
-  newest answer it stored naming the pair (`recipe_store.AnswerFactsReader`), read from that
-  record with no frame read. Null for a frame no stored answer names, as one a client
-  published, and for one whose answer states none.
+  newest answer it stored naming the pair under the serving answer format and execution
+  identity (`recipe_store.AnswerFactsReader`), stated again under the facts the pair's recipe
+  roots carry now (`analysis.restated_answer_facts`), as a repeat of that analysis states them.
+  Both are read from records with no frame read (`DerivedReads.root_facts`). Null for a frame
+  no such answer names, as one a client published or one only an earlier format or engine
+  computed, for one whose answer states none, and when the roots' facts move the frame's
+  `complete_through`, or cannot be read from records, so only a recompute states them.
 
 A version with no record refuses `snapshot_not_found`, a revoked one `snapshot_revoked`, and a
 frame past retention `artifact_expired`.
@@ -50,7 +54,7 @@ from __future__ import annotations
 import io
 import logging
 import zipfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -69,7 +73,12 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     read_servable_version,
 )
-from datasets_api.analysis import resolved_periods
+from datasets_api.analysis import (
+    ANSWER_FORMAT,
+    DerivedRoot,
+    resolved_periods,
+    restated_answer_facts,
+)
 from datasets_api.codes_snapshot import ArtifactExpired
 from datasets_api.manifest_models import (
     CitationModel,
@@ -90,6 +99,8 @@ from datasets_api.render import (
 from datasets_api.retention import version_retention
 from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from datasets_api.versions import VersionRecordWriter
+from dfo_analysis_engine.calls import CarriedFacts
+from dfo_analysis_engine.execution_identity import current_execution_identity
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.config import PublicSiteSettings
 from materialise import EnrichmentLookup
@@ -134,6 +145,10 @@ class DerivedReads:
     recipe_reader: RecipeReader
     answer_reader: AnswerFactsReader
     """Reads the move facts the analysis route stored for a pair (`read_derived_manifest`)."""
+    root_facts: Callable[[DerivedRoot, Mapping[str, Any]], Sequence[CarriedFacts] | None]
+    """The facts each root of the pair's stored recipe carries now, in root order, read from
+    records with no frame read (`analysis.recipe_root_facts`), `None` when the records cannot
+    say."""
     enrichment: EnrichmentLookup
     now: Clock
     frame1_max_bytes: int
@@ -268,16 +283,37 @@ class DerivedManifestFacts:
 
 
 def _stated_facts(
-    reader: AnswerFactsReader, *, spec_id: str, content_version: str
+    reads: DerivedReads, *, spec_id: str, content_version: str, recipe: Mapping[str, Any] | None
 ) -> MoveFactsModel | None:
-    """The move facts the newest stored analysis answer naming the pair states, `None` when
-    it states none. Facts of a shape this build does not read, as an answer stored under an
-    earlier facts version states, are none, logged with the pair."""
-    stored = reader.read_answer_facts(spec_id=spec_id, content_version=content_version)
-    if stored is None:
+    """The move facts the newest analysis answer stored naming the pair under the serving
+    answer format and execution identity states under the facts the roots of `recipe`, the
+    pair's stored recipe body, carry now (`analysis.restated_answer_facts`), `None` when it
+    states none, when the roots' facts move them, and when the records cannot say what those
+    facts are. Facts of a shape this build does not read are none, logged with the pair."""
+    stored = reads.answer_reader.read_answer_facts(
+        spec_id=spec_id,
+        content_version=content_version,
+        answer_format=ANSWER_FORMAT,
+        execution_identity=current_execution_identity().canonical_string(),
+    )
+    if stored is None or stored.move_facts is None:
+        return None
+    roots: Sequence[CarriedFacts] | None = ()
+    if stored.facts_basis is not None:
+        roots = (
+            None
+            if recipe is None
+            else reads.root_facts(
+                DerivedRoot(spec_id=spec_id, content_version=content_version), recipe
+            )
+        )
+    if roots is None:
+        return None
+    restated = restated_answer_facts(stored.move_facts, stored.facts_basis, roots)
+    if restated is None or restated.facts is None:
         return None
     try:
-        return MoveFactsModel.model_validate(stored)
+        return MoveFactsModel.model_validate(restated.facts)
     except ValidationError:
         logger.warning(
             "stored answer move facts unreadable spec_id=%s content_version=%s",
@@ -288,15 +324,12 @@ def _stated_facts(
         return None
 
 
-def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -> Recipe | None:
-    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
-    return None if record is None else Recipe.model_validate(record.body)
-
-
 def read_derived_manifest(
-    *, spec_id: str, content_version: str, reads: DerivedReads
+    *, spec_id: str, content_version: str, reads: DerivedReads, read_facts: bool = True
 ) -> DerivedManifestFacts:
     """The facts of the derived frame `{spec_id, content_version}`. See the module docstring.
+    With `read_facts` false `move_facts` is left null and nothing is read for it, for a caller
+    that states the facts of its own answer.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
@@ -311,7 +344,8 @@ def read_derived_manifest(
     retention = version_retention(
         reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=now
     )
-    recipe = _stored_recipe(reads, spec_id=spec_id, content_version=content_version)
+    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
+    recipe = None if record is None else Recipe.model_validate(record.body)
     roots, citation = root_reads(
         reads.snapshot_reader,
         [] if recipe is None else recipe_roots(recipe.model_dump(mode="json")["roots"]),
@@ -324,8 +358,13 @@ def read_derived_manifest(
         roots=roots,
         citation=citation,
         move_facts=_stated_facts(
-            reads.answer_reader, spec_id=spec_id, content_version=content_version
-        ),
+            reads,
+            spec_id=spec_id,
+            content_version=content_version,
+            recipe=None if record is None else record.body,
+        )
+        if read_facts
+        else None,
     )
 
 

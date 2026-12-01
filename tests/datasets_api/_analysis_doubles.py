@@ -3,6 +3,7 @@ SQLite-backed dataset store, so the runner publishes and writes recipes through 
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -27,6 +28,7 @@ from datasets_api.analysis import (
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.frame_build import build_frame
 from tests.artifact_store.conftest import FakeGCSClient
@@ -213,6 +215,25 @@ class FakeRootSource:
             return None
         record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
         return None if record is None else record.body
+
+
+class CarryingRootSource(FakeRootSource):
+    """`FakeRootSource` whose roots carry `carried`, the facts their renderings' links state
+    (`ResolvedRoot.carried`), as after a refill stored them. `None`, the default, states
+    none."""
+
+    carried: CarriedFacts | None = None
+
+    def resolve(
+        self,
+        root: SpecRoot | DatasetRoot,
+        *,
+        latest: Latest,
+        trace_id: str | None,
+        path_words: frozenset[str] | None = None,
+    ) -> ResolvedRoot:
+        resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
+        return dataclasses.replace(resolved, carried=self.carried)
 
 
 class Stores:

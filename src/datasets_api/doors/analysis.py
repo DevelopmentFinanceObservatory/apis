@@ -11,8 +11,10 @@
   freshness from the roots it resolved (`analysis.stored_heads`), composed here and never
   stored. A request stating `include` receives `summary` only when it names it, reading a
   stored answer without it, and `manifest`, the derived manifest of the answer's pair read now
-  (`doors.derived.derived_manifest_model`), when it names that. A request naming neither gets the
-  body it always has;
+  (`doors.derived.answer_manifest_model`), when it names that, its `move_facts` the facts this
+  answer states under its roots' facts (`_answer_facts`), so the body states one set of facts.
+  A stored answer whose roots' facts move its `complete_through` is a miss with or without its
+  summary. A request naming neither gets the body it always has;
 - 202 `AnalysisPendingBody` with `Retry-After`, when a root's dataset is still building, or
   under `latest: "stored"` has no servable head and its rebuild is queued, or a newest root's
   head is still unsettled where it is read;
@@ -173,9 +175,10 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
+from dfo_client_contract.analysis_summary import envelope_kind
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from dataset_store.snapshot import SharedVersionReads
 from datasets_api.admission import (
@@ -202,6 +205,7 @@ from datasets_api.analysis import (
     RecipeFrozen,
     RecipeNotMigrated,
     RenderNeeded,
+    RestatedFacts,
     RootExpired,
     RootNotStored,
     RootRecipeMissing,
@@ -210,6 +214,7 @@ from datasets_api.analysis import (
     SeveralMembers,
     SpecRoot,
     VerificationCharge,
+    answer_move_facts,
     answer_prepared,
     parsed_populations,
     prepare_analysis,
@@ -233,11 +238,12 @@ from datasets_api.doors.definition import (
     _run_retrieval,
     definition_deps,
 )
-from datasets_api.doors.derived import DerivedManifest, derived_manifest_model
+from datasets_api.doors.derived import DerivedManifest, answer_manifest_model
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.headers import NO_STORE_HEADERS
 from datasets_api.ledger import CallerClass, Charge, admitting_as, caller_class
+from datasets_api.manifest_models import MoveFactsModel
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
@@ -737,13 +743,47 @@ def _wants_summary(body: AnalysisRequest) -> bool:
     return body.include is None or "summary" in body.include
 
 
+def _answer_facts(
+    answer: Mapping[str, Any],
+    *,
+    stated: RestatedFacts | None,
+    prepared: PreparedAnalysis,
+    current: Deps,
+) -> MoveFactsModel | None:
+    """The move facts `answer` states under its roots' facts: `stated`, those a stored hit
+    stated again under them as it read the answer (`analysis.stored_answer`), else, for a
+    computed answer, those of its `summary`, or, for a summary in its minimal envelope, those
+    the answer stored under its key keeps (`analysis.answer_move_facts`). Facts of a shape
+    this build does not read are none."""
+    summary = answer.get("summary")
+    if stated is not None:
+        facts = stated.facts
+    elif summary is not None and envelope_kind(summary) != "minimal":
+        facts = summary.get("move_facts")
+    else:
+        facts = answer_move_facts(prepared, stores=analysis_stores(current))
+    if facts is None:
+        return None
+    try:
+        return MoveFactsModel.model_validate(facts)
+    except ValidationError:
+        logger.warning("analysis answer move facts unreadable key=%s", prepared.key, exc_info=True)
+        return None
+
+
 def _ready(
-    answer: dict[str, Any], *, body: AnalysisRequest, prepared: PreparedAnalysis, current: Deps
+    answer: dict[str, Any],
+    *,
+    body: AnalysisRequest,
+    prepared: PreparedAnalysis,
+    current: Deps,
+    stated: RestatedFacts | None = None,
 ) -> dict[str, Any]:
     """The 200 of `body` from the stored or computed `answer`: `summary` only when the request
     asks for it, `resolved_roots` for a `latest: "stored"` request, composed from the heads its
     roots resolved to, and the derived manifest of the answer's pair read now when `include`
-    names it. A request naming neither member gets `answer` as stored.
+    names it, stating the facts `answer` states (`_answer_facts`), `stated` for a stored hit.
+    A request naming neither member gets `answer` as stored.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As the derived manifest route.
@@ -764,10 +804,11 @@ def _ready(
         member = ready["ref"]["members"][0]
         with phase("derived_manifest"):
             # The validated model, which `AnalysisReady` takes as it stands and dumps once.
-            ready["manifest"] = derived_manifest_model(
+            ready["manifest"] = answer_manifest_model(
                 id=member["spec"]["spec_id"],
                 content_version=member["content_version"],
                 current=current,
+                move_facts=_answer_facts(answer, stated=stated, prepared=prepared, current=current),
             )
     with phase("body"):
         return AnalysisReady.model_validate(ready).model_dump(mode="json")
@@ -836,11 +877,13 @@ def _keyed(
         )
     except RenderNeeded:
         return _Keyed(body=body, source=None, prepared=None, answer=None, versions=source.versions)
+    stated: list[RestatedFacts] = []
     answer = stored_answer(
         prepared,
         stores=analysis_stores(current),
         summary=_wants_summary(body),
         on_hit=renew_on_hit(current),
+        on_facts=stated.append,
     )
     return _Keyed(
         body=body,
@@ -848,7 +891,7 @@ def _keyed(
         prepared=prepared,
         answer=None
         if answer is None
-        else _ready(answer, body=body, prepared=prepared, current=current),
+        else _ready(answer, body=body, prepared=prepared, current=current, stated=stated[0]),
     )
 
 
@@ -871,12 +914,14 @@ def _analysis_job(
         prepared = prepare_analysis(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
+    stated: list[RestatedFacts] = []
     with running.claim(prepared.key):
         answer = stored_answer(
             prepared,
             stores=stores,
             summary=_wants_summary(body),
             on_hit=renew_on_hit(current),
+            on_facts=stated.append,
         )
         if answer is None:
             answer = answer_prepared(
@@ -887,7 +932,13 @@ def _analysis_job(
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
             )
-    return _ready(answer, body=body, prepared=prepared, current=current)
+    return _ready(
+        answer,
+        body=body,
+        prepared=prepared,
+        current=current,
+        stated=stated[0] if stated else None,
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

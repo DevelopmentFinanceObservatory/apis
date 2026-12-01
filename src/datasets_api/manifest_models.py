@@ -622,61 +622,76 @@ class DiagnosticModel(BaseModel):
     message: str
 
 
+# The move facts models. A null states a fact, so every member is sent and the published
+# schema requires each one: a member that admits null defaults to None, as the datasets
+# response rule asks of a field that admits None, and the serialization schema still lists it
+# as required.
+_MOVE_FACTS_CONFIG = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+
+
 class PeriodFactsModel(BaseModel):
     """`dfo_analysis_engine.engine.move_facts.PeriodFacts` on the wire."""
 
-    model_config = ConfigDict(extra="forbid", title="DatasetsPeriodFacts")
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsPeriodFacts")
     count: int = Field(description="the distinct periods the frame holds")
-    first: str | None = Field(description="the earliest period, null for a frame of no rows")
-    last: str | None = Field(description="the latest period, null for a frame of no rows")
+    first: str | None = Field(
+        default=None, description="the earliest period, null for a frame of no rows"
+    )
+    last: str | None = Field(
+        default=None, description="the latest period, null for a frame of no rows"
+    )
     complete_through: str | None = Field(
+        default=None,
         description="the last period before the first one the frame serves partly reported or "
         "projected (`coverage.held_back` runs with `served` true), `last` when it serves none, "
         "and null when its first period is partial, it holds no rows, or its version states "
-        "no partial periods (one minted before versions stated them)"
+        "no partial periods (one minted before versions stated them)",
     )
 
 
 class RoleMoveFactsModel(BaseModel):
     """`dfo_analysis_engine.engine.move_facts.RoleMoveFacts` on the wire."""
 
-    model_config = ConfigDict(extra="forbid", title="DatasetsRoleMoveFacts")
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsRoleMoveFacts")
     column: str = Field(description="the entity role column")
     count: int = Field(description="the distinct values the column holds")
     sum_over: str | None = Field(
+        default=None,
         description="the refusal code of the analysis `aggregate` with `group_by` "
         "[column, time_period] and `aggregation` sum over this frame, null when the call "
-        "passes every check made before a value is computed"
+        "passes every check made before a value is computed",
     )
 
 
 class StatedCallModel(BaseModel):
     """`dfo_analysis_engine.engine.move_facts.StatedCall` on the wire."""
 
-    model_config = ConfigDict(extra="forbid", title="DatasetsStatedCall")
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsStatedCall")
     verb: Literal["rank", "growth"] = Field(description="the analysis verb")
     arguments: dict[str, str | list[str]] = Field(
         description="every argument of the call but `verb` and its frame slot, as the analysis "
         "route's step nodes take them; the call sends exactly these"
     )
     code: str | None = Field(
+        default=None,
         description="the refusal code the analysis route gives this exact call over this "
         "frame, null when it runs: for a `rank`, every check made before a value is computed "
-        "and the coverage floor; for a `growth`, the verb's own run"
+        "and the coverage floor; for a `growth`, the verb's own run",
     )
 
 
 class SummedReadModel(BaseModel):
     """`dfo_analysis_engine.engine.move_facts.SummedRead` on the wire."""
 
-    model_config = ConfigDict(extra="forbid", title="DatasetsSummedRead")
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsSummedRead")
     refusal: str | None = Field(
+        default=None,
         description="the `rollup_not_summable` precondition the summed read of this "
         'definition (`groupby` {"by": ["time_period"], "op": "sum"}), which an analysis root '
         "of several StatVars reads, refuses with, before it sums a row "
         "(`provenance_disagreement`, `index_gap`, `stat_var_ambiguous` or `no_summable_axis`) "
         "or as it sums (such as `facet_homogeneity` or `missing_members`); null when it sums, "
-        "and the other facts then describe the summed frame"
+        "and the other facts then describe the summed frame",
     )
     stat_vars: int = Field(description="the StatVars the summed read adds")
 
@@ -687,7 +702,7 @@ class MoveFactsModel(BaseModel):
     file's frame, or its summed read when the root reads it summed. A test holds the two
     field sets equal."""
 
-    model_config = ConfigDict(extra="forbid", title="DatasetsMoveFacts")
+    model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsMoveFacts")
     version: Literal[2] = Field(
         description="the shape of these facts (`MOVE_FACTS_VERSION`); version 2 states "
         "`calls` in place of each role's `rank` code"
@@ -702,23 +717,26 @@ class MoveFactsModel(BaseModel):
         description="whether each facet axis holds at most one declared value"
     )
     additive_across_entities: bool | None = Field(
-        description="whether the measure's values add across entities; null where no source says"
+        default=None,
+        description="whether the measure's values add across entities; null where no source says",
     )
     dimensionless: bool | None = Field(
-        description="whether the measure is dimensionless; null where no source says"
+        default=None, description="whether the measure is dimensionless; null where no source says"
     )
     ordinal: bool = Field(description="whether the values are ranks")
     composed_unit: bool = Field(description="whether a declared unit is a composed unit")
     summed_read: SummedReadModel | None = Field(
+        default=None,
         description="whether the file's StatVars read summed; null for a file of one StatVar "
-        "and for a file an analysis root reads unsummed, as one rendered with a `groupby` is"
+        "and for a file an analysis root reads unsummed, as one rendered with a `groupby` is",
     )
     sum_all: str | None = Field(
+        default=None,
         description="the refusal code of the analysis `aggregate` with `group_by` "
         "[time_period] and `aggregation` sum over this frame, null when the call passes every "
         "check made before a value is computed (the StatVar, column, place-level, party-kind, "
         "unit, facet and composed-unit checks, a rank's window and the coverage floor); a "
-        "non-finite total is not checked"
+        "non-finite total is not checked",
     )
     roles: list[RoleMoveFactsModel] = Field(description="each entity role, in column order")
     calls: list[StatedCallModel] = Field(
@@ -747,6 +765,17 @@ MoveFactsWire = Annotated[
     MoveFactsModel,
     PlainSerializer(lambda facts: facts.model_dump(mode="json"), return_type=dict),
 ]
+
+
+def _states_move_facts(rendering: Mapping[str, object]) -> bool:
+    """Whether a file of `rendering` is one whose link states move facts, a bare frame-layout
+    Parquet file, as `render.states_move_facts` reads a rendering's options."""
+    return (
+        rendering.get("layout") == "frame"
+        and rendering.get("format") == "parquet"
+        and rendering.get("bundle") is False
+    )
+
 
 FILE_FACTS_CONTEXT = "file_move_facts"
 """The serialization context key under which each artifact entry states its own
@@ -1254,17 +1283,19 @@ class Manifest(BaseModel):
         description="the facts that guard analysis calls over the frame the listed "
         "frame-layout file holds: its rows, periods, units, StatVars and roles, and the refusal "
         "codes of a summed re-read and of the rank and aggregate calls over each role. Stored "
-        "with the file's link, so a later serve of the file states them. Absent when no listed "
-        "file states them (a file of another layout, or one linked before files "
-        "stored them) and when two listed files state different ones; each entry the "
-        "snapshot route lists then states its own (`ArtifactEntryModel.move_facts`)",
+        "with the file's link, so a later serve of the file states them. Stated only when "
+        "every listed bare frame-layout Parquet file states the same facts: absent when none "
+        "is listed, when one states none (one linked before files stored them, or whose read "
+        "states none) and when two state different ones; each entry the snapshot route lists "
+        "then states its own (`ArtifactEntryModel.move_facts`)",
     )
     @property
     def move_facts(self) -> MoveFactsWire | None:
-        """The move facts every listed artifact that states them states, `None` when none
-        does or they differ."""
-        stated = [a.move_facts for a in self.artifacts if a.move_facts is not None]
-        if not stated or any(facts != stated[0] for facts in stated[1:]):
+        """The move facts every listed bare frame-layout Parquet file states, the files whose
+        rendering states them (`render.states_move_facts`), `None` when none is listed, one
+        states none or two differ, so the facts hold for whichever of them a reader takes."""
+        stated = [a.move_facts for a in self.artifacts if _states_move_facts(a.rendering)]
+        if not stated or any(facts is None or facts != stated[0] for facts in stated):
             return None
         return stated[0]
 

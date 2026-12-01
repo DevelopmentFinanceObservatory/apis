@@ -5,9 +5,10 @@ This catches runtime fields such as `series_count` missing from `/api/datasets/j
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any, cast
 
 import pytest
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
 from datasets_api import manifest_models
 from datasets_api import schema as published_schema
@@ -67,9 +68,10 @@ def _fully_populated_artifacts() -> list[manifest_models.ArtifactEntryModel]:
     return [
         manifest_models.ArtifactEntryModel(
             artifact_digest="sha256:aaa",
-            rendering={"format": "csv", "bundle": False},
+            # A bare frame-layout Parquet file, the one file whose link states move facts.
+            rendering={"format": "parquet", "bundle": False, "layout": "frame"},
             bytes=10,
-            media_type="text/csv",
+            media_type="application/vnd.apache.parquet",
             created_at="2026-01-01T00:00:00+00:00",
             tier="working",
             url="/api/datasets/spec_a/cv1/files/sha256:aaa",
@@ -207,20 +209,10 @@ def test_a_served_citation_names_each_licence_member_in_both_spellings_and_store
     )
 
 
-@pytest.mark.parametrize(
-    "schema",
-    [
-        manifest_models.Manifest.model_json_schema(mode="serialization"),
-        published_schema.Manifest.model_json_schema(mode="serialization"),
-    ],
-    ids=["runtime", "published"],
-)
-@pytest.mark.parametrize("with_facts", [True, False], ids=["with-facts", "without-facts"])
-@pytest.mark.parametrize("file_facts", [False, True], ids=["manifest", "snapshot"])
-def test_a_manifest_with_or_without_move_facts_fits_each_manifest_schema(
-    schema: dict[str, object], with_facts: bool, file_facts: bool
-) -> None:
-    """The snapshot door dumps each entry's own facts too (`FILE_FACTS_CONTEXT`)."""
+def _served_body(*, with_facts: bool, file_facts: bool) -> dict[str, object]:
+    """A manifest of one file, its facts stated or not, as a door dumps it: the snapshot door
+    with each entry's own facts (`FILE_FACTS_CONTEXT`), and with `exclude_none`, which leaves
+    out `move_facts` when it is None."""
     [artifact] = _fully_populated_artifacts()
     if not with_facts:
         artifact = artifact.model_copy(update={"move_facts": None})
@@ -236,13 +228,44 @@ def test_a_manifest_with_or_without_move_facts_fits_each_manifest_schema(
         artifacts=[artifact],
         retention=manifest_models.RetentionModel(pinned=False, held_until=_PREPARED_AT),
     )
-    # The doors dump with `exclude_none`, which leaves out `move_facts` when it is None.
-    body = manifest.model_dump(
+    return manifest.model_dump(
         mode="json",
         exclude_none=True,
         context={manifest_models.FILE_FACTS_CONTEXT: file_facts},
     )
 
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        manifest_models.Manifest.model_json_schema(mode="serialization"),
+        published_schema.Manifest.model_json_schema(mode="serialization"),
+    ],
+    ids=["runtime", "published"],
+)
+@pytest.mark.parametrize("with_facts", [True, False], ids=["with-facts", "without-facts"])
+@pytest.mark.parametrize("file_facts", [False, True], ids=["manifest", "snapshot"])
+def test_a_manifest_with_or_without_move_facts_fits_each_manifest_schema(
+    schema: dict[str, object], with_facts: bool, file_facts: bool
+) -> None:
+    """The snapshot door dumps each entry's own facts too (`FILE_FACTS_CONTEXT`)."""
+    body = _served_body(with_facts=with_facts, file_facts=file_facts)
+
     assert ("move_facts" in body) is with_facts
-    assert ("move_facts" in body["artifacts"][0]) is (with_facts and file_facts)
+    artifacts = cast("list[dict[str, object]]", body["artifacts"])
+    assert ("move_facts" in artifacts[0]) is (with_facts and file_facts)
     Draft202012Validator(schema).validate(body)
+
+
+def test_the_published_manifest_holds_each_entrys_move_facts_to_their_model() -> None:
+    """The published schema types an entry's `move_facts` as the manifest's own, so an entry
+    whose facts lack `rows` fails it."""
+    schema = published_schema.Manifest.model_json_schema(mode="serialization")
+    body = _served_body(with_facts=True, file_facts=True)
+    artifacts = cast("list[dict[str, Any]]", body["artifacts"])
+    del artifacts[0]["move_facts"]["rows"]
+
+    with pytest.raises(ValidationError) as refused:
+        Draft202012Validator(schema).validate(body)
+
+    assert list(refused.value.absolute_path) == ["artifacts", 0, "move_facts"]

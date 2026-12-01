@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 
 import datasets_api.analysis as analysis
 import datasets_api.doors.analysis as analysis_door
+import datasets_api.doors.derived as derived_door
 import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
@@ -41,6 +42,7 @@ from datasets_api.ledger import CallerClass, Charge, Reservation
 from datasets_api.render import stored_frame_read_bytes
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine import calls as engine_calls
+from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.summary import facts_json
@@ -58,6 +60,7 @@ from ._analysis_doubles import (
     AID_V2,
     POPULATION,
     POPULATION_V1,
+    CarryingRootSource,
     FakeRootSource,
     Stores,
     aid_frame,
@@ -88,6 +91,7 @@ def _client(
     **settings: Any,
 ) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: roots)
+    monkeypatch.setattr(derived_door, "LiveRootSource", lambda **_: roots)
     # `materialise_builds` sizes the ledger (`make_app`). The rest are settings fields.
     builds = settings.pop("materialise_builds", None)
     resolved = settings_with(DatasetsBuildSettings.from_env(), update=settings)
@@ -1674,6 +1678,67 @@ def test_include_manifest_embeds_the_manifest_the_derived_route_answers(
         assert "resolved_roots" not in body
 
 
+def _carrying(stores: Stores) -> CarryingRootSource:
+    """`source(stores)` whose roots carry no facts until a test sets `carried`."""
+    held = source(stores)
+    return CarryingRootSource(frames=held.frames, newest=held.newest, recipes=held.recipes)
+
+
+# Aid summed per year: additive across entities exactly where its root is.
+_SUMMED = step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["time_period"])
+
+
+@pytest.mark.parametrize("include", [[], ["manifest"]], ids=["empty", "manifest"])
+def test_a_stored_answer_whose_roots_move_its_complete_through_is_a_miss_without_its_summary(
+    monkeypatch: pytest.MonkeyPatch, include: list[str]
+) -> None:
+    """A request that leaves `summary` out still checks the stored answer's facts under its
+    roots' facts now: a root complete through 2022 moves the result's `complete_through` from
+    null, so the stored body is a miss and the run reads its roots again, and the embedded
+    manifest states the recomputed facts."""
+    stores = Stores()
+    roots = _carrying(stores)
+    with _client(stores, roots, monkeypatch) as client:
+        first = client.post(_PATH, json={"tree": _TREE, "include": include})
+        reads = roots.reads
+        roots.carried = CarriedFacts(complete_through="2022")
+        again = client.post(_PATH, json={"tree": _TREE, "include": include})
+
+    assert first.status_code == again.status_code == 200, again.text
+    assert roots.reads > reads
+    if "manifest" in include:
+        assert first.json()["manifest"]["move_facts"]["periods"]["complete_through"] is None
+        assert again.json()["manifest"]["move_facts"]["periods"]["complete_through"] == "2022"
+
+
+@pytest.mark.parametrize(
+    "include", [["summary", "manifest"], ["manifest"]], ids=["with-summary", "manifest-only"]
+)
+def test_the_embedded_manifest_states_the_facts_the_answer_states_after_a_refill(
+    monkeypatch: pytest.MonkeyPatch, include: list[str]
+) -> None:
+    """A stored hit whose root's link gained facts states its summary's facts under them, and
+    the embedded manifest states the same facts, with or without the summary, so one response
+    states one set of facts."""
+    stores = Stores()
+    roots = _carrying(stores)
+    with _client(stores, roots, monkeypatch) as client:
+        assert client.post(_PATH, json={"tree": _SUMMED}).status_code == 200
+        reads = roots.reads
+        roots.carried = CarriedFacts(additive_across_entities=True)
+        summarised = client.post(_PATH, json={"tree": _SUMMED, "include": ["summary"]})
+        response = client.post(_PATH, json={"tree": _SUMMED, "include": include})
+
+    assert summarised.status_code == response.status_code == 200, response.text
+    assert roots.reads == reads
+    facts = summarised.json()["summary"]["move_facts"]
+    assert facts["additive_across_entities"] is True
+    body = response.json()
+    assert body["manifest"]["move_facts"] == facts
+    if "summary" in include:
+        assert body["summary"]["move_facts"] == facts
+
+
 @pytest.mark.parametrize("include", [[], ["summary"]], ids=["empty", "summary"])
 def test_include_without_manifest_embeds_none(
     monkeypatch: pytest.MonkeyPatch, include: list[str]
@@ -2171,7 +2236,7 @@ def test_a_stored_hit_times_every_stage_under_a_named_phase(
     base = source(stores)
     roots = _SlowResolveSource(frames=base.frames, newest=base.newest, recipes=base.recipes)
     read_answer = stores.recipe_store.read_answer
-    real_derived_manifest = analysis_door.derived_manifest_model
+    real_derived_manifest = analysis_door.answer_manifest_model
 
     def slow_read_answer(**kwargs: Any) -> Any:
         time.sleep(roots.delay)
@@ -2182,7 +2247,7 @@ def test_a_stored_hit_times_every_stage_under_a_named_phase(
         return real_derived_manifest(**kwargs)
 
     monkeypatch.setattr(stores.recipe_store, "read_answer", slow_read_answer)
-    monkeypatch.setattr(analysis_door, "derived_manifest_model", slow_derived_manifest)
+    monkeypatch.setattr(analysis_door, "answer_manifest_model", slow_derived_manifest)
     with _client(stores, roots, monkeypatch) as client:
         pinned = client.post(_PATH, json={"tree": _PINNED_NEWEST})
         roots.delay = _STAGE_DELAY_SECONDS

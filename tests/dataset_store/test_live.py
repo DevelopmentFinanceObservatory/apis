@@ -1083,7 +1083,11 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
         facts_basis=basis,
     )
     assert answers.read_answer(request_key=key, summary=False) == AnswerRecord(
-        request_key=key, spec_id=subject_id, content_version="ocv1", body={"rows": 2}
+        request_key=key,
+        spec_id=subject_id,
+        content_version="ocv1",
+        body={"rows": 2},
+        facts_basis=basis,
     )
     assert answers.read_answer(request_key=uuid4().hex) is None
     with pytest.raises(DatasetsStoreUnavailable):

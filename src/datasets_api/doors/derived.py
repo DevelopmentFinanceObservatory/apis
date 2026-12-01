@@ -7,7 +7,9 @@ and `ocv_` content version, as a format 2 ref's member names it.
   each root's read left out (`party_totals_left_out`, absent when none), the citation of their
   sources, the periods its rolling steps resolved to, `left_out`, every series a step of
   the recipe dropped for a data gap, and `move_facts`, the facts the analysis route stated
-  over the frame, read from its stored answer, null when it stated none.
+  over the frame, read from its stored answer and stated again under the facts its recipe's
+  roots carry now, resolved from records by a source that renders nothing, reads no frame and
+  writes nothing (`recipe_root_source`); null when it stated none or they cannot be restated.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/files/{digest}` serves the file a format 2 ref's
   derived member names by its `artifact.digest`, as the dataset link
   (`doors.files`) serves a dataset version's: 302 to a signed storage URL with
@@ -49,6 +51,7 @@ import functools
 import logging
 import zlib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
@@ -72,6 +75,8 @@ from dataset_store.snapshot import (
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
 from datasets_api.admission import bounded_materialise_slot
+from datasets_api.analysis import RootSource, recipe_root_facts
+from datasets_api.analysis_roots import LiveRootSource
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_snapshot import ArtifactExpired, SnapshotSigningFailed
@@ -104,6 +109,7 @@ from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
 from datasets_api.ledger import Charge, hand_over_held
 from datasets_api.manifest_models import (
     CitationModel,
+    MoveFactsModel,
     MoveFactsWire,
     PartyTotalsLeftOutModel,
     RetentionModel,
@@ -213,10 +219,25 @@ class DerivedManifest(BaseModel):
     )
     move_facts: MoveFactsWire | None = Field(
         description="the facts that guard analysis calls over this frame "
-        "(`manifest_models.MoveFactsModel`), as the `summary.move_facts` of the analysis answer "
-        "that computed it stated them, read from the newest answer stored naming this pair "
-        "with no frame read. Null when no stored answer names the pair, as for a frame a "
-        "client published, and when that answer states none"
+        "(`manifest_models.MoveFactsModel`), as a repeat of the analysis that computed it "
+        "states them: the `summary.move_facts` of the newest answer stored naming this pair "
+        "under the serving answer format and engine, stated again under the facts its roots "
+        "carry now, all read from records with no frame read. Null when no such answer names "
+        "the pair, as for a frame a client published, when that answer states none, and when "
+        "the roots' facts move the frame's `complete_through`, which only a recompute states"
+    )
+
+
+def recipe_root_source(current: Deps) -> RootSource:
+    """The source a derived read resolves its recipe's roots through to learn the facts they
+    carry: from records alone, rendering nothing, reading no frame, settling no head and
+    writing nothing (`LiveRootSource` with `render` false and `defer_renders`)."""
+    return LiveRootSource(
+        deps=request_definition_deps(current),
+        recipes=current.recipe_store,
+        render=False,
+        defer_renders=True,
+        settled={},
     )
 
 
@@ -227,6 +248,9 @@ def derived_reads(current: Deps) -> DerivedReads:
         artifact_store=current.artifact_store,
         recipe_reader=current.recipe_store,
         answer_reader=current.recipe_store,
+        root_facts=lambda node, recipe: recipe_root_facts(
+            node, recipe, source=recipe_root_source(current)
+        ),
         enrichment=current.enrichment,
         version_writer=current.version_writer,
         now=current.now,
@@ -245,6 +269,22 @@ def derived_manifest_model(*, id: str, content_version: str, current: Deps) -> D
         spec_id=id, content_version=content_version, reads=derived_reads(current)
     )
     return DerivedManifest.model_validate(manifest_body(facts))
+
+
+def answer_manifest_model(
+    *, id: str, content_version: str, current: Deps, move_facts: MoveFactsModel | None
+) -> DerivedManifest:
+    """`derived_manifest_model` for an analysis answer that embeds it, stating `move_facts`,
+    the facts that answer states, so one response states one set of facts; nothing is read for
+    them here.
+
+    Raises:
+        SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
+    """
+    facts = read_derived_manifest(
+        spec_id=id, content_version=content_version, reads=derived_reads(current), read_facts=False
+    )
+    return DerivedManifest.model_validate(manifest_body(replace(facts, move_facts=move_facts)))
 
 
 def derived_manifest(*, id: str, content_version: str, current: Deps) -> dict[str, Any]:
@@ -744,6 +784,7 @@ def build_derived_files_door(*, deps: DepsCell) -> DoorContribution:
 __all__ = [
     "DerivedBackpressure",
     "DerivedManifest",
+    "answer_manifest_model",
     "build_derived_door",
     "build_derived_files_door",
     "derived_file",
@@ -751,6 +792,7 @@ __all__ = [
     "derived_manifest_model",
     "derived_reads",
     "link_cache_control",
+    "recipe_root_source",
     "renew_derived_link",
     "resolve_derived_link",
 ]

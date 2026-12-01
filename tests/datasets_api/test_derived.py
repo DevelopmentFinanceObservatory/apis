@@ -18,17 +18,19 @@ import rfc8785
 from fastapi.testclient import TestClient
 
 import datasets_api.doors.analysis as analysis_door
+import datasets_api.doors.derived as derived_door
 from artifact_store import Tier
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import DAC2A_BILATERAL
 from dataset_store.snapshot import ManifestFacts, StoredVersion
-from datasets_api.analysis import AnalysisRequest, run_analysis
+from datasets_api.analysis import AnalysisRequest, prepare_analysis, run_analysis, stored_answer
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.derived import root_reads, roots_citation
 from datasets_api.doors.derived import DerivedManifestRoot, link_cache_control
 from datasets_api.render import frame_file_location, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
+from dfo_analysis_engine.calls import CarriedFacts
 from materialise.formats import canonical_frame_document, read_canonical_frame_table
 from materialise.frame_build import build_frame
 from spec_registry import LiveSpecRegistry
@@ -39,6 +41,7 @@ from ._analysis_doubles import (
     AID_V2,
     POPULATION,
     POPULATION_V1,
+    CarryingRootSource,
     FakeRootSource,
     Stores,
     dataset,
@@ -133,6 +136,7 @@ def _stored(stores: Stores, *, aid: Any = None, tree: Any = _CHAIN) -> dict[str,
 
 def _client(stores: Stores, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: _roots(stores))
+    monkeypatch.setattr(derived_door, "LiveRootSource", lambda **_: _roots(stores))
     return make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
         settings=DatasetsBuildSettings.from_env(),
@@ -418,9 +422,19 @@ def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
     assert requested == []
 
 
+# How a row an earlier answer format, an earlier engine, or a writer from before the build
+# columns wrote differs from one this build writes.
+_EARLIER_BUILDS = {
+    "earlier-format": "answer_format = 'analysis_answer/8'",
+    "earlier-engine": "execution_identity = 'engine-0|grammar-0.0.0|reduction-0'",
+    "unrecorded": "answer_format = NULL, execution_identity = NULL",
+}
+
+
 def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> None:
     """Leave the pair's stored answers as `answer` names: as the run stored them, cut to the
-    minimal envelope whose basis keeps the facts, stating facts of an earlier shape, or gone."""
+    minimal envelope whose basis keeps the facts, stating facts of an earlier shape, written
+    by an earlier build (`_EARLIER_BUILDS`), or gone."""
     pair = (member["spec"]["spec_id"], member["content_version"])
     with stores.store.transaction() as tx:
         if answer == "gone":
@@ -431,6 +445,13 @@ def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> Non
             )
             return
         if answer == "stated":
+            return
+        if answer in _EARLIER_BUILDS:
+            tx.execute(
+                f"UPDATE datasets.analysis_answer SET {_EARLIER_BUILDS[answer]} "
+                "WHERE subject_id = %s AND content_version = %s",
+                pair,
+            )
             return
         row = tx.fetch_one(
             "SELECT request_key, body, facts_basis FROM datasets.analysis_answer "
@@ -454,7 +475,15 @@ def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> Non
 
 @pytest.mark.parametrize(
     ("answer", "states_facts"),
-    [("stated", True), ("minimal", True), ("earlier-shape", False), ("gone", False)],
+    [
+        ("stated", True),
+        ("minimal", True),
+        ("earlier-shape", False),
+        ("gone", False),
+        ("earlier-format", False),
+        ("earlier-engine", False),
+        ("unrecorded", False),
+    ],
 )
 def test_the_manifest_states_the_facts_the_analysis_summary_stated_reading_no_frame(
     monkeypatch: pytest.MonkeyPatch, answer: str, states_facts: bool
@@ -462,7 +491,8 @@ def test_the_manifest_states_the_facts_the_analysis_summary_stated_reading_no_fr
     """The derived manifest states the move facts the analysis answer's summary stated over
     the frame, read from the stored answer, a minimal envelope's from its basis, and reads
     no stored file to learn them. A pair whose answer states none, or none this build reads,
-    answers 200 with the member null."""
+    and one whose only answer an earlier answer format or engine wrote, which no request key of
+    this build reaches, answer 200 with the member null."""
     stores = Stores()
     result = run_analysis(
         AnalysisRequest.model_validate({"tree": _CHAIN}),
@@ -483,6 +513,101 @@ def test_the_manifest_states_the_facts_the_analysis_summary_stated_reading_no_fr
 
     assert response.status_code == 200, response.text
     assert response.json()["move_facts"] == (summary_facts if states_facts else None)
+
+
+# Aid summed per year, additive across entities exactly where its root is.
+_SUMMED = step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["time_period"])
+
+
+@pytest.mark.parametrize(
+    "carried",
+    [
+        # Only additivity moves, which the stored facts state again in place.
+        CarriedFacts(additive_across_entities=True),
+        # The root is complete through 2022, which moves the result's `complete_through`.
+        CarriedFacts(additive_across_entities=True, complete_through="2022"),
+    ],
+    ids=["restated", "moved"],
+)
+def test_the_manifest_states_the_facts_a_repeat_analysis_states_after_a_refill(
+    monkeypatch: pytest.MonkeyPatch, carried: CarriedFacts
+) -> None:
+    """After a refill stores facts on the root's link, the derived manifest states the facts a
+    repeat of the analysis states: the stored facts restated under the root's facts, or null
+    when they move `complete_through`, which only a recompute states. It reads them from
+    records and reads no frame."""
+    stores = Stores()
+    request = AnalysisRequest.model_validate({"tree": _SUMMED})
+    result = run_analysis(request, source=_roots(stores), stores=stores.analysis())
+    stored_facts = result.body()["summary"]["move_facts"]
+    assert stored_facts["additive_across_entities"] is None
+    assert stored_facts["periods"]["complete_through"] is None
+    member = result.ref()["members"][0]
+    refilled = CarryingRootSource(
+        frames={(AID, AID_V1): _aid()}, newest={AID: AID_V1}, recipes=stores.recipe_store
+    )
+    refilled.carried = carried
+    repeat = stored_answer(prepare_analysis(request, source=refilled), stores=stores.analysis())
+
+    def no_frame_read(**_: object) -> bytes:
+        raise AssertionError("the derived manifest read a stored file")
+
+    with _client(stores, monkeypatch) as client:
+        monkeypatch.setattr(derived_door, "LiveRootSource", lambda **_: refilled)
+        monkeypatch.setattr(stores.artifact_store, "get", no_frame_read)
+        response = client.get(_path(member))
+
+    assert response.status_code == 200, response.text
+    assert refilled.reads == 0
+    stated = response.json()["move_facts"]
+    if repeat is None:
+        assert stated is None
+    else:
+        assert stated == repeat["summary"]["move_facts"] != stored_facts
+        assert stated["additive_across_entities"] is True
+
+
+def test_answers_of_one_pair_recorded_at_one_instant_are_read_by_request_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two answers naming one pair recorded at the same instant, as two request keys computing
+    one frame do, are told apart by request key, so every read states the same one."""
+    stores = Stores()
+    member = _stored(stores)
+    pair = (member["spec"]["spec_id"], member["content_version"])
+    with stores.store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT body, facts_basis, recorded_at, answer_format, execution_identity "
+            "FROM datasets.analysis_answer WHERE subject_id = %s AND content_version = %s",
+            pair,
+        )
+        assert row is not None
+        body = cast("dict[str, Any]", row["body"])
+        for key, rows in (("f" * 64, 999), ("0" * 64, 998)):
+            summary = {
+                **body["summary"],
+                "move_facts": {**body["summary"]["move_facts"], "rows": rows},
+            }
+            tx.execute(
+                "INSERT INTO datasets.analysis_answer (request_key, subject_id, content_version, "
+                "body, facts_basis, recorded_at, answer_format, execution_identity) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    key,
+                    *pair,
+                    {**body, "summary": summary},
+                    row["facts_basis"],
+                    row["recorded_at"],
+                    row["answer_format"],
+                    row["execution_identity"],
+                ),
+            )
+
+    with _client(stores, monkeypatch) as client:
+        response = client.get(_path(member))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["move_facts"]["rows"] == 999
 
 
 def test_an_unknown_frame_refuses_snapshot_not_found(monkeypatch: pytest.MonkeyPatch) -> None:

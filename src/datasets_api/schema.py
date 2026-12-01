@@ -64,6 +64,22 @@ class Retention(ResponseModel):
     )
 
 
+class ArtifactEntry(ResponseModel):
+    """One listed file of a manifest. Its members other than `move_facts` stay open, as the
+    door's own model fixes them (`manifest_models.ArtifactEntryModel`)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    move_facts: MoveFactsModel | None = Field(
+        default=None,
+        exclude_if=is_none,
+        description="the facts that guard analysis calls over the frame this frame-layout file "
+        "holds (`manifest_models.MoveFactsModel`), stored with its link. Stated on each entry "
+        "of `GET /api/datasets/{id}/{content_version}` whose file states them, and absent on "
+        "every entry of the other doors",
+    )
+
+
 class Manifest(ResponseModel):
     """The manifest every materialising door returns: the `definition`, the immutable version
     record (`content_version`, `coverage`, `citation`, `trace`, `warnings`), the response's
@@ -72,8 +88,8 @@ class Manifest(ResponseModel):
     counting once, absent on a version record minted before this field existed). The per-series detail itself
     is a `series-statistics/1` Parquet artifact listed in `artifacts`
     whenever `series_count` is present, never inline on this shape.
-    Nested shapes (coverage/citation/trace/artifact entry) are
-    left as open objects here. Each door's own runtime models define their
+    Nested shapes (coverage/citation/trace, and an artifact entry's members
+    other than `move_facts`) are left as open objects here. Each door's own runtime models define their
     frozen field sets separately, so fixing them in this schema risks a
     second, competing shape. On definition retrieval, `trace` carries
     `served_from` (`head` or `materialise`) and `confirmed_at` (conformance
@@ -93,7 +109,7 @@ class Manifest(ResponseModel):
     `move_facts` is the one nested shape fixed here, since callers build analysis calls from
     it: the facts over the frame a listed frame-layout file holds, stored with its link. On
     `GET /api/datasets/{id}/{content_version}` each artifact entry states its own file's
-    `move_facts` in the same shape.
+    `move_facts` in the same shape (`ArtifactEntry`).
     """
 
     model_config = ConfigDict(
@@ -109,7 +125,7 @@ class Manifest(ResponseModel):
     trace: dict[str, object]
     warnings: list[dict[str, object]] = Field(default_factory=list)
     diagnostics: list[dict[str, object]] = Field(default_factory=list)
-    artifacts: list[dict[str, object]]
+    artifacts: list[ArtifactEntry]
     series_count: int | None = Field(default=None, exclude_if=is_none)
     output_options: dict[str, object] | None = Field(default=None, exclude_if=is_none)
     series_coverage_stamp: str | None = Field(default=None, exclude_if=is_none)

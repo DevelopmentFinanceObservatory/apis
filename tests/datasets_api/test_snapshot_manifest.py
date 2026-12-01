@@ -1077,10 +1077,17 @@ def _file_facts(rows: int) -> dict[str, object]:
     }
 
 
-def test_a_version_whose_files_state_different_facts_lists_each_files_own():
-    """Two frame-layout files of one version state different move facts, so the manifest's
-    shared `move_facts` is absent and each entry states its own file's, nulls kept. A file
-    whose link stores none states none."""
+@pytest.mark.parametrize(
+    ("cut", "shared"),
+    [("different", False), ("none", False), ("same", True)],
+)
+def test_a_version_whose_files_state_different_facts_lists_each_files_own(
+    cut: str, shared: bool
+) -> None:
+    """The manifest's shared `move_facts` holds only when every listed bare frame-layout
+    Parquet file states the same facts. When a second one states different facts, or none
+    under the serving index, it is absent and each entry states its own file's, nulls kept.
+    A CSV file, which never states facts, leaves the shared facts as they are."""
     store = FakeArtifactStore()
     frame = {"format": "parquet", "bundle": False, LAYOUT_KEY: FRAME_LAYOUT}
     stamp = facts_stamp(get_index())
@@ -1089,7 +1096,10 @@ def test_a_version_whose_files_state_different_facts_lists_each_files_own():
         "cut": {**frame, "columns": ["recipient"]},
         "csv": {"format": "csv", "bundle": False, LAYOUT_KEY: DATA_LAYOUT_VERSION},
     }
-    facts = {"whole": _file_facts(6), "cut": _file_facts(2)}
+    facts = {
+        "whole": _file_facts(6),
+        "cut": {"different": _file_facts(2), "none": None, "same": _file_facts(6)}[cut],
+    }
     locations: dict[str, StoredArtifactLocation] = {}
     for name, rendering in renderings.items():
         stored = store.put(name.encode(), tier=Tier.working)
@@ -1120,7 +1130,7 @@ def test_a_version_whose_files_state_different_facts_lists_each_files_own():
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert "move_facts" not in body
+    assert body.get("move_facts") == (facts["whole"] if shared else None)
     stated = {
         artifact["artifact_digest"]: artifact.get("move_facts") for artifact in body["artifacts"]
     }

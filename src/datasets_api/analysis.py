@@ -3170,40 +3170,99 @@ def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] 
     }
 
 
+@dataclass(frozen=True)
+class RestatedFacts:
+    """The move facts a stored answer states under the facts its roots carry now
+    (`restated_answer_facts`), `None` when it states none."""
+
+    facts: dict[str, Any] | None
+
+
+def restated_answer_facts(
+    facts: Mapping[str, Any] | None,
+    basis: Mapping[str, Any] | None,
+    roots: Sequence[CarriedFacts],
+) -> RestatedFacts | None:
+    """`facts`, the move facts a stored answer states (`recipe_store.AnswerFacts`), read again
+    under `roots`, the facts each root index of `basis` (`facts_basis`) carries now, through
+    the steps `basis` keeps (`dfo_analysis_engine.calls.restated_facts`): the answer's numbers
+    read no fact, so a root whose facts a refill stored states the facts a recompute states.
+    An answer with no basis states its facts as stored. None when the roots' facts move the
+    result's `complete_through`, so only a recompute states its calls.
+
+    A summary served as its minimal envelope states no move facts, so its basis keeps them
+    under `facts` (`answer_basis`): they stand while they read the same under the roots' facts
+    now, and are None when they move, since a recompute states them and may fit a larger
+    envelope. A minimal envelope whose basis keeps no facts cannot be checked, and is None too.
+    A basis keeps `facts` exactly for a minimal envelope."""
+    if basis is None:
+        return RestatedFacts(facts=None if facts is None else dict(facts))
+    minimal = "facts" in basis
+    if facts is None:
+        return None if minimal else RestatedFacts(facts=None)
+    if len(roots) != len(basis["roots"]):
+        return None
+    carried = carried_through(basis["carry"], dict(enumerate(roots)))
+    restated = restated_facts(facts, carried=carried, periods=basis["periods"])
+    if restated is None or (minimal and restated != dict(facts)):
+        return None
+    return RestatedFacts(facts=restated)
+
+
+def _carried_roots(
+    basis: Mapping[str, Any] | None, resolved: Sequence[ResolvedRoot]
+) -> list[CarriedFacts]:
+    """The facts each root index of `basis` carries, read from `resolved`, the request's roots
+    at the positions `basis` names, every fact unknown for a root that states none."""
+    if basis is None:
+        return []
+    return [resolved[position].carried or CarriedFacts() for position in basis["roots"]]
+
+
 def restated_summary(
     summary: Mapping[str, Any],
     basis: Mapping[str, Any] | None,
     resolved: Sequence[ResolvedRoot],
 ) -> dict[str, Any] | None:
     """`summary`, a stored answer's, with its `move_facts` read again under the facts
-    `resolved`, the request's roots, carry now, through `basis` (`facts_basis`)
-    (`dfo_analysis_engine.calls.restated_facts`): the answer's numbers read no fact, so a root
-    whose facts a refill stored answers the stored body with the facts a recompute states. A
-    summary with no basis stands. None when the roots' facts move the result's
-    `complete_through`, so only a recompute states its calls.
-
-    A minimal envelope states no move facts, and the summary it was cut from is not stored, so
-    it is checked against the facts its basis keeps under `facts` (`answer_basis`): it stands
-    while they read the same under the roots' facts now, and is None when they move, since a
-    recompute states them and may fit a larger envelope. A minimal envelope whose basis keeps
-    no facts cannot be checked, and is None too."""
-    if basis is None:
-        return dict(summary)
-    minimal = envelope_kind(summary) == "minimal"
-    facts = basis.get("facts") if minimal else summary.get("move_facts")
-    if not isinstance(facts, Mapping):
-        return None if minimal else dict(summary)
-    roots = {
-        index: resolved[position].carried or CarriedFacts()
-        for index, position in enumerate(basis["roots"])
-    }
-    carried = carried_through(basis["carry"], roots)
-    restated = restated_facts(facts, carried=carried, periods=basis["periods"])
+    `resolved`, the request's roots, carry now (`restated_answer_facts`). None when the
+    answer is a miss. A minimal envelope, which states no move facts, stands as it is while
+    the facts its basis keeps stand."""
+    minimal = basis is not None and "facts" in basis
+    stated = basis["facts"] if minimal else summary.get("move_facts")
+    restated = restated_answer_facts(
+        stated if isinstance(stated, Mapping) else None, basis, _carried_roots(basis, resolved)
+    )
     if restated is None:
         return None
-    if minimal:
-        return dict(summary) if restated == dict(facts) else None
-    return {**summary, "move_facts": restated}
+    if minimal or restated.facts is None:
+        return dict(summary)
+    return {**summary, "move_facts": restated.facts}
+
+
+def recipe_root_facts(
+    node: DerivedRoot, stored: Mapping[str, Any], *, source: RootSource
+) -> list[CarriedFacts] | None:
+    """The facts each root of `stored`, the recipe the analysis route wrote for the derived
+    frame `node`, carries now, in the recipe's root order, which is the order of the root
+    indices of the facts basis stored beside its answer (`facts_basis`, `_renumbered`). Each
+    root is resolved from records as a run storing its answer resolves a recipe's roots
+    (`_recipe_roots`, `RootSource.resolve`), with a source that renders nothing and reads no
+    frame (`analysis_roots.LiveRootSource` with `defer_renders`), so the facts are those the
+    root's rendering link stores. `None` when the records cannot say: the recipe is one a run
+    does not read, a root needs a rendering or a frame read to resolve, or a root refuses."""
+    try:
+        roots = _recipe_roots(node, stored, stores_answer=True, refuse_unmigrated=False)
+        resolved = [source.resolve(root, latest=False, trace_id=None) for root in roots]
+    except (Refusal, AnalysisRefused, AnalysisPending, HeadsUnsettled, RenderNeeded) as unread:
+        logger.info(
+            "derived move facts not restated spec_id=%s content_version=%s: %s",
+            node.spec_id,
+            node.content_version,
+            type(unread).__name__,
+        )
+        return None
+    return [root.carried or CarriedFacts() for root in resolved]
 
 
 def answer_basis(
@@ -3417,15 +3476,19 @@ def stored_answer(
     stores: AnalysisStores,
     summary: bool = True,
     on_hit: Callable[[str, str, StoredArtifactLocation], None] | None = None,
+    on_facts: Callable[[RestatedFacts], None] | None = None,
 ) -> dict[str, Any] | None:
     """The body stored under `prepared`'s key while its frame file is still served at the
     digest the body's ref names and its ref names the recipe hashes the pair holds, else
-    `None`. With `summary` false the body is read without
-    its `summary` (`RecipeStore.read_answer`). A body whose summary's move facts the request's
-    roots cannot restate (`restated_summary`) is a miss too. A hit calls `on_hit` with the pair the body
-    names and its frame file's location, which the door hands to the renewal of a file near
-    the end of its working-tier retention (`operations.renewal.renew_if_expiring`). The read,
-    the file check and `on_hit` time under the `stored_answer` phase.
+    `None`. With `summary` false the body is read without its `summary`
+    (`RecipeStore.read_answer`). A body whose move facts the request's roots cannot restate
+    (`restated_answer_facts`) is a miss too, with or without its summary. A hit calls `on_hit`
+    with the pair the body names and its frame file's location, which the door hands to the
+    renewal of a file near the end of its working-tier retention
+    (`operations.renewal.renew_if_expiring`), and `on_facts` with the facts the answer states
+    under its roots' facts, read in the same read whether or not the summary is, so a caller
+    stating them beside the body reads the answer once. The read, the file check and the calls
+    time under the `stored_answer` phase.
 
     Raises:
         SnapshotRevoked: The pair the body names is taken down.
@@ -3445,16 +3508,45 @@ def stored_answer(
         # them, would hand out a ref no replay finds, so it is a miss whatever wrote it.
         if stored.recipe is None or dict(member["spec"]["recipe"]) != dict(stored.recipe):
             return None
+        # The facts are checked whether or not the summary is read, so a body whose roots'
+        # facts moved where its stated calls end is a miss either way.
+        restated = restated_answer_facts(
+            stored.move_facts,
+            stored.facts_basis,
+            _carried_roots(stored.facts_basis, prepared.resolved),
+        )
+        if restated is None:
+            return None
         if "summary" in body:
-            restated = restated_summary(body["summary"], stored.facts_basis, prepared.resolved)
-            if restated is None:
-                # The roots' facts moved where the summary's stated calls end.
-                return None
-            body["summary"] = wire_summary(restated)
+            stated = restated_summary(body["summary"], stored.facts_basis, prepared.resolved)
+            # The summary's facts are those `restated` checked, so it restates as they did.
+            assert stated is not None
+            body["summary"] = wire_summary(stated)
             body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
+        if on_facts is not None:
+            on_facts(restated)
         return body
+
+
+def answer_move_facts(
+    prepared: PreparedAnalysis, *, stores: AnalysisStores
+) -> dict[str, Any] | None:
+    """The move facts the answer stored under `prepared`'s key states under the facts its
+    roots carry now (`restated_answer_facts`), read without its summary: the facts a
+    `summary` that `stored_answer` restates states, or, for a summary served as its minimal
+    envelope, those its basis keeps. `None` when it states none, when no answer is stored under
+    the key, and when the roots' facts move them."""
+    stored = stores.recipe_store.read_answer(request_key=prepared.key, summary=False)
+    if stored is None:
+        return None
+    restated = restated_answer_facts(
+        stored.move_facts,
+        stored.facts_basis,
+        _carried_roots(stored.facts_basis, prepared.resolved),
+    )
+    return None if restated is None else restated.facts
 
 
 def run_prepared(
@@ -3604,6 +3696,8 @@ def _stored_run[T](
         content_version=evaluation.ref.content_version,
         body=body,
         facts_basis=answer_basis(body["summary"], evaluation, computed.facts_basis),
+        answer_format=ANSWER_FORMAT,
+        execution_identity=current_execution_identity().canonical_string(),
     )
     return record, then(result, body)
 
