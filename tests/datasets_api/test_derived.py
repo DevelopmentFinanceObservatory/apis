@@ -23,11 +23,14 @@ from artifact_store import LiveArtifactInventory, Tier
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import DAC2A_BILATERAL
 from dataset_store.snapshot import ManifestFacts, StoredVersion
+from datasets_api import pricing
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.deps import build_ledger
 from datasets_api.derived import root_reads, roots_citation
 from datasets_api.doors.derived import DerivedManifestRoot, link_cache_control
-from datasets_api.ledger import holding
+from datasets_api.ledger import hand_over_held, holding
 from datasets_api.render import frame_file_location, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
@@ -50,8 +53,9 @@ from ._analysis_doubles import (
 from ._app_factories import make_client
 from ._deps_doubles import closable_ledgers
 from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
-from ._held_io import refuse_held_transactions
+from ._held_io import HeldTransactionRefused, refuse_held_transactions
 from ._render_inputs import SITE
+from ._version_record_store import FakeVersionRecordDatasetStore
 from .conftest import FakeDatasetStore
 
 
@@ -373,6 +377,36 @@ def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
     assert True not in lookups
     assert response.status_code == 200, response.text
     assert "sha256:" + hashlib.sha256(response.content).hexdigest() == member["artifact"]["digest"]
+
+
+def test_no_transaction_runs_while_handed_bytes_are_held(
+    refused_held_transactions: list[str],
+) -> None:
+    """The guard every test runs under (`_held_io`) refuses a transaction opened while the
+    context holds bytes its reservation handed over to a send, past the slot's end, and admits
+    one once they are given back: the code holding them writes no record (`pricing`, rule 7)."""
+    settings = DatasetsBuildSettings.from_env()
+    ledger = build_ledger(settings)
+    store = FakeVersionRecordDatasetStore()
+
+    class Body:
+        pass
+
+    body = Body()
+    try:
+        with bounded_materialise_slot(
+            ledger, charge=pricing.build(settings.materialise_build_charge_bytes), wait_seconds=0
+        ):
+            handed = hand_over_held(body, keep=1)
+        with pytest.raises(HeldTransactionRefused), store.transaction():
+            pass
+        handed()
+        with store.transaction():
+            pass
+    finally:
+        store.close()
+    assert len(refused_held_transactions) == 1
+    refused_held_transactions.clear()
 
 
 def test_a_frame_stored_without_its_file_links_the_file_its_first_read_stores(

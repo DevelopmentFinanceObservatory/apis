@@ -51,7 +51,7 @@ import functools
 import logging
 import zlib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -88,6 +88,7 @@ from datasets_api.delivery import record_derived_file, record_derived_manifest, 
 from datasets_api.deps import Deps, DepsCell
 from datasets_api.derived import (
     DerivedFile,
+    DerivedFrameSource,
     DerivedReads,
     link_frame_file,
     locate_derived_frame,
@@ -119,6 +120,7 @@ from datasets_api.recipe_store import RecipeReader
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
+from datasets_api.versions import ArtifactRecord
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.compression import COMPRESS_LEVEL, MINIMUM_SIZE
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
@@ -255,13 +257,81 @@ def derived_file[T](
     the reads of its recipe and citation come before the reservation, which then waits on the
     store alone. Nothing here binds the file, so the reservation is given back with
     its bytes freed once `then` keeps none. A `then` that keeps the file hands the reservation
-    over with it (`ledger.hand_over_held`). The render stores through a deferred view of the
-    artifact store, and the frame file it stored again is inventoried and linked once the
-    reservation ends (`derived.link_frame_file`)."""
+    over with it (`ledger.hand_over_held`), and the code holding handed bytes writes no record
+    (`pricing`, rule 7).
+
+    The render stores through a deferred view of the artifact store. A render that stored the
+    frame file again, its stored copy gone, drops the file and ends its reservation, so the
+    file is inventoried and linked holding nothing and before any hand-over
+    (`derived.link_frame_file`). The frame is then located again, now listing that file, and
+    rendered again under a reservation of its own, which reads the file stored and hands it to
+    `then`."""
     reads = derived_reads(current)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
     batch = InventoryBatch()
-    deferred = replace(reads, artifact_store=reads.artifact_store.deferred(batch))
+    made = _rendered_file(
+        source,
+        options=options,
+        current=current,
+        reads=replace(reads, artifact_store=reads.artifact_store.deferred(batch)),
+        deadline=deadline,
+        then=functools.partial(_unless_stored_again, then=then),
+    )
+    if not isinstance(made, _StoredAgain):
+        return made
+    link_frame_file(made.record, batch, spec_id=id, content_version=content_version, reads=reads)
+    source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
+    return _rendered_file(
+        source,
+        options=options,
+        current=current,
+        reads=replace(reads, artifact_store=reads.artifact_store.deferred(InventoryBatch())),
+        deadline=deadline,
+        then=functools.partial(_served_unlinked, then=then),
+    )
+
+
+@dataclass(frozen=True)
+class _StoredAgain:
+    """The frame file a derived render stored again (`DerivedFile.stored_again`), to link
+    once its reservation has ended."""
+
+    record: ArtifactRecord
+
+
+def _unless_stored_again[T](
+    file: DerivedFile, *, then: Callable[[DerivedFile], T]
+) -> T | _StoredAgain:
+    """What `then` makes of `file`, or the frame file its render stored again, `file` left
+    to be freed with `then` never called."""
+    if file.stored_again is not None:
+        return _StoredAgain(file.stored_again)
+    return then(file)
+
+
+def _served_unlinked[T](file: DerivedFile, *, then: Callable[[DerivedFile], T]) -> T:
+    """What `then` makes of `file`, a render of a frame whose file was linked before it. A
+    render that stored the file again all the same, as when that link failed, leaves it
+    unlinked, since the code that hands the file over writes no record."""
+    if file.stored_again is not None:
+        logger.warning(
+            "The frame file %s was stored again after its link and is served unlinked",
+            file.stored_again.artifact_digest,
+        )
+    return then(file)
+
+
+def _rendered_file[T](
+    source: DerivedFrameSource,
+    *,
+    options: MintOptions,
+    current: Deps,
+    reads: DerivedReads,
+    deadline: float,
+    then: Callable[[DerivedFile], T],
+) -> T:
+    """What `then` makes of the file `source` renders in `options`, through `reads`, under
+    one reservation (`derived_file`)."""
     with bounded_materialise_slot(
         current.materialise_ledger,
         charge=pricing.derived_render(
@@ -276,14 +346,12 @@ def derived_file[T](
         file = render_derived_file(
             source,
             options=options,
-            reads=deferred,
+            reads=reads,
             site=current.settings.site,
             code_index=current.code_index,
         )
-        stored_again = file.stored_again
         made = then(file)
         del file
-    link_frame_file(stored_again, batch, spec_id=id, content_version=content_version, reads=reads)
     return made
 
 
