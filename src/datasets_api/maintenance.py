@@ -62,13 +62,15 @@ the settings `sweep` reads.
 `--dry-run` changes nothing and writes one `datasets_frame1_backfill_planned` line with the count
 of the versions it would convert, in all and per exposure (`pinned`, `working`, `aged`), the
 total, median, 90th-percentile and largest size of their frame1 copies, the count of the
-others it would hash (`hashless`), of the versions whose StatVars it would record
-(`stat_vars_unrecorded`), and of those it leaves because they record more rows than the bound
-(`stat_vars_past_bound`). `--verify` changes nothing, writes one `ERROR`
+others it would hash (`hashless`), and of the versions whose StatVars it would read and
+record (`stat_vars_unrecorded`). `--verify` changes nothing, writes one `ERROR`
 `datasets_frame1_backfill_unconverted`, `datasets_frame1_backfill_hashless` or
-`datasets_frame1_backfill_stat_vars_unrecorded` line per version still selected and one
-`datasets_frame1_backfill_verified` line with the same counts, and exits 1 when any version
-remains to convert, hash or record; `stat_vars_past_bound` does not fail it.
+`datasets_frame1_backfill_stat_vars_unrecorded` line per version still selected that a run can
+convert, hash or record, one `WARNING` `datasets_frame1_backfill_stat_vars_unreadable` line per
+version whose StatVars a run cannot record, because its stored frame has no object in its bucket
+(`object_missing`) or its record states more rows than the decode holds (`past_decode_bound`),
+and one `datasets_frame1_backfill_verified` line with the same counts and
+`stat_vars_unreadable`, and exits 1 when any version a run can convert, hash or record remains.
 
 `settle` runs on every deploy, after the services move to the new image. Between the migration
 job and the service move the previous image can still write a pin reference holding the raw
@@ -1004,12 +1006,12 @@ def _hashless_frames(
 
 def _stat_vars_unrecorded(
     store: DatasetStore, *, now: datetime
-) -> Iterator[tuple[str, str, StoredArtifactLocation, int]]:
+) -> Iterator[tuple[str, str, StoredArtifactLocation, int | None]]:
     """`(subject_id, content_version, location, rows)` of every version whose analysis read
     would count its StatVars from its stored frame, in order: one whose trace counts no
     observations, that records no StatVars (`datasets.version_stat_vars`), and whose stored
     frame a read could serve, at `location` (`analysis_roots.stat_vars_frame`). `rows` are the
-    rows the version records. Each version's trace is read on its own, so no more than one is
+    rows the version records, `None` when it states none. Each version's trace is read on its own, so no more than one is
     held at a time."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
@@ -1037,8 +1039,13 @@ def _stat_vars_unrecorded(
             now=now,
         )
         if location is not None:
-            coverage = cast("Mapping[str, object]", facts["coverage"])
-            yield subject_id, content_version, location, int(cast(int, coverage["rows"]))
+            rows = cast("Mapping[str, object]", facts["coverage"] or {}).get("rows")
+            yield (
+                subject_id,
+                content_version,
+                location,
+                rows if isinstance(rows, int) else None,
+            )
 
 
 def _canonical_frame_sha256(
@@ -1105,13 +1112,11 @@ def _emit_frame1_plan(
     *,
     hashless: int,
     stat_vars_unrecorded: int,
-    stat_vars_past_bound: int,
 ) -> None:
     """Emit the count, the count per `Frame1Exposure` and the size distribution of the frame1
     copies a run would convert, `planned` holding each one's exposure and recorded size, the
-    count of `hashless` versions it would hash and not convert, the count of versions whose
-    StatVars it would record (`stat_vars_unrecorded`), and of those it leaves for recording
-    rows past its bound (`stat_vars_past_bound`)."""
+    count of `hashless` versions it would hash and not convert, and the count of versions whose
+    StatVars it would read and record (`stat_vars_unrecorded`)."""
     sizes = sorted(size for _, size in planned)
     emit(
         "datasets_frame1_backfill_planned",
@@ -1119,7 +1124,6 @@ def _emit_frame1_plan(
         **_exposure_counts(exposure for exposure, _ in planned),
         hashless=hashless,
         stat_vars_unrecorded=stat_vars_unrecorded,
-        stat_vars_past_bound=stat_vars_past_bound,
         total_bytes=sum(sizes),
         p50_bytes=_nearest_rank(sizes, 50) if sizes else None,
         p90_bytes=_nearest_rank(sizes, 90) if sizes else None,
@@ -1132,13 +1136,12 @@ def _verify_frame1(
 ) -> int:
     """Emit one `datasets_frame1_backfill_unconverted` `ERROR` line per version with a frame1
     copy no canonical copy outlives, one `datasets_frame1_backfill_hashless` `ERROR` line per
-    other version a run would hash (`_hashless_frames`), one
-    `datasets_frame1_backfill_stat_vars_unrecorded` `ERROR` line per version whose StatVars a
-    run would record (`_stat_vars_unrecorded`, recording no more than `max_rows` rows), and one
-    `datasets_frame1_backfill_verified` line with the count of the first in all and per
-    `Frame1Exposure`, of the second as `hashless`, of the third as `stat_vars_unrecorded`, and
-    of the versions whose StatVars no run records for their rows as `stat_vars_past_bound`, and
-    return the sum of the first three."""
+    other version a run would hash (`_hashless_frames`), the StatVars lines
+    (`_verify_stat_vars`), and one `datasets_frame1_backfill_verified` line with the count of
+    the first in all and per `Frame1Exposure`, of the second as `hashless`, and of the versions
+    whose StatVars a run can and cannot record as `stat_vars_unrecorded` and
+    `stat_vars_unreadable`. Return the count of the versions a run can convert, hash or record
+    StatVars for: no run changes the unreadable ones, so they never fail the verify."""
     exposures: list[Frame1Exposure] = []
     exposed: set[tuple[str, str]] = set()
     for subject_id, content_version, exposure, location in _frame1_exposures(
@@ -1167,7 +1170,10 @@ def _verify_frame1(
             content_version=content_version,
             artifact_digest=copies[0].artifact_digest,
         )
-    unrecorded, past_bound = _count_stat_vars_unrecorded(store, now=now, max_rows=max_rows)
+    listed = {tier: cache(partial(artifact_store.list, tier=tier)) for tier in Tier}
+    unrecorded, unreadable = _verify_stat_vars(
+        store, now=now, max_rows=max_rows, objects=lambda tier: listed[tier]()
+    )
     remaining = len(exposures) + hashless + unrecorded
     emit(
         "datasets_frame1_backfill_verified",
@@ -1176,33 +1182,77 @@ def _verify_frame1(
         **_exposure_counts(exposures),
         hashless=hashless,
         stat_vars_unrecorded=unrecorded,
-        stat_vars_past_bound=past_bound,
+        stat_vars_unreadable=unreadable,
     )
     return remaining
 
 
-def _count_stat_vars_unrecorded(
-    store: DatasetStore, *, now: datetime, max_rows: int, report: bool = True
+class StatVarsUnreadable(StrEnum):
+    """Why a run cannot record the StatVars of a version `_stat_vars_unrecorded` names
+    (`_stat_vars_unreadable`)."""
+
+    object_missing = "object_missing"
+    """The stored frame a read would count them from has no object in its bucket."""
+    past_decode_bound = "past_decode_bound"
+    """The version records more rows than a decode within the flat charge holds."""
+
+
+def _stat_vars_unreadable(
+    location: StoredArtifactLocation,
+    *,
+    rows: int | None,
+    max_rows: int,
+    objects: Callable[[Tier], frozenset[str]],
+) -> StatVarsUnreadable | None:
+    """Why a run cannot record the StatVars of the version whose stored frame is at
+    `location`, from records and bucket listings alone, or `None` when it can: the frame has
+    no object in its tier's listing (`objects`), or the `rows` the version records pass
+    `max_rows`, which the run leaves unread (`_record_stat_vars`). A version recording no rows
+    is left to the run."""
+    if location.object_name not in objects(Tier(location.tier)):
+        return StatVarsUnreadable.object_missing
+    if rows is not None and rows > max_rows:
+        return StatVarsUnreadable.past_decode_bound
+    return None
+
+
+def _verify_stat_vars(
+    store: DatasetStore,
+    *,
+    now: datetime,
+    max_rows: int,
+    objects: Callable[[Tier], frozenset[str]],
 ) -> tuple[int, int]:
-    """The count of versions whose StatVars a run would record (`_stat_vars_unrecorded`) and
-    of those whose recorded rows pass `max_rows`, which no run reads, each of the first logged
-    as one `datasets_frame1_backfill_stat_vars_unrecorded` `ERROR` line with `report`."""
-    unrecorded = past_bound = 0
+    """Emit one `datasets_frame1_backfill_stat_vars_unrecorded` `ERROR` line per version whose
+    StatVars a run would record (`_stat_vars_unrecorded`) and can, and one
+    `datasets_frame1_backfill_stat_vars_unreadable` `WARNING` line per such version it cannot,
+    naming why (`_stat_vars_unreadable`), and return the count of each."""
+    unrecorded = unreadable = 0
     for subject_id, content_version, location, rows in _stat_vars_unrecorded(store, now=now):
-        if rows > max_rows:
-            past_bound += 1
-            continue
-        unrecorded += 1
-        if report:
+        reason = _stat_vars_unreadable(location, rows=rows, max_rows=max_rows, objects=objects)
+        if reason is not None:
+            unreadable += 1
             emit(
-                "datasets_frame1_backfill_stat_vars_unrecorded",
-                severity="ERROR",
+                "datasets_frame1_backfill_stat_vars_unreadable",
+                severity="WARNING",
                 subject_id=subject_id,
                 content_version=content_version,
                 artifact_digest=location.artifact_digest,
+                reason=reason.value,
                 rows=rows,
+                max_rows=max_rows,
             )
-    return unrecorded, past_bound
+            continue
+        unrecorded += 1
+        emit(
+            "datasets_frame1_backfill_stat_vars_unrecorded",
+            severity="ERROR",
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_digest=location.artifact_digest,
+            rows=rows,
+        )
+    return unrecorded, unreadable
 
 
 def _stored_canonical_frame(
@@ -1287,11 +1337,10 @@ def run_backfill_frame1(
     With `dry_run` it writes nothing and emits `datasets_frame1_backfill_planned`: the count of
     the versions it would convert, in all and per `Frame1Exposure`, the total, median,
     90th-percentile and largest recorded size of their frame1 copies, the count of the other
-    versions it would hash (`hashless`), of the versions whose StatVars it would record
-    (`stat_vars_unrecorded`), and of those it leaves for their rows (`stat_vars_past_bound`).
-    With `verify` it writes nothing and returns the count of the versions to convert, to hash
-    and to record StatVars for (`_verify_frame1`), so the job fails while any remain; the
-    versions past the row bound are counted and do not fail it."""
+    versions it would hash (`hashless`), and of the versions whose StatVars it would read and
+    record (`stat_vars_unrecorded`). With `verify` it writes nothing and returns the count of
+    the versions a run can still convert, hash or record StatVars for (`_verify_frame1`),
+    within `max_rows` as the run reads, so the job fails while any remain."""
     rows = _flat_decode_rows() if max_rows is None else max_rows
     if verify:
         return _verify_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows)
@@ -1306,14 +1355,14 @@ def run_backfill_frame1(
             ),
         )
         hashless_count = sum(1 for _ in hashless)
-        unrecorded, past_bound = _count_stat_vars_unrecorded(
-            store, now=now(), max_rows=rows, report=False
-        )
         _emit_frame1_plan(
             [(exposure, location.size_bytes) for _, _, exposure, location in planned],
             hashless=hashless_count,
-            stat_vars_unrecorded=unrecorded,
-            stat_vars_past_bound=past_bound,
+            stat_vars_unrecorded=sum(
+                1
+                for *_, version_rows in _stat_vars_unrecorded(store, now=now())
+                if version_rows is None or version_rows <= rows
+            ),
         )
         return 0
     writer = LiveVersionRecordWriter(store=store)
@@ -1425,7 +1474,7 @@ def _record_stat_vars(
     lister = LiveVersionLister(store=store)
     recorded = failed = 0
     for subject_id, content_version, location, rows in _stat_vars_unrecorded(store, now=now()):
-        if rows > max_rows:
+        if rows is not None and rows > max_rows:
             continue
         try:
             stat_vars = frame_stat_vars(location, artifact_store=artifact_store, max_rows=max_rows)
