@@ -23,7 +23,10 @@ from datasets_api.config import (
     DatasetsConfigError,
     DatasetsSettings,
     Frame1DecodeSettings,
+    LedgerPastMemory,
+    WorkerFoldBelowAsyncRows,
     check_pool_covers_holders,
+    refuse_ledger_past_memory,
 )
 from datasets_api.current import DefinitionDeps, StoredRenderPlan, located_frame_charge
 from datasets_api.deps import build_ledger
@@ -466,48 +469,114 @@ _WORKER_FOLD = "DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS"
 
 
 @pytest.mark.parametrize(
-    ("env", "worker_rows"),
+    ("env", "worker_rows", "async_rows", "refused"),
     [
-        pytest.param({}, 2_000_000, id="defaults"),
-        pytest.param({_ASYNC_ROWS: "2500000"}, 2_500_000, id="unset-worker-follows-async-rows"),
+        pytest.param({}, 2_000_000, 2_000_000, False, id="defaults"),
         pytest.param(
-            {_ASYNC_ROWS: "3000000", _WORKER_FOLD: "3000000"}, 3_000_000, id="both-raised"
+            {_ASYNC_ROWS: "2500000"}, 2_500_000, 2_500_000, False, id="unset-worker-follows"
         ),
-        pytest.param({_WORKER_FOLD: "1600000"}, None, id="worker-fold-below-async-rows"),
+        pytest.param(
+            {_ASYNC_ROWS: "3000000.0"},
+            3_000_000,
+            3_000_000,
+            False,
+            id="unset-worker-follows-a-parsed-float-string",
+        ),
+        pytest.param(
+            {_ASYNC_ROWS: "3000000", _WORKER_FOLD: "3000000"},
+            3_000_000,
+            3_000_000,
+            False,
+            id="both-raised",
+        ),
+        pytest.param(
+            {_WORKER_FOLD: "1600000"}, 1_600_000, 2_000_000, True, id="worker-fold-below-async"
+        ),
         pytest.param(
             {_ASYNC_ROWS: "3000000", _WORKER_FOLD: "2000000"},
-            None,
+            2_000_000,
+            3_000_000,
+            True,
             id="async-rows-past-worker-fold",
         ),
     ],
 )
 def test_a_one_holder_ledger_fits_every_render_its_process_prices(
-    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], worker_rows: int | None
+    monkeypatch: pytest.MonkeyPatch,
+    env: dict[str, str],
+    worker_rows: int,
+    async_rows: int,
+    refused: bool,
 ) -> None:
     """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows`,
-    `async_max_rows` when unset, on a one-holder ledger of `single_holder_bytes`, which fits
-    every render up to `async_max_rows` rows, so none refuses on its rows. A worker fold
-    ceiling set below `async_max_rows` refuses where it is folded under, at worker start and in
-    a maintenance task's budget, and the serving and Presentation surfaces load with it. A
-    frame past `async_max_rows`, which an estimate does not rule out, still refuses `rows` at
+    the parsed `async_max_rows` when unset, on a one-holder ledger of `single_holder_bytes`,
+    which fits every render up to `async_max_rows` rows, so none refuses on its rows. A worker
+    fold ceiling set below `async_max_rows` refuses where it is folded under, at worker start
+    and in a maintenance task's budget, and the serving and Presentation surfaces load with it.
+    A frame past `async_max_rows`, which an estimate does not rule out, still refuses `rows` at
     the fold after its fetch."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     settings = DatasetsBuildSettings.from_env()
-    if worker_rows is None:
+    assert (settings.worker_groupby_fold_max_rows, settings.async_max_rows) == (
+        worker_rows,
+        async_rows,
+    )
+    if refused:
         datasets_surface(registry=LiveSpecRegistry(store=FakeDatasetStore()))
         presentation_surface()
         for start in (build_worker_app, _job_budget_bytes):
-            with pytest.raises(DatasetsConfigError, match=rf"{_WORKER_FOLD}\b.*{_ASYNC_ROWS}"):
+            with pytest.raises(WorkerFoldBelowAsyncRows) as raised:
                 start()
+            assert (raised.value.worker_fold_max_rows, raised.value.async_max_rows) == (
+                worker_rows,
+                async_rows,
+            )
         return
     worker = settings.model_copy(
         update={"groupby_fold_max_rows": settings.one_holder_fold_max_rows()}
     )
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
-    assert settings.worker_groupby_fold_max_rows == worker_rows
     assert _render_outcomes(worker, ledger) == {"fits"}
+
+
+@pytest.mark.parametrize(
+    ("cgroup", "limit", "refused"),
+    [
+        pytest.param({"memory.max": "4294967296\n"}, 4 * 2**30, True, id="v2-4-gib-refuses"),
+        pytest.param({"memory.max": "6442450944\n"}, 6 * 2**30, False, id="v2-6-gib-loads"),
+        pytest.param(
+            {"memory.limit_in_bytes": "4294967296\n"}, 4 * 2**30, True, id="v1-4-gib-refuses"
+        ),
+        pytest.param({"memory.max": "max\n"}, None, False, id="v2-unlimited-is-unknown"),
+        pytest.param({}, None, False, id="no-cgroup-file-is-unknown"),
+    ],
+)
+def test_a_one_holder_ledger_past_the_container_memory_refuses(
+    tmp_path, cgroup: dict[str, str], limit: int | None, refused: bool
+) -> None:
+    """At the 2,000,000-row default the one-holder ledger, 3,358 MiB, and the idle process,
+    1,190 MiB, pass a 4 GiB container and fit a 6 GiB one. A limit that is unlimited or
+    unreadable is unknown, and the check passes it to the caller to log. The override starts a
+    process the check would refuse."""
+    for name, text in cgroup.items():
+        (tmp_path / name).write_text(text)
+    paths = (tmp_path / "memory.max", tmp_path / "memory.limit_in_bytes")
+    settings = DatasetsBuildSettings()
+
+    if refused:
+        with pytest.raises(LedgerPastMemory) as raised:
+            refuse_ledger_past_memory(settings, paths=paths)
+        assert (raised.value.ledger_bytes, raised.value.idle_bytes, raised.value.limit_bytes) == (
+            settings.single_holder_bytes,
+            1_190 * _MIB,
+            limit,
+        )
+        allowed = settings_with(settings, {"allow_ledger_past_memory": True})
+        assert refuse_ledger_past_memory(allowed, paths=paths) == limit
+        return
+    assert refuse_ledger_past_memory(settings, paths=paths) == limit
 
 
 _REQUIRED_SETTINGS_ENV = {
@@ -627,6 +696,23 @@ def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
         assert "DATASETS_WORK_MAX_CONCURRENCY" in str(error["ctx"]["error"])
     updated = settings_with(base, update={"work_max_concurrency": 3, "store_pool_size": 12})
     assert (updated.work_max_concurrency, updated.store_pool_size) == (3, 12)
+
+
+@pytest.mark.parametrize(
+    ("base", "worker_rows"),
+    [
+        pytest.param({}, 2_500_000, id="derived-follows-the-update"),
+        pytest.param({"worker_groupby_fold_max_rows": 3_000_000}, 3_000_000, id="set-is-kept"),
+    ],
+)
+def test_settings_with_derives_again_only_a_bound_its_base_left_unset(
+    base: dict[str, int], worker_rows: int
+) -> None:
+    """A worker fold ceiling `base` derived follows an updated `async_max_rows`, and one `base`
+    set is kept."""
+    updated = settings_with(DatasetsBuildSettings(**base), {"async_max_rows": 2_500_000})
+
+    assert updated.worker_groupby_fold_max_rows == worker_rows
 
 
 @pytest.mark.parametrize(

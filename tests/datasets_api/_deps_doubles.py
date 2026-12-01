@@ -107,10 +107,12 @@ def settings_with(
     """`base` with `update` applied and every settings validator run again, so a test cannot run
     on settings the service refuses to load. `model_copy` applies an update without validating
     it. Fields read from another variable (`store_pool_size`'s `DATASET_STORE_POOL_SIZE`) are
-    passed under it, as the settings read them. The bounds the settings derive when unset are
-    derived again unless `update` names them: `frame1_decode_max_bytes` and
-    `groupby_fold_max_rows` from the updated ledger, and `worker_groupby_fold_max_rows` from the
-    updated `async_max_rows`.
+    passed under it, as the settings read them. The bounds the settings derive when unset, and
+    `base` left unset, are derived again unless `update` names them: `frame1_decode_max_bytes`
+    and `groupby_fold_max_rows` from the updated ledger, and `worker_groupby_fold_max_rows` from
+    the updated `async_max_rows`. A bound `base` set is kept. The worker's refusal of a fold
+    ceiling below `async_max_rows` is no model validation (`one_holder_fold_max_rows`), so
+    settings the worker refuses to start on load here.
 
     Raises:
         pydantic.ValidationError: The updated settings fail a field check or a validator.
@@ -119,7 +121,11 @@ def settings_with(
     unknown = set(update) - set(fields)
     if unknown:
         raise TypeError(f"DatasetsBuildSettings has no field(s) {sorted(unknown)}")
-    kept = {name: value for name, value in dict(base).items() if name not in _DERIVED}
+    kept = {
+        name: value
+        for name, value in dict(base).items()
+        if name not in _DERIVED or name in base.model_fields_set
+    }
     values = {**kept, **update}
     keyed = {
         alias if isinstance(alias := fields[name].validation_alias, str) else name: value

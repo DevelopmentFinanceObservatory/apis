@@ -9,7 +9,9 @@ startup when live clients are built. Tests can inject fakes without constructing
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import timedelta
+from pathlib import Path
 from typing import Self
 
 from pydantic import Field, ValidationError, model_validator
@@ -156,6 +158,43 @@ class DatasetsConfigError(Exception):
     """Invalid `DATASETS_*` settings and door dependency-injection conflicts."""
 
 
+class WorkerFoldBelowAsyncRows(DatasetsConfigError):
+    """`worker_groupby_fold_max_rows` set below `async_max_rows` in a process that folds under
+    it (`DatasetsBuildSettings.one_holder_fold_max_rows`)."""
+
+    def __init__(self, *, worker_fold_max_rows: int, async_max_rows: int) -> None:
+        super().__init__(
+            "DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS must be >= DATASETS_ASYNC_MAX_ROWS "
+            f"({async_max_rows}), so the operations worker folds every summing groupby async "
+            f"admission allows, got {worker_fold_max_rows}"
+        )
+        self.worker_fold_max_rows = worker_fold_max_rows
+        self.async_max_rows = async_max_rows
+
+
+class LedgerPastMemory(DatasetsConfigError):
+    """A one-holder ledger that, beside the idle process, passes the container's memory limit
+    (`refuse_ledger_past_memory`)."""
+
+    def __init__(self, *, ledger_bytes: int, idle_bytes: int, limit_bytes: int) -> None:
+        super().__init__(
+            f"the one-holder ledger ({ledger_bytes} bytes, DatasetsBuildSettings."
+            f"single_holder_bytes) and the idle process ({idle_bytes} bytes, "
+            f"DATASETS_PROCESS_IDLE_BYTES) pass the container's memory limit ({limit_bytes} "
+            "bytes). Give the instance more memory, lower DATASETS_ASYNC_MAX_ROWS, or set "
+            "DATASETS_ALLOW_LEDGER_PAST_MEMORY=1 to start anyway"
+        )
+        self.ledger_bytes = ledger_bytes
+        self.idle_bytes = idle_bytes
+        self.limit_bytes = limit_bytes
+
+
+def _set_derived(settings: BaseSettings, name: str, value: object) -> None:
+    """Set the field `name` of `settings` to a value derived from other fields, outside
+    `model_fields_set`, so a copy can tell it from one the environment set."""
+    settings.__dict__[name] = value
+
+
 class Frame1DecodeSettings(BaseSettings):
     """The frame1 decode ceiling and the flat charge it fits, read once for both surfaces:
     `DatasetsBuildSettings` extends it, and Presentation's frame store, which reads no other
@@ -179,21 +218,16 @@ class Frame1DecodeSettings(BaseSettings):
     # outlives it, which no cap bounds.
     frame1_decode_max_bytes: int = Field(default=DEFAULT_FRAME1_DECODE_MAX_BYTES, ge=1)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _derive_frame1_decode_cap(cls, data: object) -> object:
-        """Fill an unset `frame1_decode_max_bytes` with the cap the flat charge fits. A flat
-        charge that is no integer is left to its own field's error."""
-        if not isinstance(data, dict) or "frame1_decode_max_bytes" in data:
-            return data
-        flat = data.get("materialise_flat_charge_bytes", DEFAULT_FLAT_CHARGE_BYTES)
-        if not isinstance(flat, int | str):
-            return data
-        try:
-            charge = int(flat)
-        except ValueError:
-            return data
-        return {**data, "frame1_decode_max_bytes": frame1_decode_fitting(charge)}
+    @model_validator(mode="after")
+    def _derive_frame1_decode_cap(self) -> Self:
+        """Fill an unset `frame1_decode_max_bytes` with the cap the parsed flat charge fits."""
+        if "frame1_decode_max_bytes" not in self.model_fields_set:
+            _set_derived(
+                self,
+                "frame1_decode_max_bytes",
+                frame1_decode_fitting(self.materialise_flat_charge_bytes),
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_frame1_decode_fits_flat_charge(self) -> Self:
@@ -288,6 +322,15 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # folds under it refuses to start with it set below `async_max_rows`
     # (`one_holder_fold_max_rows`).
     worker_groupby_fold_max_rows: int = Field(default=DEFAULT_ASYNC_MAX_ROWS, ge=1)
+
+    # The resident bytes of the operations worker's process at idle, beside which its one-holder
+    # ledger must fit the container's memory limit at start (`refuse_ledger_past_memory`). The
+    # default is the median of the dev worker's hourly fifth-percentile memory over two weeks.
+    process_idle_bytes: int = Field(default=1_190 * _MIB, ge=0)
+
+    # Start the worker or a maintenance task whose one-holder ledger and idle process pass the
+    # container's memory limit, which `refuse_ledger_past_memory` otherwise refuses.
+    allow_ledger_past_memory: bool = False
 
     # The deadline of a definition GET, `/options` call, or frame refresh, taken as a mint's is.
     # On a head hit it also covers on-demand rendering and storage.
@@ -609,24 +652,15 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
                     )
         return self
 
-    @model_validator(mode="before")
-    @classmethod
-    def _derive_fold_ceiling(cls, data: object) -> object:
+    @model_validator(mode="after")
+    def _derive_fold_ceiling(self) -> DatasetsBuildSettings:
         """Fill an unset `groupby_fold_max_rows` with `DEFAULT_GROUPBY_FOLD_MAX_ROWS`, or the
-        most rows the outside class's cap fits when that is fewer. A budget or reserve that is
-        no integer is left to its own field's error."""
-        if not isinstance(data, dict) or "groupby_fold_max_rows" in data:
-            return data
-        budget = data.get("materialise_budget_bytes", DEFAULT_BUDGET_BYTES)
-        reserve = data.get("materialise_studio_reserve_bytes", DEFAULT_STUDIO_RESERVE_BYTES)
-        if not isinstance(budget, int | str) or not isinstance(reserve, int | str):
-            return data
-        try:
-            outside = int(budget) - int(reserve)
-        except ValueError:
-            return data
-        rows = min(DEFAULT_GROUPBY_FOLD_MAX_ROWS, fold_rows_fitting(outside))
-        return {**data, "groupby_fold_max_rows": rows}
+        most rows the outside class's cap fits when that is fewer."""
+        if "groupby_fold_max_rows" not in self.model_fields_set:
+            outside = self.materialise_budget_bytes - self.materialise_studio_reserve_bytes
+            rows = min(DEFAULT_GROUPBY_FOLD_MAX_ROWS, fold_rows_fitting(outside))
+            _set_derived(self, "groupby_fold_max_rows", rows)
+        return self
 
     @model_validator(mode="after")
     def _check_fold_fits_outside_cap(self) -> DatasetsBuildSettings:
@@ -649,21 +683,13 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
             )
         return self
 
-    @model_validator(mode="before")
-    @classmethod
-    def _derive_worker_fold_ceiling(cls, data: object) -> object:
-        """Fill an unset `worker_groupby_fold_max_rows` with `async_max_rows`, so raising the
-        async ceiling raises the worker's fold ceiling with it. An async ceiling that is no
-        integer is left to its own field's error."""
-        if not isinstance(data, dict) or "worker_groupby_fold_max_rows" in data:
-            return data
-        rows = data.get("async_max_rows", DEFAULT_ASYNC_MAX_ROWS)
-        if not isinstance(rows, int | str):
-            return data
-        try:
-            return {**data, "worker_groupby_fold_max_rows": int(rows)}
-        except ValueError:
-            return data
+    @model_validator(mode="after")
+    def _derive_worker_fold_ceiling(self) -> DatasetsBuildSettings:
+        """Fill an unset `worker_groupby_fold_max_rows` with the parsed `async_max_rows`, so
+        raising the async ceiling raises the worker's fold ceiling with it."""
+        if "worker_groupby_fold_max_rows" not in self.model_fields_set:
+            _set_derived(self, "worker_groupby_fold_max_rows", self.async_max_rows)
+        return self
 
     def one_holder_fold_max_rows(self) -> int:
         """`worker_groupby_fold_max_rows`, the rows a process that folds under it, the operations
@@ -671,13 +697,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
         loads whatever the two hold.
 
         Raises:
-            DatasetsConfigError: It is set below `async_max_rows`, so an operation admitted on
-                its estimate could refuse at the fold on its estimated rows."""
+            WorkerFoldBelowAsyncRows: It is set below `async_max_rows`, so an operation admitted
+                on its estimate could refuse at the fold on its estimated rows."""
         if self.worker_groupby_fold_max_rows < self.async_max_rows:
-            raise DatasetsConfigError(
-                "DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS must be >= DATASETS_ASYNC_MAX_ROWS "
-                f"({self.async_max_rows}), so the operations worker folds every summing groupby "
-                f"async admission allows, got {self.worker_groupby_fold_max_rows}"
+            raise WorkerFoldBelowAsyncRows(
+                worker_fold_max_rows=self.worker_groupby_fold_max_rows,
+                async_max_rows=self.async_max_rows,
             )
         return self.worker_groupby_fold_max_rows
 
@@ -690,7 +715,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
         `async_max_rows` rows fits it.
 
         Raises:
-            DatasetsConfigError: `worker_groupby_fold_max_rows` is set below `async_max_rows`."""
+            WorkerFoldBelowAsyncRows: `worker_groupby_fold_max_rows` is set below
+                `async_max_rows`."""
         render = stored_render_bytes(
             self.async_max_rows, folds=True, fold_max_rows=self.one_holder_fold_max_rows()
         )
@@ -783,6 +809,56 @@ def check_pool_covers_holders(*, holders: int, pool_size: int) -> None:
             "DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES is set), each holding two connections, "
             "and two more serve the reads beside them"
         )
+
+
+CGROUP_MEMORY_LIMITS = (
+    Path("/sys/fs/cgroup/memory.max"),
+    Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+)
+"""The container memory limit under cgroup v2, then under cgroup v1."""
+
+
+def container_memory_limit(paths: Sequence[Path] | None = None) -> int | None:
+    """The container's memory limit in bytes, read from the first of `paths`
+    (`CGROUP_MEMORY_LIMITS` when `None`) that exists, or `None` where none is readable or the
+    limit is `max`, as on a laptop."""
+    for path in CGROUP_MEMORY_LIMITS if paths is None else paths:
+        try:
+            text = path.read_text().strip()
+        except OSError:
+            continue
+        if text == "max":
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
+
+
+def refuse_ledger_past_memory(
+    settings: DatasetsBuildSettings, *, paths: Sequence[Path] | None = None
+) -> int | None:
+    """Refuse to start a process holding one frame at a time, the operations worker or a
+    maintenance task, whose one-holder ledger (`single_holder_bytes`) and idle process
+    (`process_idle_bytes`) pass the container's memory limit, where it would otherwise run out
+    of memory at its largest render. Return the limit, `None` when it is unknown
+    (`container_memory_limit`), which the caller logs and starts on.
+
+    Raises:
+        LedgerPastMemory: The two pass the limit and `allow_ledger_past_memory` is off.
+        WorkerFoldBelowAsyncRows: `single_holder_bytes` refuses."""
+    ledger = settings.single_holder_bytes
+    limit = container_memory_limit(paths)
+    if (
+        limit is not None
+        and ledger + settings.process_idle_bytes > limit
+        and not settings.allow_ledger_past_memory
+    ):
+        raise LedgerPastMemory(
+            ledger_bytes=ledger, idle_bytes=settings.process_idle_bytes, limit_bytes=limit
+        )
+    return limit
 
 
 class DatasetsSettings(BaseSettings):

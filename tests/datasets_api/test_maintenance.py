@@ -28,6 +28,7 @@ from dataset_store.snapshot import (
     LiveSnapshotReader,
     StoredArtifactLocation,
 )
+from datasets_api import config as config_module
 from datasets_api import maintenance, pricing
 from datasets_api.allowance import (
     BUDGET_KEY,
@@ -37,7 +38,12 @@ from datasets_api.allowance import (
     LiveAllowanceLedger,
     Spend,
 )
-from datasets_api.config import DatasetsBuildSettings, stored_render_rows_fitting
+from datasets_api.config import (
+    DatasetsBuildSettings,
+    LedgerPastMemory,
+    WorkerFoldBelowAsyncRows,
+    stored_render_rows_fitting,
+)
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.reconciliation import sweep_tier
 from datasets_api.render import (
@@ -1667,3 +1673,70 @@ def test_take_down_share_refuses_an_id_that_is_not_a_share_id_before_opening_a_s
         "ERROR",
         share_id,
     )
+
+
+@pytest.mark.parametrize("task", ["render-ahead", "backfill-frame1", "backfill-frame-summed"])
+@pytest.mark.parametrize(
+    ("env", "memory_limit", "refusal", "carried"),
+    [
+        pytest.param(
+            {"DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS": "1600000"},
+            None,
+            WorkerFoldBelowAsyncRows,
+            {"worker_fold_max_rows": 1_600_000, "async_max_rows": 2_000_000},
+            id="worker-fold-below-async-rows",
+        ),
+        pytest.param(
+            {},
+            4 * 2**30,
+            LedgerPastMemory,
+            {"limit_bytes": 4 * 2**30, "idle_bytes": 1_190 * 2**20},
+            id="ledger-past-a-4-gib-container",
+        ),
+    ],
+)
+def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_opening_a_store(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    capsys,
+    task: str,
+    env: dict[str, str],
+    memory_limit: int | None,
+    refusal: type[Exception],
+    carried: dict[str, int],
+):
+    """A maintenance task that sizes a one-holder ledger, or folds under its ceiling, checks it
+    at start: a worker fold ceiling below `async_max_rows`, or a ledger that beside the idle
+    process passes the container's memory limit, writes one `datasets_maintenance_failed` line
+    and exits 1 before any store, release or client opens."""
+    for variable, value in env.items():
+        monkeypatch.setenv(variable, value)
+    limit = tmp_path / "memory.max"
+    limit.write_text("max\n" if memory_limit is None else f"{memory_limit}\n")
+    monkeypatch.setattr(config_module, "CGROUP_MEMORY_LIMITS", (limit,))
+    checked: list[Exception] = []
+    check = maintenance._check_one_holder
+
+    def recording(build: DatasetsBuildSettings, *, task: str) -> None:
+        try:
+            check(build, task=task)
+        except Exception as exc:
+            checked.append(exc)
+            raise
+
+    def unopened(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("opened before the check")
+
+    monkeypatch.setattr(maintenance, "_check_one_holder", recording)
+    monkeypatch.setattr(maintenance, "shared_pool", unopened)
+    monkeypatch.setattr(maintenance, "get_release_service", unopened)
+
+    assert maintenance.main([task]) == 1
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(line["event"], line["severity"], line["task"]) for line in lines] == [
+        ("datasets_maintenance_failed", "ERROR", task)
+    ]
+    [exc] = checked
+    assert isinstance(exc, refusal)
+    assert {name: getattr(exc, name) for name in carried} == carried

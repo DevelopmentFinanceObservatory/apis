@@ -479,6 +479,7 @@ from datasets_api.config import (
     DatasetsSettings,
     check_pool_covers_holders,
     frame1_decode_fitting,
+    refuse_ledger_past_memory,
     stored_render_rows_fitting,
 )
 from datasets_api.current import DefinitionDeps
@@ -518,11 +519,13 @@ from datasets_api.recorded_rendering import (
 )
 from datasets_api.render import (
     CANONICAL_FRAME_RENDERING,
+    FoldPastCeiling,
     FrameMode,
     entity_roles,
     groupby_collapse_sha256,
     is_canonical_frame_rendering,
     is_statistics_rendering,
+    refuse_past_fold_ceiling,
     render_and_store_canonical_frame,
     stored_frame_location,
 )
@@ -1148,14 +1151,36 @@ def _job_budget_bytes() -> int:
     return DatasetsBuildSettings.from_env().single_holder_bytes
 
 
+def _check_one_holder(build: DatasetsBuildSettings, *, task: str) -> None:
+    """Refuse `task`'s start where its one-holder ledger refuses: a worker fold ceiling below
+    `async_max_rows` (`DatasetsBuildSettings.one_holder_fold_max_rows`), or a ledger that,
+    beside the idle process, passes the container's memory limit
+    (`config.refuse_ledger_past_memory`). A limit that is unknown logs one
+    `datasets_memory_limit_unknown` line.
+
+    Raises:
+        DatasetsConfigError: Either refuses."""
+    if refuse_ledger_past_memory(build) is None:
+        emit(
+            "datasets_memory_limit_unknown",
+            severity="WARNING",
+            task=task,
+            ledger_bytes=build.single_holder_bytes,
+            idle_bytes=build.process_idle_bytes,
+        )
+
+
 def _configured_job_budget(task: str) -> int | None:
-    """`_job_budget_bytes`, or `None` with one `ERROR` `datasets_maintenance_failed` line
-    naming `task` when a setting it reads does not load."""
+    """`_job_budget_bytes`, checked for `task`'s start (`_check_one_holder`), or `None` with one
+    `ERROR` `datasets_maintenance_failed` line naming `task` when a setting it reads does not
+    load or the check refuses."""
     try:
-        return _job_budget_bytes()
+        build = DatasetsBuildSettings.from_env()
+        _check_one_holder(build, task=task)
     except (DatasetsConfigError, ValueError) as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task=task, error=str(exc))
         return None
+    return build.single_holder_bytes
 
 
 def _unconvertible(location: StoredArtifactLocation, *, budget: int) -> bool:
@@ -2599,6 +2624,9 @@ class FrameSummedOutcome(StrEnum):
     OWN_FRAME_KNOWN = "own_frame_known"
     """The record already says what the version's own frame holds
     (`recorded_rendering.own_frame_mode`), so the row is left alone."""
+    PAST_FOLD_CEILING = "past_fold_ceiling"
+    """The cut base frame matches no cut, and a recorded groupby would fold more rows than the
+    job folds (`render.refuse_past_fold_ceiling`), so no collapse is tried."""
 
 
 FRAME_SUMMED_PAGE = 100
@@ -2635,13 +2663,15 @@ def _matched_frame_summed(
     renderings: Sequence[Mapping[str, object]],
     base_frame: Frame,
     code_index: CodeIndex,
+    fold_max_rows: int,
 ) -> FrameSummedOutcome:
     """Match `version`'s frame (`_is_own_frame`) against `base_frame` less the party cut its
     trace records (`CUT`), else against a groupby its files record collapsing the cut frame
     (`SUMMED`), else `UNMATCHED`. The cut replays the trace's entries, so a party classified
     otherwise since the mint cuts as it did then. The collapse reads `code_index`. Its process
-    folds one version at a time and holds no ledger, so the fold is bounded by that process's
-    own size."""
+    folds one version at a time and holds no ledger, so a base frame of more than
+    `fold_max_rows` rows, the job's fold ceiling, is tried for no collapse
+    (`PAST_FOLD_CEILING`)."""
     # Only a dataset version names a base.
     assert isinstance(version.facts, ManifestFacts)
     trace = version.facts.trace
@@ -2659,6 +2689,11 @@ def _matched_frame_summed(
     for minting in recorded_mintings(renderings):
         if minting.groupby is not None and minting.groupby not in groupbys:
             groupbys.append(minting.groupby)
+    if groupbys:
+        try:
+            refuse_past_fold_ceiling(base_frame.num_rows, cap=fold_max_rows)
+        except FoldPastCeiling:
+            return FrameSummedOutcome.PAST_FOLD_CEILING
     for groupby in groupbys:
         try:
             collapsed = groupby_collapse_sha256(
@@ -2690,9 +2725,12 @@ def _backfill_frame_summed_of(
     reader: LiveSnapshotReader,
     artifact_store: ArtifactStore,
     code_index: CodeIndex,
+    fold_max_rows: int,
 ) -> FrameSummedOutcome | None:
     """Set `frame_summed` on one derived version row when its frame hash matches
-    (`_matched_frame_summed`), and return the outcome, `None` for a row no longer recorded."""
+    (`_matched_frame_summed`), and return the outcome, `None` for a row no longer recorded.
+    A base frame past `fold_max_rows` logs one `datasets_frame_summed_past_fold_ceiling`
+    line."""
     state = reader.read_version_state(subject_id, content_version)
     if state is None:
         return None
@@ -2708,8 +2746,21 @@ def _backfill_frame_summed_of(
     if base_frame is None:
         return FrameSummedOutcome.BASE_FRAME_GONE
     outcome = _matched_frame_summed(
-        version, renderings=renderings, base_frame=base_frame, code_index=code_index
+        version,
+        renderings=renderings,
+        base_frame=base_frame,
+        code_index=code_index,
+        fold_max_rows=fold_max_rows,
     )
+    if outcome is FrameSummedOutcome.PAST_FOLD_CEILING:
+        emit(
+            "datasets_frame_summed_past_fold_ceiling",
+            severity="WARNING",
+            subject_id=subject_id,
+            content_version=content_version,
+            rows=base_frame.num_rows,
+            cap=fold_max_rows,
+        )
     if outcome in (FrameSummedOutcome.SUMMED, FrameSummedOutcome.CUT):
         with store.transaction() as tx:
             tx.execute(
@@ -2721,7 +2772,11 @@ def _backfill_frame_summed_of(
 
 
 def run_backfill_frame_summed(
-    *, store: DatasetStore, artifact_store: ArtifactStore, code_index: CodeIndex
+    *,
+    store: DatasetStore,
+    artifact_store: ArtifactStore,
+    code_index: CodeIndex,
+    fold_max_rows: int,
 ) -> int:
     """Set `frame_summed` on every derived version row holding none whose frame hash a re-cut
     of its base frame, or a collapse of that cut, reproduces, emit the count of each
@@ -2729,7 +2784,9 @@ def run_backfill_frame_summed(
 
     Rows are read `FRAME_SUMMED_PAGE` at a time in key order. The update holds the row to
     `frame_summed IS NULL`, so a second run, or a row the previous image left, changes no value
-    already set. A version that fails is logged with its traceback and left NULL."""
+    already set. A version that fails is logged with its traceback and left NULL. A version
+    whose base frame holds more than `fold_max_rows` rows, the job's fold ceiling, is logged
+    and left NULL unless its cut matches (`PAST_FOLD_CEILING`)."""
     reader = LiveSnapshotReader(store=store)
     counts = dict.fromkeys(FrameSummedOutcome, 0)
     failed = 0
@@ -2745,6 +2802,7 @@ def run_backfill_frame_summed(
                     reader=reader,
                     artifact_store=artifact_store,
                     code_index=code_index,
+                    fold_max_rows=fold_max_rows,
                 )
             except Exception as exc:
                 # A version that fails is skipped and the run carries on with the others.
@@ -2773,10 +2831,26 @@ def run_backfill_frame_summed(
 
 
 def _backfill_frame_summed() -> int:
+    try:
+        build = DatasetsBuildSettings.from_env()
+        _check_one_holder(build, task="backfill-frame-summed")
+    except (DatasetsConfigError, ValueError) as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="backfill-frame-summed",
+            error=str(exc),
+        )
+        return 1
     # The run reads one code index, the served graph release's.
     with bound_served_release(get_release_service()):
         return _run_over_artifacts(
-            "backfill-frame-summed", partial(run_backfill_frame_summed, code_index=get_index())
+            "backfill-frame-summed",
+            partial(
+                run_backfill_frame_summed,
+                code_index=get_index(),
+                fold_max_rows=build.one_holder_fold_max_rows(),
+            ),
         )
 
 
@@ -3589,6 +3663,7 @@ def _render_ahead() -> int:
     deadline = time.monotonic() + RENDER_AHEAD_BUDGET.total_seconds()
     try:
         build = DatasetsBuildSettings.from_env()
+        _check_one_holder(build, task="render-ahead")
         settings = DatasetsSettings.from_env()
     except (DatasetsConfigError, ValidationError) as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task="render-ahead", error=str(exc))

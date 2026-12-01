@@ -54,46 +54,86 @@ def _summed(version_store, cut: dict[str, Any]) -> bool | None:
     )
 
 
+_FOLD_MAX_ROWS = 2_000_000
+"""The job's fold ceiling at the default `DATASETS_ASYNC_MAX_ROWS`."""
+
+
 def _backfilled(
-    version_store, artifact_store, cut: dict[str, Any], *, flow_summable: bool, capsys
+    version_store,
+    artifact_store,
+    cut: dict[str, Any],
+    *,
+    flow_summable: bool,
+    capsys,
+    fold_max_rows: int = _FOLD_MAX_ROWS,
 ) -> tuple[bool | None, dict[str, Any]]:
-    """Run the backfill under the `_CUT_FAMILY` index with `flow_summable`, and return the
-    cut's `frame_summed` and the run's counts line."""
+    """Run the backfill under the `_CUT_FAMILY` index with `flow_summable`, folding up to
+    `fold_max_rows` rows, and return the cut's `frame_summed` and the run's counts line, with
+    the `datasets_frame_summed_past_fold_ceiling` lines it wrote under `past_fold_ceiling_lines`."""
     capsys.readouterr()
     failed = run_backfill_frame_summed(
         store=version_store,
         artifact_store=artifact_store,
         code_index=_cut_family_code_index(flow_summable=flow_summable),
+        fold_max_rows=fold_max_rows,
     )
     assert failed == 0
-    [counts] = [
-        line
-        for line in map(json.loads, capsys.readouterr().out.splitlines())
-        if line.get("event") == "datasets_frame_summed_backfilled"
+    lines = list(map(json.loads, capsys.readouterr().out.splitlines()))
+    [counts] = [line for line in lines if line.get("event") == "datasets_frame_summed_backfilled"]
+    counts["past_fold_ceiling_lines"] = [
+        line for line in lines if line.get("event") == "datasets_frame_summed_past_fold_ceiling"
     ]
     return _summed(version_store, cut), counts
 
 
 @pytest.mark.parametrize("frame_hash", ["recorded", "unrecorded"])
 @pytest.mark.parametrize(
-    ("by", "flow_summable", "summed", "outcome"),
+    ("by", "flow_summable", "fold_max_rows", "summed", "outcome"),
     [
         pytest.param(
-            ["recipient", "testAxis"], False, False, "cut", id="groupby-leaves-the-cut-unchanged"
+            ["recipient", "testAxis"],
+            False,
+            _FOLD_MAX_ROWS,
+            False,
+            "cut",
+            id="groupby-leaves-the-cut-unchanged",
         ),
-        pytest.param(["recipient"], False, False, "cut", id="groupby-keeps-an-unsummed-axis"),
         pytest.param(
-            ["recipient", "testAxis"], True, True, "summed", id="groupby-sums-and-keeps-a-code-axis"
+            ["recipient"], False, _FOLD_MAX_ROWS, False, "cut", id="groupby-keeps-an-unsummed-axis"
+        ),
+        pytest.param(
+            ["recipient", "testAxis"],
+            True,
+            _FOLD_MAX_ROWS,
+            True,
+            "summed",
+            id="groupby-sums-and-keeps-a-code-axis",
+        ),
+        # The cut is a collapse, and the base frame holds more rows than the job folds.
+        pytest.param(
+            ["recipient", "testAxis"],
+            True,
+            1,
+            None,
+            "past_fold_ceiling",
+            id="base-frame-past-the-fold-ceiling",
         ),
     ],
 )
 def test_a_frame_the_recut_or_its_collapse_reproduces_sets_frame_summed(
-    by: list[str], flow_summable: bool, summed: bool, outcome: str, frame_hash: str, capsys
+    by: list[str],
+    flow_summable: bool,
+    fold_max_rows: int,
+    summed: bool | None,
+    outcome: str,
+    frame_hash: str,
+    capsys,
 ):
     """The base frame less the recorded cut is the cut's frame, or the recorded groupby's
     collapse of it is, matched on the recorded frame hash or, on a row recorded without one,
     on the content version minted from the hash alone. The value set is the one the mint
-    recorded."""
+    recorded. A base frame past the job's fold ceiling is tried for no collapse, logged with
+    its rows and the ceiling, and left NULL."""
     version_store, artifact_store, cut = _recorded_without_frame_summed(
         by, flow_summable=flow_summable
     )
@@ -101,11 +141,18 @@ def test_a_frame_the_recut_or_its_collapse_reproduces_sets_frame_summed(
         _clear(version_store, cut, "frame_sha256")
 
     frame_summed, counts = _backfilled(
-        version_store, artifact_store, cut, flow_summable=flow_summable, capsys=capsys
+        version_store,
+        artifact_store,
+        cut,
+        flow_summable=flow_summable,
+        capsys=capsys,
+        fold_max_rows=fold_max_rows,
     )
 
     assert frame_summed is summed
     assert counts[outcome] == 1
+    past = [(line["content_version"], line["cap"]) for line in counts["past_fold_ceiling_lines"]]
+    assert past == ([(cut["content_version"], 1)] if outcome == "past_fold_ceiling" else [])
 
 
 def test_a_collapse_the_current_index_no_longer_reproduces_stays_null(capsys):
