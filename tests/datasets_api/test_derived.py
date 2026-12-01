@@ -433,7 +433,8 @@ _EARLIER_BUILDS = {
 
 def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> None:
     """Leave the pair's stored answers as `answer` names: as the run stored them, cut to the
-    minimal envelope whose basis keeps the facts, stating facts of an earlier shape, written
+    minimal envelope whose basis keeps the facts, stating facts of an earlier shape or lacking
+    a member, written
     by an earlier build (`_EARLIER_BUILDS`), or gone."""
     pair = (member["spec"]["spec_id"], member["content_version"])
     with stores.store.transaction() as tx:
@@ -464,6 +465,9 @@ def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> Non
         facts = body["summary"].pop("move_facts")
         if answer == "minimal":
             basis = {**basis, "facts": facts}
+        elif answer == "truncated":
+            # Stored without `sum_all`, which would read as a passing check if defaulted.
+            body["summary"]["move_facts"] = {k: v for k, v in facts.items() if k != "sum_all"}
         else:
             body["summary"]["move_facts"] = {**facts, "version": 1}
         tx.execute(
@@ -479,6 +483,7 @@ def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> Non
         ("stated", True),
         ("minimal", True),
         ("earlier-shape", False),
+        ("truncated", False),
         ("gone", False),
         ("earlier-format", False),
         ("earlier-engine", False),

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal, NotRequired, cast
+from typing import Annotated, Any, Literal, NotRequired, cast, get_args
 
 from pydantic import (
     AwareDatetime,
@@ -913,6 +913,57 @@ def move_facts_read(
     )
 
 
+def _nested_model(annotation: object) -> type[BaseModel] | None:
+    """The model `annotation` holds, alone, optional or as list items, else `None`."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return annotation
+    for arg in get_args(annotation):
+        if (model := _nested_model(arg)) is not None:
+            return model
+    return None
+
+
+def _missing_members(model: type[BaseModel], value: object, *, at: str = "") -> list[str]:
+    """The members `model` declares that `value`, and each model nested in it, lacks, by
+    dotted path. A member stated only when it differs from its default (`exclude_if`) may be
+    absent."""
+    if not isinstance(value, Mapping):
+        return []
+    missing: list[str] = []
+    for name, field in model.model_fields.items():
+        if field.exclude_if is not None:
+            continue
+        if name not in value:
+            missing.append(f"{at}{name}")
+            continue
+        nested = _nested_model(field.annotation)
+        if nested is None:
+            continue
+        member = value[name]
+        for item in member if isinstance(member, list) else [member]:
+            missing.extend(_missing_members(nested, item, at=f"{at}{name}."))
+    return missing
+
+
+def stored_move_facts(stored: object, *, row: str) -> MoveFactsModel | None:
+    """`stored`, move facts read from a store's JSON, as `MoveFactsModel`, `None` when it is
+    null or unreadable. Unreadable is a shape this build does not read, or a dict lacking any
+    member the models declare: the models default a nullable member to None, and a null
+    `sum_all`, `sum_over` or call `code` says the call passes, so a truncated row must not
+    read as one. An unreadable row logs one warning naming `row`. Every read of stored facts
+    takes this helper (`linked_move_facts`, `recipe_store.LiveRecipeStore`)."""
+    if stored is None:
+        return None
+    missing = _missing_members(MoveFactsModel, stored)
+    try:
+        if missing:
+            raise ValueError(f"missing members {', '.join(missing)}")
+        return MoveFactsModel.model_validate(stored)
+    except (ValueError, ValidationError) as unread:
+        logger.warning("stored move facts unreadable %s: %s", row, unread)
+        return None
+
+
 def linked_move_facts(
     stored: Mapping[str, object] | None,
     *,
@@ -927,18 +978,9 @@ def linked_move_facts(
     a read with no stamp. An unreadable shape is logged with the subject and the digest."""
     if stored is None or not move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
         return None
-    if stored.get("facts") is None:
-        return None
-    try:
-        return MoveFactsModel.model_validate(stored.get("facts"))
-    except ValidationError:
-        logger.warning(
-            "stored move facts unreadable subject_id=%s artifact_digest=%s",
-            subject_id,
-            artifact_digest,
-            exc_info=True,
-        )
-        return None
+    return stored_move_facts(
+        stored.get("facts"), row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
+    )
 
 
 class ColumnOptionModel(BaseModel):

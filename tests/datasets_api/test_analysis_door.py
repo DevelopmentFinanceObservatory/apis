@@ -18,7 +18,7 @@ import threading
 import time
 import weakref
 from dataclasses import replace
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pytest
 from dfo_frame_grammar import Frame
@@ -1709,6 +1709,35 @@ def test_a_stored_answer_whose_roots_move_its_complete_through_is_a_miss_without
     if "manifest" in include:
         assert first.json()["manifest"]["move_facts"]["periods"]["complete_through"] is None
         assert again.json()["manifest"]["move_facts"]["periods"]["complete_through"] == "2022"
+
+
+@pytest.mark.parametrize("include", [[], ["summary"]], ids=["lean", "summary"])
+def test_a_stored_answer_whose_facts_lack_a_member_is_a_miss(
+    monkeypatch: pytest.MonkeyPatch, include: list[str]
+) -> None:
+    """A stored answer whose facts lack `sum_all`, which a default would read as a passing
+    check, is unreadable, so the run computes the answer again and states whole facts."""
+    stores = Stores()
+    roots = _carrying(stores)
+    with _client(stores, roots, monkeypatch) as client:
+        assert client.post(_PATH, json={"tree": _SUMMED}).status_code == 200
+        with stores.store.transaction() as tx:
+            row = tx.fetch_one("SELECT request_key, body FROM datasets.analysis_answer", ())
+            assert row is not None
+            body = cast("dict[str, Any]", row["body"])
+            facts = body["summary"]["move_facts"]
+            body["summary"]["move_facts"] = {k: v for k, v in facts.items() if k != "sum_all"}
+            tx.execute(
+                "UPDATE datasets.analysis_answer SET body = %s WHERE request_key = %s",
+                (body, row["request_key"]),
+            )
+        reads = roots.reads
+        again = client.post(_PATH, json={"tree": _SUMMED, "include": include})
+
+    assert again.status_code == 200, again.text
+    assert roots.reads > reads
+    if include:
+        assert "sum_all" in again.json()["summary"]["move_facts"]
 
 
 @pytest.mark.parametrize(

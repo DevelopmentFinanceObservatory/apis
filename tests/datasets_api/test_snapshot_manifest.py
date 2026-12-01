@@ -1079,7 +1079,7 @@ def _file_facts(rows: int) -> dict[str, object]:
 
 @pytest.mark.parametrize(
     ("cut", "shared"),
-    [("different", False), ("none", False), ("same", True)],
+    [("different", False), ("none", False), ("truncated", False), ("same", True)],
 )
 def test_a_version_whose_files_state_different_facts_lists_each_files_own(
     cut: str, shared: bool
@@ -1087,7 +1087,9 @@ def test_a_version_whose_files_state_different_facts_lists_each_files_own(
     """The manifest's shared `move_facts` holds only when every listed bare frame-layout
     Parquet file states the same facts. When a second one states different facts, or none
     under the serving index, it is absent and each entry states its own file's, nulls kept.
-    A CSV file, which never states facts, leaves the shared facts as they are."""
+    Stored facts lacking a member (`sum_all` here) are unreadable, so that file states none
+    rather than a null that reads as a passing check. A CSV file, which never states facts,
+    leaves the shared facts as they are."""
     store = FakeArtifactStore()
     frame = {"format": "parquet", "bundle": False, LAYOUT_KEY: FRAME_LAYOUT}
     stamp = facts_stamp(get_index())
@@ -1098,7 +1100,12 @@ def test_a_version_whose_files_state_different_facts_lists_each_files_own(
     }
     facts = {
         "whole": _file_facts(6),
-        "cut": {"different": _file_facts(2), "none": None, "same": _file_facts(6)}[cut],
+        "cut": {
+            "different": _file_facts(2),
+            "none": None,
+            "truncated": {k: v for k, v in _file_facts(2).items() if k != "sum_all"},
+            "same": _file_facts(6),
+        }[cut],
     }
     locations: dict[str, StoredArtifactLocation] = {}
     for name, rendering in renderings.items():
@@ -1135,5 +1142,8 @@ def test_a_version_whose_files_state_different_facts_lists_each_files_own(
         artifact["artifact_digest"]: artifact.get("move_facts") for artifact in body["artifacts"]
     }
     assert stated == {
-        locations[name].artifact_digest: facts.get(name) for name in ("whole", "cut", "csv")
+        locations[name].artifact_digest: None
+        if (name, cut) == ("cut", "truncated")
+        else facts.get(name)
+        for name in ("whole", "cut", "csv")
     }

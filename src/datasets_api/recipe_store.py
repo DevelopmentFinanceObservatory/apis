@@ -74,6 +74,7 @@ from dfo_frame_grammar.grammar import (
 
 from dataset_store import DatasetStore, Transaction
 from dataset_store.snapshot import LiveSnapshotReader
+from datasets_api.manifest_models import stored_move_facts
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.root_options import (
     UNREADABLE_BODY,
@@ -1004,7 +1005,7 @@ class LiveRecipeStore:
             content_version=cast(str, row["content_version"]),
             body=cast(Mapping[str, object], row["body"]),
             facts_basis=cast("Mapping[str, object] | None", row.get("facts_basis")),
-            move_facts=_mapping(row["move_facts"]),
+            move_facts=_stated_facts(row["move_facts"], row=f"request_key={request_key}"),
             recipe=None
             if row["recipe_normal_form_hash"] is None
             else {
@@ -1029,7 +1030,10 @@ class LiveRecipeStore:
         if row is None:
             return None
         return AnswerFacts(
-            move_facts=_mapping(row["move_facts"]),
+            move_facts=_stated_facts(
+                row["move_facts"],
+                row=f"spec_id={spec_id} content_version={content_version}",
+            ),
             facts_basis=_mapping(row["facts_basis"]),
         )
 
@@ -1094,6 +1098,14 @@ _STATED_FACTS = "COALESCE(body -> 'summary' -> 'move_facts', facts_basis -> 'fac
 def _mapping(value: object) -> Mapping[str, object] | None:
     """`value`, a JSON column read, when it is an object, else `None`."""
     return cast("Mapping[str, object]", value) if isinstance(value, Mapping) else None
+
+
+def _stated_facts(value: object, *, row: str) -> Mapping[str, object] | None:
+    """The move facts column `value` of the answer `row` as its JSON, `None` when it states
+    none or is unreadable (`manifest_models.stored_move_facts`), which a reader takes as a
+    miss where its basis says the answer stated facts (`analysis.restated_answer_facts`)."""
+    facts = stored_move_facts(value, row=row)
+    return None if facts is None else facts.model_dump(mode="json")
 
 
 _DIVERGENCE_CONSTRAINT_IDS = {

@@ -3193,13 +3193,15 @@ def restated_answer_facts(
     A summary served as its minimal envelope states no move facts, so its basis keeps them
     under `facts` (`answer_basis`): they stand while they read the same under the roots' facts
     now, and are None when they move, since a recompute states them and may fit a larger
-    envelope. A minimal envelope whose basis keeps no facts cannot be checked, and is None too.
+    envelope. A minimal envelope whose basis keeps no facts cannot be checked, and is None too,
+    as are facts the store found unreadable beside a basis (`manifest_models.stored_move_facts`).
     A basis keeps `facts` exactly for a minimal envelope."""
     if basis is None:
         return RestatedFacts(facts=None if facts is None else dict(facts))
     minimal = "facts" in basis
     if facts is None:
-        return None if minimal else RestatedFacts(facts=None)
+        # A basis is stored only beside facts, so none here were unreadable as stored.
+        return None
     if len(roots) != len(basis["roots"]):
         return None
     carried = carried_through(basis["carry"], dict(enumerate(roots)))
