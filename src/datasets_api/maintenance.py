@@ -48,7 +48,11 @@ when that copy is pinned, or renews a working canonical copy stored before it. I
 transaction it links the canonical frame under `render.CANONICAL_FRAME_RENDERING`, copies every
 `artifact_reference` row the frame1 held under the version to it, so the sweep counts the
 canonical frame referenced exactly as the frame1 was, and records the frame's hash as the
-version's `frame_sha256` when it holds none. It then records the frame hash of every other
+version's `frame_sha256` when it holds none. It prices each document's decode from its
+recorded size before it reads it, against the job's one-holder ledger
+(`DatasetsBuildSettings.single_holder_bytes`, 2,467 MiB at the defaults), so it converts the
+documents past the serving cap that the cap exists to retire, and leaves one past that budget
+unread as `unconvertible`. It then records the frame hash of every other
 version recording none whose canonical frame a read could serve, such as one an earlier run
 converted, reading the frame only when its Parquet footer counts no more rows than a decode
 within the flat charge holds (`DATASETS_MATERIALISE_FLAT_CHARGE_BYTES`). Last it records the
@@ -60,9 +64,9 @@ unreadable, below, with the same `WARNING` line, since no run changes them. Each
 on its own, so a run cut short resumes where it stopped, and a second run finds nothing to do.
 It writes one `datasets_frame1_backfill_failed` line, with `step` `convert`, `hash` or
 `stat_vars`, per version it cannot convert, hash or record and one `datasets_frame1_backfilled`
-line with the converted, hashed, StatVars-recorded, unhashable, StatVars-unreadable and failed
-counts, exits 1 when any version failed, so exits 0 whenever the verify would pass, and reads the
-settings `sweep` reads.
+line with the converted, unconvertible, hashed, StatVars-recorded, unhashable,
+StatVars-unreadable and failed counts, exits 1 when any version failed or is unconvertible, so exits 0 whenever the verify
+would pass, and reads the settings `sweep` reads and the Datasets build settings.
 `--dry-run` changes nothing and writes one `datasets_frame1_backfill_planned` line with the count
 of the versions it would convert, in all and per exposure (`pinned`, `working`, `aged`), the
 total, median, 90th-percentile and largest size of their frame1 copies, the count of the
@@ -71,12 +75,15 @@ the versions whose StatVars it would read and record (`stat_vars_unrecorded`) an
 unread (`stat_vars_unreadable`), each as the verify counts it. `--verify` changes nothing, writes one `ERROR`
 `datasets_frame1_backfill_unconverted`, `datasets_frame1_backfill_hashless` or
 `datasets_frame1_backfill_stat_vars_unrecorded` line per version still selected that a run can
-convert, hash or record, one `WARNING` `datasets_frame1_backfill_unhashable` or
+convert, hash or record, one `ERROR` `datasets_frame1_backfill_unconvertible` line per version
+whose decode passes the job's budget, which no read can serve and which is repaired by hand,
+one `WARNING` `datasets_frame1_backfill_unhashable` or
 `datasets_frame1_backfill_stat_vars_unreadable` line per version a run cannot hash or record,
 because no stored copy a read could serve has its object in its bucket (`object_missing`) or its
 record states more rows than the decode holds (`past_decode_bound`), and one
 `datasets_frame1_backfill_verified` line with the same counts, `unhashable` and
-`stat_vars_unreadable`, and exits 1 when any version a run can convert, hash or record remains.
+`stat_vars_unreadable`, and exits 1 when any version a run can convert, hash or record remains,
+or any is unconvertible.
 
 `settle` runs on every deploy, after the services move to the new image. Between the migration
 job and the service move the previous image can still write a pin reference holding the raw
@@ -1124,19 +1131,27 @@ def _flat_decode_rows() -> int:
     )
 
 
-def _flat_charge_bytes() -> int:
-    """The budget of the one-holder ledger a maintenance task holds while it reads frames
-    (`_frame_permit`): `Frame1DecodeSettings.materialise_flat_charge_bytes`."""
-    return Frame1DecodeSettings.from_env().materialise_flat_charge_bytes
+def _job_budget_bytes() -> int:
+    """The budget of the one-holder ledger a maintenance job sizes from its own memory, as
+    `render-ahead` and the operations worker build it
+    (`config.DatasetsBuildSettings.single_holder_bytes`): the most one serial holder holds
+    within the job's instance, well past the flat charge a serving read decodes within.
+
+    Raises:
+        DatasetsConfigError: A Datasets setting does not load.
+        ValueError: `DFO_PUBLIC_SITE_URL`, which the settings read, does not load.
+    """
+    return DatasetsBuildSettings.from_env().single_holder_bytes
 
 
 def _unconvertible(location: StoredArtifactLocation, *, budget: int) -> bool:
     """Whether the decode of the frame1 document at `location` (`pricing.frame1_decode_bytes`)
-    passes `budget`, the job's one-holder ledger, so no run converts it."""
+    passes `budget`, the job's one-holder ledger (`_job_budget_bytes`), so no run converts it
+    and no serving read, whose decode bound is smaller, reads it."""
     return pricing.frame1_decode_bytes(location) > budget
 
 
-def _warn_unconvertible(
+def _emit_unconvertible(
     subject_id: str,
     content_version: str,
     exposure: Frame1Exposure,
@@ -1144,11 +1159,12 @@ def _warn_unconvertible(
     *,
     budget: int,
 ) -> None:
-    """Emit one `WARNING` `datasets_frame1_backfill_unconvertible` line naming a version whose
-    frame1 document no run decodes within `budget`."""
+    """Emit one `ERROR` `datasets_frame1_backfill_unconvertible` line naming a version whose
+    frame1 document no run decodes within `budget`. No read can serve that version once the
+    decode cap applies, so it blocks the deploy until it is repaired by hand."""
     emit(
         "datasets_frame1_backfill_unconvertible",
-        severity="WARNING",
+        severity="ERROR",
         subject_id=subject_id,
         content_version=content_version,
         exposure=exposure.value,
@@ -1273,7 +1289,7 @@ def _verify_frame1(
 ) -> int:
     """Emit one `datasets_frame1_backfill_unconverted` `ERROR` line per version with a frame1
     copy no canonical copy outlives whose decode fits `budget`, one
-    `datasets_frame1_backfill_unconvertible` `WARNING` line per such version whose decode does
+    `datasets_frame1_backfill_unconvertible` `ERROR` line per such version whose decode does
     not (`_unconvertible`), one `datasets_frame1_backfill_hashless` `ERROR` line per
     other version a run would hash (`_hashless_frames`) and can, one
     `datasets_frame1_backfill_unhashable` `WARNING` line per such version it cannot, naming why
@@ -1282,8 +1298,10 @@ def _verify_frame1(
     `Frame1Exposure`, of the unconvertible ones as `unconvertible`, of the second as
     `hashless`, of the third as `unhashable`, and of the versions whose StatVars a run can and
     cannot record as `stat_vars_unrecorded` and `stat_vars_unreadable`. Return the count of the
-    versions a run can convert, hash or record StatVars for: no run changes the unconvertible,
-    unhashable and unreadable ones, so they never fail the verify."""
+    versions a run can convert, hash or record StatVars for, and of the unconvertible ones: no
+    read can serve an unconvertible version once the decode cap applies, so it fails the
+    verify until it is repaired by hand. No run changes the unhashable and unreadable ones, and
+    a read still serves them, so they never fail it."""
     exposures: list[Frame1Exposure] = []
     exposed: set[tuple[str, str]] = set()
     unconvertible = 0
@@ -1293,7 +1311,7 @@ def _verify_frame1(
     ):
         if _unconvertible(location, budget=budget):
             unconvertible += 1
-            _warn_unconvertible(subject_id, content_version, exposure, location, budget=budget)
+            _emit_unconvertible(subject_id, content_version, exposure, location, budget=budget)
             continue
         exposures.append(exposure)
         exposed.add((subject_id, content_version))
@@ -1334,7 +1352,7 @@ def _verify_frame1(
             artifact_digest=copies[0].artifact_digest,
         )
     unrecorded, unreadable = _verify_stat_vars(store, now=now, max_rows=max_rows, objects=objects)
-    remaining = len(exposures) + hashless + unrecorded
+    remaining = len(exposures) + unconvertible + hashless + unrecorded
     emit(
         "datasets_frame1_backfill_verified",
         severity="ERROR" if remaining else "INFO",
@@ -1514,9 +1532,11 @@ def run_backfill_frame1(
     to the next. Each version commits on its own, so a run cut short resumes from the versions
     still unconverted. Each document's decode is priced from its recorded size
     (`pricing.frame1_decode_bytes`) before it is read, against `budget_bytes`, the budget of
-    the job's one-holder ledger (`_flat_charge_bytes` unless given). A document past it is
-    left unread with the verify's `WARNING` `datasets_frame1_backfill_unconvertible` line,
-    counted `unconvertible`, since no run converts it.
+    the job's one-holder ledger (`_job_budget_bytes` unless given), so a document past the
+    serving decode cap converts while its decode fits the job's memory. A document past the
+    budget is left unread with the verify's `ERROR` `datasets_frame1_backfill_unconvertible`
+    line, counted `unconvertible` and returned with the failures, since no run converts it and
+    no read serves it.
 
     It then records the frame hash of every version still recording none whose canonical frame
     a read could serve (`_hashless_frames`), a version converted before conversions recorded
@@ -1540,7 +1560,8 @@ def run_backfill_frame1(
     is decoded. A version that fails, its bytes gone after the listing included, emits
     `datasets_frame1_backfill_failed` with `step` `stat_vars`, and
     `datasets_frame1_backfilled` counts the `stat_vars_recorded` and `stat_vars_unreadable`.
-    So a run exits 0 whenever its verify would.
+    It returns the failed and unconvertible versions, so a run exits 0 whenever its verify
+    would.
 
     With `dry_run` it writes nothing and emits `datasets_frame1_backfill_planned`
     (`_plan_frame1`): the count of the versions it would convert, in all and per
@@ -1552,7 +1573,7 @@ def run_backfill_frame1(
     the versions a run can still convert, hash or record StatVars for (`_verify_frame1`),
     within `max_rows` as the run reads, so the job fails while any remain."""
     rows = _flat_decode_rows() if max_rows is None else max_rows
-    budget = _flat_charge_bytes() if budget_bytes is None else budget_bytes
+    budget = _job_budget_bytes() if budget_bytes is None else budget_bytes
     if verify:
         return _verify_frame1(
             store, artifact_store=artifact_store, now=now(), max_rows=rows, budget=budget
@@ -1568,7 +1589,7 @@ def run_backfill_frame1(
         digest = location.artifact_digest
         if _unconvertible(location, budget=budget):
             unconvertible += 1
-            _warn_unconvertible(subject_id, content_version, exposure, location, budget=budget)
+            _emit_unconvertible(subject_id, content_version, exposure, location, budget=budget)
             continue
         try:
             frame = read_stored_frame(
@@ -1678,7 +1699,7 @@ def run_backfill_frame1(
         stat_vars_unreadable=unreadable,
         failed=failed,
     )
-    return failed
+    return failed + unconvertible
 
 
 def _record_stat_vars(
@@ -1744,8 +1765,16 @@ def _record_stat_vars(
 
 
 def _backfill_frame1(dry_run: bool, verify: bool) -> int:
+    try:
+        budget = _job_budget_bytes()
+    except (DatasetsConfigError, ValueError) as exc:
+        emit(
+            "datasets_maintenance_failed", severity="ERROR", task="backfill-frame1", error=str(exc)
+        )
+        return 1
     return _run_over_artifacts(
-        "backfill-frame1", partial(run_backfill_frame1, dry_run=dry_run, verify=verify)
+        "backfill-frame1",
+        partial(run_backfill_frame1, dry_run=dry_run, verify=verify, budget_bytes=budget),
     )
 
 

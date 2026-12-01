@@ -37,6 +37,7 @@ from datasets_api.allowance import (
     LiveAllowanceLedger,
     Spend,
 )
+from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.reconciliation import sweep_tier
 from datasets_api.render import (
@@ -401,13 +402,15 @@ _JOB_ENV = {
     "DATASET_STORE_INSTANCE_CONNECTION_NAME": "project:region:instance",
     "DATASET_STORE_RUNTIME_DB_USER": "runtime@project.iam",
     "DATASETS_OPERATION_DEADLINE_SECONDS": "36000",
+    "DFO_PUBLIC_SITE_URL": "https://site.example",
 }
 
 
 @pytest.fixture
 def job_env(monkeypatch):
-    """Only the Job's variables: every variable this process holds that the Job does not set,
-    such as the `DFO_PUBLIC_SITE_URL` conftest sets, is removed."""
+    """Only the Job's variables: every variable this process holds that the Job does not set
+    is removed. The Job sets `DFO_PUBLIC_SITE_URL` (`datasets_maintenance_job.tf` in `infra`),
+    which the Datasets build settings read."""
     for name in list(os.environ):
         if name.startswith(("DATASETS_", "DATASET_STORE_", "DFO_", "COVERAGE_", "ORIGIN_")):
             monkeypatch.delenv(name)
@@ -1391,12 +1394,13 @@ def test_backfill_counts_an_unreadable_frame1_as_failed_and_converts_the_rest(ca
     ] == ["cv_b"]
 
 
-def test_backfill_skips_a_frame1_whose_decode_passes_the_job_budget_and_converts_the_rest(
+def test_backfill_skips_a_frame1_whose_decode_passes_the_job_budget_and_blocks_the_verify(
     capsys,
 ):
     """A frame1 document whose decode (`pricing.frame1_decode_bytes`) passes the job's budget is
-    priced from its recorded size and left unread with a `WARNING` line, as the verify and the
-    dry run count it apart as `unconvertible` without failing, and the run converts the rest."""
+    priced from its recorded size and left unread with an `ERROR` line, and the run converts
+    the rest. No read can serve that version, so the run and the verify both fail on it, and
+    the dry run counts it apart as `unconvertible`."""
     store = FakeVersionRecordDatasetStore()
     try:
         artifact_store = LiveArtifactStore(
@@ -1461,13 +1465,13 @@ def test_backfill_skips_a_frame1_whose_decode_passes_the_job_budget_and_converts
         store.close()
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert (before, failed, after) == (2, 0, 0)
+    assert (before, failed, after) == (3, 1, 1)
     assert converted == ["cv_a", "cv_c"]
     assert [
         (line["content_version"], line["severity"], line["decode_bytes"], line["budget_bytes"])
         for line in lines
         if line["event"] == "datasets_frame1_backfill_unconvertible"
-    ] == [("cv_large", "WARNING", decodes["cv_large"], budget)] * 3
+    ] == [("cv_large", "ERROR", decodes["cv_large"], budget)] * 3
     assert [
         (line["versions"], line["unconvertible"])
         for line in lines
@@ -1477,6 +1481,55 @@ def test_backfill_skips_a_frame1_whose_decode_passes_the_job_budget_and_converts
     (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
     assert (run["converted"], run["unconvertible"], run["failed"]) == (2, 1, 0)
     assert not [line for line in lines if line["event"] == "datasets_frame1_backfill_failed"]
+
+
+def test_backfill_converts_a_frame1_past_the_serving_cap_within_the_job_budget(capsys):
+    """A 60 MB frame1 document is past the serving decode cap and its decode passes the flat
+    charge, but fits the job's own one-holder ledger (`single_holder_bytes`), so the run
+    converts it and the verify passes. Whitespace pads the document, so its decode stays cheap
+    while its recorded size is the one priced."""
+    store = FakeVersionRecordDatasetStore()
+    try:
+        artifact_store = LiveArtifactStore(
+            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
+            inventory=LiveArtifactInventory(store=store),
+            client=FakeGCSClient(),
+        )
+        document = _frame1_bytes(_frame(1.0))
+        _record_frame1_version(
+            store,
+            artifact_store,
+            content_version="cv_large",
+            value=1.0,
+            pinned=True,
+            data=document + b" " * (60_000_000 - len(document)),
+        )
+        reader = LiveSnapshotReader(store=store)
+        (location,) = [
+            location
+            for location in reader.read_artifact_locations("spec_backfill", "cv_large")
+            if location.tier == Tier.working
+        ]
+        settings = DatasetsBuildSettings.from_env()
+        assert location.size_bytes > settings.frame1_decode_max_bytes
+        assert pricing.frame1_decode_bytes(location) > settings.materialise_flat_charge_bytes
+        backfill = partial(
+            maintenance.run_backfill_frame1, store=store, artifact_store=artifact_store
+        )
+        before = backfill(verify=True)
+        failed = backfill()
+        after = backfill(verify=True)
+        converted = any(
+            location.rendering == CANONICAL_FRAME_RENDERING
+            for location in reader.read_artifact_locations("spec_backfill", "cv_large")
+        )
+    finally:
+        store.close()
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (before, failed, after) == (1, 0, 0)
+    assert converted
+    assert not [line for line in lines if line["event"] == "datasets_frame1_backfill_unconvertible"]
 
 
 def _frame1_bytes(frame) -> bytes:
