@@ -100,7 +100,8 @@ import pyarrow.parquet as pq
 import rfc8785
 from pydantic import BaseModel, ConfigDict, Field
 
-from artifact_store import ArtifactNotFoundError, StoredArtifact, Tier
+from artifact_store import ArtifactNotFoundError, ArtifactStore, StoredArtifact, Tier
+from artifact_store.inventory import InventoryBatch
 from dataset_store.snapshot import (
     ServableVersion,
     SnapshotRevoked,
@@ -569,16 +570,18 @@ class _StoredDerivedFile:
 
 
 def _stored_derived_file(
-    rendered: DerivedFile, *, request: ExportRequest, current: Deps
+    rendered: DerivedFile, *, request: ExportRequest, artifact_store: ArtifactStore
 ) -> _StoredDerivedFile:
-    """Store the derived frame's file `rendered` in the working tier.
+    """Store the derived frame's file `rendered` in the working tier through `artifact_store`,
+    the caller's deferred view, whose inventory rows the caller writes once its reservation
+    ends.
 
     Raises:
         ExportOverCeiling: The file holds more rows than a CSV or xlsx export may.
     """
     _check_rows(request, rendered.rows)
     with phase("store"):
-        stored = current.artifact_store.put(rendered.data, tier=Tier.working)
+        stored = artifact_store.put(rendered.data, tier=Tier.working)
     return _StoredDerivedFile(
         stored=stored,
         file_name=rendered.file_name,
@@ -631,14 +634,25 @@ def _derived_record(
 ) -> ExportRecord:
     frame = request.frame
     copy.hold()
+    batch = InventoryBatch()
     file = derived_file(
         id=frame.spec_id,
         content_version=frame.content_version,
         options=MintOptions(format=request.format, bundle=request.bundle),
         current=current,
         deadline=cast(float, deps.deadline),
-        then=functools.partial(_stored_derived_file, request=request, current=current),
+        then=functools.partial(
+            _stored_derived_file,
+            request=request,
+            artifact_store=current.artifact_store.deferred(batch),
+        ),
     )
+    # The render's reservation has ended. The copy below reads the file's inventory row.
+    if batch.entries:
+        with phase("record"):
+            current.version_writer.write_inventory(
+                batch.entries, subject_id=frame.spec_id, content_version=frame.content_version
+            )
     stored = file.stored
     bucket, object_name = _pinned_copy(
         digest=stored.digest,

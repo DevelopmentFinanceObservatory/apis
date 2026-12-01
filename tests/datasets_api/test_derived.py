@@ -18,7 +18,7 @@ import rfc8785
 from fastapi.testclient import TestClient
 
 import datasets_api.doors.analysis as analysis_door
-from artifact_store import Tier
+from artifact_store import LiveArtifactInventory, Tier
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import DAC2A_BILATERAL
 from dataset_store.snapshot import ManifestFacts, StoredVersion
@@ -26,6 +26,7 @@ from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.derived import root_reads, roots_citation
 from datasets_api.doors.derived import DerivedManifestRoot, link_cache_control
+from datasets_api.ledger import holding
 from datasets_api.render import frame_file_location, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
@@ -297,6 +298,24 @@ def _unit_texts(stores: Stores, member: dict[str, Any]) -> list[str]:
     return [rfc8785.dumps(cell).decode() if isinstance(cell, dict) else cell for cell in cells]
 
 
+def _refuse_held_inventory_writes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make an inventory write a store makes for itself refuse while the context holds a ledger
+    reservation, and return the refused calls. A render's deferred view writes none: its rows
+    go to its batch, which the render writes once its reservation ends."""
+    refused: list[str] = []
+    for name in ("record", "renew"):
+        write = getattr(LiveArtifactInventory, name)
+
+        def refusing(self, *args, _write=write, _name=name, **kwargs):
+            if holding():
+                refused.append(_name)
+                raise AssertionError(f"an inventory {_name} ran under a reservation")
+            return _write(self, *args, **kwargs)
+
+        monkeypatch.setattr(LiveArtifactInventory, name, refusing)
+    return refused
+
+
 def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -313,10 +332,12 @@ def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
             del bucket.objects[key]
             deleted += 1
     assert deleted == 1
+    refused = _refuse_held_inventory_writes(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_path(member, "/file?format=parquet&bundle=false&layout=frame"))
 
+    assert refused == []
     assert response.status_code == 200, response.text
     assert "sha256:" + hashlib.sha256(response.content).hexdigest() == member["artifact"]["digest"]
 
@@ -332,10 +353,12 @@ def test_a_frame_stored_without_its_file_links_the_file_its_first_read_stores(
     with stores.store.transaction() as tx:
         tx.execute("DELETE FROM datasets.version_artifact WHERE artifact_digest = %s", (digest,))
     assert frame_file_location(_locations(stores, member), site=SITE) is None
+    refused = _refuse_held_inventory_writes(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_path(member, "/file?format=parquet&bundle=false&layout=frame"))
 
+    assert refused == []
     assert response.status_code == 200, response.text
     assert "sha256:" + hashlib.sha256(response.content).hexdigest() == digest
     linked = frame_file_location(_locations(stores, member), site=SITE)
@@ -688,9 +711,11 @@ def test_the_digest_link_renews_a_file_past_retention_whose_bytes_are_gone(
     for bucket in stores.gcs.buckets.values():
         for key in [key for key in bucket.objects if hex_digest in str(key)]:
             del bucket.objects[key]
+    refused = _refuse_held_inventory_writes(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_link(member), follow_redirects=False)
 
+    assert refused == []
     assert response.status_code == 302, response.text
     assert hex_digest in response.headers["location"]

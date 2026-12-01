@@ -51,6 +51,7 @@ import functools
 import logging
 import zlib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -61,6 +62,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from starlette.types import Message, Receive, Scope, Send
 
 from artifact_store import ArtifactSigningError, Tier
+from artifact_store.inventory import InventoryBatch
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
 from dataset_store.snapshot import (
     ArtifactNotFound,
@@ -87,6 +89,7 @@ from datasets_api.deps import Deps, DepsCell
 from datasets_api.derived import (
     DerivedFile,
     DerivedReads,
+    link_frame_file,
     locate_derived_frame,
     manifest_body,
     read_derived_manifest,
@@ -252,9 +255,13 @@ def derived_file[T](
     is located first (`derived.locate_derived_frame`), so the refusals its record decides come
     before the reservation. Nothing here binds the file, so the reservation is given back with
     its bytes freed once `then` keeps none. A `then` that keeps the file hands the reservation
-    over with it (`ledger.hand_over_held`)."""
+    over with it (`ledger.hand_over_held`). The render stores through a deferred view of the
+    artifact store, and the frame file it stored again is inventoried and linked once the
+    reservation ends (`derived.link_frame_file`)."""
     reads = derived_reads(current)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
+    batch = InventoryBatch()
+    deferred = replace(reads, artifact_store=reads.artifact_store.deferred(batch))
     with bounded_materialise_slot(
         current.materialise_ledger,
         charge=pricing.derived_render(
@@ -266,15 +273,18 @@ def derived_file[T](
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deadline,
     ):
-        return then(
-            render_derived_file(
-                source,
-                options=options,
-                reads=reads,
-                site=current.settings.site,
-                code_index=current.code_index,
-            )
+        file = render_derived_file(
+            source,
+            options=options,
+            reads=deferred,
+            site=current.settings.site,
+            code_index=current.code_index,
         )
+        stored_again = file.stored_again
+        made = then(file)
+        del file
+    link_frame_file(stored_again, batch, spec_id=id, content_version=content_version, reads=reads)
+    return made
 
 
 def _read_link(
@@ -403,8 +413,10 @@ def renew_derived_link(
 ) -> tuple[ResolvedLink, str]:
     """Renew the digest's object, then resolve the link as `resolve_derived_link` does. The
     object renews when it survives (`files._renew`), else the frame file is rendered again from
-    the stored frame (`derived.restore_frame_file`) under a ledger reservation, which links the
-    same bytes. A digest still not servable refuses `ArtifactExpired`.
+    the stored frame (`derived.restore_frame_file`) under a ledger reservation, through a
+    deferred view of the artifact store, and the same bytes are inventoried and linked once the
+    reservation ends (`derived.link_frame_file`). A digest still not servable refuses
+    `ArtifactExpired`.
 
     Raises:
         As `_read_link`; `ArtifactExpired` as above or when the stored frame is gone too.
@@ -415,6 +427,8 @@ def renew_derived_link(
         if not _renew(clicked, deps=deps):
             reads = derived_reads(current)
             source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
+            batch = InventoryBatch()
+            deferred = replace(reads, artifact_store=reads.artifact_store.deferred(batch))
             with bounded_materialise_slot(
                 deps.materialise_ledger,
                 charge=pricing.derived_render(
@@ -426,7 +440,12 @@ def renew_derived_link(
                 wait_seconds=deps.settings.materialise_wait_seconds,
                 deadline=deps.deadline,
             ):
-                restore_frame_file(source, reads=reads, site=current.settings.site)
+                stored_again = restore_frame_file(
+                    source, reads=deferred, site=current.settings.site
+                )
+            link_frame_file(
+                stored_again, batch, spec_id=id, content_version=content_version, reads=reads
+            )
         stored = _read_link(id=id, content_version=content_version, digest=digest, deps=deps)
     location = stored.servable_digest(digest)
     if location is None:

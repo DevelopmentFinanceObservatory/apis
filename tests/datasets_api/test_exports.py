@@ -1371,7 +1371,8 @@ def test_a_prepare_answers_a_record_written_since_the_door_read_it(
 def test_a_derived_file_is_rendered_and_stored_inside_one_slot_and_stays_there(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Each step sees a slot held, and the bytes are gone by the time the slot releases."""
+    """Each step sees a slot held, and the bytes are gone by the time the slot releases. The
+    store goes through a deferred view, so it records no inventory row under the slot."""
     rig = _Rig("derived", monkeypatch)
     slots = 0
     inside = False
@@ -1385,7 +1386,8 @@ def test_a_derived_file_is_rendered_and_stored_inside_one_slot_and_stays_there(
 
     slot = exports_module.bounded_materialise_slot
     render = derived_door.render_derived_file
-    put = rig.artifact_store.put
+    store_type = type(rig.artifact_store)
+    put = store_type.put
 
     @contextmanager
     def watched(*args: Any, **kwargs: Any) -> Iterator[None]:
@@ -1404,18 +1406,22 @@ def test_a_derived_file_is_rendered_and_stored_inside_one_slot_and_stays_there(
         held.add(id(tracked))
         return replace(file, data=tracked)
 
-    def stored(data: bytes, *, tier: Tier) -> Any:
+    deferred: list[bool] = []
+
+    def stored(store: Any, data: bytes, *, tier: Tier) -> Any:
         steps.append(("store", inside))
-        return put(data, tier=tier)
+        deferred.append(store._batch is not None)
+        return put(store, data, tier=tier)
 
     monkeypatch.setattr(derived_door, "bounded_materialise_slot", watched)
     monkeypatch.setattr(derived_door, "render_derived_file", rendered)
     monkeypatch.setattr(exports_module, "file_shape", _forbidden)
-    monkeypatch.setattr(rig.artifact_store, "put", stored)
+    monkeypatch.setattr(store_type, "put", stored)
 
     assert rig.prepare("csv").status_code == 200
 
     assert steps == [("render", True), ("store", True)]
+    assert deferred == [True]
     assert slots == 1
     assert held_at_release == [0]
 
