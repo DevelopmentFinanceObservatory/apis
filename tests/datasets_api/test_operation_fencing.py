@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from code_index.shared import get_index
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import OperationFailed, _resolve_operation
 from datasets_api.mint_models import MintOptions
@@ -165,6 +166,7 @@ def _poll(store: LiveOperationStore, operation_id: str, task_client, clock: _Clo
         settings=_SETTINGS,
         enrichment_digest="digest",
         serving_basis=lambda: TEST_BASIS,
+        code_index=get_index(),
     )
 
 

@@ -21,7 +21,7 @@ from dfo_frame_grammar import Frame
 
 from artifact_store import Tier
 from dataset_store.snapshot import StoredArtifactLocation
-from datasets_api import analysis, ledger, recipe_replay
+from datasets_api import analysis, ledger, maintenance, recipe_replay
 from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisRequest,
@@ -34,9 +34,15 @@ from datasets_api.analysis import (
     run_analysis,
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_for, frame_ref_under
-from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
-from datasets_api.doors.publish import publish_built_frame, write_frame_recipe
-from datasets_api.ledger import Reservation
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, frame1_decode_fitting
+from datasets_api.doors.mint_errors import MintBackpressure
+from datasets_api.doors.publish import (
+    held_stored_frame_hash,
+    record_published_frame,
+    store_published_frame,
+    write_frame_recipe,
+)
+from datasets_api.ledger import CapacityOverCeiling, Reservation
 from datasets_api.maintenance import (
     main,
     run_diff_recipes,
@@ -48,7 +54,8 @@ from datasets_api.publish_models import Recipe
 from datasets_api.recipe_golden import CASE_FILE, cases
 from datasets_api.recipe_replay import StoredRootSource
 from datasets_api.recipe_store import form_faults, recipe_hashes
-from datasets_api.render import STATISTICS_MEDIA_TYPE, artifact_rendering
+from datasets_api.render import STATISTICS_MEDIA_TYPE, artifact_rendering, linked_stored_frame
+from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key, rendering_key_under
 from datasets_api.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -65,11 +72,18 @@ from ._analysis_doubles import (
     aid_frame,
     dataset,
     population_frame,
+    record_frame,
     source,
     step,
 )
-from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
-from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    record_frame1_size,
+    spy_on_requests,
+)
+from ._held_io import refuse_held_transactions
+from ._render_inputs import PREPARED_AT, SITE
 from .test_normalise_recipes import (
     _FLOW,
     _FRAME_LAYOUT,
@@ -93,19 +107,7 @@ _COMPARED = step("compare", dataset(AID, AID_V1), dataset(AID, AID_V1), on=["fin
 
 def _store_root(stores: Stores, spec_id: str, content_version: str, frame: Frame) -> None:
     """Record a root version holding `frame` as its stored frame."""
-    publish_built_frame(
-        frame=frame,
-        spec_id=spec_id,
-        content_version=content_version,
-        input_content_versions=[],
-        artifact_store=stores.artifact_store,
-        snapshot_reader=stores.snapshot_reader,
-        version_writer=stores.version_writer,
-        file_enrichment=ENRICHMENT,
-        site=SITE,
-        prepared_at=PREPARED_AT,
-        reserve_stored_read=None,
-    )
+    record_frame(stores, spec_id=spec_id, content_version=content_version, frame=frame)
 
 
 def _analysed(stores: Stores, *trees: dict[str, Any]) -> None:
@@ -208,47 +210,89 @@ def test_a_root_no_longer_stored_is_unreadable(capsys: pytest.CaptureFixture[str
     assert _counts(capsys)["roots_unreadable"] == 1
 
 
-def test_a_stored_frame_past_retention_is_unreadable(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("gone", ["past-retention", "bytes-gone"])
+def test_a_stored_frame_past_retention_is_unreadable(
+    capsys: pytest.CaptureFixture[str], gone: str
+) -> None:
+    """A stored frame no longer held is unreadable, whether its records say so before the
+    recipe is computed or its bytes are found gone after it was."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
     _analysed(stores, _PER_PERSON)
-    stores.now += timedelta(days=31)
+    if gone == "past-retention":
+        stores.now += timedelta(days=31)
+    else:
+        [(spec_id, content_version)] = maintenance.stored_recipe_pairs(stores.store)
+        location = StoredRootSource(
+            snapshot_reader=stores.snapshot_reader,
+            artifact_store=stores.artifact_store,
+            recipes=stores.recipe_store,
+            now=lambda: stores.now,
+            frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
+        ).locate_output(spec_id=spec_id, content_version=content_version)
+        assert location is not None
+        for bucket in stores.gcs.buckets.values():
+            bucket.objects.pop(location.object_name, None)
 
     differs, lines = _diff(stores)
 
     assert differs == 0
-    assert [line["outcome"] for line in lines] == ["frame_unreadable"]
+    assert [(line["outcome"], line["stored"], line["computed"]) for line in lines] == [
+        ("frame_unreadable", None, None)
+    ]
     assert _counts(capsys)["frame_unreadable"] == 1
 
 
-def test_a_root_past_the_decode_bound_is_over_ceiling_and_compared_with_nothing(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("held_as", "size", "outcome"),
+    [
+        pytest.param("root", "past-serving-cap", "equal", id="root-within-job-budget"),
+        pytest.param("root", "past-job-budget", "over_job_budget", id="root-past-job-budget"),
+        pytest.param("stored", "past-job-budget", "over_job_budget", id="stored-past-job-budget"),
+    ],
+)
+def test_a_frame1_document_is_read_within_the_job_budget(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    held_as: str,
+    size: str,
+    outcome: str,
 ) -> None:
-    """A root stored as a frame1 document recorded one byte past `frame1_decode_max_bytes`
-    refuses as it is located, before its document is requested, so the replay compares nothing
-    and differs from nothing."""
+    """A root or stored frame held as a frame1 document is bounded by the largest document
+    whose decode fits the job's budget (`maintenance._job_budget_bytes`), so one past the
+    serving decode cap replays. One past the job's bound refuses before it is requested: the
+    replay compares nothing and reports `over_job_budget`, which every run refuses alike, so
+    it fails nothing and the line is at `WARNING`."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
     _analysed(stores, _PER_PERSON)
+    budget = maintenance._job_budget_bytes()
+    bound = frame1_decode_fitting(budget)
+    assert bound >= FRAME1_PAST_DECODE_CAP
+    [(spec_id, content_version)] = maintenance.stored_recipe_pairs(stores.store)
+    pair = (AID, AID_V1) if held_as == "root" else (spec_id, content_version)
     digest = link_frame1_only(
-        stores.store, stores.artifact_store, subject_id=AID, content_version=AID_V1
+        stores.store, stores.artifact_store, subject_id=pair[0], content_version=pair[1]
     )
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (FRAME1_PAST_DECODE_CAP, digest),
-        )
+    recorded = FRAME1_PAST_DECODE_CAP if size == "past-serving-cap" else bound + 1
+    record_frame1_size(stores.store, digest=digest, size_bytes=recorded)
     requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 
-    differs, lines = _diff(stores)
+    found, lines = _diff(stores)
 
-    assert differs == 0
+    counts = _counts(capsys)
+    assert found == 0
+    assert counts[outcome] == 1
+    if outcome == "equal":
+        assert lines == [] and counts["severity"] == "INFO"
+        assert requested
+        return
     (line,) = lines
-    assert (line["outcome"], line["computed"]) == ("over_ceiling", None)
-    assert line["detail"].startswith("bytes: ")
-    assert _counts(capsys)["severity"] == "INFO"
+    assert (line["outcome"], line["computed"]) == ("over_job_budget", None)
+    assert line["detail"].startswith(f"bytes: {recorded} past {bound}, job budget {budget}: ")
+    assert counts["severity"] == "WARNING"
     assert requested == []
 
 
@@ -290,13 +334,62 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
     assert _counts(capsys)[outcome] == 1
 
 
+@pytest.mark.parametrize(
+    ("failure", "outcome"),
+    [
+        pytest.param(MintBackpressure(), "unavailable", id="backpressure"),
+        pytest.param(DatasetsStoreUnavailable("store down"), "unavailable", id="store-down"),
+        pytest.param(
+            CapacityOverCeiling("past the cap", ceiling_kind="bytes", count=2, cap=1),
+            "over_job_budget",
+            id="capacity",
+        ),
+        pytest.param(RuntimeError("a defect"), "differs", id="defect"),
+    ],
+)
+def test_a_run_that_cannot_compute_now_is_unavailable_and_a_defect_differs(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+    outcome: str,
+) -> None:
+    """Backpressure or a store that failed says nothing about the recipe and a rerun can get
+    past it, so it counts as `unavailable`. A failure of any other kind is a fault in the
+    runner and differs. Either fails the task: a run whose every recipe was unavailable
+    compared nothing, so it exits non-zero at `ERROR` as a difference does. A refusal for
+    capacity under the job's budget refuses every run alike, so it counts as
+    `over_job_budget` and fails nothing, at `WARNING`."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _store_root(stores, POPULATION, POPULATION_V1, population_frame())
+    _analysed(stores, _PER_PERSON)
+
+    def failing(*args: object, **kwargs: object) -> object:
+        raise failure
+
+    monkeypatch.setattr(recipe_replay, "compute_analysis", failing)
+
+    found, lines = _diff(stores)
+
+    (line,) = lines
+    assert (line["outcome"], line["computed"]) == (outcome, None)
+    fails = outcome != "over_job_budget"
+    assert found == int(fails)
+    counts = _counts(capsys)
+    assert [counts[name] for name in ("unavailable", "differs", "over_job_budget")] == [
+        int(outcome == name) for name in ("unavailable", "differs", "over_job_budget")
+    ]
+    assert (counts["equal"], counts["severity"]) == (0, "ERROR" if fails else "WARNING")
+
+
 @pytest.mark.parametrize("command", ["diff-recipes", "record-recipe-golden"])
 def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_release(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
 ) -> None:
     """Each stored frame and root a replay or a recorded case reads is read under a ledger
-    reservation, and the frames read and the frame computed are unreachable when it is given
-    back."""
+    reservation, the frames read and the frame computed are unreachable when it is given
+    back, and no record is read or written under it (`refuse_held_transactions`). A replay
+    holds twice, once to compute and once to read the stored frame; a recorded case once."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -327,10 +420,11 @@ def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_rel
         alive_at_release.append(sum(ref() is not None for ref in alive))
         release(reservation)
 
-    for name in ("read", "stored_output"):
+    for name in ("read", "read_output"):
         monkeypatch.setattr(StoredRootSource, name, watched(getattr(StoredRootSource, name)))
     monkeypatch.setattr(analysis, "Computed", Tracked)
     monkeypatch.setattr(Reservation, "release", recorded)
+    refused = refuse_held_transactions(monkeypatch)
 
     if command == "diff-recipes":
         assert _diff(stores)[0] == 0
@@ -349,7 +443,8 @@ def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_rel
     assert alive
     assert held_at_read
     assert all(held_at_read), held_at_read
-    assert alive_at_release == [0, 0]
+    assert refused == []
+    assert alive_at_release == [0] * (4 if command == "diff-recipes" else 2)
 
 
 def _objects(stores: Stores) -> dict[str, dict[str, bytes]]:
@@ -834,7 +929,14 @@ def _label_only_body(stores: Stores) -> tuple[FrameRef, Frame, dict[str, Any]]:
         if key not in ("normal_form_hash", "replay_key")
     }
     normal, key = _hashes(body)
-    return ref, evaluation.frame, {**body, "normal_form_hash": normal, "replay_key": key}
+    # The run frees its frame once stored, so the frame is the one it stored at the pair.
+    frame = linked_stored_frame(
+        stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version),
+        artifact_store=stores.artifact_store,
+        now=stores.now,
+    )
+    assert frame is not None
+    return ref, frame, {**body, "normal_form_hash": normal, "replay_key": key}
 
 
 def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
@@ -856,21 +958,25 @@ def _put(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
 
 def _publish(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
     """Send `recipe` with its frame as the publish door does
-    (`POST /api/datasets/frames/publish`)."""
-    publish_built_frame(
+    (`POST /api/datasets/frames/publish`): store the frame, then record it."""
+    stored = store_published_frame(
         frame=frame,
         spec_id=ref.spec_id,
         content_version=ref.content_version,
-        input_content_versions=[AID_V1],
         artifact_store=stores.artifact_store,
-        snapshot_reader=stores.snapshot_reader,
-        version_writer=stores.version_writer,
-        recipe=recipe,
-        recipe_store=stores.recipe_store,
-        file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
-        reserve_stored_read=None,
+    )
+    record_published_frame(
+        stored,
+        input_content_versions=[AID_V1],
+        snapshot_reader=stores.snapshot_reader,
+        version_writer=stores.version_writer,
+        stored_frame_hash=held_stored_frame_hash(
+            ledger=None, wait_seconds=0.0, artifact_store=stores.artifact_store, now=PREPARED_AT
+        ),
+        recipe=recipe,
+        recipe_store=stores.recipe_store,
     )
 
 

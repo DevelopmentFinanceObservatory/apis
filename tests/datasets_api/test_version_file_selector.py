@@ -22,7 +22,7 @@ from artifact_store import LiveArtifactInventory, Tier
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration
 from code_index.types import WholeMarker
 from dataset_store.snapshot import LiveSnapshotReader, Revocation
-from datasets_api import current, serve
+from datasets_api import current
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import files as files_module
 from datasets_api.doors.files import build_files_door
@@ -1249,7 +1249,7 @@ def test_a_cut_rendered_from_its_own_frame_states_the_facts_its_mint_stated(
     root makes of it. Rendered again from the cut's own frame once its base frame is gone, the
     same bytes state the same facts, so the link the render writes keeps the mint's."""
     stated: list[tuple[FrameMode, object]] = []
-    for module in (current, serve):
+    for module in (current,):
         made = module.render_and_store
 
         def recording(*args: Any, made: Any = made, **kwargs: Any) -> Any:

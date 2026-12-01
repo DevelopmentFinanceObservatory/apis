@@ -387,6 +387,7 @@ def test_a_family_that_moves_under_the_same_bytes_is_served_while_the_record_kee
         now=rig.clock,
         settings=rig.deps.settings,
         enrichment_digest=None,
+        code_index=get_index(),
     )
     assert _family_of(stored.trace) == (_FIRST_FAMILY.digest, _FIRST_FAMILY.count)
     assert stored.trace["stub_candidates"] == list(_FIRST_STUBS)

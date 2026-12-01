@@ -15,9 +15,9 @@ and `ocv_` content version, as a format 2 ref's member names it.
   `x-dfo-artifact-tier`, `snapshot_not_found` for an unknown pair, `snapshot_revoked` for one
   taken down, `artifact_not_found` for a digest the pair never linked, and `artifact_expired`
   for one a re-render replaced or whose bytes and stored frame are both gone. A location past
-  working retention renews on the work executor under a ledger reservation: its object again
-  when it survives, else the frame file rendered again from the stored frame, the same bytes
-  (`derived.restore_frame_file`). The digest names the bytes, so the 302 is cacheable:
+  working retention renews on the work executor: its object by a server-side copy when it
+  survives, else the frame file rendered again from the stored frame under a ledger
+  reservation, the same bytes (`derived.restore_frame_file`). The digest names the bytes, so the 302 is cacheable:
   `Cache-Control: public, max-age=<n>`, `n` the whole seconds until the signed URL expires
   less 60 (`_LINK_CACHE_MARGIN`), and for a frame in the working tier no more than the seconds
   until its `held_until`; `no-store` when `n` would be under 60, as on every refusal. A pair
@@ -40,16 +40,21 @@ does, and answers its codes (`snapshot_not_found`, `snapshot_revoked`, `artifact
 file and the digest link bind `datasets.files`, whose writer refusals the file also answers
 (`excel_limit`, `parquet_size_bound`). All three admit every caller. The manifest and the
 link read and sign on the read executor, and a file renders on the work executor under a
-ledger reservation it holds until the file is sent (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
+ledger reservation that, once the render ends, keeps the bytes the send holds until the
+file is sent, and is given back when no slice is accepted for
+`DATASETS_DERIVED_SEND_STALL_SECONDS` (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
 manifest this door answers (`derived_manifest_model`).
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import functools
 import logging
 import zlib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
@@ -57,9 +62,10 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
-from starlette.types import Receive, Scope, Send
+from starlette.types import Message, Receive, Scope, Send
 
 from artifact_store import ArtifactSigningError, Tier
+from artifact_store.inventory import InventoryBatch
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
 from dataset_store.snapshot import (
     ArtifactNotFound,
@@ -71,7 +77,10 @@ from dataset_store.snapshot import (
 )
 
 # Register the route converter before building routes.
-from datasets_api import routing  # noqa: F401
+from datasets_api import (
+    pricing,
+    routing,  # noqa: F401
+)
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import derived_facts_stamp
 from datasets_api.artifact_delivery import artifact_content_disposition
@@ -83,7 +92,9 @@ from datasets_api.delivery import record_derived_file, record_derived_manifest, 
 from datasets_api.deps import Deps, DepsCell
 from datasets_api.derived import (
     DerivedFile,
+    DerivedFrameSource,
     DerivedReads,
+    link_frame_file,
     locate_derived_frame,
     manifest_body,
     read_derived_manifest,
@@ -102,8 +113,9 @@ from datasets_api.doors.files import (
     signed_download_url,
 )
 from datasets_api.doors.mint_errors import MintBackpressure
+from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
-from datasets_api.ledger import Charge, hand_over_held
+from datasets_api.ledger import HandedBytes, hand_over_held
 from datasets_api.manifest_models import (
     CitationModel,
     MoveFactsWire,
@@ -117,6 +129,8 @@ from datasets_api.recipe_store import RecipeReader
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
+from datasets_api.versions import ArtifactRecord
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.compression import COMPRESS_LEVEL, MINIMUM_SIZE
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
 from dfo_platform.static_response import accepts_gzip
@@ -230,7 +244,6 @@ def derived_reads(current: Deps) -> DerivedReads:
         artifact_store=current.artifact_store,
         recipe_reader=current.recipe_store,
         facts_stamp=derived_facts_stamp(current.code_index),
-        enrichment=current.enrichment,
         version_writer=current.version_writer,
         now=current.now,
         frame1_max_bytes=current.settings.frame1_decode_max_bytes,
@@ -274,22 +287,108 @@ def derived_file[T](
     then: Callable[[DerivedFile], T],
 ) -> T:
     """What `then` makes of the derived frame's file in `options` (`derived.render_derived_file`),
-    rendered and handed over under one ledger reservation of the flat charge, whose wait
-    `deadline` bounds. The frame is located first (`derived.locate_derived_frame`), so the
-    refusals its record decides come before the reservation. Nothing here binds the file, so the
-    reservation is given back with its bytes freed once `then` keeps none. A `then` that keeps
-    the file hands the reservation over with it (`ledger.hand_over_held`)."""
+    rendered and handed over under one ledger reservation priced by its format at the most rows
+    a derived frame holds (`pricing.derived_render`), whose wait `deadline` bounds. The frame
+    is located first (`derived.locate_derived_frame`), so the refusals its record decides and
+    the reads of its recipe and citation come before the reservation, which then waits on the
+    store alone. Nothing here binds the file, so the reservation is given back with
+    its bytes freed once `then` keeps none. A `then` that keeps the file hands the reservation
+    over with it (`ledger.hand_over_held`), and the code holding handed bytes writes no record
+    (`pricing`, rule 7).
+
+    The render stores through a deferred view of the artifact store. A render that stored the
+    frame file again, its stored copy gone, drops the file and ends its reservation, so the
+    file is inventoried and linked holding nothing and before any hand-over
+    (`derived.link_frame_file`). The frame is then located again, now listing that file, and
+    rendered again under a reservation of its own, which reads the file stored and hands it to
+    `then`."""
     reads = derived_reads(current)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
+    batch = InventoryBatch()
+    made = _rendered_file(
+        source,
+        options=options,
+        current=current,
+        reads=replace(reads, artifact_store=reads.artifact_store.deferred(batch)),
+        deadline=deadline,
+        then=functools.partial(_unless_stored_again, then=then),
+    )
+    if not isinstance(made, _StoredAgain):
+        return made
+    link_frame_file(made.record, batch, spec_id=id, content_version=content_version, reads=reads)
+    source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
+    return _rendered_file(
+        source,
+        options=options,
+        current=current,
+        reads=replace(reads, artifact_store=reads.artifact_store.deferred(InventoryBatch())),
+        deadline=deadline,
+        then=functools.partial(_served_unlinked, then=then),
+    )
+
+
+@dataclass(frozen=True)
+class _StoredAgain:
+    """The frame file a derived render stored again (`DerivedFile.stored_again`), to link
+    once its reservation has ended."""
+
+    record: ArtifactRecord
+
+
+def _unless_stored_again[T](
+    file: DerivedFile, *, then: Callable[[DerivedFile], T]
+) -> T | _StoredAgain:
+    """What `then` makes of `file`, or the frame file its render stored again, `file` left
+    to be freed with `then` never called."""
+    if file.stored_again is not None:
+        return _StoredAgain(file.stored_again)
+    return then(file)
+
+
+def _served_unlinked[T](file: DerivedFile, *, then: Callable[[DerivedFile], T]) -> T:
+    """What `then` makes of `file`, a render of a frame whose file was linked before it. A
+    render that stored the file again all the same, as when that link failed, leaves it
+    unlinked, since the code that hands the file over writes no record."""
+    if file.stored_again is not None:
+        logger.warning(
+            "The frame file %s was stored again after its link and is served unlinked",
+            file.stored_again.artifact_digest,
+        )
+    return then(file)
+
+
+def _rendered_file[T](
+    source: DerivedFrameSource,
+    *,
+    options: MintOptions,
+    current: Deps,
+    reads: DerivedReads,
+    deadline: float,
+    then: Callable[[DerivedFile], T],
+) -> T:
+    """What `then` makes of the file `source` renders in `options`, through `reads`, under
+    one reservation (`derived_file`)."""
     with bounded_materialise_slot(
         current.materialise_ledger,
-        charge=Charge.flat,
+        charge=pricing.derived_render(
+            format=options.format,
+            bundle=options.bundle,
+            max_rows=PUBLISH_MAX_ROWS,
+            ledger=current.materialise_ledger,
+        ),
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deadline,
     ):
-        return then(
-            render_derived_file(source, options=options, reads=reads, site=current.settings.site)
+        file = render_derived_file(
+            source,
+            options=options,
+            reads=reads,
+            site=current.settings.site,
+            code_index=current.code_index,
         )
+        made = then(file)
+        del file
+    return made
 
 
 def _read_link(
@@ -418,8 +517,10 @@ def renew_derived_link(
 ) -> tuple[ResolvedLink, str]:
     """Renew the digest's object, then resolve the link as `resolve_derived_link` does. The
     object renews when it survives (`files._renew`), else the frame file is rendered again from
-    the stored frame (`derived.restore_frame_file`) under a ledger reservation, which links the
-    same bytes. A digest still not servable refuses `ArtifactExpired`.
+    the stored frame (`derived.restore_frame_file`) under a ledger reservation, through a
+    deferred view of the artifact store, and the same bytes are inventoried and linked once the
+    reservation ends (`derived.link_frame_file`). A digest still not servable refuses
+    `ArtifactExpired`.
 
     Raises:
         As `_read_link`; `ArtifactExpired` as above or when the stored frame is gone too.
@@ -430,13 +531,25 @@ def renew_derived_link(
         if not _renew(clicked, deps=deps):
             reads = derived_reads(current)
             source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
+            batch = InventoryBatch()
+            deferred = replace(reads, artifact_store=reads.artifact_store.deferred(batch))
             with bounded_materialise_slot(
                 deps.materialise_ledger,
-                charge=Charge.flat,
+                charge=pricing.derived_render(
+                    format="parquet",
+                    bundle=False,
+                    max_rows=PUBLISH_MAX_ROWS,
+                    ledger=deps.materialise_ledger,
+                ),
                 wait_seconds=deps.settings.materialise_wait_seconds,
                 deadline=deps.deadline,
             ):
-                restore_frame_file(source, reads=reads, site=current.settings.site)
+                stored_again = restore_frame_file(
+                    source, reads=deferred, site=current.settings.site
+                )
+            link_frame_file(
+                stored_again, batch, spec_id=id, content_version=content_version, reads=reads
+            )
         stored = _read_link(id=id, content_version=content_version, digest=digest, deps=deps)
     location = stored.servable_digest(digest)
     if location is None:
@@ -519,6 +632,7 @@ class _DerivedRoutes:
     async def get_derived_file(self, id: str, content_version: str, request: Request) -> Response:
         """The derived frame's rows as a file in the format and bundle the query names."""
         options = selector_options(request.query_params.multi_items())
+        accept_encoding = ", ".join(request.headers.getlist("accept-encoding"))
         current = self._cell.get()
         with door_call("derived_file", logger=logger, delivers=True) as call:
             rendered, release = await current.work_executor.run(
@@ -531,7 +645,7 @@ class _DerivedRoutes:
                     options=options,
                     current=current,
                     deadline=_sdmx_deadline(current.settings.definition_timeout_seconds),
-                    then=lambda file: (file, hand_over_held(file)),
+                    then=functools.partial(_handed_to_send, accept_encoding=accept_encoding),
                 ),
                 refuse=DerivedBackpressure,
             )
@@ -549,15 +663,68 @@ class _DerivedRoutes:
                     **no_store_headers(server_timing=call.server_timing),
                     "Content-Disposition": disposition,
                 },
-                accept_encoding=", ".join(request.headers.getlist("accept-encoding")),
+                accept_encoding=accept_encoding,
+                stall_seconds=current.settings.derived_send_stall_seconds,
             )
         )
 
 
 # The bytes of a derived file handed to the server at once (`_HeldFileResponse`).
 _SEND_CHUNK_BYTES = 1 << 20
+
 # The smallest derived file sent gzip-encoded, as the platform's gzip layer judges a body.
 _GZIP_MINIMUM_BYTES = MINIMUM_SIZE
+
+SEND_STALLED = "datasets_derived_send_stalled"
+"""The event of the line a derived file's send logs when it is cut off for want of a slice
+accepted in time (`_HeldFileResponse`)."""
+
+SEND_CUT_OFF = "datasets_derived_send_cut_off"
+"""The event of the line a derived file's send logs when a release swap cuts it off
+(`_HeldFileResponse`, `ledger.HandedBytes.on_cut_off`)."""
+
+
+class _SendStalled(Exception):
+    """The server accepted no message of a derived file's send within its stall deadline, or a
+    release swap cut the send off."""
+
+
+# The most bytes a gzip-encoded send's chunks (`_chunks`) hold beside the file, measured with
+# tracemalloc over incompressible 1 MiB slices at `COMPRESS_LEVEL`, the consumer keeping each
+# chunk until the next arrives: 3,784,499 bytes. They are the zlib state (268,384 bytes), the
+# compressed slice the consumer holds while the next is compressed, and the output blocks the
+# compress call fills and joins into the next. Rounded up to 3.75 MiB.
+_GZIP_STREAM_BYTES = 3_932_160
+
+# What an identity send's chunks hold beside the file and their two slices: the generator's
+# and the slice objects' own few hundred bytes, rounded up.
+_STREAM_OVERHEAD_BYTES = 64 * 1024
+
+
+def _stream_bytes(*, gzip: bool) -> int:
+    """The most bytes `_chunks` holds beside the file: `_GZIP_STREAM_BYTES` when it
+    compresses, else two slices, the one the consumer still holds and the next one cut, and
+    `_STREAM_OVERHEAD_BYTES`. `test_exports` measures both again."""
+    if gzip:
+        return _GZIP_STREAM_BYTES
+    return 2 * _SEND_CHUNK_BYTES + _STREAM_OVERHEAD_BYTES
+
+
+def _send_bytes(file: DerivedFile, *, accept_encoding: str) -> int:
+    """The bytes the send of `file` to a request that sent `accept_encoding` holds: the file,
+    what its chunks hold beside it (`_stream_bytes`, gzip-encoded as `_gzips` decides), and one
+    slice the server holds."""
+    gzip = bool(_gzips(file, accept_encoding=accept_encoding))
+    return len(file.data) + _stream_bytes(gzip=gzip) + _SEND_CHUNK_BYTES
+
+
+def _handed_to_send(file: DerivedFile, *, accept_encoding: str) -> tuple[DerivedFile, HandedBytes]:
+    """`file` and what gives back the ledger reservation its render holds, handed over to the
+    send (`ledger.hand_over_held`) once the render ends: it keeps the bytes the send holds
+    (`_send_bytes`) and gives the rest back now, so a client that reads slowly holds what the
+    send holds and no ledger holder."""
+    keep = _send_bytes(file, accept_encoding=accept_encoding)
+    return file, hand_over_held(file, keep=keep)
 
 
 def _gzips(file: DerivedFile, *, accept_encoding: str) -> bool | None:
@@ -573,36 +740,46 @@ def _gzips(file: DerivedFile, *, accept_encoding: str) -> bool | None:
 
 async def _chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
     """`file`'s bytes in slices of `_SEND_CHUNK_BYTES`, each compressed by one gzip stream
-    (`COMPRESS_LEVEL`) when `gzip`. The generator holds `file` alone, so the file is freed
-    once it ends or is closed."""
+    (`COMPRESS_LEVEL`) when `gzip`, from a view of the file, so cutting a slice to compress
+    copies nothing. An identity slice is a copy, so a layer that keeps a chunk keeps that slice
+    and never the file. The generator holds `file` alone, so the file is freed once it ends or
+    is closed."""
     data = file.data
     stream = zlib.compressobj(COMPRESS_LEVEL, zlib.DEFLATED, 31) if gzip else None
-    for start in range(0, len(data), _SEND_CHUNK_BYTES):
-        piece = data[start : start + _SEND_CHUNK_BYTES]
-        if stream is None:
-            yield piece
-        elif compressed := stream.compress(piece):
+    if stream is None:
+        for start in range(0, len(data), _SEND_CHUNK_BYTES):
+            yield data[start : start + _SEND_CHUNK_BYTES]
+        return
+    view = memoryview(data)
+    for start in range(0, len(view), _SEND_CHUNK_BYTES):
+        if compressed := stream.compress(view[start : start + _SEND_CHUNK_BYTES]):
             yield compressed
-    if stream is not None:
-        yield stream.flush()
+    yield stream.flush()
 
 
 class _HeldFileResponse(StreamingResponse):
     """A derived file sent in slices of `_SEND_CHUNK_BYTES` under the ledger reservation its
-    render took (`ledger.Reservation.hand_over`), so the server holds one slice beside the
-    file at a time. A CSV file whose client accepts gzip leaves gzip-encoded slice by slice
-    (`_gzips`), with no `Content-Length`. Any other file leaves with its `Content-Length`. The
-    file lives in the body's generator alone, and the reservation is given back as the file
-    is freed: when the send ends, whether it completed, failed or the client left, and a
-    response never sent gives it back once it is freed."""
+    render took, handed over and shrunk to what the send holds (`_send_bytes`): the file, the
+    chunks being cut or compressed, and one slice the server holds. A CSV file whose client
+    accepts gzip leaves gzip-encoded slice by slice (`_gzips`), with no `Content-Length`. Any
+    other file leaves with its `Content-Length`. The file lives in the body's generator alone, and the
+    reservation is given back as the file is freed: when the send ends, whether it completed,
+    failed or the client left, and a response never sent gives it back once it is freed.
+
+    Each message waits at most `stall_seconds` for the server to accept it. A send that waits
+    longer is cut off: it logs one `SEND_STALLED` warning, stops without completing the
+    response, so the server closes the connection, and gives the bytes back. A release swap
+    cuts the send off at once the same way, whatever its client reads, logging `SEND_CUT_OFF`
+    (`ledger.ByteLedger.exclusive`), so the swap never waits on a client."""
 
     def __init__(
         self,
         file: DerivedFile,
         *,
-        release: Callable[[], object],
+        release: HandedBytes,
         headers: dict[str, str],
         accept_encoding: str,
+        stall_seconds: float,
     ) -> None:
         gzip = _gzips(file, accept_encoding=accept_encoding)
         encoding = {"content-encoding": "gzip"} if gzip else {"content-length": str(len(file.data))}
@@ -613,6 +790,67 @@ class _HeldFileResponse(StreamingResponse):
             headers={**headers, **encoding, **vary},
         )
         self._release = release
+        self._stall_seconds = stall_seconds
+        self._file_bytes = len(file.data)
+
+    async def stream_response(self, send: Send) -> None:
+        sent = 0
+        loop = asyncio.get_running_loop()
+        cut = False
+        waiting: asyncio.Timeout | None = None
+
+        def cut_now() -> None:
+            nonlocal cut
+            cut = True
+            if waiting is not None:
+                waiting.reschedule(loop.time())
+
+        def cut_off() -> None:
+            # The swap's thread calls this; a loop that closed has ended the send already.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(cut_now)
+
+        async def accepted(message: Message) -> None:
+            nonlocal sent, waiting
+            if cut:
+                raise _SendStalled()
+            try:
+                async with asyncio.timeout(self._stall_seconds) as deadline:
+                    waiting = deadline
+                    await send(message)
+            except TimeoutError:
+                if deadline.expired():
+                    raise _SendStalled() from None
+                raise
+            finally:
+                waiting = None
+            sent += len(message.get("body", b""))
+
+        self._release.on_cut_off(cut_off)
+        try:
+            await super().stream_response(accepted)
+        except _SendStalled:
+            event, what = (
+                (SEND_CUT_OFF, "cut off by a release swap")
+                if cut
+                else (
+                    SEND_STALLED,
+                    "stalled",
+                )
+            )
+            logger.warning(
+                "derived file send %s after %d bytes",
+                what,
+                sent,
+                extra={
+                    JSON_FIELDS_ATTR: {
+                        "event": event,
+                        "sent_bytes": sent,
+                        "file_bytes": self._file_bytes,
+                        "stall_seconds": self._stall_seconds,
+                    }
+                },
+            )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:

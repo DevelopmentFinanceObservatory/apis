@@ -23,12 +23,15 @@ from artifact_store import (
     StoredArtifact,
     Tier,
 )
+from artifact_store.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
 from artifact_store.inventory import InventoryBatch, InventoryEntry
 from dataset_store.clock import utc_now
 from dataset_store.snapshot import LiveSnapshotReader, working_tier_expired
 from datasets_api import door_executor
+from datasets_api import serve as serve_module
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.snapshot import build_snapshot_door
+from datasets_api.reconciliation import sweep_tier
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
 from dc_sdmx import SdmxClient
@@ -242,7 +245,8 @@ class _InventoryRecordingArtifactStore(FakeArtifactStore):
     its batch, as `LiveArtifactStore.deferred` does, and shares this store's objects and
     counters. A write of bytes whose working location is past retention renews it, as
     `LiveArtifactStore` does: the location moves to `<digest>#r<n>` with a fresh `stored_at`.
-    A `renewing` view judges retention that far ahead, as `LiveArtifactStore.renewing` does."""
+    A `renewing` view judges retention that far ahead, as `LiveArtifactStore.renewing` does,
+    and `renew` renews a location with no read, as `LiveArtifactStore.renew` does."""
 
     def __init__(self, *, inventory: LiveArtifactInventory) -> None:
         super().__init__()
@@ -293,6 +297,30 @@ class _InventoryRecordingArtifactStore(FakeArtifactStore):
 
     def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
         return self._record(super().put(data, tier=tier))
+
+    def renew(
+        self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
+    ) -> StoredArtifact:
+        """Renew the working location of `digest` with no read, as `LiveArtifactStore.renew`
+        copies it server-side: `gets` records nothing, and the location moves to
+        `<digest>#r<n>` when it ends retention within `within`. Bytes that are gone, or other
+        than `size_bytes` long, refuse."""
+        data = self._objects.get((digest, Tier.working.value))
+        if data is None or self._inventory.get_location(digest, tier=Tier.working) is None:
+            raise ArtifactNotFoundError(digest=digest, tier=Tier.working)
+        if len(data) != size_bytes:
+            raise ArtifactCopyMismatchError(digest=digest, tier=Tier.working, object_name=digest)
+        view = self.renewing(within=self._ahead + within)
+        return view._record(
+            StoredArtifact(
+                digest=digest,
+                tier=Tier.working,
+                bucket="fake-bucket",
+                object_name=digest,
+                size_bytes=size_bytes,
+                deduplicated=True,
+            )
+        )
 
     def copy(
         self,
@@ -374,6 +402,74 @@ class _DeferredRecordingView:
 
     def deferred(self, batch: InventoryBatch) -> ArtifactStore:
         return _DeferredRecordingView(self._store, batch=batch)
+
+
+@pytest.mark.parametrize("fails", ["describe", "work_deadline"])
+def test_a_describe_that_raises_leaves_the_stored_frame_and_statistics_inventoried(
+    version_store, monkeypatch: pytest.MonkeyPatch, fails: str
+):
+    """The inventory rows a build's stores owe are written once its reservation ends and before
+    the describe stage, whatever the work deadline says (`serve._record_inventory`), so a
+    describe that raises, or a work deadline that passed once the build ended, leaves the
+    canonical frame and statistics inventoried, linked under no version, and the reconciliation
+    sweep reports neither object as orphaned."""
+    dataset_store = FakeDatasetStore()
+    artifact_store = _InventoryRecordingArtifactStore(
+        inventory=LiveArtifactInventory(store=version_store)
+    )
+    client = make_client(
+        registry=LiveSpecRegistry(store=dataset_store),
+        spec_reader=LiveSpecReader(store=dataset_store),
+        graph=_graph(),
+        sdmx=SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport()),
+        artifact_store=artifact_store,
+        version_writer=LiveVersionRecordWriter(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store),
+        reference_writer=FakeArtifactReferenceWriter(),
+        coverage=_coverage_service(),
+    )
+
+    if fails == "describe":
+
+        def raising_describe(*args, **kwargs):
+            raise RuntimeError("the describe stage failed")
+
+        monkeypatch.setattr(serve_module, "describe_version", raising_describe)
+    else:
+        built: list[bool] = []
+        build = serve_module.build_version
+
+        def timed_build(*args, **kwargs):
+            result = build(*args, **kwargs)
+            built.append(True)
+            return result
+
+        def passed_once_built(deps, step: str) -> None:
+            # The run's work deadline passes as its build ends.
+            if built:
+                raise serve_module.WorkDeadlinePassed(f"the work deadline passed before {step}")
+
+        monkeypatch.setattr(serve_module, "build_version", timed_build)
+        monkeypatch.setattr(serve_module, "_check_work_deadline", passed_once_built)
+
+    resp = client.post("/api/datasets", json=_body(format="csv", bundle=False))
+
+    assert resp.status_code == 500, resp.text
+    stored = {digest for digest, tier in artifact_store._objects if tier == Tier.working.value}
+    assert len(stored) == 2
+    with version_store.transaction() as tx:
+        located = tx.fetch_all(
+            "SELECT artifact_digest FROM datasets.artifact_location WHERE tier = %s",
+            (Tier.working.value,),
+        )
+        linked = tx.fetch_all("SELECT artifact_digest FROM datasets.version_artifact")
+        versions = tx.fetch_all("SELECT content_version FROM datasets.version_record")
+    assert {row["artifact_digest"] for row in located} == stored
+    assert (linked, versions) == ([], [])
+    report = sweep_tier(
+        store=version_store, artifact_store=artifact_store, tier=Tier.working, now=utc_now()
+    )
+    assert (report.orphaned_objects, report.missing_objects) == (frozenset(), frozenset())
 
 
 def test_a_mint_through_the_real_mint_door_serves_a_snapshot_listing_the_canonical_frame(

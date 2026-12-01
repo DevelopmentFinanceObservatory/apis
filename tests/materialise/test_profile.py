@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import replace
+from typing import NamedTuple
 
 import httpx
 import pytest
@@ -19,6 +20,7 @@ from materialise import (
     ConcatenatedFrameChunks,
     EnrichmentLookup,
     MaterialisationRequest,
+    MaterialisationResult,
     materialise_group,
 )
 from materialise.facets import FacetBinding
@@ -27,6 +29,7 @@ from materialise.profile import (
     ColumnProfile,
     OutputProfile,
     compute_output_profile,
+    measure_output_profile_from_chunks,
     with_party_kind_coverage,
 )
 from materialise.reshape import (
@@ -104,7 +107,15 @@ def _coverage_for(entities: list[str], *, facet_id: str = "facet1") -> CoverageI
     return build_coverage_index(rows, role_names=role_names, facet_metadata=facet_metadata)
 
 
-def _materialise_crs_fixture():
+class _Materialised(NamedTuple):
+    """A fixture's materialised result and its output profile, labelled from the fixture's
+    graph (`MeasuredProfile.labelled`)."""
+
+    result: MaterialisationResult
+    profile: OutputProfile
+
+
+def _materialise_crs_fixture() -> _Materialised:
     """Builds a two-role CRS result with missing provider arcs and a label-only Uganda recipient."""
     csv_body = (
         _CRS_CSV_HEADER
@@ -135,16 +146,16 @@ def _materialise_crs_fixture():
     )
 
     coverage = _coverage_for(["country/KEN", "country/TGO", "country/UGA"])
-    return materialise_group(
+    result = materialise_group(
         [request],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
         coverage=coverage,
     )
+    return _Materialised(result, result.output_profile.labelled(EnrichmentLookup(graph)))
 
 
 def _observation_about_csv_row(*, entity: str, year: str, value: str) -> str:
@@ -154,7 +165,7 @@ def _observation_about_csv_row(*, entity: str, year: str, value: str) -> str:
     )
 
 
-def _materialise_observation_about_fixture():
+def _materialise_observation_about_fixture() -> _Materialised:
     """Builds a complete three-country by two-year `observationAbout` grid."""
     entities = ("country/KEN", "country/TGO", "country/UGA")
     years = ("2015", "2016")
@@ -180,21 +191,20 @@ def _materialise_observation_about_fixture():
         window=RequestedWindow(kind="all"),
     )
 
-    return materialise_group(
+    result = materialise_group(
         [request],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
     )
+    return _Materialised(result, result.output_profile.labelled(EnrichmentLookup(graph)))
 
 
 class TestComputeOutputProfileEndToEnd:
     def test_crs_two_role_fixture_columns_pivots_and_enrichments(self):
-        result = _materialise_crs_fixture()
-        profile = result.output_profile
+        profile = _materialise_crs_fixture().profile
 
         assert profile.schema_version == 1
         assert profile.rows == 4
@@ -236,8 +246,7 @@ class TestComputeOutputProfileEndToEnd:
         assert by_field["label"].missing == ()
 
     def test_observation_about_single_role_fixture_is_the_common_case(self):
-        result = _materialise_observation_about_fixture()
-        profile = result.output_profile
+        profile = _materialise_observation_about_fixture().profile
 
         assert profile.rows == 6
         column_kinds = {c.name: c.kind for c in profile.columns}
@@ -386,16 +395,14 @@ class TestComputeOutputProfileEdgeCases:
 
 class TestOutputProfileJson:
     def test_to_json_from_json_round_trips_to_an_equal_profile(self):
-        result = _materialise_crs_fixture()
-        profile = result.output_profile
+        profile = _materialise_crs_fixture().profile
 
         restored = OutputProfile.from_json(profile.to_json())
 
         assert restored == profile
 
     def test_round_trip_survives_a_real_json_encode_decode(self):
-        result = _materialise_crs_fixture()
-        profile = result.output_profile
+        profile = _materialise_crs_fixture().profile
 
         wire = json.loads(json.dumps(profile.to_json()))
         restored = OutputProfile.from_json(wire)
@@ -421,6 +428,36 @@ class TestOutputProfileJson:
         assert profile.pivots == ()
         assert profile.enrichments == ()
         assert isinstance(profile.enrichments, tuple)
+
+
+@pytest.mark.parametrize(
+    ("resolved", "within"),
+    [
+        pytest.param(("dcid:A", "dcid:B", "dcid:C"), True, id="every-stat-var-traced"),
+        pytest.param(("dcid:A",), False, id="a-stat-var-outside-the-trace"),
+        pytest.param(None, None, id="no-trace-given"),
+    ],
+)
+def test_a_profile_states_whether_its_frame_s_stat_vars_are_within_the_trace(resolved, within):
+    """Labelled or not, a profile given the trace's StatVars says whether every `stat_var` cell
+    of its frame is one of them, and a profile that says nothing stores no key."""
+    columns = ("stat_var", "financingProvider", "time_period", "value")
+    table = Table(
+        columns=columns,
+        rows=(("dcid:A", "country/X", "2015", 1.0), ("dcid:B", "country/X", "2015", 2.0)),
+    )
+    measured = measure_output_profile_from_chunks(
+        lambda: iter((table,)), role_columns=("financingProvider",), parties={}
+    )
+
+    labelled = measured.labelled(EnrichmentLookup(FakeGraphReader()), resolved_stat_vars=resolved)
+    unlabelled = measured.unlabelled(resolved_stat_vars=resolved)
+
+    assert labelled.stat_vars_within_trace is within
+    assert unlabelled.stat_vars_within_trace is within
+    stored = labelled.to_json()
+    assert ("stat_vars_within_trace" in stored) is (within is not None)
+    assert OutputProfile.from_json(json.loads(json.dumps(stored))) == labelled
 
 
 def test_classify_columns_still_agrees_with_profile_droppable_derivation():
@@ -560,7 +597,7 @@ class TestPivotFeasibilityAgreesWithAnalysePivot:
         # `_materialise_crs_fixture`'s two-role CRS frame comes from
         # `materialise_group`'s own pipeline and carries its own
         # duplicate keys and varying columns.
-        result = _materialise_crs_fixture()
+        result = _materialise_crs_fixture().result
         _assert_pivot_feasibility_agrees_with_analyse_pivot(
             ConcatenatedFrameChunks.from_chunks(result.frame_chunks())
         )

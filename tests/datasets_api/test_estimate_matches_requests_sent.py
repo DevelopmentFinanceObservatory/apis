@@ -16,7 +16,6 @@ from datasets_api.admission import sync_estimate
 from datasets_api.config import DatasetsBuildSettings
 from dc_sdmx import SdmxClient
 from materialise import (
-    EnrichmentLookup,
     MaterialisationRequest,
     materialise_group,
 )
@@ -93,7 +92,6 @@ def _run(stat_vars: list[str]) -> tuple[int, int]:
         member_requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         ceiling=1_000_000,
         materialiser_build="test-build",
@@ -161,7 +159,6 @@ def _run_group(stat_vars: list[str]) -> tuple[int, int]:
         ceiling=1_000_000,
         materialiser_build="test-build",
         capability_version="cap-v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         member_concurrency=_SETTINGS.mint_member_max_concurrency,
         coverage=coverage,
@@ -215,7 +212,6 @@ def test_members_with_no_dispatch_facet_ride_in_no_request_and_leave_the_estimat
         ceiling=1_000_000,
         materialiser_build="test-build",
         capability_version="cap-v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         member_concurrency=_SETTINGS.mint_member_max_concurrency,
         coverage=coverage,
@@ -355,7 +351,6 @@ def test_a_fully_unbound_role_bearing_group_fetches_every_donor_and_matches_its_
         member_requests,
         sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler)),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="test-build",
         capability_version="cap-v1",
@@ -441,7 +436,6 @@ def test_an_unbound_role_bearing_group_with_a_range_window_matches_its_estimate(
         member_requests,
         sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler)),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="test-build",
         capability_version="cap-v1",
@@ -538,7 +532,6 @@ def _run_windowed_role_bearing_group(
         member_requests,
         sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler)),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="test-build",
         capability_version="cap-v1",

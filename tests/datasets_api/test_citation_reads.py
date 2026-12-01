@@ -142,7 +142,10 @@ def _client(*, graph, sdmx, stat_vars: list[str], artifact_store: FakeArtifactSt
     )
 
 
-def test_single_definition_mint_reads_the_cited_source_once():
+def test_single_definition_mint_reads_the_cited_source_to_describe_and_to_cite_its_bundle():
+    """A bundle first mint reads its source once to describe the version, and once more to fill
+    the stored citation's empty fields for the bundle it renders from the record
+    (`serve.bundle_citations`)."""
     stat_var = "dcid:ProvenanceMemoDefinition"
     requests: list = []
     graph = _graph_for([stat_var])
@@ -158,8 +161,8 @@ def test_single_definition_mint_reads_the_cited_source_once():
     resp = client.post("/api/datasets", json=_bundled_mint_body(statvars=[stat_var]))
 
     assert resp.status_code == 200, resp.text
-    assert _citation_reads(graph) == [(_PROVENANCE_REF,), (_DATASET, _LICENCE)]
-    assert _documentation_reads(graph) == [(_PROVENANCE_REF,)]
+    assert _citation_reads(graph) == [(_PROVENANCE_REF,), (_DATASET, _LICENCE)] * 2
+    assert _documentation_reads(graph) == [(_PROVENANCE_REF,)] * 2
     assert resp.json()["citation"]["sources"] == [
         {
             "ref": _PROVENANCE_REF,
@@ -215,10 +218,12 @@ def test_a_failed_documentation_read_mints_with_the_citation_and_no_documentatio
         (record.name, record.levelno, type(record.exc_info[1]) if record.exc_info else None)
         for record in caplog.records
     ] == [
+        # The describe stage's read, then the bundle render's read of the empty fields.
+        ("materialise.provenance_doc", logging.WARNING, GraphReadError),
         ("materialise.provenance_doc", logging.WARNING, GraphReadError),
         ("datasets_api.serve", logging.WARNING, None),
     ]
-    assert caplog.records[1].getMessage().startswith(serve.BUNDLE_LINKED_INCOMPLETE_MARKER)
+    assert caplog.records[2].getMessage().startswith(serve.BUNDLE_LINKED_INCOMPLETE_MARKER)
 
 
 def test_a_mint_documents_its_sources_from_the_mint_s_coverage_snapshot(
@@ -251,4 +256,5 @@ def test_a_mint_documents_its_sources_from_the_mint_s_coverage_snapshot(
     (source,) = resp.json()["citation"]["sources"]
     assert source["documentation"]["currencies"] == ["USD"]
     assert source["documentation"]["granularity"] == "Annual, by provider and recipient"
-    assert looked_up == [(_PROVENANCE_REF,)]
+    # The describe stage's documentation read, then the bundle render's.
+    assert looked_up == [(_PROVENANCE_REF,)] * 2

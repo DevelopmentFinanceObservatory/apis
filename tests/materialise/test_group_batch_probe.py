@@ -19,7 +19,6 @@ import pytest
 
 from dc_sdmx import SdmxClient
 from materialise import (
-    EnrichmentLookup,
     MaterialisationRequest,
     materialise_group,
 )
@@ -188,7 +187,6 @@ def _group(requests, *, sdmx, graph, **kwargs):
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

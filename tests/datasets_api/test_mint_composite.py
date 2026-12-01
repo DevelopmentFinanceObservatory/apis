@@ -661,7 +661,6 @@ def test_each_component_run_is_charged_only_the_rows_the_composite_keeps(monkeyp
         ),
         code_index=get_index(),
         graph=FakeMintGraphReader(),
-        enrichment=composite_test._ENRICHMENT,
         deadline=None,
         coverage_index=_coverage(populated).snapshot().index,
     )

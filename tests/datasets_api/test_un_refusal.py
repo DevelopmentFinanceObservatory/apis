@@ -1,8 +1,8 @@
-"""A UN series whose facet probe is empty through the real origin client, materialisation and
-`prewrite_definition`. At places it names that the UN front door refuses, the mint refuses
-`upstream_error` naming them. A request that binds no place covers every place the UN's
-availability lists, including those the front door refuses on every read, so it is the empty
-result with the `un_system_unavailable` warning naming the refused places, and
+"""A UN series whose facet probe is empty through the real origin client, materialisation,
+`serve.build_version` and `serve.describe_version`. At places it names that the UN front door
+refuses, the mint refuses `upstream_error` naming them. A request that binds no place covers
+every place the UN's availability lists, including those the front door refuses on every read,
+so it is the empty result with the `un_system_unavailable` warning naming the refused places, and
 `upstream_error` when the UN deployment fails. `test_un_doors` drives the same outcomes
 through the doors."""
 
@@ -13,7 +13,7 @@ import pytest
 
 from datasets_api.codes_materialise import UnSystemUnavailable
 from datasets_api.doors.mint_errors import classify_mint_exception
-from datasets_api.serve import DefinitionPrewrite
+from datasets_api.serve import DescribedVersion
 from dc_sdmx import SdmxClient
 from materialise import (
     CollectionFacetProbe,
@@ -54,7 +54,7 @@ def _mint(
     client: OriginGraphClient,
     *requests: MaterialisationRequest,
     probe: CollectionFacetProbe | None = None,
-) -> DefinitionPrewrite:
+) -> DescribedVersion:
     """The prewrite of a mint of `requests`. Our SDMX service answers the default place scope's
     availability read with no place and refuses a data read."""
 
@@ -67,7 +67,7 @@ def _mint(
     return prewrite(requests, graph=client, sdmx=sdmx, precomputed_probe=probe)
 
 
-def _warning_codes(minted: DefinitionPrewrite) -> list[str]:
+def _warning_codes(minted: DescribedVersion) -> list[str]:
     return [warning.code for warning in minted.manifest.warnings]
 
 
@@ -99,7 +99,7 @@ def test_a_request_binding_no_place_with_no_data_anywhere_is_the_empty_result(
 
     minted = _mint(graph, _request())
 
-    assert minted.result.probe_empty
+    assert minted.built.probe_empty
     assert minted.manifest.coverage.rows == 0
     assert minted.provenance_refs == []
     assert minted.manifest.citation.sources == []
@@ -177,7 +177,7 @@ def test_an_empty_group_with_no_failed_un_read_is_the_empty_result(
 
     minted = _mint(graph, *requests, probe=probe)
 
-    assert minted.result.probe_empty
+    assert minted.built.probe_empty
     assert minted.manifest.coverage.rows == 0
     assert "empty_result" in _warning_codes(minted)
 
@@ -187,7 +187,7 @@ def test_a_place_with_no_data_that_was_not_refused_is_the_empty_result(
 ) -> None:
     minted = _mint(graph, _request("country/NGA"))
 
-    assert minted.result.probe_empty
+    assert minted.built.probe_empty
     assert minted.manifest.coverage.rows == 0
     assert "empty_result" in _warning_codes(minted)
     assert "un_system_unavailable" not in _warning_codes(minted)

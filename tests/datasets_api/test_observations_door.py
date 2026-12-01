@@ -25,8 +25,10 @@ from dataset_store.snapshot import (
     Revocation,
     StoredVersion,
 )
+from datasets_api import pricing
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
-from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
+from datasets_api.deps import build_ledger
 from datasets_api.doors.observations import build_observations_door, observations_body
 from datasets_api.doors.pin import pin_artifact
 from datasets_api.ledger import ByteLedger, CallerClass
@@ -502,23 +504,90 @@ def _hold_all(ledger: ByteLedger) -> bool:
     return ledger.try_reserve(ledger.budget, caller=CallerClass.outside) is not None
 
 
-def test_a_version_past_the_row_bound_refuses_before_its_frame_is_read():
-    """A preview decodes every row of the stored frame, so a version recording more rows than
-    `groupby_fold_max_rows` refuses `over_ceiling` (`rows`) on its record, with the materialise
-    permit held and its frame never fetched, however the frame is stored."""
-    world = _standard_world()
+def _recording_rows(world: _World, rows: int) -> None:
+    """Make the version `world` serves record `rows` rows, its frame unchanged."""
     version = world.reader.versions[(_SPEC, _CV)]
     facts = cast(ManifestFacts, version.facts)
-    past = replace(facts, coverage={**facts.coverage, "rows": 2_000_001})
-    world.reader.versions[(_SPEC, _CV)] = replace(version, facts=past)
+    recorded = replace(facts, coverage={**facts.coverage, "rows": rows})
+    world.reader.versions[(_SPEC, _CV)] = replace(version, facts=recorded)
+
+
+def _outside_rows_fitting(series: int) -> int:
+    """The most rows a preview of a version of `series` series fits within the outside cap of
+    the default ledger (`pricing.observations_bytes`)."""
+    cap = build_ledger(DatasetsBuildSettings.from_env()).cap(CallerClass.outside)
+    room = cap - pricing.OBSERVATIONS_BASE_BYTES - pricing.OBSERVATIONS_BYTES_PER_SERIES * series
+    return room // pricing.OBSERVATIONS_BYTES_PER_ROW
+
+
+@pytest.mark.parametrize(
+    ("rows", "serves"),
+    [
+        pytest.param(700_001, True, id="past-the-fold-ceiling"),
+        pytest.param(_outside_rows_fitting(2), True, id="at-the-bound"),
+        pytest.param(_outside_rows_fitting(2) + 1, False, id="one-past-the-bound"),
+    ],
+)
+def test_a_preview_serves_up_to_the_rows_its_price_fits_and_refuses_past_them(
+    rows: int, serves: bool
+) -> None:
+    """A preview's own row bound is the most rows its price fits within the caller's class cap
+    (`pricing.observations`), past the fold ceiling: a version of two series recording 700,001
+    rows, or as many as fit the outside cap, serves. One row more refuses `over_ceiling`
+    (`rows`) on its record, with every byte of the ledger held so a read that waited would
+    refuse, its frame never fetched, and the bound as its cap."""
+    world = _standard_world(permits=build_ledger(DatasetsBuildSettings.from_env()))
+    _recording_rows(world, rows)
     _csv, frame = world.reader.locations[(_SPEC, _CV)]
 
-    assert _hold_all(world.permits)
+    if serves:
+        response = world.get()
+        assert response.status_code == 200, response.text
+        return
+    ledger = world.permits
+    assert ledger.try_reserve(ledger.cap(CallerClass.outside), caller=CallerClass.outside)
     response = world.get()
 
     assert response.status_code == 422, response.text
-    assert (response.json()["code"], response.json()["ceiling_kind"]) == ("over_ceiling", "rows")
+    body = response.json()
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "rows")
+    assert body["count"] == rows
     assert frame.artifact_digest not in {digest for digest, _tier in world.store.gets}
+
+
+def test_a_preview_holds_only_its_series_once_its_frame_is_decoded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A preview reserves its price for the frame's read and decode, then shrinks to the
+    series it keeps (`pricing.observations_retained_bytes`) before the graph reads for labels,
+    which it holds through the assembly."""
+    ledger = build_ledger(DatasetsBuildSettings.from_env())
+    world = _standard_world(permits=ledger)
+    decoded: list[dict] = []
+    held_at_labels: list[int] = []
+    load, constraints = observations_door._load_series_reads, observations_door._member_constraints
+
+    def loading(*args: object, **kwargs: object) -> dict:
+        series = load(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+        decoded.append(series)
+        return series
+
+    def labelling(*args: object, **kwargs: object) -> dict:
+        held_at_labels.append(ledger.held_by_class()[CallerClass.outside])
+        return constraints(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(observations_door, "_load_series_reads", loading)
+    monkeypatch.setattr(observations_door, "_member_constraints", labelling)
+
+    response = world.get()
+
+    assert response.status_code == 200, response.text
+    [series] = decoded
+    retained = pricing.observations_retained_bytes(
+        points=sum(len(read.points) for read in series.values()), series=len(series)
+    )
+    assert held_at_labels == [retained]
+    assert sum(ledger.held_by_class().values()) == 0
 
 
 def test_a_groupby_collapse_refuses_observations_unavailable():

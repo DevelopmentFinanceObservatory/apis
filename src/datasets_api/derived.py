@@ -45,9 +45,11 @@ Parquet is the frame file the publish stored beside the canonical frame
 dataset version's file selector serves the file its ref names: a flat file whose `unit` is
 text, a ref as its string and a converted or composed unit as its JCS text. A frame whose file
 is gone, past retention or published before frames stored one, renders it again from the
-canonical frame, which gives the same bytes, and links the stored file under the version, so the
-next request reads it in place of rendering it again. Every other file renders from the canonical frame
-and is not stored.
+canonical frame, which gives the same bytes, and stores it through the caller's deferred view of
+the artifact store, inside the caller's ledger reservation. Once the reservation ends the caller
+writes the file's inventory rows and links it under the version (`link_frame_file`), so the next
+request reads it in place of rendering it again. Every other file renders from the canonical
+frame and is not stored.
 """
 
 from __future__ import annotations
@@ -64,8 +66,9 @@ from dfo_frame_grammar import Frame
 
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
+from artifact_store.inventory import InventoryBatch
 from code_index.composites import provenance_datasets
-from code_index.shared import get_index
+from code_index.query import CodeIndex
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     ManifestFacts,
@@ -95,10 +98,9 @@ from datasets_api.render import (
 )
 from datasets_api.retention import version_retention
 from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_frame
-from datasets_api.versions import VersionRecordWriter
+from datasets_api.versions import ArtifactRecord, VersionRecordWriter
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.config import PublicSiteSettings
-from materialise import EnrichmentLookup
 from materialise.bundle import (
     ArtifactEntry,
     BundleContext,
@@ -141,7 +143,6 @@ class DerivedReads:
     facts_stamp: str
     """The stamp a derived frame's move facts record is read under
     (`analysis.derived_facts_stamp`)."""
-    enrichment: EnrichmentLookup
     now: Clock
     frame1_max_bytes: int
     """`DatasetsBuildSettings.frame1_decode_max_bytes`, the largest frame1 document a read
@@ -395,13 +396,16 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedFile:
-    """One rendered file of a derived frame, with the rows and columns of its data table."""
+    """One rendered file of a derived frame, with the rows and columns of its data table.
+    `stored_again` is the frame file this render stored again because its stored copy was
+    gone, which its caller links once its reservation ends (`link_frame_file`), else `None`."""
 
     data: bytes
     media_type: str
     file_name: str
     rows: int
     columns: int
+    stored_again: ArtifactRecord | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -417,19 +421,23 @@ class _StoredFrame:
 @dataclass(frozen=True, kw_only=True)
 class DerivedFrameSource:
     """Where the derived version's stored frame is read from (`locate_derived_frame`): its
-    location and the version's servable locations."""
+    location, the version's servable locations, and the citation of its stored recipe's roots
+    (`recipe_citation`), each read from records before the frame is."""
 
     spec_id: str
     content_version: str
     location: StoredArtifactLocation
     servable: Sequence[StoredArtifactLocation]
+    citation: CitationModel
 
 
 def locate_derived_frame(
     *, spec_id: str, content_version: str, reads: DerivedReads
 ) -> DerivedFrameSource:
     """The stored frame of the derived version, located from its record before any byte is
-    read, so a caller makes these refusals before it takes a ledger reservation.
+    read, with the citation of its stored recipe's roots (`recipe_citation`), so a caller makes
+    these refusals and these record reads before it takes a ledger reservation (`pricing`,
+    rules 2 and 3).
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
@@ -443,11 +451,13 @@ def locate_derived_frame(
     if location is None:
         raise ArtifactExpired(id=spec_id, content_version=content_version)
     refuse_frame1_past_decode_bound(location, max_bytes=reads.frame1_max_bytes)
+    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
     return DerivedFrameSource(
         spec_id=spec_id,
         content_version=content_version,
         location=location,
         servable=stored.servable,
+        citation=recipe_citation(reads.snapshot_reader, record),
     )
 
 
@@ -484,10 +494,11 @@ def _frame_file(
     content_version: str,
     reads: DerivedReads,
     site: PublicSiteSettings,
-) -> tuple[bytes, str]:
-    """The bytes and media type of the derived version's frame file: the stored one, else one
-    rendered again from `frame` (`render.render_and_store_frame_file`), the same bytes, and
-    linked under the version. A link that fails to write is logged, and the bytes are served."""
+) -> tuple[bytes, str, ArtifactRecord | None]:
+    """The bytes and media type of the derived version's frame file, and the file stored again
+    when it was: the stored one, else one rendered again from `frame` and stored through
+    `reads.artifact_store` (`render.render_and_store_frame_file`), the same bytes, which the
+    caller links once its reservation ends (`link_frame_file`)."""
     location = frame_file_location(frame.servable, site=site)
     if location is not None:
         try:
@@ -497,7 +508,7 @@ def _frame_file(
         except ArtifactNotFoundError:
             pass
         else:
-            return data, location.media_type
+            return data, location.media_type, None
     rendered = render_and_store_frame_file(
         frame_chunks=lambda: iter((frame.table,)),
         subject_id=spec_id,
@@ -505,37 +516,56 @@ def _frame_file(
         prepared_at=frame.stored_on,
         site=site,
         artifact_store=reads.artifact_store,
-        enrichment=reads.enrichment,
     )
-    try:
-        reads.version_writer.record_artifact(
-            subject_id=spec_id, content_version=content_version, artifact=rendered
-        )
-    except DatasetsStoreUnavailable as exc:
-        logger.warning("Linking the frame file of %s %s failed: %s", spec_id, content_version, exc)
     data = reads.artifact_store.get(artifact_digest=rendered.artifact_digest, tier=Tier.working)
-    return data, rendered.media_type
+    return data, rendered.media_type, rendered
 
 
 def restore_frame_file(
     source: DerivedFrameSource, *, reads: DerivedReads, site: PublicSiteSettings
-) -> None:
-    """Store and link the derived version's frame file again from the stored frame `source`
-    locates, as `_frame_file` does for a file that is gone, the same bytes under the same
-    digest. The digest link of a derived member renews through this
-    (`doors.derived.renew_derived_link`).
+) -> ArtifactRecord | None:
+    """Store the derived version's frame file again from the stored frame `source` locates, as
+    `_frame_file` does for a file that is gone, the same bytes under the same digest, and
+    return it for the caller to link once its reservation ends (`link_frame_file`), or `None`
+    when the stored file was there after all. The digest link of a derived member renews
+    through this (`doors.derived.renew_derived_link`).
 
     Raises:
         ArtifactExpired, StoredFrameUnreadable: As `_read_stored_frame`.
     """
     frame = _read_stored_frame(source, reads=reads)
-    _frame_file(
+    return _frame_file(
         frame,
         spec_id=source.spec_id,
         content_version=source.content_version,
         reads=reads,
         site=site,
-    )
+    )[2]
+
+
+def link_frame_file(
+    stored_again: ArtifactRecord | None,
+    batch: InventoryBatch,
+    *,
+    spec_id: str,
+    content_version: str,
+    reads: DerivedReads,
+) -> None:
+    """Write the inventory rows `batch` holds, those a derived render's deferred stores owe
+    (`ArtifactStore.deferred`), then link `stored_again`, the frame file it stored again, under
+    the version. Its caller's reservation has ended, so neither write waits under it. A write
+    that fails is logged, and the bytes the render made are served all the same."""
+    try:
+        if batch.entries:
+            reads.version_writer.write_inventory(
+                batch.entries, subject_id=spec_id, content_version=content_version
+            )
+        if stored_again is not None:
+            reads.version_writer.record_artifact(
+                subject_id=spec_id, content_version=content_version, artifact=stored_again
+            )
+    except DatasetsStoreUnavailable as exc:
+        logger.warning("Linking the frame file of %s %s failed: %s", spec_id, content_version, exc)
 
 
 def _provenance_refs(table: Table) -> list[str]:
@@ -552,9 +582,15 @@ def render_derived_file(
     options: MintOptions,
     reads: DerivedReads,
     site: PublicSiteSettings,
+    code_index: CodeIndex,
 ) -> DerivedFile:
     """The derived frame's file in `options`' format, alone or in a bundle, from the frame
-    `source` locates (`locate_derived_frame`). See the module docstring.
+    `source` locates (`locate_derived_frame`), citing the sources `source` carries, so the
+    render reads no record. A bundle's composite notes read the serving code index,
+    `code_index`. A bare Parquet file whose stored copy is gone is stored again
+    through `reads.artifact_store`, the caller's deferred view, and named in
+    `DerivedFile.stored_again` for the caller to link (`link_frame_file`). See the module
+    docstring.
 
     Raises:
         ArtifactExpired, StoredFrameUnreadable: As `_read_stored_frame`.
@@ -564,8 +600,7 @@ def render_derived_file(
     frame = _read_stored_frame(source, reads=reads)
     table, prepared_at = frame.table, frame.stored_on
     rows, columns = table.num_rows, len(table.columns)
-    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
-    citation = recipe_citation(reads.snapshot_reader, record).sources_by_ref()
+    citation = source.citation.sources_by_ref()
     provenance_refs = _provenance_refs(table)
     sources = tuple(
         source_provenance(
@@ -578,8 +613,9 @@ def render_derived_file(
     slug = sources_slug([source.name for source in sources])
     tag = content_version.removeprefix("ocv_")[:_TAG_LENGTH]
     if not options.bundle:
+        stored_again = None
         if options.format == "parquet":
-            data, media_type = _frame_file(
+            data, media_type, stored_again = _frame_file(
                 frame, spec_id=spec_id, content_version=content_version, reads=reads, site=site
             )
         else:
@@ -594,6 +630,7 @@ def render_derived_file(
             ),
             rows=rows,
             columns=columns,
+            stored_again=stored_again,
         )
 
     scan = TableScan(role_columns=frame_entity_columns(table.columns))
@@ -614,7 +651,7 @@ def render_derived_file(
             ),
             sources=sources,
             columns=column_docs(scan, code_system_names={}),
-            composites=composite_notes(provenance_refs, index=get_index()),
+            composites=composite_notes(provenance_refs, index=code_index),
         )
         origin = site.public_site_url
         documents = assemble_bundle(

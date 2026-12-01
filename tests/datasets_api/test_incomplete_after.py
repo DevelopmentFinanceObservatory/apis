@@ -209,8 +209,10 @@ def test_a_frame_file_of_a_version_judged_complete_states_its_last_period_comple
         minted, _ = rig.mint(options=_FRAME_FILE)
 
     assert _recorded(rig, minted) == []
-    # The stored frame renders the options with the default enrichment resolved.
-    assert (len(from_frame) == 1) is (rendered_from == "stored_frame")
+    # Each mint renders its file from the frame it stored, the earlier mint's CSV first with
+    # `stored_frame`, and the frame file last.
+    assert len(from_frame) == (2 if rendered_from == "stored_frame" else 1)
+    assert cast("MintOptions", from_frame[-1]).layout == "frame"
     facts = _frame_file_facts(minted)
     assert facts.periods.complete_through == facts.periods.last == "2024"
 

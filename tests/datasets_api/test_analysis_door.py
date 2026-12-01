@@ -30,19 +30,26 @@ import datasets_api.doors.analysis as analysis_door
 import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
-from dataset_store.snapshot import SnapshotRevoked
+from dataset_store.snapshot import SnapshotRevoked, StoredArtifactLocation
+from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import DatasetsBuildSettings, Frame1DecodeSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
-from datasets_api.doors.publish import PublishRecordMissing
-from datasets_api.ledger import CallerClass, Charge, Reservation
-from datasets_api.render import stored_frame_read_bytes
+from datasets_api.doors.publish import (
+    PUBLISH_MAX_ROWS,
+    PublishRecordMissing,
+    comparable_frame_copies,
+)
+from datasets_api.ledger import CallerClass, Reservation, holding
+from datasets_api.pricing import Price, PriceKind
+from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
+from dfo_analysis_engine.op_spec import Verb
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.summary import facts_json
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -87,6 +94,7 @@ def _client(
     monkeypatch: pytest.MonkeyPatch,
     *,
     shared: tuple[DepsCell, RunningAnalyses] | None = None,
+    graph: object | None = None,
     **settings: Any,
 ) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: roots)
@@ -98,6 +106,7 @@ def _client(
         deps_cell=cell,
         running_analyses=running,
         materialise_builds=builds,
+        graph=graph,
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
         settings=resolved,
         artifact_store=stores.artifact_store,
@@ -107,6 +116,54 @@ def _client(
         version_lister=LiveVersionLister(store=stores.store),
         now=lambda: stores.now,
     )
+
+
+class _RecordingRows(FakeRootSource):
+    """`FakeRootSource` whose roots record `rows` rows each, whatever their frames hold."""
+
+    def __init__(self, base: FakeRootSource, rows: int) -> None:
+        self.__dict__.update(base.__dict__)
+        self.recorded = rows
+
+    def locate(self, root: ResolvedRoot) -> LocatedRoot:
+        return LocatedRoot.of(replace(root, rows=self.recorded))
+
+
+@pytest.mark.parametrize(
+    ("rows", "status"),
+    [pytest.param(100_000, 200, id="within-the-cap"), pytest.param(300_000, 422, id="past-it")],
+)
+def test_a_run_past_its_class_cap_refuses_from_records_and_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch, rows: int, status: int
+) -> None:
+    """A run is priced from its roots' recorded rows and its verbs before it reads a root
+    (`pricing.analysis`): two roots of 100,000 rows under a `quotient_of`, a row-growing verb,
+    fit the outside cap and answer. Two of 300,000 hold 2,130 bytes a root row above their
+    reads, past the 960 MiB cap, so the run refuses `over_ceiling` (`bytes`) with no root read
+    and no ledger reservation taken."""
+    stores = Stores()
+    roots = _RecordingRows(source(stores), rows)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(stores, roots, monkeypatch, shared=shared) as client:
+        response = client.post(_PATH, json={"tree": _TREE})
+        ledger = shared[0].get().materialise_ledger
+
+    assert response.status_code == status, response.text
+    held = pricing.analysis_bytes(
+        roots=[pricing.RootRead(rows=rows, held=pricing.root_read_bytes(None, rows=rows))] * 2,
+        steps=[pricing.Step(Verb.QUOTIENT_OF)],
+        max_join_rows=DatasetsBuildSettings.from_env().analysis_max_join_rows,
+    )
+    cap = ledger.cap(CallerClass.outside)
+    if status == 200:
+        assert held <= cap
+        assert roots.reads == 2
+        return
+    body = response.json()
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert (body["count"], body["cap"]) == (held, cap)
+    assert roots.reads == 0
+    assert sum(ledger.held_by_class().values()) == 0
 
 
 def test_a_tree_answers_its_stored_frame_and_a_rerun_answers_the_same_reading_no_root(
@@ -400,7 +457,9 @@ def test_a_verification_never_waits_for_ledger_bytes_in_any_slot_it_reaches(
         ledger = shared[0].get().materialise_ledger
 
         def slot_like_an_unstored_render(*args: Any, **kwargs: Any) -> Any:
-            with bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=5.0):
+            with bounded_materialise_slot(
+                ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=5.0
+            ):
                 raise AssertionError("the outside cap is held")
 
         monkeypatch.setattr(analysis_door, "verify_analysis", slot_like_an_unstored_render)
@@ -505,6 +564,74 @@ def test_a_stored_answer_answers_while_every_analysis_thread_and_permit_is_held(
     assert stored_lines == computed_lines
     assert refused.status_code == 503, refused.text
     assert refused.json()["code"] == "service_unavailable"
+
+
+class _CountingOnResolve(FakeRootSource):
+    """Enters a ledger slot of the flat charge on `ledger` for every resolve of a root of
+    `counted`, as a root whose StatVars are counted from its stored frame, noting the thread
+    of each and setting `on_analysis` once one runs off the keying threads."""
+
+    def __init__(self, base: FakeRootSource, *, counted: str) -> None:
+        super().__init__(frames=base.frames, newest=base.newest, recipes=base.recipes)
+        self.counted = counted
+        self.ledger: Any = None
+        self.threads: list[str] = []
+        self.on_analysis = threading.Event()
+        # What a live source names when keying defers the run to its analysis thread.
+        self.versions: dict[str, str] = {}
+
+    def resolve(self, root: Any, **kwargs: Any) -> ResolvedRoot:
+        if root.spec_id == self.counted and self.ledger is not None:
+            thread = threading.current_thread().name
+            self.threads.append(thread)
+            if not thread.startswith("datasets-analysis-key"):
+                self.on_analysis.set()
+            with bounded_materialise_slot(self.ledger, charge=pricing.build(1), wait_seconds=10.0):
+                pass
+        return super().resolve(root, **kwargs)
+
+
+def test_a_full_ledger_never_holds_a_keying_thread_and_a_stored_answer_still_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With one keying thread and the ledger full, a request whose keying reaches a ledger
+    slot refuses it at once on the keying thread and is keyed on its analysis thread, where
+    the slot waits. Meanwhile a stored answer keys on the one keying thread and answers, and
+    the waiting run computes once the bytes are free."""
+    stores = Stores()
+    roots = _CountingOnResolve(source(stores), counted=POPULATION)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        analysis_key_max_concurrency=1,
+        materialise_builds=1,
+    ) as client:
+        computed = client.post(_PATH, json={"tree": _OTHER_TREE})
+        assert computed.status_code == 200, computed.text
+        ledger = shared[0].get().materialise_ledger
+        roots.ledger = ledger
+        held = ledger.try_reserve(ledger.cap(CallerClass.outside), caller=CallerClass.outside)
+        assert held is not None
+        answered: list[Any] = []
+        counting = threading.Thread(
+            target=lambda: answered.append(client.post(_PATH, json={"tree": _UNSTORED_TREE}))
+        )
+        counting.start()
+        try:
+            assert roots.on_analysis.wait(5), roots.threads
+            stored = client.post(_PATH, json={"tree": _OTHER_TREE})
+        finally:
+            held.release()
+            counting.join(15)
+
+    assert stored.status_code == 200, stored.text
+    assert stored.content == computed.content
+    [run] = answered
+    assert run.status_code == 200, run.text
+    assert [thread.startswith("datasets-analysis-key") for thread in roots.threads] == [True, False]
 
 
 def test_a_verification_with_every_analysis_thread_held_refuses_503(
@@ -974,7 +1101,8 @@ def _writes(stores: Stores) -> tuple[int, int]:
 class _ExpiringSource(FakeRootSource):
     """`base`, with each version in `expired` refused `RootExpired` by the step it maps to
     (`locate` or `read`), refused `SnapshotRevoked` as it resolves (`revoked`), or refused
-    `OverCeilingError` as it is located, a frame1 document past the decode bound (`decode`)."""
+    `Frame1PastDecodeBound` as it is located, a frame1 document past the decode bound
+    (`decode`)."""
 
     def __init__(self, base: FakeRootSource) -> None:
         super().__init__(frames=base.frames, newest=base.newest, recipes=base.recipes)
@@ -999,7 +1127,7 @@ class _ExpiringSource(FakeRootSource):
         if self.expired.get(pair) == "locate":
             raise RootExpired(spec_id=pair[0], content_version=pair[1], reason="aged out")
         if self.expired.get(pair) == "decode":
-            raise OverCeilingError("frame1 too large", ceiling_kind="bytes", count=2, cap=1)
+            raise Frame1PastDecodeBound("frame1 too large", ceiling_kind="bytes", count=2, cap=1)
         return super().locate(root)
 
     def read(self, root: LocatedRoot) -> Frame:
@@ -1153,22 +1281,14 @@ def test_verify_names_every_root_whose_pinned_version_cannot_be_read(
     assert _writes(stores) == writes
 
 
-@pytest.mark.parametrize(
-    ("aid_at", "outcome", "unavailable"),
-    [
-        (None, "different", []),
-        ("revoked", "roots_unavailable", [(AID, AID_V1, "snapshot_revoked")]),
-    ],
-)
-def test_verify_records_a_root_past_the_decode_bound_as_over_ceiling(
-    monkeypatch: pytest.MonkeyPatch,
-    aid_at: str | None,
-    outcome: str,
-    unavailable: list[tuple[str, str, str]],
+@pytest.mark.parametrize("aid_at", [None, "revoked"])
+def test_verify_refuses_a_root_past_the_decode_bound_422_with_no_outcome(
+    monkeypatch: pytest.MonkeyPatch, aid_at: str | None
 ) -> None:
-    """A root refused as located for a frame1 document past the decode bound ends the
-    verification with `over_ceiling` recorded, and a root found unreadable before it is still
-    named."""
+    """A root refused as located for a frame1 document past the decode bound refuses the
+    verification 422 `over_ceiling` (`bytes`) with no outcome, a root found unreadable before
+    it or not: the bound is the instance's, derived from its flat charge, so the refusal is
+    for capacity and says nothing about the computation."""
     stores = Stores()
     roots = _ExpiringSource(source(stores))
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
@@ -1178,15 +1298,10 @@ def test_verify_records_a_root_past_the_decode_bound_as_over_ceiling(
             roots.expired[(AID, AID_V1)] = aid_at
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == 422, response.text
     body = response.json()
-    assert body["outcome"] == outcome
-    assert body["refusal_code"] == "over_ceiling"
-    assert body["refusal_reason"].startswith("bytes: ")
-    assert [
-        (root["spec_id"], root["content_version"], root["code"])
-        for root in body["unavailable_roots"]
-    ] == unavailable
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert "outcome" not in body
 
 
 @pytest.mark.parametrize("swept", [False, True], ids=["as-recorded", "swept"])
@@ -1349,7 +1464,8 @@ def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The computed frame a verification compares with the stored one is unreachable when the
-    reservation that prices it is given back."""
+    reservation that prices it is given back, before the stored frame is read under a
+    reservation of its own."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     computed: list[weakref.ref[object]] = []
@@ -1377,19 +1493,24 @@ def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
     assert response.status_code == 200, response.text
     assert response.json()["outcome"] == "same"
     assert computed
-    assert alive_at_release == [0]
+    # The computation's reservation, then the stored frame's read.
+    assert alive_at_release == [0, 0]
 
 
-@pytest.mark.parametrize("computed", [True, False], ids=["computed", "refused"])
+@pytest.mark.parametrize(
+    ("computed", "hashed"),
+    [(True, True), (True, False), (False, False)],
+    ids=["computed", "computed-hashless", "refused"],
+)
 def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
-    monkeypatch: pytest.MonkeyPatch, computed: bool
+    monkeypatch: pytest.MonkeyPatch, computed: bool, hashed: bool
 ) -> None:
-    """Every read of the stored frame a verification compares with is made while it holds a
-    ledger reservation, and is priced: the output digest a computed frame is compared by is
-    read beside the computed frame, so the read adds what it holds to the reservation before
-    allocating it (`render.stored_frame_read_bytes`), its object and then its rows. The frame
-    hash of a pair recording none, read for a refused computation with no computed frame held,
-    is priced by the reservation's own charge and adds nothing."""
+    """Every read of the stored frame a verification compares with is made under a ledger
+    reservation of its own, once the computation's has ended, priced on the pair's links
+    before any is read (`pricing.stored_frame_compare`), and nothing else is held then. A pair
+    recording no frame hash is decoded once, its frame hash and its output digest taken from
+    that one read, and so is the pair a refused computation compares with, with no computed
+    frame."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
@@ -1406,8 +1527,11 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
         reads.append([held()])
         return linked(*args, **kwargs)
 
+    decodes: list[str] = []
+
     def decoded(data: bytes, *, media_type: str, digest: str) -> Frame:
         frame = decode(data, media_type=media_type, digest=digest)
+        decodes.append(digest)
         reads[-1].extend([digest, frame.num_rows, held()])
         return frame
 
@@ -1419,6 +1543,7 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
             roots.renamed = True
         else:
             roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
+        if not hashed:
             held_file = analysis._held_file
             monkeypatch.setattr(
                 analysis,
@@ -1437,17 +1562,23 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
 
     assert response.status_code == 200, response.text
     assert response.json()["outcome"] == ("same" if computed else "different")
-    assert reads
-    for at_start, digest, rows, at_decode in reads:
-        assert at_start > 0
-        location = locations[digest]
-        priced = (
-            stored_frame_read_bytes(location, rows=None)
-            + stored_frame_read_bytes(location, rows=rows)
-            if computed
-            else 0
-        )
-        assert at_decode - at_start == priced
+    assert len(reads) == 1
+    assert len(decodes) == 1
+    for at_start, digest, _rows, at_decode in reads:
+        assert digest in locations
+        assert at_start == at_decode == _compare_price(list(locations.values())).bytes
+
+
+def _compare_price(locations: list[StoredArtifactLocation]) -> Price:
+    """What a comparison's read of a pair's stored frame over `locations` reserves."""
+    return pricing.stored_frame_compare(
+        comparable_frame_copies(
+            locations,
+            frame1_max_bytes=Frame1DecodeSettings.from_env().frame1_decode_max_bytes,
+        ),
+        rows=PUBLISH_MAX_ROWS,
+        ledger=None,
+    )
 
 
 class _CopyingSource(_RenamingSource):
@@ -1505,7 +1636,9 @@ def test_a_door_frees_every_frame_it_read_or_computed_before_it_gives_its_bytes_
 
     assert response.status_code == 200, response.text
     assert alive
-    assert alive_at_release == [0]
+    # A verification's stored frame is read, compared by its output digest, under a reservation
+    # of its own once the computation's has ended.
+    assert alive_at_release == ([0, 0] if call == "verify" else [0])
 
 
 @pytest.mark.parametrize("refusal", ["output-cap", "engine"])
@@ -1514,7 +1647,8 @@ def test_verify_reports_a_refused_computation_as_different(
 ) -> None:
     """The computation is refused, its output past the rows the publish door stores or the
     engine declining a pinned root that now holds other data: the answer does not reproduce,
-    and the refusal is recorded, so the probe reads a result."""
+    and the refusal is recorded, so the probe reads a result. The stored pair's records are
+    read once the verification's reservation has ended (`pricing`, rules 2 and 3)."""
     stores = Stores()
     roots = source(stores)
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
@@ -1524,8 +1658,17 @@ def test_verify_reports_a_refused_computation_as_different(
         else:
             roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
         writes = _writes(stores)
+        held_file = analysis._held_file
+        held_at_read: list[bool] = []
+
+        def recorded(*args: Any, **kwargs: Any) -> Any:
+            held_at_read.append(holding())
+            return held_file(*args, **kwargs)
+
+        monkeypatch.setattr(analysis, "_held_file", recorded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
+    assert held_at_read == [False]
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["outcome"] == "different"

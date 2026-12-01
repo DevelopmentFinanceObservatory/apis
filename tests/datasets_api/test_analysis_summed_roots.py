@@ -12,16 +12,27 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 import httpx
 import pytest
 
+from artifact_store import LiveArtifactInventory
 from artifact_store.errors import ArtifactNotFoundError
+from assembler.ports import FrameRef
 from code_index import CodeIndex, CodeRow
 from dataset_store import snapshot
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api import analysis, analysis_roots, current, ledger, store_errors
+from datasets_api import (
+    analysis,
+    analysis_roots,
+    current,
+    ledger,
+    maintenance,
+    pricing,
+    store_errors,
+)
 from datasets_api import render as render_module
 from datasets_api import version_store as version_store_module
 from datasets_api import versions as versions_module
@@ -34,22 +45,34 @@ from datasets_api.analysis import (
     plan_roots,
 )
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.deps import DepsCell
 from datasets_api.doors import analysis as analysis_door
 from datasets_api.doors import definition as definition_door
+from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.operations.task_client import FakeTaskClient
+from datasets_api.pricing import Price, PriceKind
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
+from dfo_analysis_engine.op_spec import Verb
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise import method_status
 from materialise.trace import ResolvedStatVar
+from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
 from spec_registry.identity import recompute_identity
 
+from . import test_definition_door as definition_tests
 from . import test_serve_party_totals as party_totals
 from ._analysis_doubles import FakeRootSource
 from ._deps_doubles import settings_with
 from ._description_doubles import _FakeHeadStore, read_record
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    record_frame1_size,
+    spy_on_requests,
+)
 from ._graph_doubles import FakeMintGraphReader
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_definition_door import _client
@@ -140,12 +163,14 @@ def _rig(
     operation_store=None,
     task_client=None,
     task_creates=None,
+    artifact_store=None,
 ):
     """A client over a minted dataset of two StatVars (one with `sole`), each 2020 value of one
     recipient, its version store, and the root naming that version with no enrichment. With
     `two_axes` its StatVars decode a second summable axis (`_two_axis_code_index`, unless
-    `code_index` is given). `operation_store` builds the client's operation store over the version
-    store, and `task_client` and `task_creates` are its task client and task create pool."""
+    `code_index` is given). `operation_store` and `artifact_store` build the client's operation
+    and artifact stores over the version store, and `task_client` and `task_creates` are its task
+    client and task create pool."""
     store = FakeVersionRecordDatasetStore()
     if two_axes and code_index is None:
         code_index = _two_axis_code_index()
@@ -163,6 +188,7 @@ def _rig(
         operation_store=operation_store(store) if operation_store is not None else None,
         task_client=task_client,
         task_creates=task_creates,
+        artifact_store=artifact_store(store) if artifact_store is not None else None,
     )
     if two_axes:
         spec_id, sidecar = _two_axis_spec_id_and_sidecar()
@@ -715,6 +741,100 @@ def test_a_repeat_after_a_first_read_counted_or_refused_a_sum_keys_from_records(
         assert again.json()["fix"] == first.json()["fix"]
 
 
+@pytest.mark.parametrize("case", ["readable", "past_decode_bound", "object_missing"])
+def test_the_frame1_backfill_records_an_old_trace_s_stat_vars_so_no_read_counts_them(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    """A version whose trace counts no observations, with no StatVars recorded and a stored
+    frame a read could serve, is planned by `backfill-frame1 --dry-run` and fails `--verify`,
+    naming it, and the dry run counts each case as the verify does. The run records its StatVars from the frame's `stat_var` column, after which the
+    verify passes, and a request summing the version reads its StatVars from records, counting
+    none from the frame. A version recording more rows than the run reads, or whose frame has
+    no object in its bucket, is named unreadable with its reason by the verify and the run, and
+    fails neither."""
+    _old_trace(monkeypatch)
+    stores: list[_InventoryRecordingArtifactStore] = []
+    init = _InventoryRecordingArtifactStore.__init__
+
+    def kept(self: _InventoryRecordingArtifactStore, **kwargs: Any) -> None:
+        init(self, **kwargs)
+        stores.append(self)
+
+    monkeypatch.setattr(_InventoryRecordingArtifactStore, "__init__", kept)
+    client, store, root = _rig()
+    (artifact_store,) = stores
+    if case == "object_missing":
+        frame = render_module.servable_frame_location(
+            LiveSnapshotReader(store=store).read_artifact_locations(
+                root["spec_id"], root["content_version"]
+            ),
+            now=datetime.now(UTC),
+        )
+        assert frame is not None
+        artifact_store._objects.pop((frame.artifact_digest, frame.tier))
+    backfill = partial(
+        maintenance.run_backfill_frame1,
+        store=store,
+        artifact_store=artifact_store,
+        max_rows=1 if case == "past_decode_bound" else None,
+    )
+    capsys.readouterr()
+
+    before = backfill(verify=True)
+    backfill(dry_run=True)
+    failed = backfill()
+    after = backfill(verify=True)
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+
+    readable = case == "readable"
+    assert (before, failed, after) == (int(readable), 0, 0)
+    assert [
+        line["content_version"]
+        for line in lines
+        if line["event"] == "datasets_frame1_backfill_stat_vars_unrecorded"
+    ] == [root["content_version"]] * readable
+    unreadable = [
+        (line["severity"], line["reason"])
+        for line in lines
+        if line["event"] == "datasets_frame1_backfill_stat_vars_unreadable"
+    ]
+    assert unreadable == ([] if readable else [("WARNING", case)] * 3)
+    assert not [line for line in lines if line["event"] == "datasets_frame1_backfill_failed"]
+    assert [
+        (line["stat_vars_unrecorded"], line["stat_vars_unreadable"])
+        for line in lines
+        if line["event"] == "datasets_frame1_backfill_verified"
+    ] == [(int(readable), int(not readable)), (0, int(not readable))]
+    (planned,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_planned"]
+    assert (planned["stat_vars_unrecorded"], planned["stat_vars_unreadable"]) == (
+        int(readable),
+        int(not readable),
+    )
+    (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
+    assert (run["stat_vars_recorded"], run["stat_vars_unreadable"]) == (
+        int(readable),
+        int(not readable),
+    )
+    if case == "object_missing":
+        return
+    counts: list[str] = []
+    count = analysis_roots.LiveRootSource._stored_stat_vars
+
+    def counted(
+        self: analysis_roots.LiveRootSource, spec_id: str, *args: Any, **kwargs: Any
+    ) -> list[str]:
+        counts.append(spec_id)
+        return count(self, spec_id, *args, **kwargs)
+
+    monkeypatch.setattr(analysis_roots.LiveRootSource, "_stored_stat_vars", counted)
+
+    response = _post(client, _aggregate(root, group_by=["recipient"]))
+
+    assert response.status_code == 200, response.text
+    assert [summed["count"] for summed in response.json()["stat_vars_summed"]] == [2]
+    assert counts == ([] if readable else [root["spec_id"]])
+
+
 def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1086,6 +1206,64 @@ def test_a_fresh_head_whose_frame_object_is_gone_rebuilds_and_answers(
 
     assert response.status_code == 200, response.text
     assert materialised == [root["content_version"]]
+
+
+@pytest.mark.parametrize("rebuilt", ["same_version", "another_version"])
+def test_a_live_check_over_a_head_whose_frame_object_is_gone_rebuilds_it_and_answers(
+    monkeypatch: pytest.MonkeyPatch, rebuilt: str
+) -> None:
+    """A live share slot's check of a derived frame (`DatasetsNewestFrames.newest`) runs its
+    recipe on a source that settles heads itself. Over a fresh head whose stored frame is
+    linked and servable but whose object is gone, read in a sum whose files have aged out, the
+    source settles the head once more with that frame known unusable: the head rebuilds,
+    storing the frame again, and the check answers a frame. A rebuild naming another version
+    answers pending, so the retry reads every root of the dataset at that one version."""
+    cell, running = DepsCell(), RunningAnalyses()
+    make = definition_tests.make_client
+    monkeypatch.setattr(
+        definition_tests,
+        "make_client",
+        lambda **kwargs: make(**kwargs, deps_cell=cell, running_analyses=running),
+    )
+    client, store, root = _rig()
+    spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
+    stored = _post(client, _aggregate(spec_root, group_by=["recipient"]))
+    assert stored.status_code == 200, stored.text
+    member = stored.json()["ref"]["members"][0]
+    frame = FrameRef(spec_id=member["spec"]["spec_id"], content_version=member["content_version"])
+    summed = _derived_version(store)["content_version"]
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest IN ("
+            "SELECT artifact_digest FROM datasets.version_artifact WHERE content_version = %s)",
+            ("2000-01-01T00:00:00+00:00", summed),
+        )
+    _lose_frame_object(monkeypatch, store, root)
+    materialised: list[str] = []
+    serve = definition_door.serve_spec
+
+    def serving(**kwargs: Any) -> Any:
+        kwargs["on_materialised"] = materialised.append
+        return serve(**kwargs)
+
+    monkeypatch.setattr(definition_door, "serve_spec", serving)
+    if rebuilt == "another_version":
+        settle = analysis_roots._settled
+        monkeypatch.setattr(
+            analysis_roots,
+            "_settled",
+            lambda *args, **kwargs: settle(*args, **kwargs) and "cv_" + "f" * 32,
+        )
+
+    newest = DatasetsNewestFrames(cell, running=running, budget_seconds=30).newest(
+        frame, rendering=None
+    )
+
+    assert materialised == [root["content_version"]]
+    if rebuilt == "same_version":
+        assert newest == frame
+    else:
+        assert isinstance(newest, NewestPending), newest
 
 
 @pytest.mark.parametrize(
@@ -1981,11 +2159,14 @@ def test_a_newest_recorded_sum_that_cannot_serve_renders_in_place_of_an_older_on
 _PROBE = {"x-dfo-principal": "probe-secret"}
 
 
-def _verifying(monkeypatch: pytest.MonkeyPatch, **rig: Any) -> tuple[Any, Any, dict, list[int]]:
-    """`_rig` with the `verify` grant, and the list each verification's ledger reservation is
-    counted in as it is taken."""
+def _verifying(
+    monkeypatch: pytest.MonkeyPatch, *, settings: dict[str, Any] | None = None, **rig: Any
+) -> tuple[Any, Any, dict, list[int]]:
+    """`_rig` with the `verify` grant and `settings`, and the list each verification's ledger
+    reservation is counted in as it is taken."""
     settings = settings_with(
-        DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
+        DatasetsBuildSettings.from_env(),
+        update={"verify_principal": "probe-secret", **(settings or {})},
     )
     client, store, root = _rig(settings=settings, **rig)
     taken: list[int] = []
@@ -1994,9 +2175,9 @@ def _verifying(monkeypatch: pytest.MonkeyPatch, **rig: Any) -> tuple[Any, Any, d
     def counted(current: Any, deps: Any) -> Callable[..., Any]:
         inner = permit(current, deps)
 
-        def taking(**kwargs: Any) -> Any:
+        def taking(price: Price) -> Any:
             taken.append(1)
-            return inner(**kwargs)
+            return inner(price)
 
         return taking
 
@@ -2070,6 +2251,31 @@ def test_a_verification_past_the_root_row_bound_refuses_before_its_reservation(
     assert work["_render_stored_rendering"] == 0
 
 
+@pytest.mark.parametrize("read", ["stat_vars", "sum"])
+def test_a_verification_past_the_fold_ceiling_refuses_with_no_outcome(
+    monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    """A verification whose root's sum reads a frame past `groupby_fold_max_rows` refuses
+    `over_ceiling` (`rows`) 422 with no outcome, whether the refusal comes as the version's
+    StatVars are counted from its frame or as the sum folds it in memory: the ceiling is the
+    instance's, derived from its outside class's cap, so the refusal is for capacity and says
+    nothing about the computation (`render.FoldPastCeiling`)."""
+    if read == "stat_vars":
+        _old_trace(monkeypatch)
+    client, _, root, _ = _verifying(monkeypatch, settings={"groupby_fold_max_rows": 1})
+
+    verified = client.post(
+        "/api/datasets/analysis",
+        json={"tree": _aggregate(root, group_by=["recipient"]), "verify": True},
+        headers=_PROBE,
+    )
+
+    assert verified.status_code == 422, verified.text
+    body = verified.json()
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "rows")
+    assert "outcome" not in body
+
+
 @pytest.mark.parametrize("shape", ["sole", "summed"])
 def test_a_verification_counts_a_root_planned_under_two_word_sets_once(
     monkeypatch: pytest.MonkeyPatch, shape: str
@@ -2140,20 +2346,24 @@ def _old_trace(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.parametrize("shape", ["two_sums", "one_stat_var"])
+@pytest.mark.parametrize("shape", ["two_sums", "two_sums_within_bound", "one_stat_var"])
 def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_each_reads(
     monkeypatch: pytest.MonkeyPatch, shape: str
 ) -> None:
     """A root of a version whose trace counts no observations, reached under two word sets,
-    is bounded by the reads its StatVars decide once its `stat_var` column is read, before
-    anything renders: two sums of it count twice and refuse past the bound with nothing
-    rendered, and a version of one StatVar, read unsummed under both, counts once."""
+    is bounded by the reads its StatVars decide once its `stat_var` column is read, each under
+    a reservation of its own, before the computation's reservation is taken: two sums of it
+    count twice and refuse past the bound with nothing rendered and no such reservation, and a
+    version of one StatVar, read unsummed under both, counts once. Within the bound, the two
+    sums are priced once each, so the verification renders both under its reservation and
+    refuses nothing."""
     _old_trace(monkeypatch)
+    two_sums = shape.startswith("two_sums")
     client, _, root, taken = _verifying(
-        monkeypatch, two_axes=shape == "two_sums", sole=shape == "one_stat_var"
+        monkeypatch, two_axes=two_sums, sole=shape == "one_stat_var"
     )
     rows = _rows(client, root)
-    other = ["recipient", "testAxis"] if shape == "two_sums" else ["recipient", "time_period"]
+    other = ["recipient", "testAxis"] if two_sums else ["recipient", "time_period"]
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},
@@ -2164,7 +2374,7 @@ def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_e
     }
     work = _count_work(monkeypatch)
 
-    cap = 2 * rows - 1 if shape == "two_sums" else rows
+    cap = {"two_sums": 2 * rows - 1, "two_sums_within_bound": 2 * rows}.get(shape, rows)
     verified = _verify_capped(monkeypatch, client, tree, max_root_rows=cap)
 
     assert verified.status_code == 200, verified.text
@@ -2175,7 +2385,7 @@ def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_e
         assert body["refusal_reason"].startswith("analysis_root_rows: ")
     else:
         assert (body["outcome"], body["refusal_code"]) == ("not_stored", None), body
-    assert taken == [1]
+    assert taken == ([] if shape == "two_sums" else [1])
 
 
 def test_a_verification_over_an_old_trace_root_counts_its_recorded_sum_before_its_reservation(
@@ -2202,6 +2412,53 @@ def test_a_verification_over_an_old_trace_root_counts_its_recorded_sum_before_it
     body = verified.json()
     assert body["refusal_code"] is None, body
     assert taken == [1]
+
+
+def test_a_stated_sum_whose_stored_rendering_counts_what_it_summed_reads_no_stat_vars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root stated with a groupby needs its version's StatVars only to count what it summed,
+    so one served by a stored rendering whose `stat_vars_summed` warning states that count
+    reads none: over a version whose trace counts no observations, whose StatVars no read
+    recorded and whose stored frame is a frame1 document past the decode bound, it answers
+    from its stored sum, and the document is never requested."""
+    _old_trace(monkeypatch)
+    artifacts: list[Any] = []
+
+    def artifact_store(store: FakeVersionRecordDatasetStore) -> Any:
+        artifacts.append(
+            _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+        )
+        return artifacts[0]
+
+    client, store, root = _rig(artifact_store=artifact_store)
+    tree = _filter({**root, "rendering": {"columns": [], "groupby": _SUMMED}})
+    first = _post(client, tree)
+    assert first.status_code == 200, first.text
+    derived = _derived_version(store)["content_version"]
+    digest = link_frame1_only(
+        store, artifacts[0], subject_id=root["spec_id"], content_version=root["content_version"]
+    )
+    record_frame1_size(store, digest=digest, size_bytes=FRAME1_PAST_DECODE_CAP)
+    summed = {
+        "code": "stat_vars_summed",
+        "severity": "info",
+        "message": "The series sums observations from more than one StatVar.",
+        "contributing_member_count": 2,
+    }
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.version_stat_vars")
+        tx.execute(
+            "UPDATE datasets.version_record SET warnings = %s WHERE content_version = %s",
+            (json.dumps([summed]), derived),
+        )
+    requested = spy_on_requests(monkeypatch, artifacts[0], digest=digest)
+
+    again = _post(client, tree)
+
+    assert again.status_code == 200, again.text
+    assert again.json()["frame_content_version"] == first.json()["frame_content_version"]
+    assert requested == []
 
 
 def _expire_stored_frame(store: FakeVersionRecordDatasetStore, content_version: str) -> None:
@@ -2254,9 +2511,9 @@ def test_a_root_revoked_between_staging_and_its_read_is_named_unavailable(
     def revoking(current: Any, deps: Any) -> Callable[..., Any]:
         inner = permit(current, deps)
 
-        def taking(**kwargs: Any) -> Any:
+        def taking(price: Price) -> Any:
             _revoke(store, root["spec_id"], root["content_version"])
-            return inner(**kwargs)
+            return inner(price)
 
         return taking
 
@@ -2274,6 +2531,48 @@ def test_a_root_revoked_between_staging_and_its_read_is_named_unavailable(
     ] == [(root["content_version"], "snapshot_revoked")]
 
 
+def test_a_root_read_from_a_file_and_revoked_as_it_is_read_is_named_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root read from its stored file whose version is taken down once the verification's
+    reservation is taken, after it was located from records, makes the verification
+    `roots_unavailable`, the computed facts dropped, since the verdict would report data the
+    root no longer serves."""
+    client, store, root, _ = _verifying(monkeypatch)
+    permit = analysis_door.analysis_permit
+    work = _count_work(monkeypatch)
+
+    def revoking(current: Any, deps: Any) -> Callable[..., Any]:
+        inner = permit(current, deps)
+
+        def taking(price: Price) -> Any:
+            _revoke(store, root["spec_id"], root["content_version"])
+            return inner(price)
+
+        return taking
+
+    monkeypatch.setattr(analysis_door, "analysis_permit", revoking)
+
+    verified = client.post(
+        "/api/datasets/analysis", json={"tree": _filter(root), "verify": True}, headers=_PROBE
+    )
+
+    assert verified.status_code == 200, verified.text
+    body = verified.json()
+    assert work["_render_stored_rendering"] == 0
+    assert body["outcome"] == "roots_unavailable", body
+    assert body["frame_content_version"] is None
+    assert [
+        (unread["content_version"], unread["code"]) for unread in body["unavailable_roots"]
+    ] == [(root["content_version"], "snapshot_revoked")]
+
+
+def _two_renderings_root(tree: dict) -> dict:
+    """The version root `_two_renderings`' tree reads twice."""
+    root = tree["inputs"]["other"]["inputs"]["data"]
+    return {"spec_id": root["spec_id"], "content_version": root["content_version"]}
+
+
 def _two_renderings(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict, list[tuple[int, int]]]:
     """A verifying client, a tree over two roots each rendered in memory from one stored frame
     (a rendering naming a column, and an implied sum no record names), and the ledger's flat
@@ -2286,10 +2585,9 @@ def _two_renderings(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict, list[tu
         inner = permit(current, deps)
         held = current.materialise_ledger
 
-        def taking(**kwargs: Any) -> Any:
-            charge = kwargs.get("charge", ledger.Charge.flat)
-            asked.append((held.flat_charge, held.bytes_for(charge)))
-            return inner(**kwargs)
+        def taking(price: Price) -> Any:
+            asked.append((held.flat_charge, price.bytes))
+            return inner(price)
 
         return taking
 
@@ -2306,7 +2604,8 @@ def _two_renderings(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict, list[tu
 
 
 def _priced(monkeypatch: pytest.MonkeyPatch, price: Callable[[Any, Any], int]) -> dict[str, int]:
-    """Each in-memory rendering's plan priced by `price(deps, planned)`, keyed by its options."""
+    """Each in-memory rendering's plan priced at `price(deps, planned)` bytes, keyed by its
+    options."""
     charges: dict[str, int] = {}
     plan = analysis_roots.plan_unstored
 
@@ -2314,8 +2613,8 @@ def _priced(monkeypatch: pytest.MonkeyPatch, price: Callable[[Any, Any], int]) -
         planned = plan(**kwargs)
         if planned is None:
             return None
-        planned = replace(planned, charge=price(kwargs["deps"], planned))
-        charges[planned.options.model_dump_json()] = planned.charge
+        planned = replace(planned, charge=Price(price(kwargs["deps"], planned), PriceKind.render))
+        charges[planned.options.model_dump_json()] = planned.charge.bytes
         return planned
 
     monkeypatch.setattr(analysis_roots, "plan_unstored", priced)
@@ -2325,11 +2624,11 @@ def _priced(monkeypatch: pytest.MonkeyPatch, price: Callable[[Any, Any], int]) -
 def test_a_verification_over_two_unstored_roots_reserves_their_summed_charge(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A verification whose roots render in memory reserves the flat charge for its output and
-    each rendering's own charge (`current.plan_unstored`), since every root is alive while the
-    tree computes."""
+    """A verification whose roots render in memory reserves a run's price over them
+    (`pricing.analysis`): its base, each rendering's own charge (`current.plan_unstored`),
+    since every root is alive while the tree computes, and the engine's share of their rows."""
     client, tree, asked = _two_renderings(monkeypatch)
-    charges = _priced(monkeypatch, lambda deps, planned: planned.charge)
+    charges = _priced(monkeypatch, lambda deps, planned: planned.charge.bytes)
 
     verified = client.post(
         "/api/datasets/analysis", json={"tree": tree, "verify": True}, headers=_PROBE
@@ -2339,16 +2638,23 @@ def test_a_verification_over_two_unstored_roots_reserves_their_summed_charge(
     assert verified.json()["refusal_code"] is None, verified.json()
     assert len(charges) == 2, charges
     assert all(charge > 0 for charge in charges.values()), charges
-    ((flat, ask),) = asked
-    assert ask == flat + sum(charges.values())
+    ((_flat, ask),) = asked
+    rows = _rows(client, _two_renderings_root(tree))
+    steps = [pricing.Step(Verb.SHARE_OF), pricing.Step(Verb.FILTER), pricing.Step(Verb.AGGREGATE)]
+    assert ask == pricing.analysis_bytes(
+        roots=[pricing.RootRead(rows=rows, held=charge) for charge in charges.values()],
+        steps=steps,
+        max_join_rows=DatasetsBuildSettings.from_env().analysis_max_join_rows,
+    )
 
 
 def test_a_verification_whose_renderings_pass_the_cap_refuses_before_any_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two renderings each within the outside cap, whose charges with the flat charge pass it,
-    refuse the verification `over_ceiling` (`bytes`) from records: no reservation is taken and
-    no frame is read."""
+    """Two renderings each within the outside cap, whose charges with the run's base pass it,
+    refuse the verification 422 `over_ceiling` (`bytes`) from records, with no outcome, since
+    a capacity refusal says nothing about the computation: no reservation is taken and no
+    frame is read."""
     client, tree, asked = _two_renderings(monkeypatch)
     _priced(
         monkeypatch,
@@ -2367,10 +2673,10 @@ def test_a_verification_whose_renderings_pass_the_cap_refuses_before_any_read(
         "/api/datasets/analysis", json={"tree": tree, "verify": True}, headers=_PROBE
     )
 
-    assert verified.status_code == 200, verified.text
+    assert verified.status_code == 422, verified.text
     body = verified.json()
-    assert body["refusal_code"] == "over_ceiling", body
-    assert body["refusal_reason"].startswith("bytes: ")
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes"), body
+    assert "outcome" not in body
     assert reads == []
     assert asked == []
 

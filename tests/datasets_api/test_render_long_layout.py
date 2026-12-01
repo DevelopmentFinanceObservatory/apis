@@ -232,6 +232,8 @@ def _render(
             else tuple(str(row[0]) for row in rows)
         ),
         deadline=deadline,
+        # Priced as a render from a stored frame whose price holds the facts' summed read.
+        facts_sum_priced=True,
     )
     return rendered, store.fetch(rendered.artifact.url)
 

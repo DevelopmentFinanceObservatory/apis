@@ -135,14 +135,16 @@ def datasets_doors(
     *,
     deps: DepsCell,
     settings: DatasetsBuildSettings,
+    code_index: CodeIndex | None = None,
     running_analyses: RunningAnalyses | None = None,
     pin_allowed_principals: frozenset[str] | None = None,
     publish_allowed_principals: frozenset[str] | None = None,
 ) -> tuple[DoorContribution, ...]:
     """Every Datasets door over `deps`, in route order, as `datasets_surface` composes them.
-    The doors read the code index as they are built, so call this under a bound release."""
+    `code_index` is the index every request reads, `None` for `get_index()` per request. The
+    doors read the code index as they are built, so call this under a bound release."""
     return (
-        build_meta_door(deps=deps, settings=settings),
+        build_meta_door(deps=deps, settings=settings, code_index=code_index),
         build_register_door(deps=deps),
         build_mint_door(deps=deps),
         build_heads_door(deps=deps),
@@ -256,6 +258,7 @@ def datasets_surface(
         doors = datasets_doors(
             deps=cell,
             settings=_settings,
+            code_index=code_index,
             running_analyses=running_analyses,
             pin_allowed_principals=pin_allowed_principals,
             publish_allowed_principals=publish_allowed_principals,

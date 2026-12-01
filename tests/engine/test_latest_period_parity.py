@@ -19,7 +19,6 @@ from typing import cast
 import pytest
 
 from materialise import (
-    EnrichmentLookup,
     MaterialisationRequest,
     MaterialisationResult,
     RequestedWindow,
@@ -288,7 +287,6 @@ def _mint(world: World) -> MaterialisationResult:
         graph=graph,
         materialiser_build="latest-parity",
         capability_version="v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         coverage=world.index,
     )

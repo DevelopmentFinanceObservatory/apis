@@ -177,7 +177,7 @@ Setting `DFO_WORKER_SURFACE` (truthy: `1`/`true`) swaps the whole app compositio
 ASGI app carrying exactly one route, `POST /internal/datasets/operations/{operation_id}/run`
 (`datasets_api.operations.worker_app.build_worker_app`), with no Search or public Datasets routes.
 The worker's Cloud Run service takes internal-only ingress. The deployed worker runs at Cloud Run
-concurrency 1 on 2 vCPU and 4 GiB, with up to four instances (the `infra` repository's
+concurrency 1 on 2 vCPU and 6 GiB, with up to four instances (the `infra` repository's
 `infra/stacks/apis/datasets_worker.tf`), so the app builds one `DefinitionDeps` at startup and runs
 each dispatch's materialisation on a worker thread.
 
@@ -203,7 +203,7 @@ ended and was reclaimed can no longer write.
 
 After the claim the run binds one origin catalogue build and has a work deadline
 (`RUN_DEADLINE_SECONDS`) 1,500 seconds after `claimed_at`, which bounds its SDMX and member reads.
-The write half checks it before the version record and before each artifact render and upload, and
+The serve checks it before it stores the canonical frame and before the version record, and
 a run past it takes the transient path below, so no write starts after it. The lease outlasts the
 work deadline by 120 seconds for the writes already under way, and stays under the task's
 1,800-second dispatch deadline. Its materialisation takes one permit from the worker process's single-permit semaphore.
@@ -218,10 +218,24 @@ execution is therefore enforced against the data the run fetches once the worker
 `current.serve_current`, so a current head that holds the request's rendering answers with no fetch,
 and a rebuild advances the head.
 
-Each finished chunk writes `rows_written` from the materialiser's own progress call
-(`datasets_api.operations.worker._FencedProgress`), with no thread. A write the fence refuses
-cancels the run's `materialise.RowProgress`. The next finished chunk raises, the run writes nothing
-more, and the route answers 200 `superseded`. The head advance carries the claim as a
+The worker checks its estimate against its own `DATASETS_ASYNC_MAX_ROWS`, which its fold ceiling,
+`DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS`, covers: unset, the fold ceiling is that async ceiling, and
+set below it the worker refuses to start. So the worker builds no frame estimated past what it
+folds. The API and the worker each read their own environment, and no process compares the
+two. An operation the API admits past the worker's async ceiling fails `over_ceiling`
+(`operation_rows`, not retryable) at the worker's estimate check, before any fetch, so the
+mismatch costs a queued operation refused at once. An estimate does not bound the frame: the
+raw-fetch guard admits 1.5 times it and uncovered members are unpriced, so a summing groupby
+whose frame grows past the fold ceiling still refuses `over_ceiling` (`rows`) at the fold, after
+its fetch.
+
+Each finished chunk adds to the running total in memory
+(`datasets_api.operations.worker._FencedProgress`), so a build holding a ledger reservation writes
+no record. A writer thread, started before the build and stopped after it, writes `rows_written`
+at once after a change and then at most every `PROGRESS_WRITE_SECONDS` (1.5 s, the shortest poll
+interval), and writes the final total after the build. A write the fence refuses cancels the run's
+`materialise.RowProgress`. The next finished chunk raises, so the run stops within the interval
+and one chunk, writes nothing more, and the route answers 200 `superseded`. The head advance carries the claim as a
 `HeadFence`: `LiveHeadStore.advance_head` locks the operation row in the head's own transaction
 and, when another attempt has claimed it, raises `HeadFenceLost` with the head and the
 materialisation table unchanged, which ends the run the same way. A deterministic failure

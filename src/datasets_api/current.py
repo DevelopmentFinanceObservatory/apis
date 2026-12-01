@@ -42,9 +42,12 @@ one rebuild per subject in this process (`admission.RebuildFlights`), and breaks
 facet tie on the process's whole-variable breadth (`DefinitionDeps.variable_breadth`).
 
 A call with no rendering (`options` `None`, the `/options` route) loads the head's version
-without its artifacts, and a rebuild records the version, its canonical frame and statistics, and
-advances the head, rendering nothing. A head hit whose requested rendering is not linked
-renders it from the stored frame (`render.servable_frame_location`) under a ledger reservation.
+without its artifacts. A rebuild records the version, its canonical frame and statistics, and
+advances the head, rendering nothing (`serve.serve_definition`). Once its shared turn has ended,
+a call that asks for a rendering answers from the version its rebuild recorded as a head hit
+answers (`_minted_rendering`), so a first mint, a re-mint and a mint that lost a concurrent write
+render through one path. A head hit whose requested rendering is not linked renders it from the
+stored frame (`render.servable_frame_location`) under a ledger reservation of its own.
 `serve_fresh_head` answers from a current head alone and never renders, so it runs on the read
 executor and hands every other call to the work executor. `serve_stored_head`, which the GET uses,
 also answers from a head past the recheck window, up to `head_serve_stale_max_age_seconds` since
@@ -60,8 +63,10 @@ request sent, hedge duplicates included. A read that hedges also counts `sdmx_he
 duplicates' share, and `sdmx_hedge_wins`, the duplicates whose 2xx CSV response won
 (`SdmxClient`). The reason is the fingerprint members that differed, joined by commas
 (`dependency_changes`), `schema` for a head with no readable fingerprint, `imported_data`
-for a head keyed on an import the bound release no longer carries, `max_age`, `no_head`, or
-`unservable` for a current head that cannot answer the call.
+for a head keyed on an import the bound release no longer carries, `max_age`, `no_head`,
+`labels_incomplete` for a head whose version's profile labels were not read, at most once per
+recheck window (`_labels_repair_due`), or `unservable` for a current head that cannot answer the
+call.
 
 A rebuild whose trigger is not `worker`, which ran on a request thread and won the head, queues
 the render ahead from the raw version it materialised for the worker once the head's transaction
@@ -78,12 +83,13 @@ import io
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TypeGuard, cast
 
 from artifact_store import ArtifactSink, ArtifactStore, StoredArtifact, Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from artifact_store.inventory import InventoryBatch
 from code_index.query import CodeIndex
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
@@ -93,6 +99,7 @@ from dataset_store.snapshot import (
     StoredVersion,
     select_servable_locations,
 )
+from datasets_api import pricing
 from datasets_api.adapter import definition_read_scope, family_basis, identity_composite
 from datasets_api.admission import (
     RebuildFlights,
@@ -108,26 +115,38 @@ from datasets_api.admission import (
 )
 from datasets_api.capabilities import build_capabilities
 from datasets_api.codes_materialise import ExcludedByRegistry
-from datasets_api.config import DatasetsBuildSettings, stored_render_rows_fitting
+from datasets_api.config import DatasetsBuildSettings
 from datasets_api.default_enrichment import coverage_roles, resolve_enrichment
 from datasets_api.doors.snapshot import (
     read_snapshot_currency,
     read_snapshot_manifest,
     read_stored_version,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, caller_class, holding
+from datasets_api.groupby import (
+    SUMMED_READ_BY,
+    recorded_fold_groups,
+    recorded_stat_var_bound,
+)
+from datasets_api.ledger import ByteLedger, holding
 from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
     provenance_refs_of,
     record_collapsed_head_version,
+    recorded_output_options,
     reshape_warning_models,
     source_refs_of,
     stored_manifest_facts,
     stored_output_profile,
 )
-from datasets_api.manifest_models import ArtifactEntryModel, Manifest, year_coverage_counted
-from datasets_api.mint_models import MintOptions
+from datasets_api.manifest_models import (
+    ArtifactEntryModel,
+    CitationSource,
+    Manifest,
+    WarningModel,
+    year_coverage_counted,
+)
+from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import facts_stamp, served_partial_years
 from datasets_api.operation_store import (
     NullOperationStore,
@@ -148,12 +167,14 @@ from datasets_api.operations.task_client import NullTaskClient, TaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
 from datasets_api.output_options import derive_output_options
 from datasets_api.party_totals import PartyTotalsCut
+from datasets_api.pricing import Price
 from datasets_api.query_options import encode_query_options
 from datasets_api.recorded_rendering import serving_frames
 from datasets_api.render import (
     DerivedVersion,
     FrameMode,
     RenderedDefinition,
+    artifact_rendering_keys,
     entity_roles,
     is_incomplete_rendering,
     is_statistics_rendering,
@@ -167,16 +188,15 @@ from datasets_api.render import (
     states_move_facts,
     stored_frame_location,
     stored_frame_sha256,
-    stored_render_charge,
 )
 from datasets_api.serve import (
-    DEFINITION_ROUTE_LIVE,
     ServedDefinition,
     ServeDeps,
     bundle_citations,
-    derived_output_profile,
     derived_statistics_file,
     incomplete_artifact,
+    labelled_profile,
+    measured_derived_profile,
     persisted_response,
     raw_fetch_guard,
     refs_from_resolved_stat_vars,
@@ -219,7 +239,6 @@ from materialise.dependencies import (
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
-    OverCeilingError,
 )
 from materialise.facets import VariableBreadthReader, bound_variable_breadth
 from materialise.formats import (
@@ -228,9 +247,10 @@ from materialise.formats import (
 )
 from materialise.graph import GraphReader
 from materialise.pipeline import definition_family
-from materialise.profile import OutputProfile
+from materialise.profile import MeasuredProfile, OutputProfile
 from materialise.projection import totals_axes
 from materialise.rate_tables import RateTableCache
+from materialise.statistics import SeriesFigures
 from materialise.trace import StatedFamily, family_stated_at, stated_five_tuples, with_family
 from series_coverage.index import CoverageIndex, Estimate
 from series_coverage.shared import CoverageSnapshot, ServedCoverage
@@ -378,6 +398,18 @@ def without_pointers[E: Refusal](exc: E) -> E:
     return exc
 
 
+DEFINITION_ROUTE_LIVE = True
+"""Whether the definition retrieval route (`GET /api/datasets/{id}`) is
+mounted on this deployment. A bundle's reproducing call is only published
+once that route exists to serve it. `datasets_api.doors.definition`
+mounts it unconditionally, so this is `True` for every deployment that
+composes `datasets_api.app.datasets_surface`."""
+
+# Logs a call whose rebuild recorded a version that then answered nothing, as when its stored
+# frame's bytes are missing or corrupt, with `subject_id` and `content_version`. The call answers
+# a retryable store failure.
+MINTED_VERSION_UNREADABLE_MARKER = "minted_version_unreadable"
+
 # The refusals a rebuild's admission and materialisation raise that point into a mint body.
 _BODY_POINTING_REFUSALS = (DefaultFacetUndefinedError, FacetNotAvailableError, ExcludedByRegistry)
 
@@ -461,6 +493,7 @@ def load_stored(
                 snapshot_reader=deps.snapshot_reader,
                 now=deps.now,
                 settings=deps.settings,
+                code_index=deps.code_index,
                 revoked_under=revoked_under,
             )
         return read_snapshot_manifest(
@@ -474,10 +507,35 @@ def load_stored(
             revoked_under=revoked_under,
             enrichment_digest=deps.code_index.enrichment_digest,
             move_facts_stamp=facts_stamp(deps.code_index),
+            code_index=deps.code_index,
         )
 
 
-def _record_head_hit_derived(
+@dataclass(frozen=True)
+class _PendingDerived:
+    """A head-hit derived version (`render.DerivedVersion`) whose canonical frame and statistics
+    are stored, with what recording it takes and no frame (`_store_head_hit_derived`).
+    `manifest` is its response before it is recorded, without the output options its profile's
+    labels decide, `artifact` the rendering linked under it, `profile` its measured output
+    profile, whose labels the record reads (`_record_head_hit_derived`)."""
+
+    manifest: Manifest
+    artifact: ArtifactEntryModel
+    reshape_warnings: tuple[WarningModel, ...]
+    subject_id: str
+    schema_version: int
+    base_content_version: str
+    content_version: str
+    profile: MeasuredProfile
+    frame_sha256: str
+    frame_record: ArtifactRecord
+    figures: SeriesFigures
+    summed: bool
+    adds: bool
+    groupby: GroupbyOptions | None
+
+
+def _store_head_hit_derived(
     *,
     manifest: Manifest,
     derived: DerivedVersion,
@@ -487,29 +545,22 @@ def _record_head_hit_derived(
     schema_version: int,
     base_content_version: str,
     deps: DefinitionDeps,
-    trace_id: str | None,
-) -> Manifest:
-    """Record and return a head-hit derived version (`render.DerivedVersion`): a groupby
-    collapse, a party-totals cut, or a collapse of the cut.
-
-    Store the artifact under `derived.content_version` to match the derived identity, and
-    link it under its rendering, which is an incomplete one when its graph metadata reads
-    failed (`incomplete_artifact`). Recording the same pair again is harmless. When the
-    derived version is already on record, return it as a repeat mint does
-    (`persisted_response`): its stored body with the artifacts linked for it, so its stored
-    warnings stand. An incomplete render gives way to a complete artifact a concurrent call
-    linked under the derived version (`with_linked_artifacts`). The base record precedes
-    the render, so every writer dates and cites the derived version as the base does, and the
-    derived version's `incomplete_after` derives from the base version's stored one
-    (`collapsed_incomplete_after`) and takes its build's `built_at`. The
-    derived version's description record derives from the base version's in the transaction
-    that records it (`version_descriptions.collapse_describer`).
-    """
+    artifact_store: ArtifactStore,
+) -> _PendingDerived:
+    """Store the canonical frame and statistics of a head-hit derived version
+    (`render.DerivedVersion`) to `artifact_store`, the render's `deferred` view of the store: a
+    groupby collapse, a party-totals cut, or a collapse of the cut, rendered from the base
+    version `manifest` describes, measure its output profile, and build its response, which
+    takes `artifact`, this render's file, and the base's body (`collapsed_head_manifest`), with
+    no output options. It returns what `_record_head_hit_derived` records, which holds no
+    frame, and reads no graph and writes no record, so a render under its own reservation
+    writes the inventory rows, reads the profile's labels and records after the reservation
+    ends."""
     derived_frame_record = render_and_store_canonical_frame(
         frame_chunks=derived.frame_chunks(),
         subject_id=subject_id,
         content_version=derived.content_version,
-        artifact_store=deps.artifact_store,
+        artifact_store=artifact_store,
     )
     derived_statistics = derived_statistics_file(
         derived, continuing=continued_series_of_trace(manifest.trace)
@@ -518,11 +569,68 @@ def _record_head_hit_derived(
         data=derived_statistics.data,
         subject_id=subject_id,
         content_version=derived.content_version,
-        artifact_store=deps.artifact_store,
+        artifact_store=artifact_store,
     )
     reshape_models = reshape_warning_models(reshape_warnings)
-    output_profile = derived_output_profile(
-        derived, enrichment=deps.enrichment, parties=deps.code_index.parties
+    derived_manifest = collapsed_head_manifest(
+        manifest=manifest,
+        derived=derived,
+        artifact=artifact,
+        statistics_artifact=derived_statistics_artifact,
+        series_count=derived_statistics.series_count,
+        output_options=None,
+        extra_warnings=reshape_models,
+    )
+    return _PendingDerived(
+        manifest=derived_manifest,
+        artifact=artifact,
+        reshape_warnings=tuple(reshape_models),
+        subject_id=subject_id,
+        schema_version=schema_version,
+        base_content_version=base_content_version,
+        content_version=derived.content_version,
+        profile=measured_derived_profile(derived, parties=deps.code_index.parties),
+        frame_sha256=derived.frame_sha256,
+        frame_record=derived_frame_record,
+        figures=derived_statistics.figures,
+        summed=derived.summed,
+        adds=derived.adds,
+        groupby=derived.groupby,
+    )
+
+
+def _record_head_hit_derived(
+    pending: _PendingDerived, *, deps: DefinitionDeps, trace_id: str | None
+) -> Manifest:
+    """Record and return the head-hit derived version `pending` holds
+    (`_store_head_hit_derived`).
+
+    Read its output profile's labels first (`serve.labelled_profile`), which decide the
+    response's output options while the version is not on record. A version already on record
+    answers the options its stored profile offers (`recorded_output_options`). A read that
+    fails records the profile without them and why, so the call answers and a later write of
+    the version replaces it
+    (`version_store._refresh_labelled_profile`). Link its artifact under its rendering, which is an incomplete
+    one when its graph metadata
+    reads failed (`incomplete_artifact`). Recording the same pair again is harmless. When the
+    derived version is already on record, return it as a repeat mint does
+    (`persisted_response`): its stored body with the artifacts linked for it, so its stored
+    warnings stand. An incomplete render gives way to a complete artifact a concurrent call
+    linked under the derived version (`with_linked_artifacts`). The base record precedes the
+    render, so every writer dates and cites the derived version as the base does, and the
+    derived version's `incomplete_after` derives from the base version's stored one
+    (`collapsed_incomplete_after`) and takes its build's `built_at`. The derived version's
+    description record derives from the base version's in the transaction that records it
+    (`version_descriptions.collapse_describer`), whose labels are read from the graph first.
+    It reads no frame.
+    """
+    subject_id = pending.subject_id
+    output_profile, labels_incomplete = labelled_profile(
+        pending.profile,
+        enrichment=deps.enrichment,
+        deadline=deps.deadline,
+        subject_id=subject_id,
+        content_version=pending.content_version,
     )
     capabilities = build_capabilities(
         capability_version=deps.capability_version,
@@ -531,87 +639,98 @@ def _record_head_hit_derived(
         declarations=deps.code_index.declarations,
         settings=deps.settings,
     )
-    derived_manifest = collapsed_head_manifest(
-        manifest=manifest,
-        derived=derived,
-        artifact=artifact,
-        statistics_artifact=derived_statistics_artifact,
-        series_count=derived_statistics.series_count,
-        output_options=derive_output_options(
-            output_profile,
-            identity=manifest.definition.identity,
-            capabilities=capabilities,
-            parties=deps.code_index.parties,
-            datasets=source_refs_of(manifest.trace),
-        ),
-        extra_warnings=reshape_models,
+    manifest = pending.manifest.model_copy(
+        update={
+            "output_options": derive_output_options(
+                output_profile,
+                identity=pending.manifest.definition.identity,
+                capabilities=capabilities,
+                parties=deps.code_index.parties,
+                datasets=source_refs_of(pending.manifest.trace),
+            )
+        }
     )
     with phase("snapshot_state"):
-        base = deps.snapshot_reader.read_version(subject_id, base_content_version)
+        base = deps.snapshot_reader.read_version(subject_id, pending.base_content_version)
     created = record_collapsed_head_version(
-        manifest=derived_manifest,
+        manifest=manifest,
         subject_id=subject_id,
-        schema_version=schema_version,
-        base_content_version=base_content_version,
+        schema_version=pending.schema_version,
+        base_content_version=pending.base_content_version,
         output_profile=output_profile,
-        frame_sha256=derived.frame_sha256,
-        frame_summed=derived.summed,
+        frame_sha256=pending.frame_sha256,
+        frame_summed=pending.summed,
         code_index_stamp=rendering_stamp(deps.code_index.stamp.content_hash),
         incomplete_after=collapsed_incomplete_after(
-            None if base is None else base.facts.incomplete_after, derived_statistics.figures
+            None if base is None else base.facts.incomplete_after, pending.figures
         ),
         incomplete_after_built_at=(
             base.facts.incomplete_after_built_at
             if base is not None and isinstance(base.facts, ManifestFacts)
             else None
         ),
-        record_only_artifacts=[derived_frame_record],
+        labels_incomplete=labels_incomplete,
+        record_only_artifacts=[pending.frame_record],
         version_writer=deps.version_writer,
         trace_id=trace_id,
         describer_for=functools.partial(
             collapse_describer,
-            figures=derived_statistics.figures,
+            figures=pending.figures,
             code_index=deps.code_index,
             enrichment=deps.enrichment,
             deadline=deps.deadline,
-            summed=derived.summed,
-            adds=derived.adds,
-            groupby=derived.groupby,
+            summed=pending.summed,
+            adds=pending.adds,
+            groupby=pending.groupby,
         ),
     )
     queue_move_facts_refill(
         deps,
         subject_id=subject_id,
-        content_version=derived.content_version,
+        content_version=pending.content_version,
         artifact=ArtifactRecord(
-            artifact_digest=artifact.artifact_digest,
-            rendering=artifact.rendering,
-            media_type=artifact.media_type,
-            enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
-            move_facts=artifact.stored_move_facts(),
+            artifact_digest=pending.artifact.artifact_digest,
+            rendering=pending.artifact.rendering,
+            media_type=pending.artifact.media_type,
+            enrichment_digest=link_digest(
+                pending.artifact.rendering, stamp=pending.artifact.enrichment_stamp
+            ),
+            move_facts=pending.artifact.stored_move_facts(),
         ),
     )
-    if created and not is_incomplete_rendering(artifact.rendering):
-        return derived_manifest
+    if created and not is_incomplete_rendering(pending.artifact.rendering):
+        return manifest
     with phase("snapshot_state"):
-        state = deps.snapshot_reader.read_version_state(subject_id, derived.content_version)
+        state = deps.snapshot_reader.read_version_state(subject_id, pending.content_version)
     if state is None:
-        return derived_manifest
+        return manifest
     if created:
         return with_linked_artifacts(
-            derived_manifest,
+            manifest,
             subject_id=subject_id,
             locations=state.locations,
             now=deps.now(),
             enrichment_digest=deps.code_index.enrichment_digest,
             move_facts_stamp=facts_stamp(deps.code_index),
         )
+    served = manifest.model_copy(
+        update={
+            "output_options": recorded_output_options(
+                state.version,
+                served=manifest.output_options,
+                capability_version=deps.capability_version,
+                materialiser_build=deps.materialiser_build,
+                code_index=deps.code_index,
+                settings=deps.settings,
+            )
+        }
+    )
     return persisted_response(
         subject_id=subject_id,
         persisted=state.version,
         locations=state.locations,
-        served=derived_manifest,
-        reshape_warnings=reshape_models,
+        served=served,
+        reshape_warnings=pending.reshape_warnings,
         now=deps.now(),
         enrichment_digest=deps.code_index.enrichment_digest,
         move_facts_stamp=facts_stamp(deps.code_index),
@@ -659,48 +778,29 @@ def located_frame_charge(
     plan: StoredRenderPlan,
     rows: int,
     deps: DefinitionDeps,
-) -> int:
-    """The ledger bytes a render of `options` from the stored frame at `location`, of `rows`
-    recorded rows, reserves (`render.stored_render_charge`), by whether the render folds it
-    (`render_folds`), its fold priced up to `groupby_fold_max_rows` rows and a frame1
-    document's at least the flat charge. Every render from a stored frame prices itself here
-    before it reserves.
-
-    A charge past the cap of the caller's class refuses before any reservation, so no render
-    asks the ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
-    outside class's cap here, and one whose charge fits that cap but not its own declines at
-    the reservation (`admission.bounded_materialise_slot`), since a foreground caller could
-    run it.
+) -> tuple[Price, StoredRenderPlan]:
+    """The price of a render of `options` from the stored frame at `location`, of `rows`
+    recorded rows (`pricing.render_with_facts`), by whether the render folds it
+    (`render_folds`), its fold priced up to `groupby_fold_max_rows` rows and the groups the
+    plan's records bound it to keep (`StoredRenderPlan.fold_groups`), with `plan` stating
+    whether that price holds the summed read of the file's move facts
+    (`StoredRenderPlan.sums_facts`), which the render then runs and otherwise defers. Every
+    render from a stored frame prices itself here before it reserves.
 
     Raises:
-        OverCeilingError: `rows`, with the most rows such a render fits as its cap.
+        OverCeilingError: `rows`, past the cap of the caller's class (`pricing.render`).
     """
-    folds = render_folds(options, plan)
-    fold_max_rows = deps.settings.groupby_fold_max_rows
-    charge = stored_render_charge(
+    ask = pricing.render_with_facts(
         location,
         rows=rows,
-        folds=folds,
-        fold_max_rows=fold_max_rows,
-        flat_charge=deps.settings.materialise_flat_charge_bytes,
+        folds=render_folds(options, plan),
+        fold_max_rows=deps.settings.groupby_fold_max_rows,
+        ledger=deps.materialise_ledger,
+        groups=plan.fold_groups,
+        facts_fold=plan.facts_fold,
+        facts_groups=plan.facts_groups,
     )
-    ledger = deps.materialise_ledger
-    if ledger is None:
-        return charge
-    caller = caller_class()
-    cap = ledger.cap(CallerClass.outside if caller is CallerClass.background else caller)
-    if charge > cap:
-        most = stored_render_rows_fitting(cap, folds=folds, fold_max_rows=fold_max_rows)
-        raise OverCeilingError(
-            f"the stored frame holds {rows} rows, more than the {most} a render "
-            f"{'that groups them ' if folds else ''}can hold on this instance. Narrow the "
-            "identity (another slot binding, a shorter window) to bring the frame under the "
-            "ceiling.",
-            ceiling_kind="rows",
-            count=rows,
-            cap=most,
-        )
-    return charge
+    return ask.price, replace(plan, sums_facts=ask.sums_facts)
 
 
 def read_located_frame(
@@ -735,12 +835,23 @@ class StoredRenderPlan:
     does not serve it, so the version renders from its base version's frame alone.
     `partial_years` are the years the version's frame serves partly reported or projected, read
     from the coverage and judged record the version stores (`move_facts.served_partial_years`),
-    as the mint read them, for a file that states move facts (`render.states_move_facts`)."""
+    as the mint read them, for a file that states move facts (`render.states_move_facts`).
+    `fold_groups` is the most groups a groupby's fold keeps as the records bound them
+    (`groupby.recorded_fold_groups`), `None` where they bound none, which prices one a row.
+    `facts_fold` is whether the render's file states move facts read summed
+    (`render.move_facts_tap`): a bare frame-layout Parquet file with no `groupby` of a frame
+    that is no sum, whose records bound more than one StatVar or none. `facts_groups` bounds
+    that read's groups as `fold_groups` bounds a groupby's. `sums_facts` is whether the
+    render's price holds that read's fold (`located_frame_charge`), so the render runs it."""
 
     output_profile: OutputProfile | None
     frame_sha256: str | None
     frame_mode: FrameMode | None = FrameMode.RAW
     partial_years: frozenset[int] | None = None
+    fold_groups: int | None = None
+    facts_fold: bool = False
+    facts_groups: int | None = None
+    sums_facts: bool = False
 
 
 def plan_stored_render(
@@ -761,9 +872,10 @@ def plan_stored_render(
     which a render needs for the groupby population. A pivot, a groupby, a party-totals cut, a
     file that states move facts (`render.states_move_facts`), whose partial years the version's
     judged record decides, or a plain long `xlsx` whose identity has an axis to split reads the
-    version record once (`read_version`); a pivot, a groupby or a cut reads whether the version
-    is a derived one, and a derived one reads its links (`read_locations`) for its serving
-    frames. With
+    version record once (`read_version`); a groupby or a cut reads whether the version is a
+    derived one, and a derived one reads its links (`read_locations`) for its serving frames. A
+    groupby of a version that is no derived one bounds its fold's groups from the version's
+    stored output profile (`_recorded_fold_groups`). With
     no `groupby`, no `columns` and no party-totals cut, a pivot refuses its caps from the
     stored pivot facts (`refuse_pivot_over_stored_caps`). A plain long `xlsx` (no `groupby`,
     no `pivot`, no `columns`, no party-totals cut) refuses `excel_limit` from the stored row
@@ -811,6 +923,7 @@ def plan_stored_render(
         frame_mode = next(
             (frame.mode for frame in frames if frame.content_version == content_version), None
         )
+    facts_fold = _facts_fold(manifest, options=options, stored=stored, frame_mode=frame_mode)
     return StoredRenderPlan(
         output_profile=output_profile,
         frame_sha256=stored.frame_sha256 if stored is not None else None,
@@ -827,6 +940,78 @@ def plan_stored_render(
             if states_move_facts(options)
             else None
         ),
+        fold_groups=_recorded_fold_groups(
+            manifest, groupby=options.groupby, stored=stored, deps=deps
+        ),
+        facts_fold=facts_fold,
+        facts_groups=(
+            facts_fold_groups(manifest, stored=stored, deps=deps) if facts_fold else None
+        ),
+    )
+
+
+def facts_fold_groups(
+    manifest: Manifest, *, stored: StoredVersion | None, deps: DefinitionDeps
+) -> int | None:
+    """The most groups the summed read of a file's move facts keeps of the stored frame of the
+    version `manifest` (`render.check_summed_read`, by `groupby.SUMMED_READ_BY`), as its records
+    bound them (`_recorded_fold_groups`), `None` where they bound none."""
+    return _recorded_fold_groups(
+        manifest,
+        groupby=GroupbyOptions(by=list(SUMMED_READ_BY), op="sum"),
+        stored=stored,
+        deps=deps,
+    )
+
+
+def _facts_fold(
+    manifest: Manifest,
+    *,
+    options: MintOptions,
+    stored: StoredVersion | None,
+    frame_mode: FrameMode | None,
+) -> bool:
+    """Whether a render of `options` writes a file whose move facts read its frame summed
+    (`render.move_facts_tap`): a bare frame-layout Parquet file (`render.states_move_facts`)
+    with no `groupby`, of a frame that is no sum, whose records bound more than one StatVar or
+    none (`groupby.recorded_stat_var_bound`). The tap sums only a file of two or more."""
+    if not states_move_facts(options) or options.groupby is not None:
+        return False
+    if frame_mode is FrameMode.SUMMED:
+        return False
+    profile = stored_output_profile(stored_manifest_facts(stored)) if stored is not None else None
+    resolved = manifest.trace.get("resolved_stat_vars")
+    bound = recorded_stat_var_bound(
+        profile, traced=lambda: len(resolved) if isinstance(resolved, list) else None
+    )
+    return bound is None or bound > 1
+
+
+def _recorded_fold_groups(
+    manifest: Manifest,
+    *,
+    groupby: GroupbyOptions | None,
+    stored: StoredVersion | None,
+    deps: DefinitionDeps,
+) -> int | None:
+    """The most groups `groupby` keeps of the stored frame of the version `manifest`, from its
+    stored output profile (`groupby.recorded_fold_groups`). `None`, which prices one group a
+    row, with no groupby, for a version stored without a profile, and for a derived version,
+    whose profile counts its own rows and not those of the frame it renders from."""
+    if groupby is None or stored is None or stored.base_content_version is not None:
+        return None
+    profile = stored_output_profile(stored_manifest_facts(stored))
+    if profile is None:
+        return None
+    return recorded_fold_groups(
+        by=groupby.by,
+        levels=groupby.levels,
+        rows=manifest.coverage.rows,
+        profile=profile,
+        resolved_stat_var_refs=refs_from_resolved_stat_vars(
+            cast("list[dict[str, object]]", manifest.trace["resolved_stat_vars"])
+        ),
+        index=deps.code_index,
     )
 
 
@@ -861,6 +1046,33 @@ def _stored_xlsx_splits_totals(
     )
 
 
+type RenderCitations = tuple[dict[str, CitationSource], bool]
+"""The sources a render from a stored frame cites by ref, and whether the graph reads behind
+them answered (`render_citations`)."""
+
+
+def render_citations(
+    manifest: Manifest,
+    *,
+    options: MintOptions,
+    deps: DefinitionDeps,
+    coverage_index: CoverageIndex,
+) -> RenderCitations:
+    """The sources a head-hit render of `options` from the stored version `manifest` cites,
+    and whether the graph reads behind them answered (`serve.bundle_citations`): a bundle's
+    stored citation with its empty fields filled by a live graph read within the request
+    deadline, and the stored citation unread for any other rendering. It reads records alone,
+    so a render reads it before it takes a ledger reservation, and the holder waits on no
+    graph read."""
+    return bundle_citations(
+        manifest.citation,
+        options=options,
+        graph=deps.graph,
+        deadline=deps.deadline,
+        coverage_index=coverage_index,
+    )
+
+
 def _rendered_from_frame(
     *,
     subject_id: str,
@@ -873,10 +1085,12 @@ def _rendered_from_frame(
     plan: StoredRenderPlan,
     artifact_store: ArtifactStore,
     recorded_cut: PartyTotalsCut | None,
+    citations: RenderCitations,
 ) -> tuple[RenderedDefinition, bool]:
     """The rendering `options` names, rendered from the stored frame `frame` of the version
-    `manifest` and written to `artifact_store`, and whether its bundle documentation is
-    complete. `_render_frame` describes the render."""
+    `manifest` and written to `artifact_store` citing `citations`, read before the frame
+    (`render_citations`), and whether its bundle documentation is complete. `_render_frame`
+    describes the render."""
     # The callers read no frame of a version its own frame does not serve.
     assert plan.frame_mode is not None
     table = frame.frame
@@ -892,17 +1106,7 @@ def _rendered_from_frame(
         "spec_id": manifest.definition.spec_id,
         "identity": manifest.definition.identity,
     }
-    citations, documentation_complete = bundle_citations(
-        manifest.citation,
-        options=options,
-        on_record=True,
-        # A head hit renders only when no artifact is linked under the request's key.
-        linked=False,
-        documentation_complete=True,
-        graph=deps.graph,
-        deadline=deps.deadline,
-        coverage_index=coverage_index,
-    )
+    sources, documentation_complete = citations
     rendered = render_and_store(
         frame_chunks=lambda: iter((table,)),
         frame_rows=table.table.num_rows,
@@ -910,7 +1114,7 @@ def _rendered_from_frame(
         spec=spec_dict,
         provenance_refs=provenance_refs,
         citation_refs=source_refs_of(manifest.trace),
-        citations=citations,
+        citations=sources,
         reproducing_call=(
             ReproducingCall(
                 path=f"/api/datasets/{subject_id}",
@@ -943,27 +1147,96 @@ def _rendered_from_frame(
         frame_mode=plan.frame_mode,
         recorded_cut=recorded_cut,
         partial_years=plan.partial_years,
+        facts_sum_priced=plan.sums_facts,
         stated_five_tuples=stated_five_tuples(resolved_stat_vars),
         version_roles=coverage_roles(manifest.coverage),
     )
     return rendered, documentation_complete
 
 
+@dataclass(frozen=True)
+class _PendingArtifact:
+    """A head-hit rendering of the version itself, stored, with what linking it takes and no
+    frame (`_render_frame`). `manifest` is the version's response the render read and
+    `reshape_warnings` the render's warnings."""
+
+    manifest: Manifest
+    artifact: ArtifactEntryModel
+    reshape_warnings: tuple[MaterialisationWarning, ...]
+    subject_id: str
+    content_version: str
+
+
+def _link_head_hit_artifact(
+    pending: _PendingArtifact, *, deps: DefinitionDeps, trace_id: str | None
+) -> Manifest:
+    """Link the rendering `pending` holds under its version and return the version's response
+    listing it, its reshape warnings added, beside the artifacts the response listed. The
+    response lists the artifact linked under the request's rendering key when a concurrent call
+    linked one first (`with_linked_artifacts`). It reads no frame, so a render records it once
+    its reservation has ended."""
+    artifact, manifest = pending.artifact, pending.manifest
+    link = ArtifactRecord(
+        artifact_digest=artifact.artifact_digest,
+        rendering=artifact.rendering,
+        media_type=artifact.media_type,
+        enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
+        move_facts=artifact.stored_move_facts(),
+    )
+    deps.version_writer.record_artifact(
+        subject_id=pending.subject_id,
+        content_version=pending.content_version,
+        artifact=link,
+        trace_id=trace_id,
+    )
+    queue_move_facts_refill(
+        deps, subject_id=pending.subject_id, content_version=pending.content_version, artifact=link
+    )
+    # Keep any stored series-statistics artifact. This rendering shares its content version.
+    rendered_manifest = manifest.model_copy(
+        update={
+            "artifacts": [artifact],
+            "warnings": list(manifest.warnings)
+            + list(reshape_warning_models(pending.reshape_warnings)),
+        }
+    )
+    linked_manifest = with_linked_artifacts(
+        rendered_manifest,
+        subject_id=pending.subject_id,
+        locations=deps.snapshot_reader.read_artifact_locations(
+            pending.subject_id, pending.content_version
+        ),
+        now=deps.now(),
+        enrichment_digest=deps.code_index.enrichment_digest,
+        move_facts_stamp=facts_stamp(deps.code_index),
+    )
+    return linked_manifest.model_copy(
+        update={"artifacts": [*linked_manifest.artifacts, *manifest.artifacts]}
+    )
+
+
 def _render_frame(
+    read: Callable[[], StoredFrame | None],
     *,
     subject_id: str,
     content_version: str,
     options: MintOptions,
     manifest: Manifest,
     deps: DefinitionDeps,
-    trace_id: str | None,
     coverage_index: CoverageIndex,
-    frame: StoredFrame,
     plan: StoredRenderPlan,
+    citations: RenderCitations,
+    artifact_store: ArtifactStore,
     recorded_cut: PartyTotalsCut | None = None,
-) -> Manifest | None:
-    """Render a missing request format from the stored frame `frame` on a head hit. The caller
-    holds a ledger reservation from before it read `frame` to after this returns.
+) -> _PendingArtifact | _PendingDerived | None:
+    """Render a missing request format on a head hit from the stored frame `read` returns, and
+    store it to `artifact_store`, the caller's `deferred` view of the store, returning what
+    recording it takes, which holds no frame, or `None` when `read` returns none. The caller
+    holds a ledger reservation from before the read to after this returns, read `citations`
+    before it (`render_citations`), and writes the inventory rows the stores owe and records
+    the rendering once the reservation has ended (`_link_head_hit_artifact`,
+    `_record_head_hit_derived`). The frame is bound here alone, so it is freed when this
+    returns.
 
     Use the same provenance, definition, resolved-member population, and `ReproducingCall` as
     fresh rendering. The full population keeps `groupby` completeness checks consistent,
@@ -973,25 +1246,26 @@ def _render_frame(
     is the party-totals cut a derived version rendered from this base frame replays
     (`render.render_and_store`).
 
-    Return the derived version's manifest when groupby or a party-totals cut changes the frame
-    (`render.DerivedVersion`). A derived version's own frame (`StoredRenderPlan.frame_mode`
-    other than `RAW`) renders under the version itself. A render of it that gives another
-    version records nothing and returns `None`, so the caller falls back to the base frame.
-    That happens when the code index changed since the mint, and recording it would let a
-    version derived from a derived one escape its raw version's revocation. A groupby that leaves the frame
-    unchanged is the base version, whatever frame grammar minted its token
-    (`render_and_store`). Record its artifact, and every other one, under the base version
-    and add it to the manifest. A party-totals cut
-    is cut from the stored frame, a frame1 document's included. Render errors propagate to the
-    shared classifier.
+    When groupby or a party-totals cut changes the frame (`render.DerivedVersion`), store the
+    derived version's frame and statistics (`_store_head_hit_derived`). A derived version's own
+    frame (`StoredRenderPlan.frame_mode` other than `RAW`) renders under the version itself. A
+    render of it that gives another version records nothing and returns `None`, so the caller
+    falls back to the base frame. That happens when the code index changed since the mint, and
+    recording it would let a version derived from a derived one escape its raw version's
+    revocation. A groupby that leaves the frame unchanged is the base version, whatever frame
+    grammar minted its token (`render_and_store`), and its artifact, as every other one, is
+    linked under the base version. A party-totals cut is cut from the stored frame, a frame1
+    document's included. Render errors propagate to the shared classifier.
 
     A bundle cites the stored citation with its empty fields filled by a live read
-    (`bundle_citations`). A render whose graph metadata reads failed is linked as incomplete
-    (`incomplete_artifact`). The response lists the artifact linked under the request's
-    rendering key when a concurrent call linked one first (`with_linked_artifacts`).
+    (`render_citations`). A render whose graph metadata reads failed is linked as incomplete
+    (`incomplete_artifact`).
     """
-    # `_render_stored_rendering` reads no frame of a version its own frame does not serve.
+    # The callers read no frame of a version its own frame does not serve.
     assert plan.frame_mode is not None
+    frame = read()
+    if frame is None:
+        return None
     rendered, documentation_complete = _rendered_from_frame(
         subject_id=subject_id,
         content_version=content_version,
@@ -1001,8 +1275,9 @@ def _render_frame(
         coverage_index=coverage_index,
         frame=frame,
         plan=plan,
-        artifact_store=deps.artifact_store,
+        artifact_store=artifact_store,
         recorded_cut=recorded_cut,
+        citations=citations,
     )
     artifact, reshape_warnings, derived = (
         rendered.artifact,
@@ -1032,7 +1307,7 @@ def _render_frame(
             labels_complete=rendered.labels_complete,
         )
     if derived is not None:
-        return _record_head_hit_derived(
+        return _store_head_hit_derived(
             manifest=manifest,
             derived=derived,
             artifact=artifact,
@@ -1041,60 +1316,26 @@ def _render_frame(
             schema_version=manifest.definition.schema_version,
             base_content_version=content_version,
             deps=deps,
-            trace_id=trace_id,
+            artifact_store=artifact_store,
         )
-    link = ArtifactRecord(
-        artifact_digest=artifact.artifact_digest,
-        rendering=artifact.rendering,
-        media_type=artifact.media_type,
-        enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
-        move_facts=artifact.stored_move_facts(),
-    )
-    deps.version_writer.record_artifact(
-        subject_id=subject_id, content_version=content_version, artifact=link, trace_id=trace_id
-    )
-    queue_move_facts_refill(
-        deps, subject_id=subject_id, content_version=content_version, artifact=link
-    )
-    # Keep any stored series-statistics artifact. This rendering shares its content version.
-    rendered_manifest = manifest.model_copy(
-        update={
-            "artifacts": [artifact],
-            "warnings": list(manifest.warnings) + list(reshape_warning_models(reshape_warnings)),
-        }
-    )
-    linked_manifest = with_linked_artifacts(
-        rendered_manifest,
+    return _PendingArtifact(
+        manifest=manifest,
+        artifact=artifact,
+        reshape_warnings=tuple(reshape_warnings),
         subject_id=subject_id,
-        locations=deps.snapshot_reader.read_artifact_locations(subject_id, content_version),
-        now=deps.now(),
-        enrichment_digest=deps.code_index.enrichment_digest,
-        move_facts_stamp=facts_stamp(deps.code_index),
-    )
-    return linked_manifest.model_copy(
-        update={"artifacts": [*linked_manifest.artifacts, *manifest.artifacts]}
+        content_version=content_version,
     )
 
 
-def _render_located_frame(
+def _located_read(
     location: StoredArtifactLocation,
     *,
-    subject_id: str,
-    content_version: str,
-    options: MintOptions,
-    manifest: Manifest,
     deps: DefinitionDeps,
-    trace_id: str | None,
-    coverage_index: CoverageIndex,
-    plan: StoredRenderPlan,
-    recorded_cut: PartyTotalsCut | None = None,
-    on_unreadable: Callable[[StoredArtifactLocation], None] | None = None,
-) -> Manifest | None:
-    """Read the stored frame at `location`, one of the version's links (`read_located_frame`),
-    and render it (`_render_frame`, with `recorded_cut`), or return `None` for missing or
-    corrupt frame bytes, which `on_unreadable` is told of with `location`. The caller holds a
-    ledger reservation and binds no frame itself, so the frame is freed when this returns,
-    before the reservation is given back."""
+    on_unreadable: Callable[[StoredArtifactLocation], None] | None,
+) -> Callable[[], StoredFrame | None]:
+    """A read of the stored frame at `location`, one of the version's links
+    (`read_located_frame`), returning `None` for missing or corrupt frame bytes, which
+    `on_unreadable` is told of with `location`."""
 
     def read() -> bytes | None:
         try:
@@ -1106,21 +1347,85 @@ def _render_located_frame(
                 on_unreadable(location)
             return None
 
-    stored_frame = read_located_frame(location, read=read)
-    if stored_frame is None:
-        return None
-    return _render_frame(
+    return functools.partial(read_located_frame, location, read=read)
+
+
+def _render_read_frame(
+    read: Callable[[], StoredFrame | None],
+    *,
+    charge: Price,
+    subject_id: str,
+    content_version: str,
+    options: MintOptions,
+    manifest: Manifest,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    coverage_index: CoverageIndex,
+    plan: StoredRenderPlan,
+    recorded_cut: PartyTotalsCut | None,
+) -> Manifest | None:
+    """Render `options` of the version `manifest` describes from the frame `read` returns, and
+    record the rendering, or return `None` when `read` returns none or the render falls back
+    (`_render_frame`). A bundle's citations are read first (`render_citations`). One ledger
+    reservation of `charge` holds from the read to the end of the render's store writes, and
+    only `_render_frame` binds the frame, so it is freed before the reservation is given
+    back. The render stores through a `deferred` view of the artifact store, so its writes
+    read no inventory for new bytes. Once the reservation has ended, the inventory rows its
+    stores owe are written in their own transaction (`_record_render_inventory`) and the
+    rendering is recorded, a derived version with its profile's labels
+    (`_link_head_hit_artifact`, `_record_head_hit_derived`), so the holder waits on no graph
+    read but the render's own label reads and on no record write. A full ledger raises
+    retryable `MintBackpressure` (503) once the wait runs out or once a swap replaced the
+    request's bound release (`bounded_materialise_slot`)."""
+    cited = render_citations(manifest, options=options, deps=deps, coverage_index=coverage_index)
+    batch = InventoryBatch()
+    with bounded_materialise_slot(
+        deps.materialise_ledger,
+        charge=charge,
+        wait_seconds=deps.settings.materialise_wait_seconds,
+        deadline=deps.deadline,
+    ):
+        rendered = _render_frame(
+            read,
+            subject_id=subject_id,
+            content_version=content_version,
+            options=options,
+            manifest=manifest,
+            deps=deps,
+            coverage_index=coverage_index,
+            plan=plan,
+            citations=cited,
+            artifact_store=deps.artifact_store.deferred(batch),
+            recorded_cut=recorded_cut,
+        )
+    _record_render_inventory(
+        batch,
         subject_id=subject_id,
-        content_version=content_version,
-        options=options,
-        manifest=manifest,
+        content_version=content_version if rendered is None else rendered.content_version,
         deps=deps,
-        trace_id=trace_id,
-        coverage_index=coverage_index,
-        frame=stored_frame,
-        plan=plan,
-        recorded_cut=recorded_cut,
     )
+    if isinstance(rendered, _PendingDerived):
+        return _record_head_hit_derived(rendered, deps=deps, trace_id=trace_id)
+    if isinstance(rendered, _PendingArtifact):
+        return _link_head_hit_artifact(rendered, deps=deps, trace_id=trace_id)
+    return None
+
+
+def _record_render_inventory(
+    batch: InventoryBatch, *, subject_id: str, content_version: str, deps: DefinitionDeps
+) -> None:
+    """Write the inventory rows a render's stores owe (`batch`) in their own transaction
+    (`VersionRecordWriter.write_inventory`), for the version `subject_id` and
+    `content_version` name, before anything links them. A render that fell back after storing
+    its file still writes them, so its object is inventoried and linked by no version, which
+    the reconciliation sweep counts as neither orphaned nor missing."""
+    entries = batch.entries
+    if not entries:
+        return
+    with phase("record"):
+        deps.version_writer.write_inventory(
+            entries, subject_id=subject_id, content_version=content_version
+        )
 
 
 def _render_stored_rendering(
@@ -1132,25 +1437,14 @@ def _render_stored_rendering(
     deps: DefinitionDeps,
     trace_id: str | None,
     coverage_snapshot: CoverageSnapshot,
-    frame: StoredFrame | None = None,
-    plan: StoredRenderPlan | None = None,
     recorded_cut: PartyTotalsCut | None = None,
     on_unreadable: Callable[[StoredArtifactLocation], None] | None = None,
 ) -> Manifest | None:
-    """Render a missing request format from the version's stored frame (`_render_frame`, with
-    `recorded_cut`), under exactly one ledger reservation from the frame read to the end of the
-    render.
-
-    With `frame` `None` this takes the reservation: it reads the servable stored frame
-    (`servable_frame_location`) inside a `bounded_materialise_slot`, and returns `None` for a
-    missing frame location or missing or corrupt frame bytes, telling `on_unreadable` of the
-    location whose bytes are missing or corrupt. A full ledger raises
-    retryable `MintBackpressure` (503) once the wait runs out or once a swap replaced the
-    request's bound release (`bounded_materialise_slot`).
-
-    A `frame` argument is the stored frame the caller read and verified under a reservation it
-    still holds. The render then runs under that reservation and takes none, since a nested
-    ask raises (`ledger.NestedReservation`), and the caller took `coverage_snapshot` under it.
+    """Render a missing request format from the version's servable stored frame
+    (`servable_frame_location`) under one ledger reservation, priced by the frame's recorded
+    rows (`located_frame_charge`), and record it after the reservation (`_render_read_frame`,
+    with `recorded_cut`). Return `None` for a missing frame location or missing or corrupt
+    frame bytes, telling `on_unreadable` of the location whose bytes are missing or corrupt.
 
     Once a servable frame location exists, and before the reservation and the frame read,
     `plan_stored_render` makes every refusal the stored version decides, and
@@ -1159,78 +1453,105 @@ def _render_stored_rendering(
     caller rebuilds as it would without the stored record's refusals. Whether a servable
     location's bytes are still in the store is known only by fetching them, so a refusal the
     plan makes also answers a version whose location row is servable and whose object is gone,
-    which `datasets-maintenance sweep` reports as a missing object. A `plan` argument is the one
-    the caller made from this version before it read `frame`. A plan whose version's own frame
-    does not serve it (`StoredRenderPlan.frame_mode` `None`) returns `None` before the reservation
-    and the frame read.
+    which `datasets-maintenance sweep` reports as a missing object. A plan whose version's own
+    frame does not serve it (`StoredRenderPlan.frame_mode` `None`) returns `None` before the
+    reservation and the frame read.
     """
-
-    def planned(read_locations: Callable[[], Iterable[StoredArtifactLocation]]) -> StoredRenderPlan:
-        if plan is not None:
-            return plan
-        return plan_stored_render(
-            manifest,
-            options=options,
-            subject_id=subject_id,
-            content_version=content_version,
-            read_version=functools.partial(
-                deps.snapshot_reader.read_version, subject_id, content_version
-            ),
-            read_locations=read_locations,
-            deps=deps,
-        )
-
-    if frame is not None:
-        decided = planned(
-            functools.partial(
-                deps.snapshot_reader.read_artifact_locations, subject_id, content_version
-            )
-        )
-        if decided.frame_mode is None:
-            return None
-        return _render_frame(
-            subject_id=subject_id,
-            content_version=content_version,
-            options=options,
-            manifest=manifest,
-            deps=deps,
-            trace_id=trace_id,
-            coverage_index=coverage_snapshot.index,
-            frame=frame,
-            plan=decided,
-            recorded_cut=recorded_cut,
-        )
     locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
     location = servable_frame_location(locations, now=deps.now())
     if location is None:
         return None
-    decided = planned(lambda: locations)
-    if decided.frame_mode is None:
+    plan = plan_stored_render(
+        manifest,
+        options=options,
+        subject_id=subject_id,
+        content_version=content_version,
+        read_version=functools.partial(
+            deps.snapshot_reader.read_version, subject_id, content_version
+        ),
+        read_locations=lambda: locations,
+        deps=deps,
+    )
+    if plan.frame_mode is None:
         return None
     refuse_located_frame_past_decode_bound(location, deps=deps)
+    charge, plan = located_frame_charge(
+        location, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
+    )
     # The frame loads whole, so the load and the render share the ledger that bounds a
-    # mint's materialisation, priced by the frame's recorded rows.
-    with bounded_materialise_slot(
-        deps.materialise_ledger,
-        charge=located_frame_charge(
-            location, options=options, plan=decided, rows=manifest.coverage.rows, deps=deps
-        ),
-        wait_seconds=deps.settings.materialise_wait_seconds,
-        deadline=deps.deadline,
-    ):
-        return _render_located_frame(
-            location,
+    # mint's materialisation.
+    return _render_read_frame(
+        _located_read(location, deps=deps, on_unreadable=on_unreadable),
+        charge=charge,
+        subject_id=subject_id,
+        content_version=content_version,
+        options=options,
+        manifest=manifest,
+        deps=deps,
+        trace_id=trace_id,
+        coverage_index=coverage_snapshot.index,
+        plan=plan,
+        recorded_cut=recorded_cut,
+    )
+
+
+def render_frame_read(
+    read: Callable[[], StoredFrame | None],
+    *,
+    subject_id: str,
+    content_version: str,
+    options: MintOptions,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    coverage_snapshot: CoverageSnapshot,
+    plan: StoredRenderPlan,
+    charge: Price,
+    revoked_under: Sequence[str] = (),
+    recorded_cut: PartyTotalsCut | None = None,
+) -> Manifest | None:
+    """`head_rendering` of `options` from a stored frame the caller reads with `read`, as the
+    files door reads a renewed object (`doors.files`): load the version narrowed to the
+    rendering (`load_stored`, under `revoked_under`), which answers when it lists the
+    rendering, and otherwise render it from the frame `read` returns under one ledger
+    reservation of `charge` and record it after the reservation (`_render_read_frame`, with
+    `recorded_cut`), sharing one render with every caller asking the version for it
+    (`_rendered_once`). `plan` is the `plan_stored_render` decision the caller made from this
+    version. It returns `None` when `read` returns no frame, the plan's frame does not serve
+    the rendering, or the render falls back (`_render_frame`)."""
+    manifest = _narrowed_stored(
+        subject_id=subject_id,
+        content_version=content_version,
+        deps=deps,
+        options=options,
+        revoked_under=revoked_under,
+    )
+    if _lists_rendering(manifest):
+        return manifest
+    if plan.frame_mode is None:
+        return None
+    resolved = resolve_enrichment(options, coverage=manifest.coverage)
+    return _rendered_once(
+        functools.partial(
+            _render_read_frame,
+            read,
+            charge=charge,
             subject_id=subject_id,
             content_version=content_version,
-            options=options,
-            manifest=manifest,
+            options=resolved,
             deps=deps,
             trace_id=trace_id,
             coverage_index=coverage_snapshot.index,
-            plan=decided,
+            plan=plan,
             recorded_cut=recorded_cut,
-            on_unreadable=on_unreadable,
-        )
+        ),
+        manifest=manifest,
+        subject_id=subject_id,
+        content_version=content_version,
+        options=options,
+        resolved=resolved,
+        deps=deps,
+        revoked_under=revoked_under,
+    )
 
 
 class _MemorySink(io.BytesIO):
@@ -1305,7 +1626,7 @@ class UnstoredPlan:
     options: MintOptions
     location: StoredArtifactLocation
     plan: StoredRenderPlan
-    charge: int
+    charge: Price
 
 
 def plan_unstored(
@@ -1316,11 +1637,11 @@ def plan_unstored(
     manifest: Manifest,
     deps: DefinitionDeps,
 ) -> UnstoredPlan | None:
-    """The records half of `render_unstored`: the version's servable stored frame, the
-    render plan of `options` over it and the render's ledger charge, with every refusal they
-    decide made, before any reservation or frame read. `None` where `render_unstored` answers
-    `None` from records: no servable stored frame, or the version's own frame does not serve
-    the rendering.
+    """The records half of an in-memory rendering (`render_unstored`): the version's servable
+    stored frame, the render plan of `options` over it and the render's ledger charge, with
+    every refusal they decide made, before any reservation or frame read. `None` where no
+    rendering can be made from records: no servable stored frame, or the version's own frame
+    does not serve the rendering.
 
     Raises:
         As `plan_stored_render`, `refuse_located_frame_past_decode_bound` and
@@ -1345,7 +1666,7 @@ def plan_unstored(
     if plan.frame_mode is None:
         return None
     refuse_located_frame_past_decode_bound(location, deps=deps)
-    charge = located_frame_charge(
+    charge, plan = located_frame_charge(
         location, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
     )
     return UnstoredPlan(options=options, location=location, plan=plan, charge=charge)
@@ -1355,23 +1676,23 @@ def render_unstored(
     *,
     subject_id: str,
     content_version: str,
-    options: MintOptions,
+    planned: UnstoredPlan,
     manifest: Manifest,
     deps: DefinitionDeps,
     coverage_snapshot: CoverageSnapshot,
 ) -> UnstoredRendering | None:
-    """The rendering `options` names of the stored version `manifest`, rendered in memory from
-    its servable stored frame as `_render_stored_rendering` renders it. It stores and records
-    nothing: no artifact, link or derived version. Its reads move no object between tiers
-    (`ArtifactStore.get`). The rendering's bytes outlive this call, so it takes no reservation
-    of its own: its caller holds the one they are priced under until it has read them
-    (`analysis.verify_analysis`), and with a ledger and no reservation held in context it
-    raises `RuntimeError` before it reads anything.
+    """The rendering `planned` names of the stored version `manifest`, rendered in memory from
+    the stored frame it located as `_render_stored_rendering` renders it. `planned` is what
+    `plan_unstored` decided from records, taken before the caller's reservation, so this reads
+    no record. It stores and records nothing: no artifact, link or derived version. Its reads
+    move no object between tiers (`ArtifactStore.get`). The rendering's bytes outlive this
+    call, so it takes no reservation of its own: its caller holds the one they are priced
+    under, `planned.charge`, until it has read them (`analysis.verify_analysis`), and with a
+    ledger and no reservation held in context it raises `RuntimeError` before it reads
+    anything.
 
-    Returns `None` when the version has no servable stored frame, the frame's bytes are gone or
-    corrupt, the version's own frame does not serve the rendering, or a derived version's own
-    frame renders another version (`_render_frame` falls back to the base frame then). It
-    refuses what its records decide (`plan_unstored`).
+    Returns `None` when the stored frame's bytes are gone or corrupt, or a derived version's
+    own frame renders another version (`_render_frame` falls back to the base frame then).
 
     Raises:
         RuntimeError: `deps` has a ledger and the context holds no reservation of it.
@@ -1379,15 +1700,6 @@ def render_unstored(
     """
     if deps.materialise_ledger is not None and not holding():
         raise RuntimeError("an in-memory rendering was asked outside a ledger reservation")
-    planned = plan_unstored(
-        subject_id=subject_id,
-        content_version=content_version,
-        options=options,
-        manifest=manifest,
-        deps=deps,
-    )
-    if planned is None:
-        return None
     options, location, plan = planned.options, planned.location, planned.plan
 
     def read() -> bytes | None:
@@ -1415,6 +1727,11 @@ def render_unstored(
         plan=plan,
         artifact_store=memory,
         recorded_cut=None,
+        # The caller's reservation is held here. Its renderings are unbundled analysis roots,
+        # whose citations read no graph.
+        citations=render_citations(
+            manifest, options=options, deps=deps, coverage_index=coverage_snapshot.index
+        ),
     )
     derived = rendered.derived
     if derived is None:
@@ -1451,8 +1768,6 @@ def head_rendering(
     trace_id: str | None,
     coverage_snapshot: CoverageSnapshot,
     render: bool = True,
-    frame: StoredFrame | None = None,
-    plan: StoredRenderPlan | None = None,
     revoked_under: Sequence[str] = (),
     recorded_cut: PartyTotalsCut | None = None,
     on_unreadable: Callable[[StoredArtifactLocation], None] | None = None,
@@ -1469,16 +1784,118 @@ def head_rendering(
     re-materialises or hands the call on. `coverage_snapshot` feeds an on-demand bundle's
     documentation read.
 
-    The render takes one ledger reservation. A `frame` argument is the stored
-    frame the caller read and verified under a ledger reservation it still holds: the render
-    takes those bytes in place of the read, takes no permit, and trusts `coverage_snapshot`
-    as taken under that reservation. A `plan` argument is the `plan_stored_render` decision the
-    caller made from this version, so the render does not make it again. A `recorded_cut`
-    argument is the party-totals cut a derived version's trace records, which a render of that
-    version from this, its base version's frame, replays (`render.render_and_store`).
-    `on_unreadable` is told of a servable stored frame location the render found missing or
-    corrupt (`_render_stored_rendering`).
+    The render takes one ledger reservation. Callers asking one version for one rendering
+    share one render (`deps.rebuilds`, keyed by `render_flight_key`): a caller arriving while
+    another renders it waits for that render, up to its own deadline, then reads the version
+    again and answers from the rendering it linked, or renders it itself when that render
+    linked none. A caller asking for another rendering, or for none, never waits on it. A
+    caller holding a ledger reservation renders beside it without waiting on another caller's
+    render, since a holder waits on no other holder (`pricing`, rule 3).
+
+    A `recorded_cut` argument is the party-totals cut a derived version's trace records, which
+    a render of that version from this, its base version's frame, replays
+    (`render.render_and_store`). `on_unreadable` is told of a servable stored frame location
+    the render found missing or corrupt (`_render_stored_rendering`).
+
+    Raises:
+        MintBackpressure: The render this caller waited on still runs at its deadline
+            (`admission.RebuildFlights.turn`).
     """
+    manifest = _narrowed_stored(
+        subject_id=subject_id,
+        content_version=content_version,
+        deps=deps,
+        options=options,
+        revoked_under=revoked_under,
+    )
+    if options is None or _lists_rendering(manifest):
+        return manifest
+    if not render:
+        return None
+    resolved = resolve_enrichment(options, coverage=manifest.coverage)
+    return _rendered_once(
+        functools.partial(
+            _render_stored_rendering,
+            subject_id=subject_id,
+            content_version=content_version,
+            options=resolved,
+            deps=deps,
+            trace_id=trace_id,
+            coverage_snapshot=coverage_snapshot,
+            recorded_cut=recorded_cut,
+            on_unreadable=on_unreadable,
+        ),
+        manifest=manifest,
+        subject_id=subject_id,
+        content_version=content_version,
+        options=options,
+        resolved=resolved,
+        deps=deps,
+        revoked_under=revoked_under,
+    )
+
+
+def _rendered_once(
+    render: Callable[..., Manifest | None],
+    *,
+    manifest: Manifest,
+    subject_id: str,
+    content_version: str,
+    options: MintOptions,
+    resolved: MintOptions,
+    deps: DefinitionDeps,
+    revoked_under: Sequence[str],
+) -> Manifest | None:
+    """`render(manifest=...)` of the rendering `options` names, `resolved` with its default
+    enrichment resolved, from the stored version `manifest`, which does not list it, shared
+    with every caller rendering it in this process (`head_rendering`, `render_frame_read`).
+    A caller that waited on another's render reads the version narrowed to the rendering
+    again, under `revoked_under`, and answers from it when it lists the rendering. A caller
+    holding a ledger reservation renders without waiting."""
+    if holding():
+        return render(manifest=manifest)
+    with deps.rebuilds.turn(
+        render_flight_key(subject_id, content_version, options=resolved, deps=deps),
+        deadline=deps.deadline,
+        wait_seconds=deps.settings.materialise_wait_seconds,
+    ) as waited:
+        if waited:
+            manifest = _narrowed_stored(
+                subject_id=subject_id,
+                content_version=content_version,
+                deps=deps,
+                options=options,
+                revoked_under=revoked_under,
+            )
+            if _lists_rendering(manifest):
+                return manifest
+        return render(manifest=manifest)
+
+
+def render_flight_key(
+    subject_id: str, content_version: str, *, options: MintOptions, deps: DefinitionDeps
+) -> tuple[str, str, str, tuple[str, ...]]:
+    """The key one render of the rendering `options` names, its default enrichment resolved,
+    from the stored version `content_version` of `subject_id` shares (`head_rendering`): the
+    subject, the version and the keys the rendering is linked under
+    (`render.artifact_rendering_keys`). A subject's rebuild is keyed by its id alone, so the
+    two never meet."""
+    keys = artifact_rendering_keys(
+        options, site=deps.settings.site, enrichment_digest=deps.code_index.enrichment_digest
+    )
+    return ("render", subject_id, content_version, keys)
+
+
+def _narrowed_stored(
+    *,
+    subject_id: str,
+    content_version: str,
+    deps: DefinitionDeps,
+    options: MintOptions | None,
+    revoked_under: Sequence[str],
+) -> Manifest:
+    """The stored version, its artifacts narrowed to the rendering `options` names, or with no
+    artifacts for `options` `None` (`load_stored`, under `revoked_under`)."""
     keys = (
         resolved_rendering_keys(
             options, site=deps.settings.site, enrichment_digest=deps.code_index.enrichment_digest
@@ -1486,7 +1903,7 @@ def head_rendering(
         if options is not None
         else None
     )
-    manifest = load_stored(
+    return load_stored(
         subject_id=subject_id,
         content_version=content_version,
         deps=deps,
@@ -1494,25 +1911,13 @@ def head_rendering(
         rendering_keys=keys,
         revoked_under=revoked_under,
     )
-    # The snapshot loader retains `series-statistics/1` even when the requested rendering is
-    # absent, so test for a non-statistics artifact.
-    if options is None or any(not is_statistics_rendering(a.rendering) for a in manifest.artifacts):
-        return manifest
-    if not render:
-        return None
-    return _render_stored_rendering(
-        subject_id=subject_id,
-        content_version=content_version,
-        options=resolve_enrichment(options, coverage=manifest.coverage),
-        manifest=manifest,
-        deps=deps,
-        trace_id=trace_id,
-        coverage_snapshot=coverage_snapshot,
-        frame=frame,
-        plan=plan,
-        recorded_cut=recorded_cut,
-        on_unreadable=on_unreadable,
-    )
+
+
+def _lists_rendering(manifest: Manifest) -> bool:
+    """Whether the narrowed stored version `manifest` lists the rendering it was narrowed to.
+    The snapshot loader keeps `series-statistics/1` even when that rendering is absent, so this
+    looks for an artifact of another rendering."""
+    return any(not is_statistics_rendering(a.rendering) for a in manifest.artifacts)
 
 
 @dataclass(frozen=True)
@@ -1559,6 +1964,24 @@ def _head_is_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) ->
     return now - head.confirmed_at < deps.head_recheck_interval and not _import_replaced(head)
 
 
+def _labels_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
+    """Whether `head` rebuilds to read its version's labels: its version's record holds a
+    profile whose labels were not read (`SubjectHead.labels_incomplete`) and the head was
+    materialised at least `head_recheck_interval` ago. Every rebuild moves `materialised_at`,
+    one that fails the read again included, so a version whose labels keep failing rebuilds at
+    most once per recheck window, and the rebuild that reads them clears the marker
+    (`version_store._refresh_labelled_profile`)."""
+    return bool(head.labels_incomplete) and now - head.materialised_at >= deps.head_recheck_interval
+
+
+def _head_serves_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
+    """Whether `head` serves by its recheck window alone (`_head_is_fresh`) with no label
+    repair due (`_labels_repair_due`)."""
+    return _head_is_fresh(head, now=now, deps=deps) and not _labels_repair_due(
+        head, now=now, deps=deps
+    )
+
+
 def stored_head_servable(
     head: SubjectHead | None,
     *,
@@ -1589,6 +2012,7 @@ _MAX_AGE = "max_age"
 _IMPORTED_DATA = "imported_data"
 _UNSERVABLE = "unservable"
 _YEAR_COVERAGE = "year_coverage"
+_LABELS_INCOMPLETE = "labels_incomplete"
 
 
 def _fingerprint_changes(
@@ -1655,16 +2079,20 @@ def _judge_head(
     or the head a concurrent update left. The confirmation writes the family the check resolved
     under the serving basis. The fingerprint read and its election from
     `coverage` run under the definition's pinned provenances
-    (`adapter.definition_read_scope`), as its materialisation does."""
+    (`adapter.definition_read_scope`), as its materialisation does. A head whose version's
+    labels were not read rebuilds once it has stood a recheck window (`_labels_repair_due`),
+    fresh or not, with no fingerprint read."""
     subject_id = stored.spec_id
     if head is None:
         return _Freshness(head=None, rebuild_reason=_NO_HEAD)
-    if _head_is_fresh(head, now=now, deps=deps):
+    if _head_serves_fresh(head, now=now, deps=deps):
         return _Freshness(head=head)
     if _import_replaced(head):
         return _Freshness(head=None, rebuild_reason=_IMPORTED_DATA)
     if now - head.materialised_at >= _max_age(head, deps=deps):
         return _Freshness(head=None, rebuild_reason=_MAX_AGE)
+    if _labels_repair_due(head, now=now, deps=deps):
+        return _Freshness(head=None, rebuild_reason=_LABELS_INCOMPLETE)
     with (
         definition_read_scope(stored.identity, code_index=deps.code_index),
         phase("fingerprint"),
@@ -1814,7 +2242,7 @@ def serve_fresh_head(
         coverage_snapshot = deps.coverage.snapshot()
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
-    if head is None or not _head_is_fresh(head, now=deps.now(), deps=deps):
+    if head is None or not _head_serves_fresh(head, now=deps.now(), deps=deps):
         return HeadRead(stored=stored, head=head)
     served = _serve_head(
         head,
@@ -2009,7 +2437,7 @@ def settled_version(
     """The record of the version `content_version` of the served definition `subject_id`
     when a newest analysis root can read it from its stored frame: the frame servable now, or
     aged out of the working tier with its object still present, which renews in place
-    (`operations.renewal.renew_location`, under one ledger reservation) so the root reads it
+    (`operations.renewal.renew_location`, a server-side copy) so the root reads it
     servable. An aged frame of a head whose year coverage was never counted
     (`_year_coverage_uncounted`) stays aged, since the serve rebuilds that head. `None` when no
     linked frame survives, for which a serve rebuilds the head (`doors.definition.settle_head`).
@@ -2044,7 +2472,7 @@ def settled_version(
         queued_stored_at=aged.stored_at,
         deps=deps,
     )
-    # The renewal reports whether it uploaded, and a concurrent renewal it adopted uploads
+    # The renewal reports whether it copied, and a concurrent renewal it adopted copies
     # nothing, so the frame is judged by its links as they stand now.
     locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
     if servable_frame_location(locations, now=deps.now()) is None:
@@ -2099,17 +2527,18 @@ def judge_settled_head(
 def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str | None:
     """The version the head of the served definition `stored` serves by its records alone,
     as `serve_current` serves a head inside its recheck window: a head confirmed inside
-    `head_recheck_interval` whose import the bound release still carries, whose version's
-    stored frame is servable now and whose year coverage is counted. `None` for any other
-    head, which only a settle can judge (`settled_version`), an aged-out frame included. It
-    reads no graph, no frame, renders nothing and waits on nothing.
+    `head_recheck_interval` whose import the bound release still carries, with no label repair
+    due (`_labels_repair_due`), whose version's stored frame is servable now and whose year
+    coverage is counted. `None` for any other head, which only a settle can judge
+    (`settled_version`), an aged-out frame included. It reads no graph, no frame, renders
+    nothing and waits on nothing.
 
     Raises:
         SnapshotRevoked: The head's version is taken down under the served id.
     """
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
-    if head is None or not _head_is_fresh(head, now=deps.now(), deps=deps):
+    if head is None or not _head_serves_fresh(head, now=deps.now(), deps=deps):
         return None
     manifest = load_stored(
         subject_id=stored.spec_id,
@@ -2216,8 +2645,11 @@ def serve_current(
 
     Rebuilds share one run per subject in this process (`deps.rebuilds`). Every other caller
     waits for that run until its own request deadline, then reads the head again and is served
-    from it. When the run ended without advancing the head, each waiter re-materialises itself
-    and answers with its own result or refusal.
+    from it. The run ends once the head advances, so a waiter needing no rendering, or another
+    one, never waits on the rendering the rebuilding caller asked for, and callers asking for
+    the same rendering share one render of it (`head_rendering`). When the run ended without
+    advancing the head, each waiter re-materialises itself and answers with its own result or
+    refusal.
 
     `load_head` replaces how a head answers the call: it returns the stored manifest to serve for
     the head's content version, or `None` to re-materialise. Omitted, the head serves the rendering
@@ -2351,6 +2783,9 @@ def _check_currency(
             if isinstance(recheck, str):
                 raise
             return recheck
+    # The turn ends once the head has advanced, so a caller that waited on it answers from the
+    # head whatever rendering it asks for. The rendering this call asks for takes a render
+    # flight of its own (`head_rendering`), which a waiter asking for it joins.
     if on_materialised is not None:
         on_materialised(served.content_version)
     if trigger != "worker" and served.head is not None:
@@ -2361,13 +2796,86 @@ def _check_currency(
         # A concurrent update won the head. Stamp its confirmation.
         with phase("head_read"):
             written = deps.head_store.read_head(subject_id)
+    manifest = served.manifest
+    if options is not None:
+        manifest = _minted_rendering(
+            served,
+            subject_id=subject_id,
+            options=options,
+            deps=deps,
+            coverage_snapshot=snapshot,
+            trace_id=trace_id,
+            revoked_under=revoked_under,
+            strip_pointer=strip_pointer,
+        )
     return stamp_trace(
-        served.manifest,
+        manifest,
         served_from="materialise",
         confirmed_at=written.confirmed_at if written is not None else now,
         family=served.family,
         coverage_stamp=snapshot.stamp,
     )
+
+
+def _minted_rendering(
+    served: ServedDefinition,
+    *,
+    subject_id: str,
+    options: MintOptions,
+    deps: DefinitionDeps,
+    coverage_snapshot: CoverageSnapshot,
+    trace_id: str | None,
+    revoked_under: Sequence[str],
+    strip_pointer: bool,
+) -> Manifest:
+    """The answer to a call asking for `options` from the version its rebuild just recorded
+    (`ServedDefinition.content_version`), made as a head answers it (`head_rendering`, under
+    `load_stored`'s `revoked_under`): a linked rendering, or one rendered from the stored frame
+    under a reservation of its own (`render` price), its citations read before it. It carries
+    the rebuild's diagnostics (`ServedDefinition.manifest`), which say how the response was
+    produced, under the catalogue bound to this call, whatever the stored record's read
+    states. A caller's
+    `HeadLoader` is not asked, since it decides whether a head answers before any rebuild, as
+    the frame refresh's does (`doors.refresh`), and the rebuild has settled that. The rebuild's
+    reservation and its turn have ended, so the render waits on the ledger as any head hit does
+    and may raise retryable `MintBackpressure`, after which the retry is a head hit. It shares
+    one render with every caller asking the version for the same rendering
+    (`head_rendering`), the callers that waited on the rebuild among them. A render that
+    refuses leaves the version recorded and the head advanced, and with
+    `strip_pointer` a body-pointing refusal is marked `without_pointers`, as the rebuild's own
+    are.
+
+    Raises:
+        DatasetsStoreUnavailable: The version answers nothing, as when its stored frame's bytes
+            are missing or corrupt, logged as `MINTED_VERSION_UNREADABLE_MARKER`. It is
+            retryable, and the call does not rebuild again.
+    """
+    content_version = served.content_version
+    try:
+        manifest = head_rendering(
+            subject_id=subject_id,
+            content_version=content_version,
+            deps=deps,
+            options=options,
+            trace_id=trace_id,
+            coverage_snapshot=coverage_snapshot,
+            revoked_under=revoked_under,
+        )
+    except _BODY_POINTING_REFUSALS as exc:
+        if strip_pointer:
+            without_pointers(exc)
+        raise
+    if manifest is None:
+        logger.error(
+            "%s subject_id=%s content_version=%s",
+            MINTED_VERSION_UNREADABLE_MARKER,
+            subject_id,
+            content_version,
+        )
+        raise DatasetsStoreUnavailable(
+            f"the version {content_version} this call recorded has no readable stored frame"
+        )
+    return manifest.model_copy(update={"diagnostics": list(served.manifest.diagnostics)})
 
 
 def _queue_render_ahead(
@@ -2490,7 +2998,6 @@ def _materialise_and_record(
             return serve_definition(
                 stored=stored,
                 requests=requests,
-                options=options,
                 deps=serve_deps(deps),
                 trigger=trigger,
                 trace_id=trace_id,
@@ -2518,12 +3025,14 @@ __all__ = [
     "UnstoredFile",
     "UnstoredPlan",
     "UnstoredRendering",
+    "facts_fold_groups",
     "fresh_head_version",
     "head_rendering",
     "judge_settled_head",
     "load_stored",
     "plan_stored_render",
     "plan_unstored",
+    "render_citations",
     "render_unstored",
     "serve_current",
     "serve_current_head",

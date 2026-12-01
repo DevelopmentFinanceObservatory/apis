@@ -16,7 +16,6 @@ from materialise import (
     materialise_spec,
     prepare_materialise_preview,
 )
-from materialise.enrichment import EnrichmentLookup
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -1035,7 +1034,6 @@ def _spec_version(
         graph=graph,
         materialiser_build="test-build",
         capability_version="cap-v1",
-        enrichment=EnrichmentLookup(graph),
         parties={},
         coverage=coverage,
     )

@@ -16,7 +16,9 @@ def env_validation_errors(
 
     A field with a string `validation_alias` of `settings` is read from the variable the alias
     names, with no prefix, so that name is returned as is. Any other field is read from
-    `env_prefix` and its upper-cased name."""
+    `env_prefix` and its upper-cased name. An error of the whole model, a model validator's,
+    names no variable: it is returned with an empty name and the validator's own message, which
+    names the variables it compares."""
     aliases = {
         field.validation_alias
         for field in (settings.model_fields.values() if settings is not None else ())
@@ -24,6 +26,10 @@ def env_validation_errors(
     }
     errors: list[tuple[str, str]] = []
     for error in exc.errors():
+        if not error["loc"]:
+            raised = error.get("ctx", {}).get("error")
+            errors.append(("", str(raised) if raised is not None else error["msg"]))
+            continue
         name = ".".join(str(part) for part in error["loc"])
         variable = name if name in aliases else f"{env_prefix}{name.upper()}"
         errors.append((variable, error["msg"]))
@@ -34,9 +40,9 @@ def env_validation_error_message(
     exc: ValidationError, *, env_prefix: str, settings: type[BaseSettings] | None = None
 ) -> str:
     """Format each validation error with its environment variable and Pydantic's reason
-    (`env_validation_errors`)."""
+    (`env_validation_errors`), and a model validator's error as its own message."""
     return "; ".join(
-        f"invalid env var {variable}: {reason}"
+        f"invalid env var {variable}: {reason}" if variable else reason
         for variable, reason in env_validation_errors(exc, env_prefix=env_prefix, settings=settings)
     )
 

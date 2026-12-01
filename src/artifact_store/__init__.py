@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from artifact_store.errors import (
     ARTIFACT_INVENTORY_WRITE_FAILED_MARKER,
+    ArtifactCopyMismatchError,
     ArtifactInventoryError,
     ArtifactLocationDriftError,
     ArtifactNotFoundError,
@@ -36,6 +37,7 @@ __all__ = [
     "SIGNED_URL_TTL_FLOOR",
     "SPILL_THRESHOLD_BYTES",
     "V4_MAX_TTL",
+    "ArtifactCopyMismatchError",
     "ArtifactInventory",
     "ArtifactInventoryError",
     "ArtifactLocation",

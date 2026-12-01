@@ -13,7 +13,7 @@ import httpx
 
 import materialise.generation as generation_module
 from dc_sdmx import SdmxClient
-from materialise import EnrichmentLookup, materialise_group
+from materialise import materialise_group
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
@@ -130,7 +130,6 @@ def _run(
         _requests_in_shuffled_order(),
         sdmx=sdmx,
         graph=_graph(),
-        enrichment=EnrichmentLookup(_graph()),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

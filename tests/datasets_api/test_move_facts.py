@@ -8,7 +8,6 @@ from __future__ import annotations
 import dataclasses
 import logging
 import math
-import threading
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -22,7 +21,7 @@ from pydantic import BaseModel
 
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
-from datasets_api import current, manifest_models, move_facts, render, serve, version_store
+from datasets_api import current, manifest_models, move_facts, render, version_store
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.recipe_store import LiveRecipeStore
@@ -219,6 +218,7 @@ def _render(
     columns: tuple[str, ...] = _COLUMNS,
     deadline: float | None = None,
     resolved_without_rows: tuple[str, ...] = (),
+    sum_priced: bool = True,
 ) -> RenderedDefinition:
     rows = _rows(stat_vars) if rows is None else rows
     return render_and_store(
@@ -243,6 +243,7 @@ def _render(
         site=SITE,
         partial_years=partial_years,
         deadline=deadline,
+        facts_sum_priced=sum_priced,
     )
 
 
@@ -584,90 +585,30 @@ def test_a_summed_read_that_sums_nothing_reads_no_more_of_a_frame_whose_stat_var
     assert len(read) == (2 if counted else len(rows))
 
 
-def _holding_every(permits: Any) -> int:
-    held = 0
-    while permits.acquire(blocking=False):
-        held += 1
-    return held
-
-
-def _releasing(permits: Any, held: int) -> None:
-    for _ in range(held):
-        permits.release()
-
-
-def test_a_mint_holding_every_fold_permit_leaves_the_facts_summed_read_free() -> None:
-    """The facts' summed read runs on permits of its own, so while groupby mints hold every
-    fold permit of the process the file still states its summed read."""
-    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
-    permits = render._fold_permits()
-    held = _holding_every(permits)
-    try:
-        rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE)
-    finally:
-        _releasing(permits, held)
-
-    assert held >= 1
-    facts = rendered.artifact.move_facts
-    assert facts is not None
-    assert facts.summed_read == manifest_models.SummedReadModel(refusal=None, stat_vars=2)
-
-
-def test_facts_holding_every_facts_permit_leave_a_groupby_mint_free(
+def test_a_file_whose_render_price_holds_no_summed_read_defers_its_facts(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """While other renders' facts hold every facts' fold permit, a groupby mint sums at once
-    on its own permit, and a file's facts take none and wait no longer than
-    `_FACTS_PERMIT_WAIT_S`: the file states no facts and a deferred read, logged as skipped
-    with no traceback, though the deadline leaves them 30 s."""
+    """A render whose reservation was priced without the summed read's fold
+    (`pricing.render_with_facts`) runs no summed read: a file of two StatVars states no facts
+    and a deferred read, logged as skipped with no traceback, though the deadline leaves them
+    time. A file of one StatVar, which no root reads summed, states its facts."""
     caplog.set_level(logging.INFO, logger=move_facts.__name__)
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
-    permits = render._facts_fold_permits()
-    held = _holding_every(permits)
-    try:
-        started = time.monotonic()
-        summed = _render(index, stat_vars, provenance_refs, options=_SUMMED)
-        unsummed = _render(
-            index,
-            stat_vars,
-            provenance_refs,
-            options=_FRAME_FILE,
-            deadline=started + render._MOVE_FACTS_MARGIN_S + 30.0,
-        )
-        took = time.monotonic() - started
-    finally:
-        _releasing(permits, held)
 
-    assert held >= 1
-    assert took < 1.0
-    assert summed.derived is not None and summed.derived.summed
-    assert unsummed.artifact.move_facts is None
-    assert unsummed.artifact.move_facts_deferred
+    unpriced = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE, sum_priced=False)
+    sole = _render(index, stat_vars[:1], provenance_refs, options=_FRAME_FILE, sum_priced=False)
+
+    assert unpriced.artifact.move_facts is None
+    assert unpriced.artifact.move_facts_deferred
+    assert sole.artifact.move_facts is not None
+    assert sole.artifact.move_facts.summed_read is None
     assert [(record.getMessage(), record.exc_info) for record in caplog.records] == [
         (
-            f"{move_facts.MOVE_FACTS_SKIPPED_MARKER} subject_id=spec_move_facts rows=12: no "
-            "move facts fold permit was free for the summed read",
+            f"{move_facts.MOVE_FACTS_SKIPPED_MARKER} subject_id=spec_move_facts rows=12: the "
+            "render's reservation did not price the summed read",
             None,
         )
     ]
-
-
-def test_a_facts_permit_freed_within_the_wait_serves_the_summed_read() -> None:
-    """Another render's facts free their permit while this file's facts wait for it, within
-    `_FACTS_PERMIT_WAIT_S`, so the file states its summed read."""
-    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
-    permits = render._facts_fold_permits()
-    held = _holding_every(permits)
-    timer = threading.Timer(render._FACTS_PERMIT_WAIT_S / 5, _releasing, (permits, held))
-    timer.start()
-    try:
-        rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE)
-    finally:
-        timer.join()
-
-    facts = rendered.artifact.move_facts
-    assert facts is not None and facts.summed_read is not None
-    assert not rendered.artifact.move_facts_deferred
 
 
 @pytest.mark.parametrize(
@@ -1390,7 +1331,6 @@ def test_a_re_served_frame_file_states_the_move_facts_its_link_stores(
         raise AssertionError("a linked file is served without a render")
 
     monkeypatch.setattr(current, "render_and_store", refuse)
-    monkeypatch.setattr(serve, "render_and_store", refuse)
     monkeypatch.setattr(render, "render_and_store", refuse)
     served = _DATASETS["flow"].mint(rig.client, _FRAME)
 
@@ -1414,7 +1354,6 @@ def test_a_link_whose_facts_were_deferred_is_served_without_a_render(
         return render_and_store(**kwargs)
 
     monkeypatch.setattr(current, "render_and_store", recorded)
-    monkeypatch.setattr(serve, "render_and_store", recorded)
     served = [_DATASETS["flow"].mint(rig.client, _FRAME) for _ in range(2)]
 
     assert renders == []
@@ -1440,7 +1379,6 @@ def test_a_link_storing_that_its_file_states_no_facts_is_served_without_a_render
 
     # A failed refill serves the linked file, so the renders are counted, not refused.
     monkeypatch.setattr(current, "render_and_store", recorded)
-    monkeypatch.setattr(serve, "render_and_store", recorded)
     served = _DATASETS["flow"].mint(rig.client, _FRAME)
 
     assert "move_facts" not in served
@@ -1658,7 +1596,7 @@ def test_a_family_root_states_the_codes_the_route_gives_over_its_summed_read(
 
     The version states that it serves no partial year, so its last year is complete and the
     facts state a rank and a growth ending there."""
-    for module in (serve, current):
+    for module in (current,):
         monkeypatch.setattr(
             module, "served_partial_years", lambda _coverage, *, incomplete_after: frozenset()
         )
@@ -2009,7 +1947,7 @@ def _off_index_mint(stat_var: str, *, first: dict[str, Any], served: list[dict[s
 def _rendered_by(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The modules whose `render_and_store` renders, in call order."""
     calls: list[str] = []
-    for module in (serve, current):
+    for module in (current,):
         original = module.render_and_store
 
         def spy(*args: Any, _name: str = module.__name__, _render: Any = original, **kw: Any):
@@ -2030,8 +1968,8 @@ def _rendered_by(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 @pytest.mark.parametrize(
     ("first", "renderer"),
     [
-        # The mint renders the frame file itself.
-        pytest.param(_FRAME, "datasets_api.serve", id="mint"),
+        # The mint renders the frame file from the frame it stored.
+        pytest.param(_FRAME, "datasets_api.current", id="mint"),
         # The mint renders a CSV, so the frame file renders later from the stored version.
         pytest.param(test_exports._BARE_FILE, "datasets_api.current", id="head_hit"),
     ],

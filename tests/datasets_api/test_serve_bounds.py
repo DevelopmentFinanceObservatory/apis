@@ -16,7 +16,7 @@ import datasets_api.doors.definition as definition_module
 import datasets_api.doors.mint as mint_module
 from datasets_api.config import DatasetsBuildSettings
 from dc_sdmx import SdmxCapExceededError, SdmxClient
-from materialise import EnrichmentLookup, MaterialisationRequest, materialise_spec
+from materialise import MaterialisationRequest, materialise_spec
 from materialise.errors import OverCeilingError
 from materialise.facets import FacetBinding
 from materialise.graph import Facet
@@ -336,7 +336,6 @@ def test_byte_cap_exceeded_labels_the_detail_in_bytes_not_rows():
             request,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=5,
             materialiser_build="test-build",

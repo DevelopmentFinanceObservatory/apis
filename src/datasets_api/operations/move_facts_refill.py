@@ -1,7 +1,7 @@
 """Reads the move facts a render deferred, for the worker, with no render of the file.
 
-A render that skips a frame-layout file's move facts for want of time, of a facts' fold permit
-or of a graph read (`move_facts.MoveFactsTap.deferred`) links the file with a deferred read
+A render that skips a frame-layout file's move facts for want of time, of a price that holds
+their summed read (`pricing.render_with_facts`) or of a graph read (`move_facts.MoveFactsTap.deferred`) links the file with a deferred read
 (`manifest_models.deferred_move_facts`): the stamp of the code index it ran under, the refill
 attempts made, none yet, and whether the render read a name. Once the link is recorded the
 render's caller queues one refill operation for it (`queue_move_facts_refill`) when the link as
@@ -31,9 +31,13 @@ stamp with the link while the link still stores what the read found
 is left as it is, and then queues the refill of that deferred read, the row a render's
 deferral queues. The serve states no facts for the link until the refill stores them.
 
-The worker reads the facts (`refill_move_facts`) under one materialise permit, within
-`REFILL_BUDGET_S` of taking it, its summed read waiting for a facts' fold permit up to that
-deadline: the first stored frame a tier holds of those that serve the
+The worker reads the facts (`refill_move_facts`) under one ledger reservation, taken as the
+background class (`ledger.admitting_as`) with no wait, and priced before it reads a byte from
+the records it reads first (`pricing.facts_refill`): the file, the stored frame and the summed
+read's fold. A reservation the ledger declines raises `MintBackgroundDeclined`, which releases
+the operation for a later delivery; a price past the class's cap settles a stamped null, since
+no refill on the instance can hold it. It reads within `REFILL_BUDGET_S` of taking the
+reservation: the first stored frame a tier holds of those that serve the
 version (`recorded_rendering.serving_frames`), a derived version's own and then its base
 version's (`render.linked_stored_frame`), and
 the linked file's bytes from any tier that holds them intact, whose row groups go through the
@@ -70,11 +74,12 @@ from typing import TYPE_CHECKING, Protocol, cast
 from artifact_store import Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dataset_store.snapshot import ManifestFacts, select_servable_locations
+from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings, PublicSiteSettings
 from datasets_api.default_enrichment import coverage_roles
-from datasets_api.ledger import Charge
-from datasets_api.manifest import provenance_refs_of
+from datasets_api.ledger import CallerClass, CapacityOverCeiling, admitting_as
+from datasets_api.manifest import provenance_refs_of, stored_manifest
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CoverageModel,
@@ -101,14 +106,18 @@ from datasets_api.recorded_rendering import serving_frames
 from datasets_api.render import (
     FRAME_LAYOUT,
     LAYOUT_KEY,
+    Frame1PastDecodeBound,
     FrameMode,
     file_move_facts,
+    is_canonical_frame_rendering,
     linked_stored_frame,
+    refuse_frame1_past_decode_bound,
     rendering_options,
     states_move_facts,
 )
 from datasets_api.version_store import enriched_rendering_key
 from datasets_api.versions import ArtifactRecord, VersionRecordWriter
+from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.trace import stated_five_tuples
 from series_coverage.index import Estimate
 
@@ -128,7 +137,7 @@ MAX_REFILL_ATTEMPTS = 3
 """The refill attempts a deferred read takes before the link settles a stamped null."""
 
 REFILL_BUDGET_S = 30.0
-"""The longest one refill's facts may take once it holds its permit, the reads of the stored
+"""The longest one refill's facts may take once it holds its reservation, the reads of the stored
 frame and the file and the summed read's fold included, within the run's work deadline. The
 facts of a 2,000,000-row CRS frame of 40 StatVars take 1.2 to 4.4 s."""
 
@@ -539,7 +548,8 @@ def refill_move_facts(
 
     Raises:
         DatasetsStoreUnavailable: A store read or write failed.
-        MintBackpressure: No ledger reservation of the flat charge came free in time.
+        MintBackpressure: No ledger reservation of the refill's price came free at once
+            (`MintBackgroundDeclined`), so the operation is released for a later delivery.
     """
     if target.stamp != facts_stamp(deps.code_index):
         return RefillOutcome.OTHER_INDEX
@@ -556,42 +566,70 @@ def refill_move_facts(
     facts = stored.facts if stored is not None else None
     if options is None or stored is None or not isinstance(facts, ManifestFacts):
         return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
-    with bounded_materialise_slot(
-        deps.materialise_ledger,
-        charge=Charge.flat,
-        wait_seconds=deps.settings.materialise_wait_seconds,
-        deadline=deps.deadline,
-    ):
-        deadline = _refill_deadline(deps)
-        served = _serving_frame(deps, stored, subject_id=subject_id, locations=locations)
-        data = _file_bytes(deps, locations, artifact_digest=location.artifact_digest)
-        if served is None or data is None:
-            # The frame or the file left every tier, so no read of these bytes is due.
+    trace = facts.trace
+    resolved = cast("list[dict[str, object]]", trace.get("resolved_stat_vars") or [])
+    coverage = CoverageModel.model_validate(facts.coverage)
+    # Every record the refill reads is read here, before its reservation.
+    serving = _serving_links(deps, stored, subject_id=subject_id, locations=locations)
+    with admitting_as(CallerClass.background):
+        try:
+            price = pricing.facts_refill(
+                [copy for links, _mode in serving for copy in _frame_copies(links, deps=deps)],
+                rows=coverage.rows,
+                file_bytes=location.size_bytes,
+                fold_max_rows=deps.settings.groupby_fold_max_rows,
+                ledger=deps.materialise_ledger,
+                groups=_facts_fold_groups(stored, deps=deps),
+            )
+        except CapacityOverCeiling:
+            # No refill on this instance can hold the read, so none is due.
+            logger.info(
+                "Datasets move facts refill of %r %r: the read passes the ledger's cap",
+                subject_id,
+                content_version,
+            )
             return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
-        trace = facts.trace
-        resolved = cast("list[dict[str, object]]", trace.get("resolved_stat_vars") or [])
-        coverage = CoverageModel.model_validate(facts.coverage)
-        frame, frame_mode = served
-        read = file_move_facts(
-            data,
-            frame=frame,
-            frame_mode=frame_mode,
-            options=options,
-            code_index=deps.code_index,
-            enrichment=deps.enrichment,
-            resolved_stat_var_refs=_refs(resolved),
-            provenance_refs=provenance_refs_of(
-                cast("list[dict[str, object]]", trace.get("facets") or [])
-            ),
-            partial_years=served_partial_years(coverage, incomplete_after=facts.incomplete_after),
-            subject_id=subject_id,
-            identity=facts.definition.get("identity"),
-            stated_five_tuples=stated_five_tuples(resolved),
-            version_roles=coverage_roles(coverage),
-            graph=link.graph,
-            groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
-            deadline=deadline,
-        )
+        with bounded_materialise_slot(
+            deps.materialise_ledger,
+            charge=price,
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        ):
+            deadline = _refill_deadline(deps)
+            served = _serving_frame(deps, serving)
+            data = _file_bytes(deps, locations, artifact_digest=location.artifact_digest)
+            read = (
+                None
+                if served is None or data is None
+                else file_move_facts(
+                    data,
+                    frame=served[0],
+                    frame_mode=served[1],
+                    options=options,
+                    code_index=deps.code_index,
+                    enrichment=deps.enrichment,
+                    resolved_stat_var_refs=_refs(resolved),
+                    provenance_refs=provenance_refs_of(
+                        cast("list[dict[str, object]]", trace.get("facets") or [])
+                    ),
+                    partial_years=served_partial_years(
+                        coverage, incomplete_after=facts.incomplete_after
+                    ),
+                    subject_id=subject_id,
+                    identity=facts.definition.get("identity"),
+                    stated_five_tuples=stated_five_tuples(resolved),
+                    version_roles=coverage_roles(coverage),
+                    graph=link.graph,
+                    groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
+                    deadline=deadline,
+                )
+            )
+            # The frame and the file are freed within the reservation that priced them.
+            del served, data
+    # The reservation is given back before any record is written.
+    if read is None:
+        # The frame or the file left every tier, so no read of these bytes is due.
+        return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
     if not read.deferred:
         return _store(
             deps,
@@ -626,33 +664,75 @@ def _refs(resolved: list[dict[str, object]]) -> tuple[str, ...]:
     return refs_from_resolved_stat_vars(resolved)
 
 
-def _serving_frame(
+def _serving_links(
     deps: DefinitionDeps,
     version: StoredVersion,
     *,
     subject_id: str,
     locations: list[StoredArtifactLocation],
-) -> tuple[Frame, FrameMode] | None:
-    """The first stored frame a tier still holds of those that serve `version`, whose links
-    are `locations`, with what it holds of the version, in the order a render tries them
+) -> list[tuple[list[StoredArtifactLocation], FrameMode]]:
+    """The links of each stored frame that serves `version`, whose own links are `locations`,
+    with what it holds of the version, in the order a render tries them
     (`recorded_rendering.serving_frames`): a derived version's own frame, then its base
-    version's. `None` when no tier holds any."""
-    for serving in serving_frames(
-        version, renderings=[location.rendering for location in locations]
-    ):
-        links = (
+    version's. It reads the records the refill needs before it reserves."""
+    return [
+        (
             locations
             if serving.content_version == version.content_version
             else list(
                 deps.snapshot_reader.read_artifact_locations(subject_id, serving.content_version)
-            )
+            ),
+            serving.mode,
         )
-        # The refill's own flat charge prices this read, the only frame it holds.
+        for serving in serving_frames(
+            version, renderings=[location.rendering for location in locations]
+        )
+    ]
+
+
+def _frame_copies(
+    links: list[StoredArtifactLocation], *, deps: DefinitionDeps
+) -> list[StoredArtifactLocation]:
+    """The copies of a stored frame among `links` its read may request
+    (`render.linked_stored_frame`): its canonical frames and its frame1 documents within the
+    decode bound."""
+    copies = []
+    for link in links:
+        if is_canonical_frame_rendering(link.rendering):
+            copies.append(link)
+        elif link.media_type == FRAME1_MEDIA_TYPE:
+            try:
+                refuse_frame1_past_decode_bound(
+                    link, max_bytes=deps.settings.frame1_decode_max_bytes
+                )
+            except Frame1PastDecodeBound:
+                continue
+            copies.append(link)
+    return copies
+
+
+def _facts_fold_groups(version: StoredVersion, *, deps: DefinitionDeps) -> int | None:
+    # The import is deferred: `current` imports this module's queue.
+    from datasets_api.current import facts_fold_groups
+
+    return facts_fold_groups(stored_manifest(version), stored=version, deps=deps)
+
+
+def _serving_frame(
+    deps: DefinitionDeps, serving: list[tuple[list[StoredArtifactLocation], FrameMode]]
+) -> tuple[Frame, FrameMode] | None:
+    """The first stored frame a tier still holds of those `serving` lists
+    (`_serving_links`), with what it holds of the version. `None` when no tier holds any. The
+    refill's reservation prices the read of any copy (`pricing.facts_refill`)."""
+    for links, mode in serving:
         frame = linked_stored_frame(
-            links, artifact_store=deps.artifact_store, now=deps.now(), reserve=None
+            links,
+            artifact_store=deps.artifact_store,
+            now=deps.now(),
+            frame1_max_bytes=deps.settings.frame1_decode_max_bytes,
         )
         if frame is not None:
-            return frame, serving.mode
+            return frame, mode
     return None
 
 

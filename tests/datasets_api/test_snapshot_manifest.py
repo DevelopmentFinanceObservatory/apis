@@ -136,6 +136,7 @@ def test_unregistered_id_refuses_spec_not_found():
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -149,6 +150,7 @@ def test_registered_id_with_no_version_at_that_content_version_refuses_snapshot_
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -167,6 +169,7 @@ def test_a_revoked_version_refuses_snapshot_revoked_even_with_servable_artifacts
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -203,6 +206,7 @@ def test_a_collapsed_versions_row_names_its_base_content_version():
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert manifest.content_version == "cv_collapsed"
@@ -243,6 +247,7 @@ def test_a_collapsed_version_refuses_snapshot_revoked_when_its_base_version_is_r
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
     # The error names the requested collapsed version and the base version's reason.
     assert exc_info.value.content_version == "cv_collapsed"
@@ -283,6 +288,7 @@ def test_a_collapsed_version_serves_fine_when_only_an_unrelated_version_is_revok
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
     assert manifest.content_version == "cv_collapsed"
 
@@ -317,6 +323,7 @@ def test_read_snapshot_currency_also_refuses_when_the_base_version_is_revoked():
             snapshot_reader=reader,
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
+            code_index=get_index(),
         )
     assert exc_info.value.content_version == "cv_collapsed"
     assert exc_info.value.reason == "base-takedown"
@@ -339,6 +346,7 @@ def test_every_working_artifact_expired_and_none_pinned_refuses_artifact_expired
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -353,6 +361,7 @@ def test_a_version_with_zero_artifacts_ever_linked_also_refuses_artifact_expired
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -384,6 +393,7 @@ def test_an_expired_listable_rendering_refuses_artifact_expired_despite_an_unexp
             now=lambda: _NOW,
             settings=DatasetsBuildSettings(),
             enrichment_digest=None,
+            code_index=get_index(),
         )
 
 
@@ -406,6 +416,7 @@ def test_a_pinned_artifact_is_always_servable_regardless_of_age():
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert len(manifest.artifacts) == 1
@@ -520,6 +531,7 @@ def test_servable_artifacts_carry_their_download_links_and_the_stored_body_round
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert manifest.content_version == "cv1"
@@ -688,6 +700,7 @@ def test_a_stored_profile_derives_output_options_from_the_current_capability_doc
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert read_manifest.output_options is not None
@@ -713,6 +726,7 @@ def test_a_legacy_stored_body_without_an_output_profile_serves_with_output_optio
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert manifest.output_options is None
@@ -823,6 +837,7 @@ def test_rendering_key_left_none_lists_every_rendering():
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert {a.artifact_digest for a in manifest.artifacts} == {
@@ -844,6 +859,7 @@ def test_rendering_key_narrows_to_the_one_matching_rendering():
         rendering_keys=lambda _: (target.rendering_key,),
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert len(manifest.artifacts) == 1
@@ -863,6 +879,7 @@ def test_rendering_key_matching_nothing_returns_empty_artifacts_with_no_error():
         rendering_keys=lambda _: ("rk-does-not-exist",),
         settings=DatasetsBuildSettings(),
         enrichment_digest=None,
+        code_index=get_index(),
     )
 
     assert manifest.artifacts == []
@@ -939,6 +956,7 @@ def test_a_bundle_from_before_renditions_is_listed_only_when_pinned_after_the_cu
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=_DIGEST,
+        code_index=get_index(),
     )
 
     assert [a.artifact_digest for a in manifest.artifacts] == [
@@ -998,6 +1016,7 @@ def test_a_bare_file_in_an_old_layout_stays_listed_after_the_current_one():
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=_DIGEST,
+        code_index=get_index(),
     )
 
     assert [a.artifact_digest for a in manifest.artifacts] == [
@@ -1020,6 +1039,7 @@ def _listing(locations: list[StoredArtifactLocation]) -> list[str]:
         now=lambda: _NOW,
         settings=DatasetsBuildSettings(),
         enrichment_digest=_DIGEST,
+        code_index=get_index(),
     )
     return [a.artifact_digest for a in manifest.artifacts]
 

@@ -627,7 +627,7 @@ def definition_read_scope(
     """The scope a read over every request of `identity` runs under: its pinned provenances
     (`pinned_provenance_scope`). A composite's reads over every request run unscoped, since no
     table publishes the composite, and a mint reads each component under its component
-    identity's pins (`serve.prewrite_definition`). The one read over every request, the head fingerprint
+    identity's pins (`serve.build_version`). The one read over every request, the head fingerprint
     (`materialise.dependencies.refreshed_dependencies`), consults the scope only to elect a
     `latest` request's year, and a composite has no `latest` window
     (`CompositeWindowUnsupported`), so it reads the same unscoped."""

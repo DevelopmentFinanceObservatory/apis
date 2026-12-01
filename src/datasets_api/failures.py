@@ -45,17 +45,6 @@ _WRITE_FAILED = "writing an artifact to storage failed; retry"
 _LOOKUP_FAILED = "reading the artifact inventory failed; retry"
 
 
-class FoldPermitWaitExpired(TimeoutError):
-    """A render's deadline passed while its groupby waited for a fold permit
-    (`datasets_api.render`)."""
-
-
-class FoldPermitBusy(Exception):
-    """The summed read a file's move facts make (`render.check_summed_read`) found none of the
-    facts' own fold permits free (`render._facts_fold_permits`) within its bounded wait
-    (`render._FACTS_PERMIT_WAIT_S`)."""
-
-
 class _Failure(NamedTuple):
     classes: tuple[type[BaseException], ...]
     code: str
@@ -86,8 +75,6 @@ _FAILURES = (
         "{exc}; the member count past it is unknown, not zero; retry",
         retryable=True,
     ),
-    # The fold the collapse waited for may finish within a retry's deadline.
-    _Failure((FoldPermitWaitExpired,), "timeout", "{exc}; retry", retryable=True),
     _Failure(
         (GraphReadError,),
         "upstream_error",

@@ -16,18 +16,21 @@ Waiters are granted in arrival order within their class. A waiting ask can move 
 in its place while its `lift` answers true, and back once it answers false
 (`ByteLedger.reserve`), as a shared rebuild does while a Studio caller waits on it
 (`admission.RebuildFlights.turn`). The class an ask is granted in holds until it is given
-back. An outside waiter that cannot have its bytes blocks only the
+back, except that a lifted ask granted as Studio moves back to its own class once its lift
+lapses, when its bytes fit there then (`Reservation.unlift`); one that does not fit keeps
+Studio's bytes until it ends. An outside waiter that cannot have its bytes blocks only the
 outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since
 any later grant would take from the bytes it waits on. An ask above its class's cap raises
-`AskAboveCap`: no holder may hold more than its class may, so a caller prices its work within the
-cap or refuses it before it asks. A holder may add bytes to its reservation, never waiting for
-them (`ByteLedger.try_extend`), as a publish does for a stored frame it reads beside its own
-(`doors.publish.publish_built_frame`). The settings keep every configured charge within each
+`AskAboveCap`: no holder may hold more than its class may, so a caller prices its work
+(`pricing`) and refuses it past the cap before it asks. A holder holds the bytes live now and
+never grows: a context holds at most one reservation on a ledger, and a slot entered while it
+holds one raises (`admission.bounded_materialise_slot`). A holder hands back bytes it no longer
+keeps (`Reservation.shrink_to`). The settings keep every configured charge within each
 class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
-(`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame within the
-outside class's cap (`config.fold_rows_fitting`), and a frame1 document's decode within the flat
-charge (`config.frame1_decode_fitting`), and a render from a stored frame whose charge passes
-its caller's class cap refuses before it asks (`current.located_frame_charge`). A release swap is the one exclusive hold
+(`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame at the fold
+ceiling to one group within the outside class's cap (`config.fold_rows_fitting`), and a frame1
+document's decode within the flat charge (`config.frame1_decode_fitting`). A fold that keeps more
+groups refuses on its price (`pricing.render`). A release swap is the one exclusive hold
 (`ByteLedger.exclusive`): it is charged to Studio, waits for an empty ledger, holds all of it, and
 blocks every ask behind it.
 
@@ -42,7 +45,23 @@ outside holders of a few kilobytes each.
 A reservation is held for as long as the bytes it prices live. A holder whose bytes outlive
 the block that reserved them, as a file sent after its render ends, hands the reservation to
 the code that frees them (`Reservation.hand_over`), which gives the bytes back when it frees
-them.
+them. The hand-over shrinks the reservation to the bytes that code keeps and takes it out of
+the holders `most_holders` counts, since that code reads no store, so a client that reads
+slowly holds its bytes and no holder. A release swap waits on holders alone, never on a client:
+its exclusive ask cuts off at once every hand-over made before it queued
+(`HandedBytes.on_cut_off`), whose code stops and gives its bytes back, and a hand-over while it
+waits or holds refuses retryably (`MintBackpressure`). So the swap waits for the holders
+granted before it, each of which waits only on the store reads and writes it prices, and the
+asks queued behind it wait no longer than that and the swap.
+
+A give-back never blocks, never raises into its caller and never runs ledger code inside ledger
+code. Garbage collection can free a handed-over owner, close an abandoned slot or end an
+abandoned coroutine between any two bytecodes on any thread, so every operation that returns
+bytes (a release, the end of an exclusive hold) only queues itself and applies the queue when
+no thread is inside the ledger. When one is, that thread applies it as it leaves (`ByteLedger._give_back`). A give-back that returns more than
+its class holds changes nothing and logs `LEDGER_RETURN_FAILED`, and a second release of one
+reservation is skipped and logs `LEDGER_RELEASED_TWICE`. A waiter blocks outside the ledger's
+lock until a grant wakes it, so no give-back waits on a timer to reach it.
 
 `caller_class` names the class of the request in context. Work that is admitted as a class of
 its own binds it (`admitting_as`). The work executor binds the class of each job it seats
@@ -59,7 +78,9 @@ under-weighs its holder.
 
 from __future__ import annotations
 
+import logging
 import os
+import queue
 import sys
 import threading
 import time
@@ -73,7 +94,20 @@ from enum import StrEnum
 from types import TracebackType
 from typing import Self
 
+from datasets_api.doors.mint_errors import MintBackpressure
 from dfo_platform.caller import CONVERSATION_KEY_PREFIX, current_delivery_identity
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from materialise.errors import OverCeilingError
+
+logger = logging.getLogger(__name__)
+
+LEDGER_RETURN_FAILED = "datasets_ledger_return_failed"
+"""The event of the ERROR line the ledger logs for a give-back it could not apply, a return of
+more than a class holds, which leaves every balance as it was (`ByteLedger._drain`)."""
+
+LEDGER_RELEASED_TWICE = "datasets_ledger_released_twice"
+"""The event of the WARNING line the ledger logs for a second release of one reservation, which
+it skips, as when an explicit release races its owner's finalizer (`Reservation.release`)."""
 
 
 class CallerClass(StrEnum):
@@ -82,15 +116,6 @@ class CallerClass(StrEnum):
     studio = "studio"
     outside = "outside"
     background = "background"
-
-
-class Charge(StrEnum):
-    """What a frame holder reserves, before a measured estimator gives its bytes:
-    `ByteLedger.build_charge` for an inline build, rebuild or refresh, which the row ceiling
-    bounds, and `ByteLedger.flat_charge` for every other holder."""
-
-    build = "build"
-    flat = "flat"
 
 
 _bound_class: ContextVar[CallerClass | None] = ContextVar("datasets_caller_class", default=None)
@@ -123,6 +148,17 @@ def admitting_as(caller: CallerClass) -> Iterator[None]:
         _bound_class.reset(token)
 
 
+class CapacityOverCeiling(OverCeilingError):
+    """`over_ceiling` refused for capacity: the bytes a holder would hold pass what its class
+    may hold on this instance (`ByteLedger.cap`), as a price (`pricing`) finds, or pass what
+    the holder reserved, or pass a
+    bound the instance derives from its memory, as a frame1 document past the decode bound
+    does (`render.Frame1PastDecodeBound`). The instance and its settings decide it, never the
+    content of the work alone, so a comparison lets it propagate and records no verdict from
+    it (`analysis.verify_analysis`, `recipe_replay.replay_recipe`). It answers as any
+    `OverCeilingError` does."""
+
+
 class AskAboveCap(ValueError):
     """An ask of more bytes than its class may hold, which no grant could serve without
     breaking the class's cap. A caller that asks one has priced its work past what the ledger
@@ -132,11 +168,6 @@ class AskAboveCap(ValueError):
 def held_reservation() -> Reservation | None:
     """The reservation the context holds, `None` when it holds none."""
     return _held.get()
-
-
-class NestedReservation(RuntimeError):
-    """A context that holds a reservation asked for another. The ledger keeps no owner per
-    thread, so the second ask could wait forever on the first one's bytes. It fails at once."""
 
 
 _held: ContextVar[Reservation | None] = ContextVar("datasets_ledger_reservation", default=None)
@@ -150,43 +181,173 @@ class _Waiter:
     granted: bool = False
     # The class a lifted waiter returns to when its lift lapses (`ByteLedger._set_lift`).
     lifted_from: CallerClass | None = None
+    # `_grant` puts to it once it grants the waiter, which blocks on it outside the lock.
+    wake: queue.SimpleQueue[bool] = field(default_factory=queue.SimpleQueue)
+
+
+class _ReturnKind(StrEnum):
+    """What a give-back returns (`_Return`)."""
+
+    release = "release"
+    """A reservation's bytes and holder, or a handed-over reservation's kept bytes."""
+    swap = "swap"
+    """The whole ledger an exclusive hold held (`ByteLedger.exclusive`)."""
+
+
+@dataclass(eq=False)
+class _Return:
+    """One give-back on the ledger's queue (`ByteLedger._give_back`). It is built before it is
+    given back, so the give-back itself only queues it."""
+
+    kind: _ReturnKind
+    # A release reads the reservation's bytes when it applies, since a move between classes
+    # (`Reservation.unlift`) may change them until then.
+    reservation: Reservation
+
+
+class _Depth(threading.local):
+    """How deep in the ledger this thread is: one from before it takes the lock until after it
+    releases it, so above zero covers every moment it holds the lock."""
+
+    n = 0
+
+
+class HandedBytes:
+    """The bytes a reservation handed over to the code that frees them
+    (`Reservation.hand_over`). Calling it gives them back, once. A release swap cuts them off
+    (`ByteLedger.exclusive`): the code holding them registers what stops it
+    (`on_cut_off`), and that call gives the bytes back as it stops."""
+
+    def __init__(self, give_back: Callable[[], object] = lambda: None) -> None:
+        self._give_back = give_back
+        self._lock = threading.Lock()
+        self._cut = False
+        self._on_cut: Callable[[], object] | None = None
+
+    def __call__(self) -> None:
+        self._give_back()
+
+    @property
+    def cut(self) -> bool:
+        """Whether a release swap cut the bytes off."""
+        return self._cut
+
+    def on_cut_off(self, cut_off: Callable[[], object]) -> None:
+        """Call `cut_off` once a release swap cuts these bytes off, at once when one already
+        has, from the thread that cuts them off. It must not wait."""
+        with self._lock:
+            self._on_cut = cut_off
+            cut = self._cut
+        if cut:
+            cut_off()
+
+    def cut_off(self) -> None:
+        """Cut the bytes off: call what `on_cut_off` registered, once."""
+        with self._lock:
+            if self._cut:
+                return
+            self._cut = True
+            on_cut = self._on_cut
+        if on_cut is not None:
+            on_cut()
 
 
 @dataclass(eq=False)
 class Reservation:
     """Bytes the ledger granted one operation. Entering it marks the context as holding it, so
-    a nested ask raises `NestedReservation`. Exiting it gives the bytes back, once, unless they
-    were handed over (`hand_over`)."""
+    a slot entered inside it raises (`admission.bounded_materialise_slot`). Exiting it gives
+    the bytes back, unless they were handed over (`hand_over`).
+
+    `ask` is the bytes it holds: what it was granted, less what it shrank by (`shrink_to`). `kind` names
+    the holder it was priced for (`pricing.PriceKind`), as the slot that took it records it
+    (`admission.bounded_materialise_slot`), for the log. `lifted_from` is the class a lifted
+    ask was asked as, while it holds Studio's bytes in its place (`unlift`).
+
+    A move between classes (`unlift`) runs on another thread than the holder's, so every change
+    to the class, the bytes held or the holder count runs under the ledger's lock."""
 
     ledger: ByteLedger
     ask: int
     caller: CallerClass
     exclusive: bool
+    kind: str = "bytes"
+    lifted_from: CallerClass | None = None
     _released: bool = field(default=False, init=False)
     _token: Token[Reservation | None] | None = field(default=None, init=False)
-    _handed: weakref.finalize | None = field(default=None, init=False)
+    # Set once handed over, when the reservation leaves the holders `most_holders` counts.
+    _handed: HandedBytes | None = field(default=None, init=False)
 
-    def hand_over(self, owner: object) -> Callable[[], object]:
-        """Keep the bytes past the block that entered the reservation, for bytes the block
-        hands on, as a response body sent after the work ends. They are given back once:
-        by the returned call, by `owner`, the object that holds them, being freed, or by the
-        block ending on an error, whichever comes first. A second hand-over returns the first
-        one's call."""
-        if self._handed is None:
-            self._handed = weakref.finalize(owner, self.release)
-        return self._handed
+    def _release_item(self) -> _Return:
+        """The give-back that releases it (`ByteLedger._give_back`)."""
+        return _Return(_ReturnKind.swap if self.exclusive else _ReturnKind.release, self)
+
+    def hand_over(self, owner: object, *, keep: int) -> HandedBytes:
+        """Keep `keep` of the bytes held past the block that entered the
+        reservation, for bytes the block hands on, as a response body sent after the work ends,
+        and give the rest back now (`shrink_to`, never growing). The reservation then leaves
+        the holders the ledger counts (`ByteLedger.most_holders`): the code it hands to frees
+        bytes and reads no store, so a client that reads slowly pins no holder. The bytes kept
+        are given back once: by the returned call, by `owner`, the object that holds them,
+        being freed, or by the block ending on an error, whichever comes first. An owner freed
+        by garbage collection gives them back from its finalizer, which only queues the
+        release (`ByteLedger._give_back`). A release swap cuts them off
+        (`HandedBytes.on_cut_off`). A second hand-over returns the first one's bytes and
+        changes nothing.
+
+        Raises:
+            MintBackpressure: A release swap waits for the ledger or holds it, so the bytes
+                could not outlive the block without stalling it. Nothing changes.
+            ValueError: As `shrink_to`, for a reservation that is exclusive or released, or a
+                negative `keep`.
+            RuntimeError: Called inside the ledger, as `ByteLedger.reserve`.
+        """
+        ledger = self.ledger
+        with ledger._section():
+            if self._handed is None:
+                if self.exclusive or self._released or keep < 0:
+                    raise ValueError("a held, shared reservation shrinks to at most what it holds")
+                if ledger._swaps:
+                    raise MintBackpressure()
+                finalizer = weakref.finalize(owner, ledger._give_back, self._release_item())
+                handed = HandedBytes(finalizer)
+                ledger._hand_over(handed, self, kept=min(keep, self.ask))
+                self._handed = handed
+            return self._handed
 
     @property
     def released(self) -> bool:
         """Whether the bytes were given back."""
-        return self._released
+        with self.ledger._section():
+            return self._released
 
     def release(self) -> None:
-        """Give the bytes back. A second call raises `ValueError`."""
-        if self._released:
-            raise ValueError("reservation released twice")
-        self._released = True
-        self.ledger._give(self.ask, caller=self.caller, exclusive=self.exclusive)
+        """Give the bytes back. It never blocks and never raises: it queues the release, which
+        the ledger applies at once or as the thread inside it leaves (`ByteLedger._give_back`).
+        A second release is skipped and logged (`LEDGER_RELEASED_TWICE`)."""
+        self.ledger._give_back(self._release_item())
+
+    def unlift(self) -> bool:
+        """Move a reservation granted as Studio for a lifted ask back to the class it was asked
+        as (`lifted_from`), its bytes and its holder with it, when they
+        fit that class now beside what is held (`ByteLedger.reserve`'s `lift`), and return
+        whether it holds its own class's bytes now. One that does not fit keeps Studio's bytes
+        and its work runs on: nothing is taken from a running holder. A reservation never
+        lifted, or released, answers true and changes nothing."""
+        return self.ledger._unlift(self)
+
+    def shrink_to(self, kept: int) -> None:
+        """Keep `kept` of the bytes held and give the rest back now, granting
+        the waiters they free, for a holder whose work freed bytes before it ends.
+
+        Raises:
+            ValueError: The reservation is exclusive or released, or `kept` is negative or more
+                than it holds.
+            RuntimeError: Called inside the ledger, as `ByteLedger.reserve`.
+        """
+        with self.ledger._section():
+            if self.exclusive or self._released or not 0 <= kept <= self.ask:
+                raise ValueError("a held, shared reservation shrinks to at most what it holds")
+            self.ledger._shrink(self, kept)
 
     def __enter__(self) -> Self:
         self._token = _held.set(self)
@@ -208,13 +369,14 @@ class Reservation:
                 self._handed()
 
 
-def hand_over_held(owner: object) -> Callable[[], object]:
-    """`Reservation.hand_over` of the reservation the context holds, or a call that gives back
-    nothing where it holds none, as on a process with no ledger."""
+def hand_over_held(owner: object, *, keep: int) -> HandedBytes:
+    """`Reservation.hand_over` of the reservation the context holds, keeping `keep` bytes, or
+    bytes that give back nothing and are never cut off where it holds none, as on a process
+    with no ledger."""
     reservation = _held.get()
     if reservation is None:
-        return lambda: None
-    return reservation.hand_over(owner)
+        return HandedBytes()
+    return reservation.hand_over(owner, keep=keep)
 
 
 def holding() -> bool:
@@ -225,8 +387,18 @@ def holding() -> bool:
 class ByteLedger:
     """The process's budget of resident bytes for frame holders (see the module docstring).
 
-    `build_charge` is what an inline build, rebuild or refresh reserves, and `flat_charge` what
-    any other frame holder reserves until a measured estimator replaces it.
+    `build_charge` is what an inline build, rebuild or refresh reserves (`pricing.build`), and
+    `flat_charge` the bytes the frame1 decode bound fits (`config.frame1_decode_fitting`). The
+    smaller of the two sizes the holder count (`most_holders`).
+
+    One plain lock guards the balances and the queue, and every critical section takes it
+    through `_section` or `_pump`. Garbage collection can run a finalizer, a collected
+    generator's exit or an abandoned coroutine's `finally` between any two bytecodes on any
+    thread, one inside a critical section included, so a give-back takes no lock and changes no
+    balance: it queues on `_returns` and pumps (`_give_back`). Each critical section applies the
+    queued give-backs as it starts and as it ends, grants once, then releases the lock, and a
+    thread that leaves one with give-backs still queued pumps again. A critical section takes no
+    other lock: it collects its log lines and emits them after the release.
     """
 
     def __init__(
@@ -251,12 +423,20 @@ class ByteLedger:
             CallerClass.outside: outside_cap,
             CallerClass.background: min(background_cap_bytes, outside_cap),
         }
-        self._cond = threading.Condition()
+        self._lock = threading.Lock()
+        self._depth = _Depth()
+        self._returns: queue.SimpleQueue[_Return] = queue.SimpleQueue()
+        # Log lines a critical section collected, emitted once it releases the lock.
+        self._lines: list[tuple[int, str, dict[str, object]]] = []
         self._held = dict.fromkeys(CallerClass, 0)
         self._holders = 0
         self._non_studio_holders = 0
         self._exclusive_held = False
         self._queue: deque[_Waiter] = deque()
+        # Bytes handed over and not given back (`Reservation.hand_over`), and the release
+        # swaps queued or holding the ledger (`exclusive`).
+        self._handing: set[HandedBytes] = set()
+        self._swaps = 0
 
     @classmethod
     def single(cls, charge: int) -> ByteLedger:
@@ -277,34 +457,153 @@ class ByteLedger:
         other than Studio, and one more kept for Studio when the ledger has a Studio reserve."""
         return self._non_studio_holder_cap + self._studio_holders
 
-    def bytes_for(self, charge: Charge | int) -> int:
-        """The bytes `charge` reserves: a `Charge`'s configured bytes, or a count of bytes."""
-        if charge is Charge.build:
-            return self.build_charge
-        if charge is Charge.flat:
-            return self.flat_charge
-        return charge
-
     def cap(self, caller: CallerClass) -> int:
         """The bytes `caller`'s class may hold. An ask above it raises `AskAboveCap`."""
         return self._caps[caller]
 
     def held_by_class(self) -> dict[CallerClass, int]:
         """The bytes each class holds now, an exclusive holder counted at the whole budget."""
-        with self._cond:
+        with self._section():
             return dict(self._held)
 
     def queued(self) -> int:
         """The asks waiting now."""
-        with self._cond:
+        with self._section():
             return len(self._queue)
 
+    @contextmanager
+    def _section(self) -> Iterator[None]:
+        """A critical section that may wait for the lock: every operation but a give-back.
+
+        Raises:
+            RuntimeError: The thread is inside the ledger already, as code that garbage
+                collection runs inside a critical section is. No give-back path reaches an
+                operation that waits for the lock, so this is a bug in the caller.
+        """
+        depth = self._depth
+        if depth.n:
+            raise RuntimeError("a ledger operation that takes the lock ran inside the ledger")
+        depth.n += 1
+        try:
+            self._lock.acquire()
+        except BaseException:
+            depth.n -= 1
+            raise
+        try:
+            self._drain()
+            yield
+        finally:
+            self._leave()
+
+    def _give_back(self, item: _Return) -> None:
+        """Queue `item` and pump. Every give-back enters here, whoever calls it: a release, a
+        handed-over reservation's finalizer and the end of an exclusive hold. It never blocks and never raises, and it takes no lock, so
+        garbage collection may run it anywhere, inside a critical section included."""
+        self._returns.put(item)
+        self._pump()
+
+    def _pump(self) -> None:
+        """Apply the queued give-backs, unless this thread is inside the ledger, which applies
+        them as it leaves, or another thread holds the lock, which applies them as it leaves
+        (`_leave`)."""
+        depth = self._depth
+        while not depth.n:
+            depth.n += 1
+            if not self._lock.acquire(blocking=False):
+                depth.n -= 1
+                return
+            self._unlock()
+            if self._returns.empty():
+                return
+
+    def _leave(self) -> None:
+        """End a critical section (`_unlock`), and pump while give-backs are queued: one queued
+        while another thread held the lock was queued before that thread released it, and that
+        thread looks after the release."""
+        self._unlock()
+        if not self._returns.empty():
+            self._pump()
+
+    def _unlock(self) -> None:
+        """Apply the queued give-backs, grant once, release the lock, lower the depth, and emit
+        the lines the section collected."""
+        try:
+            self._drain()
+            self._grant()
+        finally:
+            lines, self._lines = self._lines, []
+            self._lock.release()
+            self._depth.n -= 1
+        for level, message, fields in lines:
+            logger.log(level, message, extra={JSON_FIELDS_ATTR: fields})
+
+    def _drain(self) -> None:
+        """Apply each queued give-back, each in its own `try`: one that fails leaves every
+        balance as it was and logs `LEDGER_RETURN_FAILED`, and the rest still apply. Called
+        holding the lock."""
+        while True:
+            try:
+                item = self._returns.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                self._apply(item)
+            except Exception as exc:
+                reservation = item.reservation
+                returned = reservation.ask
+                self._lines.append(
+                    (
+                        logging.ERROR,
+                        f"ledger return failed kind={item.kind.value} bytes={returned}: {exc}",
+                        {
+                            "event": LEDGER_RETURN_FAILED,
+                            "kind": item.kind.value,
+                            "bytes": returned,
+                            "caller_class": reservation.caller.value,
+                            "holder_kind": reservation.kind,
+                        },
+                    )
+                )
+
+    def _apply(self, item: _Return) -> None:
+        """Apply one give-back: move the balance, then mark the reservation released. Called
+        holding the lock.
+
+        Raises:
+            ValueError: The give-back returns more than its class holds. Nothing changes.
+        """
+        reservation = item.reservation
+        if reservation._released:
+            self._lines.append(
+                (
+                    logging.WARNING,
+                    f"ledger reservation released twice kind={reservation.kind}",
+                    {
+                        "event": LEDGER_RELEASED_TWICE,
+                        "kind": item.kind.value,
+                        "bytes": reservation.ask,
+                        "holder_kind": reservation.kind,
+                    },
+                )
+            )
+            return
+        if reservation._handed is None:
+            self._give(reservation.ask, caller=reservation.caller, exclusive=reservation.exclusive)
+        else:
+            # A handed-over reservation left the holders when it was handed over.
+            self._return(reservation.ask, caller=reservation.caller, handed=reservation._handed)
+        if item.kind is _ReturnKind.swap:
+            # After the give-back, so one that raises leaves the swap counted.
+            self._swaps -= 1
+        reservation._released = True
+
     def _fits(self, waiter: _Waiter) -> bool:
-        """Whether `waiter` can be granted now. Called holding `_cond`."""
+        """Whether `waiter` can be granted now. Called holding the lock."""
         if self._exclusive_held or self._holders >= self.most_holders:
             return False
         if waiter.exclusive:
-            return self._holders == 0
+            # A handed-over reservation holds bytes and no holder (`Reservation.hand_over`).
+            return self._holders == 0 and not any(self._held.values())
         if (
             waiter.caller is not CallerClass.studio
             and self._non_studio_holders >= self._non_studio_holder_cap
@@ -314,7 +613,7 @@ class ByteLedger:
 
     def _bytes_fit(self, ask: int, caller: CallerClass) -> bool:
         """Whether `ask` more bytes for `caller` fit the budget and the class caps now. Called
-        holding `_cond`."""
+        holding the lock."""
         if self.budget - sum(self._held.values()) < ask:
             return False
         if caller is CallerClass.studio:
@@ -338,7 +637,8 @@ class ByteLedger:
             self._held[waiter.caller] += waiter.ask
 
     def _grant(self) -> None:
-        """Grant queued waiters in arrival order (module docstring). Called holding `_cond`."""
+        """Grant queued waiters in arrival order (module docstring) and wake each one granted.
+        Called holding the lock, once as each critical section ends."""
         outside_blocked = False
         for waiter in list(self._queue):
             studio = waiter.caller is CallerClass.studio
@@ -347,34 +647,69 @@ class ByteLedger:
             if self._fits(waiter):
                 self._queue.remove(waiter)
                 self._take(waiter)
+                waiter.wake.put(True)
             elif studio:
                 break
             else:
                 outside_blocked = True
-        self._cond.notify_all()
 
     def _give(self, ask: int, *, caller: CallerClass, exclusive: bool) -> None:
-        """Take `ask` (the whole budget when `exclusive`) off `caller`'s held bytes and grant the
-        waiters it frees. A return of more than the class holds raises `ValueError` and changes
-        nothing, and the waiters are granted on that path too, so one accounting error leaves
-        every balance as it was and stalls no waiter."""
+        """Take `ask` (the whole budget when `exclusive`) off `caller`'s held bytes, and its
+        holder off the holders. Called holding the lock (`_apply`), which grants the waiters it
+        frees as the section ends.
+
+        Raises:
+            ValueError: A return of more than the class holds, or of an exclusive hold the
+                ledger does not hold. Nothing changes.
+        """
         returned = self.budget if exclusive else ask
-        with self._cond:
-            try:
-                if returned > self._held[caller] or (exclusive and not self._exclusive_held):
-                    raise ValueError("the ledger was given back more than it granted")
-                if exclusive:
-                    self._exclusive_held = False
-                self._held[caller] -= returned
-                self._holders -= 1
-                if caller is not CallerClass.studio:
-                    self._non_studio_holders -= 1
-            finally:
-                self._grant()
+        if returned > self._held[caller] or (exclusive and not self._exclusive_held):
+            raise ValueError("the ledger was given back more than it granted")
+        if exclusive:
+            self._exclusive_held = False
+        self._held[caller] -= returned
+        self._drop_holder(caller)
+
+    def _drop_holder(self, caller: CallerClass) -> None:
+        """Take one holder of `caller`'s class off the holders. Called holding the lock."""
+        self._holders -= 1
+        if caller is not CallerClass.studio:
+            self._non_studio_holders -= 1
+
+    def _hand_over(self, handed: HandedBytes, reservation: Reservation, *, kept: int) -> None:
+        """Shrink `reservation` to `kept` and take it off the holders, its kept bytes still
+        held until `handed` gives them back (`Reservation.hand_over`). Called holding the
+        lock."""
+        self._held[reservation.caller] -= reservation.ask - kept
+        reservation.ask = kept
+        self._drop_holder(reservation.caller)
+        self._handing.add(handed)
+
+    def _shrink(self, reservation: Reservation, kept: int) -> None:
+        """Shrink `reservation` to `kept`, at most what it holds. Called
+        holding the lock."""
+        self._held[reservation.caller] -= reservation.ask - kept
+        reservation.ask = kept
+
+    def _return(self, returned: int, *, caller: CallerClass, handed: HandedBytes) -> None:
+        """Take `returned` bytes off `caller`'s held bytes, leaving the holder count, for the
+        release of a reservation handed over (`handed`), which left the holders then. Called
+        holding the lock (`_apply`).
+
+        Raises:
+            ValueError: A return of more than the class holds. Nothing changes.
+        """
+        if returned > self._held[caller]:
+            raise ValueError("the ledger was given back more than it granted")
+        self._held[caller] -= returned
+        self._handing.discard(handed)
 
     def _waiter(self, ask: int, caller: CallerClass) -> _Waiter:
-        if _held.get() is not None:
-            raise NestedReservation("this context already holds a ledger reservation")
+        held = _held.get()
+        if held is not None and held.ledger is self:
+            # The ledger keeps no owner per thread, so this ask could wait forever on the held
+            # one's bytes. A holder never grows (`admission.bounded_materialise_slot`).
+            raise RuntimeError("this context already holds a reservation on this ledger")
         if ask > self._caps[caller]:
             raise AskAboveCap(
                 f"an ask of {ask} bytes is above the {caller} class's cap of "
@@ -384,8 +719,35 @@ class ByteLedger:
 
     def _reservation(self, waiter: _Waiter) -> Reservation:
         return Reservation(
-            ledger=self, ask=waiter.ask, caller=waiter.caller, exclusive=waiter.exclusive
+            ledger=self,
+            ask=waiter.ask,
+            caller=waiter.caller,
+            exclusive=waiter.exclusive,
+            lifted_from=waiter.lifted_from,
         )
+
+    def _unlift(self, reservation: Reservation) -> bool:
+        """`Reservation.unlift`: move `reservation`'s bytes and holder from Studio back to the
+        class it was asked as when they fit there as a grant of that class would
+        (`_bytes_fit`, the holders other than Studio's). The move frees no byte."""
+        with self._section():
+            own = reservation.lifted_from
+            if own is None or reservation._released:
+                return True
+            held = reservation.ask
+            self._held[CallerClass.studio] -= held
+            fits = self._bytes_fit(held, own) and (
+                reservation._handed is not None
+                or self._non_studio_holders < self._non_studio_holder_cap
+            )
+            if not fits:
+                self._held[CallerClass.studio] += held
+                return False
+            self._held[own] += held
+            if reservation._handed is None:
+                self._non_studio_holders += 1
+            reservation.caller, reservation.lifted_from = own, None
+            return True
 
     def try_reserve(self, ask: int, *, caller: CallerClass) -> Reservation | None:
         """Reserve `ask` bytes without waiting, only while no ask is queued, and return the
@@ -393,46 +755,15 @@ class ByteLedger:
 
         Raises:
             AskAboveCap: `ask` is above `caller`'s class's cap.
-            NestedReservation: The context already holds a reservation.
+            RuntimeError: The context already holds a reservation on this ledger, or the
+                thread is inside the ledger (`reserve`).
         """
         waiter = self._waiter(ask, caller)
-        with self._cond:
+        with self._section():
             if self._queue or not self._fits(waiter):
                 return None
             self._take(waiter)
         return self._reservation(waiter)
-
-    def try_extend(self, reservation: Reservation, extra: int) -> bool:
-        """Add `extra` bytes to `reservation`, which this ledger granted and its holder still
-        holds, without waiting, and return whether it did: only while no ask is queued and the
-        bytes fit beside what is held as an ask of its class would. It stays one holder. It
-        never waits, since a holder waiting on more bytes could wait on bytes another waiter
-        needs it to give back (`NestedReservation`).
-
-        Raises:
-            AskAboveCap: `reservation` with `extra` more bytes is above its class's cap.
-            ValueError: `reservation` is another ledger's, exclusive or released, or `extra`
-                is negative.
-        """
-        if (
-            reservation.ledger is not self
-            or reservation.exclusive
-            or reservation.released
-            or extra < 0
-        ):
-            raise ValueError("only a held, shared reservation of this ledger can be extended")
-        caller = reservation.caller
-        if reservation.ask + extra > self._caps[caller]:
-            raise AskAboveCap(
-                f"an ask of {reservation.ask + extra} bytes is above the {caller} class's cap "
-                f"of {self._caps[caller]} bytes"
-            )
-        with self._cond:
-            if self._queue or not self._bytes_fit(extra, caller):
-                return False
-            self._held[caller] += extra
-            reservation.ask += extra
-        return True
 
     def reserve(
         self,
@@ -446,7 +777,9 @@ class ByteLedger:
     ) -> Reservation | None:
         """Reserve `ask` bytes for `caller`, waiting in arrival order up to `timeout` seconds
         (`None` waits as long as it takes), and return the reservation, or `None` when the wait
-        ended first. A background caller only tries (`try_reserve`).
+        ended first. A background caller only tries (`try_reserve`). The wait blocks outside
+        the ledger's lock until a grant wakes it, so a give-back on any thread grants it at
+        once.
 
         `keep_waiting` is asked before the wait and every `poll_seconds` of it, outside the
         ledger's lock, since it may read a store or take another lock. A false answer ends the
@@ -454,11 +787,13 @@ class ByteLedger:
         `poll_seconds` of the wait, after `keep_waiting`. A true answer moves the waiting ask to
         the Studio class in its place in the queue and a false one moves it back to `caller`
         (`_set_lift`), so the reservation is charged to Studio when `lift` answered true at the
-        last look before the grant.
+        last look before the grant. With neither, the wait looks at nothing until its deadline.
 
         Raises:
             AskAboveCap: `ask` is above `caller`'s class's cap.
-            NestedReservation: The context already holds a reservation.
+            RuntimeError: The context already holds a reservation on this ledger, or the
+                thread is inside the ledger, as code that garbage collection runs inside a
+                critical section is.
         """
         if caller is CallerClass.background:
             return self.try_reserve(ask, caller=caller)
@@ -467,24 +802,20 @@ class ByteLedger:
             return None
         if lift is not None and lift():
             self._lift_class(waiter, lifted=True)
-        polled = keep_waiting is not None or lift is not None
+        looks = keep_waiting is not None or lift is not None
         ends = None if timeout is None else time.monotonic() + timeout
-        with self._cond:
+        with self._section():
             self._queue.append(waiter)
-            self._grant()
         try:
             while True:
-                with self._cond:
-                    remaining = None if ends is None else ends - time.monotonic()
-                    if waiter.granted or (remaining is not None and remaining <= 0):
-                        break
-                    if polled:
-                        remaining = (
-                            poll_seconds if remaining is None else min(remaining, poll_seconds)
-                        )
-                    self._cond.wait(remaining)
-                    if waiter.granted:
-                        break
+                remaining = None if ends is None else ends - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    break
+                wait = remaining
+                if looks:
+                    wait = poll_seconds if remaining is None else min(remaining, poll_seconds)
+                if self._await_grant(waiter, wait):
+                    break
                 if keep_waiting is not None and not keep_waiting():
                     self._withdraw(waiter)
                     return None
@@ -497,19 +828,29 @@ class ByteLedger:
             raise
         return self._reservation(waiter) if self._settle(waiter) else None
 
+    @staticmethod
+    def _await_grant(waiter: _Waiter, timeout: float | None) -> bool:
+        """Block outside the lock until `waiter` is granted or `timeout` seconds pass (`None`
+        waits as long as it takes), and return whether it was granted."""
+        try:
+            waiter.wake.get(timeout=timeout)
+        except queue.Empty:
+            return False
+        return True
+
     def _set_lift(self, waiter: _Waiter, *, lifted: bool) -> None:
         """Move `waiter`, still waiting, to the Studio class in its place in the queue, or back
-        to its own class, and grant what that frees. Its ask is within its own class's cap, so
-        within Studio's, the whole budget. A granted waiter keeps its class."""
-        with self._cond:
+        to its own class, and grant what that frees as the section ends. Its ask is within its
+        own class's cap, so within Studio's, the whole budget. A granted waiter keeps its
+        class."""
+        with self._section():
             if waiter.granted or lifted is (waiter.lifted_from is not None):
                 return
             self._lift_class(waiter, lifted=lifted)
-            self._grant()
 
     @staticmethod
     def _lift_class(waiter: _Waiter, *, lifted: bool) -> None:
-        """Charge `waiter` to Studio, or back to the class it asked as. Called holding `_cond`
+        """Charge `waiter` to Studio, or back to the class it asked as. Called holding the lock
         or before `waiter` is queued."""
         if lifted:
             if waiter.caller is CallerClass.studio:
@@ -521,39 +862,64 @@ class ByteLedger:
     def _settle(self, waiter: _Waiter) -> bool:
         """Whether `waiter` ends its wait granted. One that was not leaves the queue, and the
         asks it blocked may go."""
-        with self._cond:
+        with self._section():
             if waiter.granted:
                 return True
             self._queue.remove(waiter)
-            self._grant()
             return False
 
     def _withdraw(self, waiter: _Waiter) -> None:
         """Take `waiter` out of the queue, giving back the bytes it was granted meanwhile."""
-        if self._settle(waiter):
-            self._give(waiter.ask, caller=waiter.caller, exclusive=waiter.exclusive)
+        with self._section():
+            if not waiter.granted:
+                if waiter in self._queue:
+                    self._queue.remove(waiter)
+                    if waiter.exclusive:
+                        self._swaps -= 1
+                return
+            granted = Reservation(
+                ledger=self, ask=waiter.ask, caller=waiter.caller, exclusive=waiter.exclusive
+            )
+            self._returns.put(granted._release_item())
 
     @contextmanager
     def exclusive(self) -> Iterator[None]:
-        """Hold the whole ledger, waiting as long as the holders now take to finish, so no
-        frame holder overlaps the block. A graph release swap runs under it, since the old and
-        new release's views are both resident while the new one loads. It is charged to Studio,
-        so it blocks every ask queued behind it."""
+        """Hold the whole ledger empty, so no frame holder and no byte handed over overlaps
+        the block. A graph release swap runs under it, since the old and new release's views
+        are both resident while the new one loads, and the budget is the room they load in.
+        It is charged to Studio, so it blocks every ask queued behind it.
+
+        It waits on holders alone, never on a client: when it queues it cuts off every
+        hand-over made before (`HandedBytes.cut_off`), whose code gives its bytes back as it
+        stops, and a hand-over while it waits or holds refuses (`Reservation.hand_over`). So
+        it waits as long as the holders granted before it take to finish, and the asks behind
+        it no longer than that and the block.
+
+        Raises:
+            RuntimeError: The thread is inside the ledger (`reserve`).
+        """
         waiter = _Waiter(ask=self.budget, caller=CallerClass.studio, exclusive=True)
-        with self._cond:
+        with self._section():
+            self._swaps += 1
             self._queue.append(waiter)
-            self._grant()
+            handed = list(self._handing)
         try:
-            with self._cond:
-                while not waiter.granted:
-                    self._cond.wait()
+            for bytes_ in handed:
+                try:
+                    bytes_.cut_off()
+                except Exception:
+                    logger.exception("ledger: cutting off handed-over bytes for a swap failed")
+            self._await_grant(waiter, None)
         except BaseException:
             self._withdraw(waiter)
             raise
+        # Built before the block, so ending it only queues the give-back.
+        hold = Reservation(ledger=self, ask=self.budget, caller=CallerClass.studio, exclusive=True)
+        end = hold._release_item()
         try:
             yield
         finally:
-            self._give(waiter.ask, caller=waiter.caller, exclusive=True)
+            self._give_back(end)
 
 
 def rss_bytes() -> int:
@@ -592,8 +958,8 @@ __all__ = [
     "AskAboveCap",
     "ByteLedger",
     "CallerClass",
-    "Charge",
-    "NestedReservation",
+    "CapacityOverCeiling",
+    "HandedBytes",
     "Reservation",
     "admitting_as",
     "caller_class",

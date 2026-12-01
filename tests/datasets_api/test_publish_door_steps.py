@@ -417,7 +417,7 @@ def test_a_contradicting_republish_is_refused_when_the_record_builder_fails(
     def broken(*args: object, **kwargs: object) -> None:
         raise RuntimeError("builder defect")
 
-    monkeypatch.setattr(version_descriptions, "publish_record", broken)
+    monkeypatch.setattr(version_descriptions, "publish_record_of", broken)
     response = publish(client, publish_body(steps=quotient_steps(kept_entities=37)))
 
     assert response.status_code == 409, response.text

@@ -20,8 +20,9 @@ outside the grammar's as a role, and so does a file of a sum that is no grammar 
 (`groupby.yields_grammar_frame`), which holds no `stat_var` column. A file states none either
 when its enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when the rest holds a
 graph field and its render read no name (`RootViewUnread`), so its mint reads no graph, or
-when its facts find no facts' fold permit free or their deadline passed at one of its checks
-(`render.move_facts_deadline`), which log `MOVE_FACTS_SKIPPED_MARKER`. A failed enrichment read, a busy permit and a passed
+when its summed read's fold is not priced into the render's reservation (`pricing.render`'s
+`facts_fold`) or its deadline passed at one of its checks (`render.move_facts_deadline`), which
+log `MOVE_FACTS_SKIPPED_MARKER`. A failed enrichment read, an unpriced summed read and a passed
 deadline are deferred (`MoveFactsTap.deferred`): the link stores a deferred read
 (`manifest_models.deferred_move_facts`) and the render's caller queues the worker's refill,
 which reads the facts from the stored frame and the file with no render
@@ -90,7 +91,6 @@ from dfo_frame_grammar.grammar import (
 from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
 from code_index.query import CodeIndex
 from code_index.types import summable_axes
-from datasets_api.failures import FoldPermitBusy
 from datasets_api.frame_layout import frame_from_frame_layout_table, frame_layout_units
 from datasets_api.manifest_models import CoverageModel, MoveFactsModel
 from dfo_analysis_engine import calls
@@ -335,7 +335,9 @@ class MoveFactsTap:
     cells lack (`render.with_root_enrichment`), and gives `None` when it cannot be read.
     `summed_read` runs the checks of the summed read an analysis root of more than one StatVar
     makes of the file's frame (`render.check_summed_read`), and is `None` when a root reads
-    the file as it is, as it does a file a `groupby` already sums. `reading_budget_s` bounds the
+    the file as it is, as it does a file a `groupby` already sums. `sum_deferred` says the
+    caller's reservation does not price that read's fold, so a file of two or more StatVars
+    defers its facts in place of running it. `reading_budget_s` bounds the
     time its `add` calls take together (`reading_s`): once they have taken it, the tap reads no
     more and its facts are deferred. `reading_deadline`, a `clock` time, bounds them too: a
     group handed once it has passed is not read and the facts are deferred. A render passes
@@ -357,6 +359,7 @@ class MoveFactsTap:
         enrich: Callable[[pa.Table, float], pa.Table | None],
         summed_read: Callable[[float, int], CodesCollapse | None] | None,
         clock: Callable[[], float],
+        sum_deferred: bool = False,
         summed_stat_var_refs: Sequence[str] | None = None,
         reading_budget_s: float | None = None,
         reading_deadline: float | None = None,
@@ -372,6 +375,7 @@ class MoveFactsTap:
         self._read_by_roots = default_enrichment_alone
         self._enrich = enrich
         self._summed_read = summed_read
+        self._sum_deferred = sum_deferred
         self._clock = clock
         self._cells = _Cells()
         # The StatVars of the cells, at most `MOVE_FACTS_MAX_DISTINCT` (`_add_stat_vars`).
@@ -509,9 +513,9 @@ class MoveFactsTap:
         """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the
         one the summed read's fold and the type read stop at. `None` when the file holds
         no row or states none (see the module docstring), or reading them failed, which is
-        logged. `deferred` is then set when they were skipped for want of a facts' fold
-        permit, of time or of an enrichment read that failed, which a later render of the file
-        may have, so its link stores no
+        logged. `deferred` is then set when they were skipped for want of a priced summed read
+        (`sum_deferred`), of time or of an enrichment read that failed, which a later render of
+        the file or the worker's refill may have, so its link stores no
         settled none (`ArtifactEntryModel.stored_move_facts`)."""
         if not self._rows or not self._read_by_roots or self.deferred:
             return None
@@ -529,6 +533,17 @@ class MoveFactsTap:
         cells: pa.Table | None = None
         rows: int | None = self._rows
         if self._summed_read is not None and len(self._stat_vars) >= 2:
+            if self._sum_deferred:
+                # The caller's reservation did not price the summed read's fold
+                # (`pricing.render`'s `facts_fold`), so the worker's refill reads it.
+                logger.info(
+                    "%s subject_id=%s rows=%s: the render's reservation did not price the summed read",
+                    MOVE_FACTS_SKIPPED_MARKER,
+                    self._subject_id,
+                    self._rows,
+                )
+                self.deferred = True
+                return None
             folded: CodesCollapse | None = None
             try:
                 folded = self._summed_read(deadline, len(self._stat_vars))
@@ -536,16 +551,6 @@ class MoveFactsTap:
                 summed_read = SummedRead(
                     refusal=refused.precondition, stat_vars=len(self._stat_vars)
                 )
-            except FoldPermitBusy:
-                # Every facts' fold permit is held, by the facts of other renders.
-                logger.info(
-                    "%s subject_id=%s rows=%s: no move facts fold permit was free for the summed read",
-                    MOVE_FACTS_SKIPPED_MARKER,
-                    self._subject_id,
-                    self._rows,
-                )
-                self.deferred = True
-                return None
             except OverCeilingError:
                 return self._skipped()
             except TimeoutError:

@@ -121,8 +121,8 @@ class Deps:
     # on each facet's places across the whole variable (`datasets_api.profile_breadth`). None
     # with an injected graph, which leaves the tie to the unit's name.
     variable_breadth: VariableBreadthReader | None
-    # Bounds the bytes of the frames alive at once across mints, rebuilds, head renders, file
-    # renewals, observation reads, analysis runs and publishes. Each reserves its charge for as
+    # Bounds the bytes of the frames alive at once across mints, rebuilds, head renders,
+    # observation reads, analysis runs and publishes. Each reserves its charge for as
     # long as its frame's work runs (`admission.bounded_materialise_slot`), and a release swap
     # holds the whole ledger. An error's traceback can keep a frame until the door has answered
     # the error.
@@ -221,7 +221,9 @@ def _given_or[T](given: T | None, build: Callable[[], T]) -> T:
     return given if given is not None else build()
 
 
-def _index_source(given: CodeIndex | None) -> Callable[[], CodeIndex]:
+def index_source(given: CodeIndex | None) -> Callable[[], CodeIndex]:
+    """The code index a request reads: `given` for every request, else `get_index()` per
+    request."""
     return get_index if given is None else lambda: given
 
 
@@ -374,7 +376,7 @@ async def open_deps(
         analysis_key_executor = build_analysis_key_executor(settings)
         executors = (analysis_key_executor, analysis_executor, work_executor, read_executor)
         budget = ShutdownBudget()
-        code_index_source = _index_source(overrides.code_index)
+        code_index_source = index_source(overrides.code_index)
 
         task_creates = overrides.task_creates
         task_create_pool: TaskCreatePool | None = None

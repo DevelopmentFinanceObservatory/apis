@@ -23,7 +23,10 @@ from datasets_api.config import (
     DatasetsConfigError,
     DatasetsSettings,
     Frame1DecodeSettings,
+    LedgerPastMemory,
+    WorkerFoldBelowAsyncRows,
     check_pool_covers_holders,
+    refuse_ledger_past_memory,
 )
 from datasets_api.current import DefinitionDeps, StoredRenderPlan, located_frame_charge
 from datasets_api.deps import build_ledger
@@ -34,16 +37,19 @@ from datasets_api.doors.publish import (
     publish_decoded_cap,
 )
 from datasets_api.ledger import ByteLedger, CallerClass, admitting_as
+from datasets_api.maintenance import _job_budget_bytes
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
-from datasets_api.render import stored_render_charge
+from datasets_api.operations.worker_app import build_worker_app
+from datasets_api.pricing import class_cap, stored_render_charge
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_platform.config import env_validation_errors
 from graph_release.context import bound_release
 from graph_release.service import Release
 from materialise.errors import OverCeilingError
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
+from presentation_api.app import presentation_surface
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 
@@ -277,12 +283,12 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
             rf"(?<!less ){_RESERVE}\b.*{_FLAT}",
             id="studio-reserve-below-a-flat-holder",
         ),
-        pytest.param({_FOLD: "728857"}, None, id="fold-filling-the-outside-cap"),
+        pytest.param({_FOLD: "995570"}, None, id="fold-filling-the-outside-cap"),
         pytest.param(
-            {_FOLD: "728858"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
+            {_FOLD: "995571"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
         ),
         pytest.param(
-            {_FOLD: "2000000", _BUDGET: str(3_000 * _MIB)},
+            {_FOLD: "1600000", _BUDGET: str(3_000 * _MIB)},
             None,
             id="fold-within-a-larger-outside-cap",
         ),
@@ -337,11 +343,11 @@ def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
 @pytest.mark.parametrize(
     ("env", "decode_cap", "fold_rows"),
     [
-        pytest.param({}, 40_265_318, 700_000, id="defaults"),
+        pytest.param({}, 40_265_318, 995_570, id="defaults"),
         pytest.param(
             {_FLAT: str(240 * _MIB), _BUDGET: str(960 * _MIB)},
             15_099_494,
-            323_936,
+            442_475,
             id="a-smaller-ledger",
         ),
     ],
@@ -350,8 +356,8 @@ def test_an_unset_decode_cap_and_fold_ceiling_fit_the_ledger(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], decode_cap: int, fold_rows: int
 ) -> None:
     """Unset, the frame1 decode cap is the largest document whose decode fits the flat charge,
-    and the fold ceiling is 700,000 rows or the most a folding render's charge fits in the
-    outside class's cap, so a smaller ledger loads with smaller bounds."""
+    and the fold ceiling is the most rows a render folding them to one group fits in the outside
+    class's cap at the defaults, or in a smaller ledger's, so it loads with smaller bounds."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
 
@@ -382,24 +388,26 @@ def _location(media_type: str) -> StoredArtifactLocation:
 def _render_outcomes(settings: DatasetsBuildSettings, ledger: ByteLedger) -> set[str]:
     """Drive the one reserve site of a render from a stored frame (`located_frame_charge`, then
     `bounded_materialise_slot`) for every class, both stored media types, with and without a
-    fold, at recorded rows up to `async_max_rows`, the most an operation stores. Each render
-    fits its class's cap, refuses `over_ceiling` on its rows before it reserves, or, for a
-    background caller, declines. `AskAboveCap` escapes nothing here."""
+    fold, its groups recorded as one or not at all, at recorded rows up to `async_max_rows`,
+    the most an operation stores. Each render fits its class's cap, refuses `over_ceiling` on
+    its rows before it reserves, or, for a background caller, declines. `AskAboveCap` escapes
+    nothing here."""
     deps = cast("DefinitionDeps", SimpleNamespace(settings=settings, materialise_ledger=ledger))
-    plan = StoredRenderPlan(output_profile=None, frame_sha256=None)
     outcomes: set[str] = set()
     row_counts = {1, settings.groupby_fold_max_rows, settings.async_max_rows}
-    for caller, media_type, groupby, rows in itertools.product(
+    for caller, media_type, groupby, fold_groups, rows in itertools.product(
         CallerClass,
         (CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE),
         (None, {"by": ["recipient"], "op": "sum"}),
+        (None, 1),
         sorted(row_counts),
     ):
+        plan = StoredRenderPlan(output_profile=None, frame_sha256=None, fold_groups=fold_groups)
         options = cast("MintOptions", SimpleNamespace(groupby=groupby))
         case = (caller, media_type, groupby is not None, rows)
         with admitting_as(caller), bound_release(cast("Release", _Served())):
             try:
-                charge = located_frame_charge(
+                charge, _priced = located_frame_charge(
                     _location(media_type), options=options, plan=plan, rows=rows, deps=deps
                 )
             except OverCeilingError as refused:
@@ -409,11 +417,11 @@ def _render_outcomes(settings: DatasetsBuildSettings, ledger: ByteLedger) -> set
                 continue
             try:
                 with bounded_materialise_slot(ledger, charge=charge, wait_seconds=0):
-                    assert charge <= ledger.cap(caller), case
+                    assert charge.bytes <= ledger.cap(caller), case
                     outcomes.add("fits")
             except MintBackgroundDeclined:
                 assert caller is CallerClass.background, case
-                assert charge > ledger.cap(caller), case
+                assert charge.bytes > ledger.cap(caller), case
                 outcomes.add("declined")
     return outcomes
 
@@ -438,11 +446,12 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
 ) -> None:
     """At the bounds the settings load with, each charge is within the cap of every class that
     asks it: a build and the flat charge for every class, a publish at its class's decoded cap
-    for every class, a render folding `groupby_fold_max_rows` rows for Studio and outside
-    callers, and a frame1 decode at `frame1_decode_max_bytes` within the flat charge. A render
-    of any recorded rows up to `async_max_rows` fits, refuses or declines before it asks
-    (`_render_outcomes`). Raising either render bound past what its cap fits fails here or at
-    loading."""
+    within the cap its price is checked against (`pricing.class_cap`), the outside class's for
+    a background caller, whose reservation declines past its own, a render folding
+    `groupby_fold_max_rows` rows to one group for Studio and outside callers, and a frame1
+    decode at `frame1_decode_max_bytes` within the flat charge. A render of any recorded rows
+    up to `async_max_rows` fits, refuses or declines before it asks (`_render_outcomes`).
+    Raising either render bound past what its cap fits fails here or at loading."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     settings = DatasetsBuildSettings.from_env()
@@ -454,13 +463,13 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
         assert settings.materialise_flat_charge_bytes <= cap, caller
         decoded_cap = publish_decoded_cap(ledger, caller=caller)
         assert 0 < decoded_cap <= MAX_PUBLISH_BODY_BYTES, caller
-        assert publish_charge(decoded_cap) <= cap, caller
+        assert publish_charge(decoded_cap) <= class_cap(ledger, caller=caller), caller
     fold = stored_render_charge(
         _location(CANONICAL_FRAME_MEDIA_TYPE),
         rows=settings.groupby_fold_max_rows,
         folds=True,
         fold_max_rows=settings.groupby_fold_max_rows,
-        flat_charge=settings.materialise_flat_charge_bytes,
+        groups=1,
     )
     for caller in (CallerClass.studio, CallerClass.outside):
         assert fold <= ledger.cap(caller), caller
@@ -471,17 +480,152 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
     assert _render_outcomes(settings, ledger) == outcomes
 
 
-def test_a_one_holder_ledger_fits_every_render_its_process_prices() -> None:
-    """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows`
-    on a one-holder ledger of `single_holder_bytes`, which fits every render up to
-    `async_max_rows` rows, so none refuses on its rows."""
-    settings = DatasetsBuildSettings()
+_ASYNC_ROWS = "DATASETS_ASYNC_MAX_ROWS"
+_WORKER_FOLD = "DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS"
+
+
+@pytest.mark.parametrize(
+    ("env", "worker_rows", "async_rows", "refused"),
+    [
+        pytest.param({}, 2_000_000, 2_000_000, False, id="defaults"),
+        pytest.param(
+            {_ASYNC_ROWS: "2500000"}, 2_500_000, 2_500_000, False, id="unset-worker-follows"
+        ),
+        pytest.param(
+            {_ASYNC_ROWS: "3000000.0"},
+            3_000_000,
+            3_000_000,
+            False,
+            id="unset-worker-follows-a-parsed-float-string",
+        ),
+        pytest.param(
+            {_ASYNC_ROWS: "3000000", _WORKER_FOLD: "3000000"},
+            3_000_000,
+            3_000_000,
+            False,
+            id="both-raised",
+        ),
+        pytest.param(
+            {_WORKER_FOLD: "1600000"}, 1_600_000, 2_000_000, True, id="worker-fold-below-async"
+        ),
+        pytest.param(
+            {_ASYNC_ROWS: "3000000", _WORKER_FOLD: "2000000"},
+            2_000_000,
+            3_000_000,
+            True,
+            id="async-rows-past-worker-fold",
+        ),
+    ],
+)
+def test_a_one_holder_ledger_fits_every_render_its_process_prices(
+    monkeypatch: pytest.MonkeyPatch,
+    env: dict[str, str],
+    worker_rows: int,
+    async_rows: int,
+    refused: bool,
+) -> None:
+    """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows`,
+    the parsed `async_max_rows` when unset, on a one-holder ledger of `single_holder_bytes`,
+    which fits every render up to `async_max_rows` rows, so none refuses on its rows. A worker
+    fold ceiling set below `async_max_rows` refuses where it is folded under, at worker start
+    and in a maintenance task's budget, and the serving and Presentation surfaces load with it.
+    A frame past `async_max_rows`, which an estimate does not rule out, still refuses `rows` at
+    the fold after its fetch."""
+    for variable, value in env.items():
+        monkeypatch.setenv(variable, value)
+    settings = DatasetsBuildSettings.from_env()
+    assert (settings.worker_groupby_fold_max_rows, settings.async_max_rows) == (
+        worker_rows,
+        async_rows,
+    )
+    if refused:
+        datasets_surface(registry=LiveSpecRegistry(store=FakeDatasetStore()))
+        presentation_surface()
+        for start in (build_worker_app, _job_budget_bytes):
+            with pytest.raises(WorkerFoldBelowAsyncRows) as raised:
+                start()
+            assert (raised.value.worker_fold_max_rows, raised.value.async_max_rows) == (
+                worker_rows,
+                async_rows,
+            )
+        return
     worker = settings.model_copy(
-        update={"groupby_fold_max_rows": settings.worker_groupby_fold_max_rows}
+        update={"groupby_fold_max_rows": settings.one_holder_fold_max_rows()}
     )
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
     assert _render_outcomes(worker, ledger) == {"fits"}
+
+
+_V1_UNLIMITED = "9223372036854771712\n"
+"""What cgroup v1 reports for no limit: the largest page-rounded 64-bit value."""
+
+
+@pytest.mark.parametrize(
+    ("files", "limit", "refused"),
+    [
+        pytest.param({"memory.max": "4294967296\n"}, 4 * 2**30, True, id="v2-4-gib-refuses"),
+        pytest.param({"memory.max": "6442450944\n"}, 6 * 2**30, False, id="v2-6-gib-loads"),
+        pytest.param(
+            {"memory.limit_in_bytes": "4294967296\n"}, 4 * 2**30, True, id="v1-4-gib-refuses"
+        ),
+        pytest.param(
+            {"memory.limit_in_bytes": _V1_UNLIMITED, "meminfo": "MemTotal:  4008864 kB\n"},
+            None,
+            True,
+            id="linux-v1-unlimited-refuses",
+        ),
+        pytest.param(
+            {"memory.max": "max\n", "meminfo": "MemTotal:  4008864 kB\nMemFree:  1 kB\n"},
+            None,
+            True,
+            id="linux-v2-max-refuses",
+        ),
+        pytest.param(
+            {"meminfo": "MemTotal:  4008864 kB\n"}, None, True, id="linux-without-cgroup-refuses"
+        ),
+        pytest.param(
+            {"memory.limit_in_bytes": "6442450944\n", "meminfo": "MemTotal:  4008864 kB\n"},
+            4_008_864 * 1024,
+            True,
+            id="memtotal-lowers-the-cgroup-limit",
+        ),
+        pytest.param(
+            {"memory.limit_in_bytes": "6442450944\n", "meminfo": "MemTotal:  6067100 kB\n"},
+            6_067_100 * 1024,
+            False,
+            id="a-6-gib-job-as-measured-loads",
+        ),
+        pytest.param({}, None, False, id="no-proc-is-unknown-and-starts"),
+    ],
+)
+def test_a_one_holder_ledger_past_the_container_memory_refuses(
+    tmp_path, files: dict[str, str], limit: int | None, refused: bool
+) -> None:
+    """The limit is the cgroup limit, v2 then v1, lowered to `MemTotal` where that is smaller.
+    At the 2,000,000-row default the one-holder ledger, 3,358 MiB, and the idle process,
+    1,190 MiB, pass a 4 GiB container and fit a 6 GiB one. With no cgroup limit readable the
+    limit is unknown, whatever `MemTotal` says: a Linux host, where meminfo exists, refuses
+    with no limit carried, and a host without `/proc` passes the unknown limit to the caller to
+    log. The override starts a process the check would refuse."""
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    paths = (tmp_path / "memory.max", tmp_path / "memory.limit_in_bytes")
+    meminfo = tmp_path / "meminfo"
+    settings = DatasetsBuildSettings()
+
+    if refused:
+        with pytest.raises(LedgerPastMemory) as raised:
+            refuse_ledger_past_memory(settings, paths=paths, meminfo=meminfo)
+        assert (raised.value.ledger_bytes, raised.value.idle_bytes, raised.value.limit_bytes) == (
+            settings.single_holder_bytes,
+            1_190 * _MIB,
+            limit,
+        )
+        allowed = settings_with(settings, {"allow_ledger_past_memory": True})
+        assert refuse_ledger_past_memory(allowed, paths=paths, meminfo=meminfo) == limit
+        return
+    assert refuse_ledger_past_memory(settings, paths=paths, meminfo=meminfo) == limit
 
 
 _REQUIRED_SETTINGS_ENV = {
@@ -604,10 +748,28 @@ def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
 
 
 @pytest.mark.parametrize(
+    ("base", "worker_rows"),
+    [
+        pytest.param({}, 2_500_000, id="derived-follows-the-update"),
+        pytest.param({"worker_groupby_fold_max_rows": 3_000_000}, 3_000_000, id="set-is-kept"),
+    ],
+)
+def test_settings_with_derives_again_only_a_bound_its_base_left_unset(
+    base: dict[str, int], worker_rows: int
+) -> None:
+    """A worker fold ceiling `base` derived follows an updated `async_max_rows`, and one `base`
+    set is kept."""
+    updated = settings_with(DatasetsBuildSettings(**base), {"async_max_rows": 2_500_000})
+
+    assert updated.worker_groupby_fold_max_rows == worker_rows
+
+
+@pytest.mark.parametrize(
     ("variable", "env_name"),
     [
         ("DATASET_STORE_POOL_SIZE", "DATASET_STORE_POOL_SIZE"),
         ("DATASETS_ANALYSIS_MAX_CONCURRENCY", "DATASETS_ANALYSIS_MAX_CONCURRENCY"),
+        ("DATASETS_DERIVED_SEND_STALL_SECONDS", "DATASETS_DERIVED_SEND_STALL_SECONDS"),
     ],
 )
 def test_an_invalid_setting_is_reported_under_the_variable_it_is_read_from(

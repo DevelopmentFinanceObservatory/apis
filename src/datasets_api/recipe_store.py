@@ -283,7 +283,7 @@ class RecipeStore(RecipeReader, Protocol):
         """The refusal `write_recipe` would raise for `record` before it writes anything, `None`
         when it raises none: `form_refusal`, and while the write fence is on, the refusal of a
         body stating 1 that the rewrite leaves at version 1 (`normalised`). A publish asks it
-        before it stores the frame."""
+        before it records the frame."""
         ...
 
     def write_recipe(self, record: RecipeRecord, *, route: str | None = None) -> RecipeWritten:
@@ -640,7 +640,7 @@ def side_without_basis(side: object) -> bool:
 def form_refusal(record: RecipeRecord) -> RecipeFormRefused | None:
     """The refusal of `record` when its body states `RECIPE_FORM` but holds a `FormFault` or
     is written under hashes it does not give, `None` for any other record. It reads `record`
-    alone, so a publish asks it before it writes anything (`doors.publish.publish_built_frame`)
+    alone, so a publish asks it before it writes anything (`doors.publish.record_published_frame`)
     and `write_recipe` asks it again."""
     body = cast("Mapping[str, Any]", record.body)
     if body.get("schema_version") != RECIPE_FORM:

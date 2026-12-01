@@ -31,7 +31,7 @@ from dfo_frame_grammar.grammar import UnitRequest
 
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import SnapshotRevoked
-from datasets_api import analysis, analysis_roots, current, ledger
+from datasets_api import analysis, analysis_roots, current, ledger, pricing
 from datasets_api.analysis import (
     AnalysisPending,
     DatasetRoot,
@@ -68,6 +68,8 @@ from datasets_api.version_store import (
 )
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.op_spec import Verb
+from materialise.profile import ColumnProfile, OutputProfile
 from materialise.reshape import SUM_FOLD_VERSION
 
 from ._deps_doubles import Unwired, closable_ledgers, settings_with
@@ -351,20 +353,26 @@ def test_settling_files_each_version_under_the_definition_its_posted_id_serves_n
 ) -> None:
     """A posted id that a registry change moved to another served definition since keying is
     settled as that definition, and its version is filed under that definition's id, so the
-    next key reads it for the definition it was read from and none other."""
+    next key reads it for the definition it was read from and none other. Keying named that
+    definition too, so it is judged and settled once."""
     moved = "spec_" + "b" * 32
     _served(monkeypatch, **{_SPEC: moved})
     settles: list[str] = []
+    judged: list[str] = []
 
     def settle(*, stored: Any, **_: object) -> str:
         settles.append(stored.spec_id)
         return _CV
 
+    def judge(*, stored: Any, **kwargs: Any) -> JudgedHead:
+        judged.append(stored.spec_id)
+        return _judged_cold(**kwargs)
+
     monkeypatch.setattr(analysis_roots, "settle_head", settle)
-    monkeypatch.setattr(analysis_roots, "judge_head", _judged_cold)
+    monkeypatch.setattr(analysis_roots, "judge_head", judge)
 
     settled = analysis_roots.settle_heads(
-        {_SPEC: _SPEC},
+        {_SPEC: _SPEC, moved: moved},
         # `settle_heads` reads the inline rebuilds setting before it settles any head.
         deps=SimpleNamespace(  # ty: ignore[invalid-argument-type]
             settings=DatasetsBuildSettings.from_env()
@@ -372,7 +380,7 @@ def test_settling_files_each_version_under_the_definition_its_posted_id_serves_n
         trace_id=None,
     )
 
-    assert settles == [moved]
+    assert (judged, settles) == ([moved], [moved])
     assert settled == {moved: _CV}
 
 
@@ -500,6 +508,66 @@ def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
     assert resolved.dataset == FrameRef(spec_id=_SPEC, content_version=_CV)
 
 
+def _profile(stat_vars: int | None, *, within: bool | None) -> OutputProfile:
+    """An output profile counting `stat_vars` distinct StatVars, none when `None`, and saying
+    `within` of whether each is among its trace's."""
+    columns = () if stat_vars is None else (ColumnProfile("stat_var", "grain", False, stat_vars),)
+    return OutputProfile(
+        schema_version=1,
+        rows=1,
+        columns=columns,
+        pivots=(),
+        enrichments=(),
+        stat_vars_within_trace=within,
+    )
+
+
+_TRACED = [{"ref": "dcid:A"}, {"ref": "dcid:B"}]
+
+
+@pytest.mark.parametrize(
+    ("profile", "resolved", "groups", "per_row"),
+    [
+        pytest.param(_profile(3, within=None), _TRACED, 120_000, 825, id="unsaid-counts-the-frame"),
+        pytest.param(
+            _profile(3, within=False), _TRACED, 120_000, 825, id="outside-counts-the-frame"
+        ),
+        pytest.param(_profile(3, within=True), _TRACED, 80_000, 504, id="within-counts-the-trace"),
+        pytest.param(_profile(1, within=True), _TRACED, 40_000, 504, id="within-at-most-the-frame"),
+        pytest.param(
+            _profile(3, within=True), None, 120_000, 825, id="within-untraced-counts-the-frame"
+        ),
+        pytest.param(_profile(None, within=None), _TRACED, None, 825, id="no-count"),
+        pytest.param(None, _TRACED, None, 825, id="no-profile"),
+    ],
+)
+def test_a_root_s_groups_count_the_trace_s_stat_vars_only_where_the_frame_holds_no_other(
+    profile: OutputProfile | None, resolved: list | None, groups: int | None, per_row: int
+) -> None:
+    """A version of 200 recipients and 200 donors whose trace resolved two StatVars bounds a
+    root at 80,000 groups, a reducer's low-cardinality figure, only where its build recorded
+    every StatVar of the frame among the trace's. A frame holding a third outside it holds
+    120,000 groups, so without that word the root counts the frame's StatVars, as it does
+    where the trace names no StatVars, and with no count it bounds none
+    (`groupby.recorded_stat_var_bound`)."""
+    manifest = SimpleNamespace(
+        trace={} if resolved is None else {"resolved_stat_vars": resolved},
+        coverage=SimpleNamespace(
+            dimensions=[
+                SimpleNamespace(label="recipient", count=200),
+                SimpleNamespace(label="donor", count=200),
+                SimpleNamespace(label="years", count=10),
+            ]
+        ),
+    )
+
+    recorded = analysis_roots._recorded_groups(manifest, profile=profile)  # ty: ignore[invalid-argument-type]
+
+    assert recorded == groups
+    roots = [pricing.RootRead(rows=1, held=0, groups=recorded)]
+    assert pricing.engine_bytes_per_row([pricing.Step(Verb.AGGREGATE)], roots) == per_row
+
+
 def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -511,9 +579,15 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
         analysis_roots,
         "load_stored",
         lambda **_: SimpleNamespace(
-            content_version=_CV, coverage=_coverage("recipient"), artifacts=[], move_facts=None
+            content_version=_CV,
+            coverage=_coverage("recipient"),
+            artifacts=[],
+            move_facts=None,
+            trace={},
         ),
     )
+    # The version's stored profile is a record read, which this test leaves out.
+    monkeypatch.setattr(LiveRootSource, "_stored_profile", lambda *_: None)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
     resolved = roots.resolve(
         SpecRoot(spec_id=_SPEC, rendering=RootRendering(columns=())), latest=False, trace_id=None
@@ -549,10 +623,13 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
 
     monkeypatch.setattr(analysis_roots, "load_stored", stored)
     monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
+    monkeypatch.setattr(analysis_roots, "plan_unstored", _planned)
     monkeypatch.setattr(analysis_roots, "render_unstored", render)
     deps = SimpleNamespace(
         snapshot_reader=SimpleNamespace(
-            read_version=lambda *_: SimpleNamespace(base_content_version=None, frame_summed=None),
+            read_version=lambda *_: SimpleNamespace(
+                base_content_version=None, frame_summed=None, facts=None
+            ),
             read_artifact_locations=lambda *_: (),
         ),
         coverage=SimpleNamespace(snapshot=lambda: None),
@@ -564,7 +641,6 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
         deps=deps,  # ty: ignore[invalid-argument-type]
         recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
         render=False,
-        reserved=True,
     )
     expired = roots.resolve(
         DatasetRoot(spec_id=_SPEC, content_version=expired_cv, rendering=RootRendering(columns=())),
@@ -585,52 +661,19 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
     assert renders == [rendered_cv]
 
 
-def test_a_root_source_outside_a_verification_makes_no_rendering_in_memory(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A source that renders nothing (`render` false) and holds no verification's reservation
-    refuses a rendering it would make in memory, since the rendering's bytes outlive any
-    reservation the render could take, and asks for none."""
-    renders: list[object] = []
-    monkeypatch.setattr(
-        analysis_roots,
-        "load_stored",
-        lambda **_: SimpleNamespace(
-            content_version=_CV,
-            coverage=CoverageModel(rows=2, dimensions=[]),
-            artifacts=[],
-            trace=_TWO_COUNTED,
-        ),
+def _planned(**_: object) -> current.UnstoredPlan:
+    """An in-memory rendering's plan whose stored frame and render plan no fake reads."""
+    return current.UnstoredPlan(
+        options=MintOptions(),
+        location=Unwired("location"),  # ty: ignore[invalid-argument-type]
+        plan=Unwired("plan"),  # ty: ignore[invalid-argument-type]
+        charge=pricing.Price(1, pricing.PriceKind.render),
     )
-    monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
-    monkeypatch.setattr(analysis_roots, "render_unstored", lambda **kwargs: renders.append(kwargs))
-    deps = SimpleNamespace(
-        snapshot_reader=SimpleNamespace(
-            read_version=lambda *_: SimpleNamespace(base_content_version=None, frame_summed=None)
-        ),
-        coverage=SimpleNamespace(snapshot=lambda: None),
-        code_index=_hierarchical_code_index(),
-        version_lister=None,
-    )
-    roots = LiveRootSource(
-        deps=deps,  # ty: ignore[invalid-argument-type]
-        recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
-        render=False,
-    )
-    summed = RootRendering(columns=(), groupby={"by": ["time_period"], "op": "sum"})
-
-    with pytest.raises(RuntimeError, match="outside a verification"):
-        roots.resolve(
-            DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=summed),
-            latest=False,
-            trace_id=None,
-        )
-    assert renders == []
 
 
 def test_an_in_memory_rendering_asked_outside_a_reservation_reads_nothing() -> None:
     """`render_unstored` takes no reservation of its own, since its bytes outlive it: with a
-    ledger and none held in context it refuses before it reads a record or a byte."""
+    ledger and none held in context it refuses before it reads a byte."""
     deps = SimpleNamespace(
         materialise_ledger=ledger.ByteLedger.single(1),
         snapshot_reader=Unwired("snapshot_reader"),
@@ -641,7 +684,7 @@ def test_an_in_memory_rendering_asked_outside_a_reservation_reads_nothing() -> N
         current.render_unstored(
             subject_id=_SPEC,
             content_version=_CV,
-            options=MintOptions(),
+            planned=Unwired("planned"),  # ty: ignore[invalid-argument-type]
             manifest=SimpleNamespace(coverage=CoverageModel(rows=2, dimensions=[])),  # ty: ignore[invalid-argument-type]
             deps=deps,  # ty: ignore[invalid-argument-type]
             coverage_snapshot=Unwired("coverage"),  # ty: ignore[invalid-argument-type]
@@ -701,6 +744,7 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
         ),
     )
     monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
+    monkeypatch.setattr(analysis_roots, "plan_unstored", _planned)
     monkeypatch.setattr(
         analysis_roots,
         "render_unstored",
@@ -720,7 +764,6 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
         deps=deps,  # ty: ignore[invalid-argument-type]
         recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
         render=False,
-        reserved=True,
     )
     summed = RootRendering(columns=(), groupby={"by": ["time_period"], "op": "sum"})
 
@@ -1101,14 +1144,14 @@ def test_verify_reads_the_stored_frame_with_no_root_rendered_in_memory_alive(
         monkeypatch.setattr(analysis_roots, name, tracked(getattr(analysis_roots, name)))
     monkeypatch.setattr(current, "UnstoredRendering", tracked(current.UnstoredRendering))
     reachable_at_read: list[int] = []
-    stored_frame = analysis._stored_frame
+    compared = analysis._verified
 
     def recorded(*args: Any, **kwargs: Any) -> Any:
         gc.collect()
         reachable_at_read.append(sum(ref() is not None for ref in alive))
-        return stored_frame(*args, **kwargs)
+        return compared(*args, **kwargs)
 
-    monkeypatch.setattr(analysis, "_stored_frame", recorded)
+    monkeypatch.setattr(analysis, "_verified", recorded)
     store = FakeVersionRecordDatasetStore()
     artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     client = _client(
@@ -1642,7 +1685,6 @@ def _refusing_source(**deps: Any) -> LiveRootSource:
     return LiveRootSource(
         deps=full,  # ty: ignore[invalid-argument-type]
         recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
-        reserved=True,
     )
 
 
@@ -1659,12 +1701,16 @@ def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
     """The StatVars read from the frame are recorded as a cache: a store that fails its insert
     leaves the root with the StatVars it counted."""
     source = _refusing_source(
-        settings=SimpleNamespace(groupby_fold_max_rows=10), artifact_store=None
+        settings=SimpleNamespace(groupby_fold_max_rows=10, materialise_wait_seconds=0.0),
+        artifact_store=None,
+        materialise_ledger=None,
+        deadline=None,
     )
-    monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: object())
+    location = SimpleNamespace(media_type="application/vnd.apache.parquet", size_bytes=1)
+    monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: location)
     monkeypatch.setattr(analysis_roots, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
 
-    assert source._stored_stat_vars(_SPEC, _CV, {}) == ["A", "B"]
+    assert source._stored_stat_vars(_SPEC, _CV, {}, rows=2) == ["A", "B"]
 
 
 def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_repeat(
@@ -1717,7 +1763,7 @@ def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_row
 
 
 def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
-    """A root that a render under the reservation resolved and that still needs another render
+    """A root that a rendering made in memory resolved and that still needs another render
     when located is a fault of its source, so the verification stops, naming the root."""
 
     class Rendering:
@@ -1734,13 +1780,10 @@ def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
     )
 
     with pytest.raises(AssertionError, match=_CV):
-        analysis._located_again(
+        analysis._made_in_memory(
             [(PlannedRoot(root=root, path_words=None), needed)],
             source=Rendering(),  # ty: ignore[invalid-argument-type]
             unavailable=analysis._Unavailable(),
-            cap=10,
-            charge=analysis.UNPRICED,
-            reserved=0,
         )
 
 
@@ -1757,7 +1800,7 @@ _FOLD_FINGERPRINTS = {
     1: "5213c3acb69a25e77fad8858a70cc836084db8c046fc2d3caf393530ec4a6e41",
     2: "c3a2f6cbd2a08832ca7fb1cc2c52d8957c8e109bc50767e8eb1e6bf98b794686",
     3: "4ecfd12c6ca3e9be09e632f19486f4ce92e59f047f70f848bef2dd10391e48d2",
-    4: "c3418a38e7c34c2e4c7ece12f7e829921b8255d728e845984fae72c36242ec0f",
+    4: "73fa6edacaafceda7a1513eb10d0a173cdbb8f3fb78be7e3e6d285ce409ecdd2",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

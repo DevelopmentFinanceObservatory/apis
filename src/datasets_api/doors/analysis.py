@@ -55,16 +55,17 @@ frame is stored under the pair compared with. `unavailable_roots` names every ro
 be read at its version, up to the root-row bound (`over_ceiling` then), with its code:
 `artifact_expired` once its stored frame has aged out, `snapshot_revoked` once its version is
 taken down. A root whose rendering's file has aged out is rendered in memory from its stored
-frame. One ledger reservation covers the roots' resolution, any such rendering, their read, the
-computation and the stored frame it is compared with (`analysis.verify_analysis`). A
+frame. A verification holds at most one ledger reservation at a time and nothing between them:
+one per `stat_var` column it reads, one for its in-memory renderings, root reads and
+computation, and one for a stored frame it reads to compare with (`analysis.verify_analysis`). A
 verification reads no stored answer and writes nothing: no frame, recipe, answer, version
 record or rendering, and it pins nothing. It admits the caller holding the `verify`
 grant (`datasets_api.principals`, `VERIFY_PRINCIPAL`) alone and refuses any other
 `verify_not_permitted` (403). It takes an analysis thread only while another stays free for
 runs and anchors, waiting for one as a run waits, and reserves as the outside class
-(`ledger.CallerClass.outside`) without waiting the flat charge and the charge of each root it
-renders in memory (`verification_charge`), refusing `over_ceiling` past the class's cap before
-any read, else refuses retryable
+(`ledger.CallerClass.outside`) without waiting the price a run of its tree would take, each
+root it renders in memory at its own charge (`verification_charge`), refusing `over_ceiling`
+past the class's cap before any read, else refuses retryable
 `service_unavailable` (503), so verifications never hold the last analysis thread or the bytes
 Studio keeps, and never take bytes ahead of a caller waiting for them. They share no cap with
 background mints, which hold the background cap for a whole SDMX fetch. Settings that grant
@@ -114,7 +115,9 @@ servable but its bytes gone (`analysis.HeadFrameUnreadable`) settles that head a
 frame named, which rebuilds it, and runs once more; a second such refusal answers
 `artifact_expired`. A run whose roots need a frame read or a render to be keyed is keyed on
 its analysis thread, its newest roots reading the versions keying read, so no analysis thread
-reads a head. That thread records on the
+reads a head. Keying never waits on the ledger: a ledger slot entered on a keying thread
+raises at once (`admission.keying_holds_no_bytes`), and the run is keyed on its analysis
+thread, where the slot may wait, so a full ledger never holds a keying thread. That thread records on the
 version's records the StatVars it counts from a stored frame for a trace that counts none, and
 a sum the datasets door refuses, so keying reads both from records from then on. An anchor with a newest root is
 resolved and settled the same way (`_anchor_key_job`) before it takes an analysis thread. A
@@ -136,7 +139,9 @@ with `Retry-After` 5 and no operations, so a retry after a timeout joins the one
 finds its answer stored. A run that holds its key reads the stored answer again before it
 computes, so an answer another request stored after this one keyed answers as stored. The key is
 released when the run ends, whether it succeeds or fails. The run holds one ledger reservation
-of the flat charge for its frames. The request answers timeout (504) after
+for its frames, priced from its roots' records and its verbs before it reads any
+(`pricing.analysis`): a price past the cap of the caller's class refuses `over_ceiling`
+(`bytes`) before any wait. The request answers timeout (504) after
 `DATASETS_ANALYSIS_TIMEOUT_SECONDS`, counted from admission over keying and computing together. A timeout while the run computes
 leaves its thread running on to store the frame and answer. A timeout while it keys stores
 nothing, since the run never reaches an analysis thread, and a retry keys it again.
@@ -180,8 +185,10 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from dataset_store.snapshot import SharedVersionReads
 from datasets_api.admission import (
+    SlotWhileKeying,
     bound_release_served,
     bounded_materialise_slot,
+    keying_holds_no_bytes,
     refusing_materialise_waits,
 )
 from datasets_api.analysis import (
@@ -199,6 +206,7 @@ from datasets_api.analysis import (
     FrameUnavailable,
     HeadFrameUnreadable,
     HeadsUnsettled,
+    Permit,
     PlannedRoot,
     PreparedAnalysis,
     RecipeFrozen,
@@ -241,9 +249,10 @@ from datasets_api.doors.derived import DerivedManifest, derived_manifest_model
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.headers import NO_STORE_HEADERS
-from datasets_api.ledger import CallerClass, Charge, admitting_as, caller_class
+from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
+from datasets_api.pricing import Price, class_cap
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.replay_verdict import Frozen, FrozenReason
@@ -606,34 +615,33 @@ def analysis_bounds(current: Deps) -> AnalysisBounds:
     )
 
 
-def analysis_permit(current: Deps, deps: DefinitionDeps) -> functools.partial[Any]:
-    """The ledger reservation of the flat charge a run holds while it reads its root frames."""
-    return functools.partial(
-        bounded_materialise_slot,
-        current.materialise_ledger,
-        charge=Charge.flat,
-        wait_seconds=current.settings.materialise_wait_seconds,
-        deadline=deps.deadline,
-    )
+def analysis_permit(current: Deps, deps: DefinitionDeps) -> Permit:
+    """The ledger reservation a run holds while it reads its root frames, computes and
+    stores: the price it is given (`analysis.run_price`), which refuses past the caller's
+    class cap before it gets here."""
+
+    def permit(price: Price) -> AbstractContextManager[object]:
+        return bounded_materialise_slot(
+            current.materialise_ledger,
+            charge=price,
+            wait_seconds=current.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        )
+
+    return permit
 
 
 def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationCharge:
     """How a verification run by the caller in context reserves (`analysis.verify_analysis`):
-    from the flat charge a run reserves (`analysis_permit`), without waiting, within the cap of
-    the caller's class, a background caller held to the outside class's cap as
-    `current.located_frame_charge` holds it. A background caller whose ask passes its own cap
-    declines at the reservation (`admission.bounded_materialise_slot`)."""
+    its price, through a run's permit (`analysis_permit`), within the cap of the caller's
+    class, a background caller held to the outside class's cap (`pricing.class_cap`). The
+    verification job reserves inside `admission.refusing_materialise_waits`, so it never
+    waits. A background caller whose price passes its own cap declines at the reservation
+    (`admission.bounded_materialise_slot`)."""
     ledger = current.materialise_ledger
     if ledger is None:
         return UNPRICED
-    caller = caller_class()
-    cap = ledger.cap(CallerClass.outside if caller is CallerClass.background else caller)
-    permit = analysis_permit(current, deps)
-
-    def reserve(ask: int) -> AbstractContextManager[object]:
-        return permit(charge=ask, wait_seconds=0)
-
-    return VerificationCharge(base=ledger.flat_charge, cap=cap, reserve=reserve)
+    return VerificationCharge(cap=class_cap(ledger), reserve=analysis_permit(current, deps))
 
 
 # The `Retry-After` of a request that joins a run already computing its key.
@@ -697,7 +705,6 @@ def _verify_job(
                     recipes=current.recipe_store,
                     render=False,
                     defer_renders=True,
-                    reserved=True,
                     settled={},
                 ),
                 stores=analysis_stores(current),
@@ -800,20 +807,23 @@ def _key_job(
     derived manifest of a hit read each once for each set of revoking ids. The sharing ends
     with this job. The source it hands a run that misses, and that run's own reads on its
     analysis thread, read the stores as they stand then, so a version revoked or renewed since
-    keying is judged anew."""
-    if body.latest != STORED:
-        return _keyed(deps=deps, current=current, body=body, trace_id=trace_id, settled=settled)
-    reads = SharedVersionReads(current.snapshot_reader)
-    try:
-        return _keyed(
-            deps=replace(deps, snapshot_reader=reads),
-            current=replace(current, snapshot_reader=reads),
-            body=body,
-            trace_id=trace_id,
-            settled=settled,
-        )
-    finally:
-        reads.close()
+    keying is judged anew. Any ledger slot keying reaches raises at once
+    (`admission.keying_holds_no_bytes`), and the run is keyed on its analysis thread, as one
+    that needs a render is."""
+    with keying_holds_no_bytes():
+        if body.latest != STORED:
+            return _keyed(deps=deps, current=current, body=body, trace_id=trace_id, settled=settled)
+        reads = SharedVersionReads(current.snapshot_reader)
+        try:
+            return _keyed(
+                deps=replace(deps, snapshot_reader=reads),
+                current=replace(current, snapshot_reader=reads),
+                body=body,
+                trace_id=trace_id,
+                settled=settled,
+            )
+        finally:
+            reads.close()
 
 
 def _keyed(
@@ -841,7 +851,7 @@ def _keyed(
             versions=source.versions,
             unsettled=unsettled.heads,
         )
-    except RenderNeeded:
+    except (RenderNeeded, SlotWhileKeying):
         return _Keyed(body=body, source=None, prepared=None, answer=None, versions=source.versions)
     answer = stored_answered(
         prepared,
@@ -924,20 +934,22 @@ def _anchor_key_job(
 ) -> _AnchorKeyed:
     """Resolve `body`'s roots from records, as `_key_job` resolves a run's, for the version
     each newest dataset reads and the heads that need settling first. A root that needs a
-    frame read to resolve is resolved on the anchor's analysis thread."""
+    frame read to resolve, or reaches a ledger slot (`admission.keying_holds_no_bytes`), is
+    resolved on the anchor's analysis thread."""
     source = LiveRootSource(
         deps=deps, recipes=current.recipe_store, defer_renders=True, settled=settled
     )
     try:
-        resolve_roots(
-            [PlannedRoot(root=root) for root in body.roots],
-            source=source,
-            latest=body.latest,
-            trace_id=trace_id,
-        )
+        with keying_holds_no_bytes():
+            resolve_roots(
+                [PlannedRoot(root=root) for root in body.roots],
+                source=source,
+                latest=body.latest,
+                trace_id=trace_id,
+            )
     except HeadsUnsettled as unsettled:
         return _AnchorKeyed(versions=source.versions, unsettled=unsettled.heads)
-    except RenderNeeded:
+    except (RenderNeeded, SlotWhileKeying):
         pass
     return _AnchorKeyed(versions=source.versions, unsettled={})
 
@@ -957,6 +969,7 @@ def _anchor_job(
         source=LiveRootSource(deps=deps, recipes=current.recipe_store, settled=versions),
         bounds=analysis_bounds(current),
         permit=analysis_permit(current, deps),
+        ledger=current.materialise_ledger,
         trace_id=trace_id,
     )
     return AnchorAnswer(

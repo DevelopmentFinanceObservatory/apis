@@ -1,5 +1,5 @@
 """Four concurrent mint requests share a real size-2 `ConnectionPool` beneath the head store,
-the snapshot reader and the version writer, whose one write transaction per mint records the
+the snapshot reader and the version writer, whose inventory write per mint records the
 inventory rows `LiveArtifactStore` defers. The test proves the pool caps concurrent borrows
 during overlapping writes and all three artifact records per mint commit.
 
@@ -310,7 +310,7 @@ def test_concurrent_mints_never_oversubscribe_the_shared_pool(
 ) -> None:
     """Four concurrent mints reach a real size-2 pool beneath their store work.
 
-    Each mint commits three inventory entries in its version write. The test verifies the
+    Each mint commits three inventory entries in its inventory write. The test verifies the
     peak borrow count reaches 2 without exceeding it. URL signing is faked; the store writes
     and mint call chain remain real.
     """

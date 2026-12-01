@@ -80,6 +80,7 @@ from datasets_api.config import (
     DatasetsConfigError,
     DatasetsSettings,
     check_pool_covers_holders,
+    refuse_ledger_past_memory,
 )
 from datasets_api.current import DefinitionDeps
 from datasets_api.generation import enter_shared_generation, register_place_scope_memo
@@ -115,6 +116,7 @@ from datasets_api.version_store import (
 )
 from dc_sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
 from dfo_platform.build import build_commit
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_served_release
 from graph_release.service import ReleaseService, get_release_service
 from materialise import EnrichmentLookup
@@ -171,10 +173,14 @@ def _live_deps_factory(
     one frame at a time (`ByteLedger.single`), the worker's and a maintenance run's, in place
     of the serving surface's `groupby_fold_max_rows`, which the settings keep within a ledger
     class cap. The copy skips that check, which bounds a shared ledger alone.
+
+    Raises:
+        DatasetsConfigError: `worker_groupby_fold_max_rows` is set below `async_max_rows`
+            (`DatasetsBuildSettings.one_holder_fold_max_rows`).
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _settings = _settings.model_copy(
-        update={"groupby_fold_max_rows": _settings.worker_groupby_fold_max_rows}
+        update={"groupby_fold_max_rows": _settings.one_holder_fold_max_rows()}
     )
     return partial(
         DefinitionDeps,
@@ -310,9 +316,14 @@ def build_worker_app(
     `DFO_TASKS_QUEUE` if it is set, and otherwise transient failures answer 503. Injected `deps` serve every run as given. Deps the lifespan builds
     take the code index each run reads under its bindings, since it can change between runs.
     The lifespan reads it once under the served release, so a missing or malformed index fails
-    startup, and keeps none.
+    startup, and keeps none. A `worker_groupby_fold_max_rows` set below `async_max_rows` fails
+    construction (`DatasetsBuildSettings.one_holder_fold_max_rows`). A lifespan that builds live
+    dependencies first refuses a one-holder ledger that, beside the idle process, passes the
+    container's memory limit (`config.refuse_ledger_past_memory`), and logs one
+    `datasets_memory_limit_unknown` line where the limit is unknown.
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
+    _settings.one_holder_fold_max_rows()
     _max_attempts = max_attempts if max_attempts is not None else _settings.operation_max_attempts
     _retry_delay_seconds = (
         retry_delay_seconds
@@ -370,6 +381,19 @@ def build_worker_app(
                         )
 
                 if _deps is None and _deps_for_index is None:
+                    # Refuse a ledger the container cannot hold before any pool or client opens.
+                    if refuse_ledger_past_memory(_settings) is None:
+                        logger.warning(
+                            "Datasets worker: the container memory limit is unknown, so the "
+                            "one-holder ledger is not checked against it",
+                            extra={
+                                JSON_FIELDS_ATTR: {
+                                    "event": "datasets_memory_limit_unknown",
+                                    "ledger_bytes": _settings.single_holder_bytes,
+                                    "idle_bytes": _settings.process_idle_bytes,
+                                }
+                            },
+                        )
                     if _retry_client is None:
                         # With the URL and invoker injected, only the optional queue is read
                         # from the environment, so the required pair is never demanded.

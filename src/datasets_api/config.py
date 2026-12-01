@@ -9,7 +9,9 @@ startup when live clients are built. Tests can inject fakes without constructing
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import timedelta
+from pathlib import Path
 from typing import Self
 
 from pydantic import Field, ValidationError, model_validator
@@ -45,18 +47,26 @@ _MIB = 2**20
 _STUDIO_WORK_SEATS = 2
 _BACKGROUND_WORK_SEATS = 2
 # Resident bytes a render from a stored frame holds, measured on Linux with the image's
-# allocator settings (`render.stored_render_charge`): a base and a share per frame row. Head-hit
+# allocator settings (`pricing.stored_render_charge`): a base and a share per frame row. Head-hit
 # renders of 250,000, 750,000 and 1,000,000-row canonical frames to CSV, Excel and Parquet,
 # bundled or not, peaked at most at 100, 116 and 147 MiB above the idle process, against 134,
 # 210 and 249 MiB at this price.
 STORED_RENDER_BASE_BYTES = 96 * _MIB
 STORED_RENDER_BYTES_PER_ROW = 160
-# Bytes a groupby fold that sums a frame is charged per frame row above the frame it reads: the
-# memory the row fold took, measured as 505 MiB over spec_09ff's 488,979 rows.
-# `materialise.groupby_codes.collapse_codes` codes each slice as it arrives and keeps no slice,
-# so it holds 28 bytes a row of codes and values and peaks at 139 bytes a row above its input
-# at 2,000,000 CRS rows (`scripts/bench_groupby_codes.py`), well inside the charge.
-ARROW_FOLD_BYTES_PER_ROW = 1_083
+# Bytes a groupby fold that sums a frame holds above the frame it reads
+# (`render._reshape_groupby_collapse`, `materialise.groupby_codes.collapse_codes`), the fold of
+# a move facts' summed read included (`pricing.facts_fold_bytes`): a share per frame row and a share per group its last sum keeps (`groupby.recorded_fold_groups`). The
+# shares come from `scripts/measure_fold_rss.py --groups` on Cloud Run with the production
+# image, at 488,979, 700,000 and 2,000,000 rows folded to 100 groups up to one group a row, over
+# a fold that held the whole decoded frame. `collapse_codes` codes each slice as it arrives and
+# keeps no slice, and peaks at 139 bytes a row above its input at 2,000,000 CRS rows
+# (`scripts/bench_groupby_codes.py`), within the row share.
+# Bytes a frame row: 694 at most, at 2,000,000 rows folded to 10,000 groups, rounded up past 3%.
+ARROW_FOLD_BYTES_PER_ROW = 750
+# Bytes a group: 771 at most, at 700,000 rows each its own group, past their 750 a row, rounded
+# up past 3%. The output's allocations come after the input's are freed, so a fold to 100,000
+# groups peaked no higher than one to 100 groups, and this share over-prices it.
+ARROW_FOLD_BYTES_PER_GROUP = 800
 # Peak bytes `materialise.formats.read_frame1` holds per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
 # row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.
@@ -74,28 +84,39 @@ def frame1_decode_fitting(flat_charge: int) -> int:
     return max(1, (flat_charge - STORED_RENDER_BASE_BYTES) // FRAME1_DECODE_BYTES_PER_BYTE)
 
 
-def stored_render_bytes(rows: int, *, folds: bool, fold_max_rows: int) -> int:
+def stored_render_bytes(
+    rows: int, *, folds: bool, fold_max_rows: int, groups: int | None = None
+) -> int:
     """The bytes a render of a stored frame of `rows` rows holds: `STORED_RENDER_BASE_BYTES`
     and `STORED_RENDER_BYTES_PER_ROW` a row, and when it `folds`, `ARROW_FOLD_BYTES_PER_ROW` a
     row for at most `fold_max_rows` rows, since a fold refuses a frame past its ceiling before
-    it allocates (`render.refuse_past_fold_ceiling`)."""
+    it allocates (`render.refuse_past_fold_ceiling`), and `ARROW_FOLD_BYTES_PER_GROUP` for each
+    of at most `groups` groups it keeps, one a folded row when `groups` is `None`."""
     folded = min(rows, fold_max_rows) if folds else 0
+    kept = folded if groups is None else min(groups, folded)
     return (
         STORED_RENDER_BASE_BYTES
         + rows * STORED_RENDER_BYTES_PER_ROW
         + folded * ARROW_FOLD_BYTES_PER_ROW
+        + kept * ARROW_FOLD_BYTES_PER_GROUP
     )
 
 
-def stored_render_rows_fitting(cap: int, *, folds: bool, fold_max_rows: int) -> int:
-    """The most rows of a stored frame whose render (`stored_render_bytes`) fits `cap`, 0 when
-    none does."""
+def stored_render_rows_fitting(
+    cap: int, *, folds: bool, fold_max_rows: int, groups: int | None = None
+) -> int:
+    """The most rows of a stored frame whose render (`stored_render_bytes`) fits `cap`, its
+    fold keeping `groups` groups, or one a row when `groups` is `None`, 0 when none does."""
     room = cap - STORED_RENDER_BASE_BYTES
+    if not folds:
+        return max(0, room // STORED_RENDER_BYTES_PER_ROW)
+    folding = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
+    if groups is None:
+        folding += ARROW_FOLD_BYTES_PER_GROUP
+    else:
+        room -= groups * ARROW_FOLD_BYTES_PER_GROUP
     if room < 0:
         return 0
-    if not folds:
-        return room // STORED_RENDER_BYTES_PER_ROW
-    folding = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
     if fold_max_rows * folding > room:
         return room // folding
     rest = room - fold_max_rows * folding
@@ -104,28 +125,83 @@ def stored_render_rows_fitting(cap: int, *, folds: bool, fold_max_rows: int) -> 
 
 def fold_rows_fitting(outside_cap: int) -> int:
     """The most frame rows a render that folds them may hold within `outside_cap`, the bytes
-    outside callers may hold: `STORED_RENDER_BASE_BYTES` and `STORED_RENDER_BYTES_PER_ROW` plus
-    `ARROW_FOLD_BYTES_PER_ROW` a row (`render.stored_render_charge`), at least 1."""
-    per_row = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
-    return max(1, (outside_cap - STORED_RENDER_BASE_BYTES) // per_row)
+    outside callers may hold, when its fold keeps one group: `STORED_RENDER_BASE_BYTES` and
+    `ARROW_FOLD_BYTES_PER_GROUP`, then `STORED_RENDER_BYTES_PER_ROW` plus
+    `ARROW_FOLD_BYTES_PER_ROW` a row (`pricing.stored_render_charge`), at least 1. A fold that
+    keeps more groups fits fewer rows, and its price refuses it (`pricing.render`)."""
+    room = outside_cap - STORED_RENDER_BASE_BYTES - ARROW_FOLD_BYTES_PER_GROUP
+    return max(1, room // (STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW))
 
 
 # `DATASETS_FRAME1_DECODE_MAX_BYTES` at the default flat charge, where the environment sets
 # none: 40,265,318 bytes (38.4 MiB).
 DEFAULT_FRAME1_DECODE_MAX_BYTES = frame1_decode_fitting(DEFAULT_FLAT_CHARGE_BYTES)
 # `DATASETS_GROUPBY_FOLD_MAX_ROWS` where the environment sets none and the ledger's outside cap
-# holds it. A render that folds a frame at this ceiling is charged 96 MiB and 1,243 bytes a row
-# (`render.stored_render_charge`), 925.8 MiB, within the 960 MiB outside callers may hold at the
-# default budget and Studio reserve, which hold up to 728,857 rows.
-DEFAULT_GROUPBY_FOLD_MAX_ROWS = 700_000
-# `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` where the environment sets none: the fold ceiling of
-# the operations worker, which holds one frame at a time (`ByteLedger.single`), so its fold
-# shares the instance with no other holder. A fold at this ceiling takes about 2 GiB.
-DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS = 2_000_000
+# holds it: the most rows a render whose fold keeps one group fits within the 960 MiB outside
+# callers may hold at the default budget and Studio reserve (`fold_rows_fitting`), 995,570. A
+# fold that keeps one group a row fits 529,806 rows there, and its price refuses a larger one.
+DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
+    DEFAULT_BUDGET_BYTES - DEFAULT_STUDIO_RESERVE_BYTES
+)
+# `DATASETS_ASYNC_MAX_ROWS` where the environment sets none, and with it the operations worker's
+# fold ceiling (`DatasetsBuildSettings.worker_groupby_fold_max_rows`). The worker and the
+# maintenance job hold one frame at a time (`ByteLedger.single`) on a 6 GiB instance (the `infra`
+# repository's `infra/stacks/apis/datasets_worker.tf`). Their ledger admits a render of 2,000,000
+# rows that folds them all to one group a row (`single_holder_bytes`): 96 MiB, plus 2,000,000
+# rows at 160 bytes and 2,000,000 folded rows at 1,550, 3,358 MiB. The worker idles at about
+# 1,190 MiB on dev, the median of its hourly fifth-percentile memory over two weeks, so the two
+# come to 4,548 MiB of the instance's 6,144. At 3,000,000 rows the ledger is 4,988 MiB, which
+# with the idle process passes 6 GiB.
+DEFAULT_ASYNC_MAX_ROWS = 2_000_000
 
 
 class DatasetsConfigError(Exception):
     """Invalid `DATASETS_*` settings and door dependency-injection conflicts."""
+
+
+class WorkerFoldBelowAsyncRows(DatasetsConfigError):
+    """`worker_groupby_fold_max_rows` set below `async_max_rows` in a process that folds under
+    it (`DatasetsBuildSettings.one_holder_fold_max_rows`)."""
+
+    def __init__(self, *, worker_fold_max_rows: int, async_max_rows: int) -> None:
+        super().__init__(
+            "DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS must be >= DATASETS_ASYNC_MAX_ROWS "
+            f"({async_max_rows}), so the operations worker folds every summing groupby async "
+            f"admission allows, got {worker_fold_max_rows}"
+        )
+        self.worker_fold_max_rows = worker_fold_max_rows
+        self.async_max_rows = async_max_rows
+
+
+class LedgerPastMemory(DatasetsConfigError):
+    """A one-holder ledger that, beside the idle process, passes the container's memory limit,
+    or, with `limit_bytes` `None`, a Linux host that reads no cgroup limit to check it against
+    (`refuse_ledger_past_memory`)."""
+
+    def __init__(self, *, ledger_bytes: int, idle_bytes: int, limit_bytes: int | None) -> None:
+        held = (
+            f"the one-holder ledger ({ledger_bytes} bytes, DatasetsBuildSettings."
+            f"single_holder_bytes) and the idle process ({idle_bytes} bytes, "
+            "DATASETS_PROCESS_IDLE_BYTES)"
+        )
+        found = (
+            f"pass the container's memory limit ({limit_bytes} bytes)"
+            if limit_bytes is not None
+            else "cannot be checked: this Linux host reads no cgroup memory limit"
+        )
+        super().__init__(
+            f"{held} {found}. Give the instance more memory, lower DATASETS_ASYNC_MAX_ROWS, or "
+            "set DATASETS_ALLOW_LEDGER_PAST_MEMORY=1 to start anyway"
+        )
+        self.ledger_bytes = ledger_bytes
+        self.idle_bytes = idle_bytes
+        self.limit_bytes = limit_bytes
+
+
+def _set_derived(settings: BaseSettings, name: str, value: object) -> None:
+    """Set the field `name` of `settings` to a value derived from other fields, outside
+    `model_fields_set`, so a copy can tell it from one the environment set."""
+    settings.__dict__[name] = value
 
 
 class Frame1DecodeSettings(BaseSettings):
@@ -137,8 +213,9 @@ class Frame1DecodeSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="DATASETS_")
 
-    # What a frame holder other than a build or a render from a stored frame reserves on the
-    # byte ledger (`DatasetsBuildSettings.materialise_budget_bytes` describes the ledger).
+    # The bytes a frame1 decode at `frame1_decode_max_bytes` fits, and with the build charge
+    # the smaller charge the ledger's holder count is sized by (`ledger.ByteLedger`). No holder
+    # reserves it: each reserves its price (`datasets_api.pricing`).
     materialise_flat_charge_bytes: int = Field(default=DEFAULT_FLAT_CHARGE_BYTES, ge=1)
 
     # The largest frame1 document, by the size its location records, a serving read decodes.
@@ -150,26 +227,22 @@ class Frame1DecodeSettings(BaseSettings):
     # outlives it, which no cap bounds.
     frame1_decode_max_bytes: int = Field(default=DEFAULT_FRAME1_DECODE_MAX_BYTES, ge=1)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _derive_frame1_decode_cap(cls, data: object) -> object:
-        """Fill an unset `frame1_decode_max_bytes` with the cap the flat charge fits. A flat
-        charge that is no integer is left to its own field's error."""
-        if not isinstance(data, dict) or "frame1_decode_max_bytes" in data:
-            return data
-        flat = data.get("materialise_flat_charge_bytes", DEFAULT_FLAT_CHARGE_BYTES)
-        if not isinstance(flat, int | str):
-            return data
-        try:
-            charge = int(flat)
-        except ValueError:
-            return data
-        return {**data, "frame1_decode_max_bytes": frame1_decode_fitting(charge)}
+    @model_validator(mode="after")
+    def _derive_frame1_decode_cap(self) -> Self:
+        """Fill an unset `frame1_decode_max_bytes` with the cap the parsed flat charge fits."""
+        if "frame1_decode_max_bytes" not in self.model_fields_set:
+            _set_derived(
+                self,
+                "frame1_decode_max_bytes",
+                frame1_decode_fitting(self.materialise_flat_charge_bytes),
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_frame1_decode_fits_flat_charge(self) -> Self:
-        """Require a frame1 decode at `frame1_decode_max_bytes` to fit the flat charge, so every
-        holder that reserves the flat charge covers the largest document it may decode."""
+        """Require a frame1 decode at `frame1_decode_max_bytes` to fit the flat charge, which
+        every class's cap holds (`DatasetsBuildSettings`), so the decode price of the largest
+        document a read may decode (`pricing.frame1_decode_bytes`) fits every class."""
         most = frame1_decode_fitting(self.materialise_flat_charge_bytes)
         if self.frame1_decode_max_bytes > most:
             raise ValueError(
@@ -204,7 +277,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     sync_budget_requests: int = Field(default=40, ge=1)
 
     # Async row/request ceilings keep worker time below roughly 300 seconds on 2 vCPU.
-    async_max_rows: int = Field(default=2_000_000, ge=1)
+    async_max_rows: int = Field(default=DEFAULT_ASYNC_MAX_ROWS, ge=1)
     async_max_requests: int = Field(default=800, ge=1)
 
     # Read executor threads: snapshot, observations, operations polls, members, pin, register,
@@ -238,42 +311,48 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     pivot_max_output_cells: int = Field(default=5_000_000, ge=1)
 
     # Frame rows a groupby that sums a frame folds as Arrow. A larger frame refuses
-    # over_ceiling (rows). A render that folds a frame at this ceiling reserves
-    # `STORED_RENDER_BASE_BYTES` and `STORED_RENDER_BYTES_PER_ROW` plus
+    # over_ceiling (rows), a refusal for capacity (`render.FoldPastCeiling`). A render whose
+    # fold keeps one group of a frame at this ceiling reserves `STORED_RENDER_BASE_BYTES` and
+    # `ARROW_FOLD_BYTES_PER_GROUP`, then `STORED_RENDER_BYTES_PER_ROW` plus
     # `ARROW_FOLD_BYTES_PER_ROW` a row, which must fit the outside class's cap
     # (`fold_rows_fitting`): unset, it is `DEFAULT_GROUPBY_FOLD_MAX_ROWS` or the most rows that
-    # cap fits when fewer, and a larger value refuses to load. The operations worker folds up
-    # to `worker_groupby_fold_max_rows` instead.
+    # cap fits when fewer, and a larger value refuses to load. A fold that
+    # keeps more groups is priced by them, and its price refuses it past its caller's cap
+    # (`pricing.render`). The operations worker folds up to `worker_groupby_fold_max_rows`
+    # instead.
     groupby_fold_max_rows: int = Field(default=DEFAULT_GROUPBY_FOLD_MAX_ROWS, ge=1)
 
-    # The operations worker's fold ceiling (`operations.worker_app`). The worker holds one frame
-    # at a time, so no ledger class cap bounds it.
-    worker_groupby_fold_max_rows: int = Field(default=DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS, ge=1)
+    # The operations worker's and the maintenance job's fold ceiling (`operations.worker_app`).
+    # Each holds one frame at a time, so no ledger class cap bounds it. Unset, it is
+    # `async_max_rows` (`_derive_worker_fold_ceiling`), so the worker folds every frame of up to
+    # the rows async admission allows an estimate. An estimate does not bound the frame: the
+    # raw-fetch guard admits 1.5 times it and uncovered members are unpriced, so a frame that
+    # grows past the ceiling still refuses `rows` at the fold, after its fetch. A process that
+    # folds under it refuses to start with it set below `async_max_rows`
+    # (`one_holder_fold_max_rows`).
+    worker_groupby_fold_max_rows: int = Field(default=DEFAULT_ASYNC_MAX_ROWS, ge=1)
 
-    # Groupby folds the process runs at once. A fold at the default 700,000-row ceiling holds
-    # 700,000 x 1,083 bytes, 723 MiB, above the frame it reads, so two would take 1,446 MiB,
-    # past the 1,440 MiB ledger budget. A further collapse waits.
-    groupby_fold_max_concurrency: int = Field(default=1, ge=1)
+    # The resident bytes of the operations worker's process at idle, beside which its one-holder
+    # ledger must fit the container's memory limit at start (`refuse_ledger_past_memory`). The
+    # default is the median of the dev worker's hourly fifth-percentile memory over two weeks.
+    process_idle_bytes: int = Field(default=1_190 * _MIB, ge=0)
 
-    # Summed reads a frame-layout file's move facts run at once, on permits of their own, so a
-    # groupby mint never waits on the facts and the facts never wait on a mint: one that finds
-    # none free within `render._FACTS_PERMIT_WAIT_S` defers the facts to the worker's refill
-    # (`operations.move_facts_refill`). Each is one fold beside the mints' folds: at 2,000,000 CRS rows a
-    # render with its facts peaks at 450 to 500 MB above its input, against 198 to 212 MB with
-    # them off, so each permit adds about 250 to 300 MB at the fold ceiling.
-    move_facts_fold_max_concurrency: int = Field(default=1, ge=1)
+    # Start the worker or a maintenance task whose one-holder ledger and idle process pass the
+    # container's memory limit, which `refuse_ledger_past_memory` otherwise refuses.
+    allow_ledger_past_memory: bool = False
 
     # The deadline of a definition GET, `/options` call, or frame refresh, taken as a mint's is.
     # On a head hit it also covers on-demand rendering and storage.
     definition_timeout_seconds: float = Field(default=120, gt=0)
 
     # The byte ledger (`datasets_api.ledger.ByteLedger`): resident bytes above the idle process
-    # that the frames alive at once across mints, rebuilds, head-hit renders, file renewals,
-    # observation reads, analysis runs and publishes may hold. A serve reserves the build charge
-    # from its first SDMX request to its last artifact write, a render from a stored frame a
-    # charge priced from the frame's recorded rows (`render.stored_render_charge`), a
-    # publish a base and a charge per decoded body byte (`doors.publish.publish_charge`), every
-    # other frame holder the flat charge, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
+    # that the frames alive at once across mints, rebuilds, head-hit renders, observation
+    # reads, analysis runs and publishes may hold. Every holder reserves a price
+    # computed from records before it reads a frame byte (`datasets_api.pricing`): a serve the
+    # build charge from its first SDMX request to its last artifact write, a render from a
+    # stored frame a charge priced from the frame's recorded rows, an analysis run its roots'
+    # reads and an engine share per root row by its verbs, a publish a base and a charge per
+    # decoded body byte, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
     # process with the origin catalogue loaded holds about 1,600 MiB of it. An inline build at
     # the 250,000-row ceiling peaks at up to 430 MiB, and at about 460 MiB when it keeps 250,000
     # of 1,250,000 fetched rows (`tests/datasets_api/test_build_peak_rss.py`), so the build
@@ -290,7 +369,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # at 32 MiB for an HTTP/1 request, so six threads hold up to 192 MiB outside it. The 1,600
     # MiB idle, the 1,440 MiB budget and those 192 MiB come to 3,232 MiB, which leaves 864 MiB
     # for three builds that overshoot their charge, up to 288 MiB.
-    # The flat charge is `Frame1DecodeSettings.materialise_flat_charge_bytes`.
+    # The flat charge (`Frame1DecodeSettings.materialise_flat_charge_bytes`) is no holder's
+    # ask: it sizes the frame1 decode bound and, with the build charge, the holder count.
     materialise_budget_bytes: int = Field(default=DEFAULT_BUDGET_BYTES, ge=1)
     materialise_build_charge_bytes: int = Field(default=480 * _MIB, ge=1)
     materialise_studio_reserve_bytes: int = Field(default=DEFAULT_STUDIO_RESERVE_BYTES, ge=0)
@@ -309,9 +389,16 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # request deadline (503).
     materialise_wait_seconds: float = Field(default=DEFAULT_MATERIALISE_WAIT_SECONDS, gt=0)
 
+    # Seconds a derived file's send (`doors.derived._HeldFileResponse`) waits for the server to
+    # accept one slice. A send past it is cut off and gives its ledger bytes back, so a client
+    # that stops reading holds the file's bytes for no longer. It must be finite: an endless
+    # wait would let a stalled client hold them for good.
+    derived_send_stall_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
+
     # Analysis executor threads (`datasets_api.doors.analysis`): recipe trees the runner
     # computes. A same-sized semaphore refuses retryable 503 when full. A run reads its root
-    # frames, computes and stores under one ledger reservation of the flat charge. A
+    # frames, computes and stores under one ledger reservation priced from its roots' records
+    # and its verbs (`pricing.analysis`), refused past its caller's class cap. A
     # verification leaves one thread free and reserves as the outside class without waiting, so
     # settings that set `verify_principal` refuse to load with fewer than 2 threads.
     analysis_max_concurrency: int = Field(default=2, ge=1)
@@ -590,52 +677,73 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
                     )
         return self
 
-    @model_validator(mode="before")
-    @classmethod
-    def _derive_fold_ceiling(cls, data: object) -> object:
+    @model_validator(mode="after")
+    def _derive_fold_ceiling(self) -> DatasetsBuildSettings:
         """Fill an unset `groupby_fold_max_rows` with `DEFAULT_GROUPBY_FOLD_MAX_ROWS`, or the
-        most rows the outside class's cap fits when that is fewer. A budget or reserve that is
-        no integer is left to its own field's error."""
-        if not isinstance(data, dict) or "groupby_fold_max_rows" in data:
-            return data
-        budget = data.get("materialise_budget_bytes", DEFAULT_BUDGET_BYTES)
-        reserve = data.get("materialise_studio_reserve_bytes", DEFAULT_STUDIO_RESERVE_BYTES)
-        if not isinstance(budget, int | str) or not isinstance(reserve, int | str):
-            return data
-        try:
-            outside = int(budget) - int(reserve)
-        except ValueError:
-            return data
-        rows = min(DEFAULT_GROUPBY_FOLD_MAX_ROWS, fold_rows_fitting(outside))
-        return {**data, "groupby_fold_max_rows": rows}
+        most rows the outside class's cap fits when that is fewer."""
+        if "groupby_fold_max_rows" not in self.model_fields_set:
+            outside = self.materialise_budget_bytes - self.materialise_studio_reserve_bytes
+            rows = min(DEFAULT_GROUPBY_FOLD_MAX_ROWS, fold_rows_fitting(outside))
+            _set_derived(self, "groupby_fold_max_rows", rows)
+        return self
 
     @model_validator(mode="after")
     def _check_fold_fits_outside_cap(self) -> DatasetsBuildSettings:
-        """Require the charge of a render that folds a frame at `groupby_fold_max_rows` to fit
-        the bytes outside callers may hold, so no fold asks above that class's cap
-        (`ledger.AskAboveCap`)."""
+        """Require the charge of a render that folds a frame at `groupby_fold_max_rows` to one
+        group, the cheapest fold of that many rows, to fit the bytes outside callers may hold.
+        A fold that keeps more groups is priced by them before it reserves, and its price
+        refuses past its caller's cap (`pricing.render`), so no fold asks above that class's
+        cap (`ledger.AskAboveCap`)."""
         outside = self.materialise_budget_bytes - self.materialise_studio_reserve_bytes
         most = fold_rows_fitting(outside)
         if self.groupby_fold_max_rows > most:
             per_row = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
+            base = STORED_RENDER_BASE_BYTES + ARROW_FOLD_BYTES_PER_GROUP
             raise ValueError(
                 f"DATASETS_GROUPBY_FOLD_MAX_ROWS must be <= {most}, so a render folding that "
-                f"many rows ({per_row} bytes a row over a {STORED_RENDER_BASE_BYTES}-byte base) "
+                f"many rows to one group ({per_row} bytes a row over a {base}-byte base) "
                 "fits DATASETS_MATERIALISE_BUDGET_BYTES less "
                 f"DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES ({outside}), "
                 f"got {self.groupby_fold_max_rows}"
             )
         return self
 
+    @model_validator(mode="after")
+    def _derive_worker_fold_ceiling(self) -> DatasetsBuildSettings:
+        """Fill an unset `worker_groupby_fold_max_rows` with the parsed `async_max_rows`, so
+        raising the async ceiling raises the worker's fold ceiling with it."""
+        if "worker_groupby_fold_max_rows" not in self.model_fields_set:
+            _set_derived(self, "worker_groupby_fold_max_rows", self.async_max_rows)
+        return self
+
+    def one_holder_fold_max_rows(self) -> int:
+        """`worker_groupby_fold_max_rows`, the rows a process that folds under it, the operations
+        worker or the maintenance job, folds. Only those processes call it, so a serving surface
+        loads whatever the two hold.
+
+        Raises:
+            WorkerFoldBelowAsyncRows: It is set below `async_max_rows`, so an operation admitted
+                on its estimate could refuse at the fold on its estimated rows."""
+        if self.worker_groupby_fold_max_rows < self.async_max_rows:
+            raise WorkerFoldBelowAsyncRows(
+                worker_fold_max_rows=self.worker_groupby_fold_max_rows,
+                async_max_rows=self.async_max_rows,
+            )
+        return self.worker_groupby_fold_max_rows
+
     @property
     def single_holder_bytes(self) -> int:
         """The budget of a ledger that admits one holder at a time (`ledger.ByteLedger.single`),
         the operations worker's and a maintenance run's: the largest charge such a process
         prices, a build, the flat charge, or a render of a stored frame of `async_max_rows`
-        rows that folds up to `worker_groupby_fold_max_rows` of them, so every render up to
-        `async_max_rows` rows fits it."""
+        rows that folds up to `one_holder_fold_max_rows` of them, so every render up to
+        `async_max_rows` rows fits it.
+
+        Raises:
+            WorkerFoldBelowAsyncRows: `worker_groupby_fold_max_rows` is set below
+                `async_max_rows`."""
         render = stored_render_bytes(
-            self.async_max_rows, folds=True, fold_max_rows=self.worker_groupby_fold_max_rows
+            self.async_max_rows, folds=True, fold_max_rows=self.one_holder_fold_max_rows()
         )
         return max(self.materialise_build_charge_bytes, self.materialise_flat_charge_bytes, render)
 
@@ -726,6 +834,108 @@ def check_pool_covers_holders(*, holders: int, pool_size: int) -> None:
             "DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES is set), each holding two connections, "
             "and two more serve the reads beside them"
         )
+
+
+CGROUP_MEMORY_LIMITS = (
+    Path("/sys/fs/cgroup/memory.max"),
+    Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+)
+"""The container memory limit under cgroup v2, then under cgroup v1."""
+
+MEMINFO = Path("/proc/meminfo")
+"""The kernel's memory report, whose `MemTotal` lowers a cgroup limit where it is smaller. Its
+presence marks a Linux host (`refuse_ledger_past_memory`)."""
+
+_CGROUP_UNLIMITED = 2**62
+"""A cgroup limit at or above this is none: cgroup v1 reports no limit as the largest
+page-rounded 64-bit value."""
+
+
+def _cgroup_memory_limit(paths: Sequence[Path]) -> int | None:
+    """The first cgroup memory limit of `paths`, `None` where each file is missing, unreadable,
+    `max` or at least `_CGROUP_UNLIMITED`."""
+    for path in paths:
+        try:
+            text = path.read_text().strip()
+        except OSError:
+            continue
+        try:
+            limit = int(text)
+        except ValueError:
+            continue
+        if limit < _CGROUP_UNLIMITED:
+            return limit
+    return None
+
+
+def _meminfo_total(path: Path) -> int | None:
+    """`MemTotal` of the meminfo file at `path` in bytes, `None` where it is unreadable."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        name, _, value = line.partition(":")
+        if name == "MemTotal":
+            amount, _, unit = value.strip().partition(" ")
+            try:
+                return int(amount) * (1024 if unit == "kB" else 1)
+            except ValueError:
+                return None
+    return None
+
+
+def container_memory_limit(
+    paths: Sequence[Path] | None = None, meminfo: Path | None = None
+) -> int | None:
+    """The memory a process may hold in bytes: the cgroup limit (`paths`,
+    `CGROUP_MEMORY_LIMITS` when `None`: v2 `memory.max`, then v1 `memory.limit_in_bytes`),
+    lowered to `MemTotal` (`meminfo`, `MEMINFO` when `None`) where that is smaller. `None` where
+    no cgroup limit is readable, a file missing, `max` or at least `_CGROUP_UNLIMITED`, as on
+    macOS or under gVisor: `MemTotal` alone can then be the whole host, where the limit sits on
+    a parent cgroup. Measured on dev, Cloud Run reports cgroup v1 with the exact limit: a
+    4 GiB job gives `memory.limit_in_bytes` 4,294,967,296 and `MemTotal` 4,008,864 kB, a 4 GiB
+    service 4,294,967,296 and 4,194,304 kB, and a 6 GiB job 6,442,450,944 and 6,067,100 kB."""
+    cgroup = _cgroup_memory_limit(CGROUP_MEMORY_LIMITS if paths is None else paths)
+    if cgroup is None:
+        return None
+    total = _meminfo_total(MEMINFO if meminfo is None else meminfo)
+    return cgroup if total is None else min(cgroup, total)
+
+
+def refuse_ledger_past_memory(
+    settings: DatasetsBuildSettings,
+    *,
+    paths: Sequence[Path] | None = None,
+    meminfo: Path | None = None,
+) -> int | None:
+    """Refuse to start a process holding one frame at a time, the operations worker or a
+    maintenance task, whose one-holder ledger (`single_holder_bytes`) and idle process
+    (`process_idle_bytes`) pass the container's memory limit (`container_memory_limit`), where
+    it would otherwise run out of memory at its largest render. Return the limit, or `None`
+    where it is unknown, which the caller logs and starts on.
+
+    A Linux host, where `meminfo` (`MEMINFO` when `None`) exists, that reads no cgroup limit
+    refuses, since `MemTotal` alone can be a whole host whose limit sits on a parent cgroup.
+    Cloud Run exposes the exact cgroup v1 limit, so this refuses nothing there. Only a host
+    without `/proc`, such as macOS, starts on an unknown limit.
+
+    Raises:
+        LedgerPastMemory: The two pass the limit, or a Linux host reads none (`limit_bytes`
+            `None`), and `allow_ledger_past_memory` is off.
+        WorkerFoldBelowAsyncRows: `single_holder_bytes` refuses."""
+    ledger = settings.single_holder_bytes
+    limit = container_memory_limit(paths, meminfo)
+    if settings.allow_ledger_past_memory:
+        return limit
+    linux = (MEMINFO if meminfo is None else meminfo).exists()
+    if (limit is None and linux) or (
+        limit is not None and ledger + settings.process_idle_bytes > limit
+    ):
+        raise LedgerPastMemory(
+            ledger_bytes=ledger, idle_bytes=settings.process_idle_bytes, limit_bytes=limit
+        )
+    return limit
 
 
 class DatasetsSettings(BaseSettings):

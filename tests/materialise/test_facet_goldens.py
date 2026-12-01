@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from dc_sdmx import SdmxClient
-from materialise import EnrichmentLookup, MaterialisationRequest, materialise_spec
+from materialise import MaterialisationRequest, materialise_spec
 from materialise.errors import MaterialisationError
 from materialise.facets import (
     DEPLOYMENT_FACET_POLICY,
@@ -115,7 +115,6 @@ def test_all_three_axes_bound():
         _request(facet_bindings),
         sdmx=_sdmx_client(),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -154,7 +153,6 @@ def test_declared_default_availability_confirmed():
         _request(facet_bindings),
         sdmx=_sdmx_client(),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -210,7 +208,6 @@ def test_undeclared_default_raises_after_the_facet_probe_and_before_any_data_fet
             _request(facet_bindings),
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -244,7 +241,6 @@ def test_mixed_failure_aggregates_into_one_error_prioritising_undefined():
             _request(facet_bindings),
             sdmx=_sdmx_client(),
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -272,7 +268,6 @@ def test_all_three_axes_unbound_bind_via_deployment_default_policy():
         _request({}),
         sdmx=_sdmx_client(),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -334,7 +329,6 @@ def test_unbound_axis_absent_on_the_selected_facet_binds_null():
         _request({}),
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -425,7 +419,6 @@ def test_dispatch_facet_ids_include_a_sole_joint_match_not_just_the_witnesses():
         _request(facet_bindings),
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -488,7 +481,6 @@ def test_dispatch_skips_the_fetch_when_no_candidate_jointly_matches(caplog):
             _request(facet_bindings),
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -523,7 +515,6 @@ def test_one_frame_minted_under_two_facet_bases_gets_one_token():
             _request(bindings),
             sdmx=_sdmx_client(),
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",

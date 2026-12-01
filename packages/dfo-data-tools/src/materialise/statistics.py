@@ -14,6 +14,11 @@ series' `measurementMethod`, and its provenance where it states no method, throu
 declared classification (`materialise.method_status`). A series the mint's estimates continue
 (`FacetSelection.continued_by`) is two statistics rows, one per method, and counts as one
 series in the figures.
+
+`summarise_series` folds the same tables into a `SeriesSummary`, which keeps no table, no
+series and no entity, and answers the figures that depend on continuations for any set of
+them (`SeriesSummary.counted`), so a caller can drop the frame before it knows which
+continuations apply.
 """
 
 from __future__ import annotations
@@ -778,6 +783,235 @@ def fold_series_figures(
         # The loop name would keep this table alive while the next slice computes.
         del table
     return fold.figures()
+
+
+@dataclass(frozen=True, slots=True)
+class RoleEntities:
+    """How many distinct entities fill one role column."""
+
+    role: str
+    entities: int
+
+
+@dataclass(frozen=True, slots=True)
+class SeriesCounts:
+    """The `SeriesFigures` fields a description record stores, for one set of continuations:
+    each field equals the same field of `fold_series_figures` over the same tables, with
+    `entities_by_role` holding each role's entity count (`RoleFigure.entities`)."""
+
+    series: int
+    span: tuple[str, str] | None
+    grain: str | None
+    latest_period: str | None
+    series_reaching_latest: int | None
+    entities_by_role: tuple[RoleEntities, ...]
+    by_source_unit: tuple[SourceUnitFigure, ...]
+    status: StatusFigures
+
+
+@dataclass(frozen=True, slots=True)
+class SeriesSignature:
+    """What a continuation can change about one series identity: its provenance, its unit
+    key, and its rows in statistics order, each as its method and whether it reaches the
+    latest end of the tables. `identities` counts the identities sharing the signature, and
+    `first_rows` holds, per row, the lowest statistics row index among them."""
+
+    provenance: str | None
+    unit_key: str
+    rows: tuple[tuple[str | None, bool], ...]
+    identities: int
+    first_rows: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SeriesSummary:
+    """A version's statistics tables, summarised so the figures that depend on continuations
+    can be counted for any set of them (`counted`).
+
+    A continuation merges a row into the row of the same identity held under the method it
+    continues. Rows of one identity share variable, entities, unit and provenance, so a merge
+    changes only the series count, the count reaching the latest end, and the series per
+    source and unit with their order. Everything else is kept as folded: the earliest start,
+    the latest end, the grains, the entity count per role, and the values per
+    `(measurementMethod, provenance)` pair. `signatures` holds one entry per distinct
+    `SeriesSignature`, so the summary's size follows the distinct provenance, unit and method
+    combinations and holds no per-series and no per-entity value.
+    """
+
+    start: str | None
+    end: str | None
+    grains: frozenset[str]
+    entities_by_role: tuple[RoleEntities, ...]
+    values_by_facet: tuple[tuple[tuple[str | None, str | None], int], ...]
+    units: tuple[tuple[str, str | dict[str, object] | None], ...]
+    signatures: tuple[SeriesSignature, ...]
+
+    def counted(self, continuing: Sequence[ContinuedSeries]) -> SeriesCounts:
+        """The series counts under `continuing`, equal to the same fields of
+        `fold_series_figures(tables, continuing=continuing)` over the summarised tables."""
+        series = 0
+        reaching = 0
+        # Per (provenance, unit key): the series it holds and its first statistics row.
+        by_key: dict[tuple[str | None, str], list[int]] = {}
+        for signature in self.signatures:
+            methods = [method for method, _ in signature.rows]
+            leads = continuation_leads(
+                continuing,
+                identities=[0] * len(methods),
+                methods=methods,
+                provenances=[signature.provenance] * len(methods),
+            )
+            reaches = [reach for _, reach in signature.rows]
+            for row, lead in enumerate(leads):
+                if lead is not None:
+                    reaches[lead] = reaches[lead] or reaches[row]
+            kept = [row for row, lead in enumerate(leads) if lead is None]
+            series += signature.identities * len(kept)
+            reaching += signature.identities * sum(reaches[row] for row in kept)
+            first = min(signature.first_rows[row] for row in kept)
+            held = by_key.setdefault((signature.provenance, signature.unit_key), [0, first])
+            held[0] += signature.identities * len(kept)
+            held[1] = min(held[1], first)
+
+        span = (
+            (self.start, self.end)
+            if len(self.grains) == 1 and self.start is not None and self.end is not None
+            else None
+        )
+        units = dict(self.units)
+        ordered = sorted(by_key.items(), key=lambda item: item[1][1])
+        return SeriesCounts(
+            series=series,
+            span=span,
+            grain=next(iter(self.grains)) if span else None,
+            latest_period=span[1] if span else None,
+            series_reaching_latest=reaching if span else None,
+            entities_by_role=self.entities_by_role,
+            by_source_unit=tuple(
+                SourceUnitFigure(source=source, unit=units[unit_key], series=count)
+                for (source, unit_key), (count, _) in ordered
+            ),
+            status=count_statuses(
+                dict(self.values_by_facet),
+                classes=method_status_classes(),
+                reported=reported_provenances(),
+            ),
+        )
+
+
+@dataclass
+class _SummaryFold:
+    """Running state for `SeriesSummary`. The latest end is known only once every table is
+    folded, so each pending signature keys on its rows' ends and `finish` collapses them to
+    whether each reaches the latest end. Identities are grouped within a table, as
+    `continuation_leads` groups them in `_FiguresFold`."""
+
+    rows_seen: int = 0
+    grains: set[str] = field(default_factory=set)
+    start: str | None = None
+    end: str | None = None
+    entities: dict[str, set[str]] = field(default_factory=dict)
+    units: dict[str, str | dict[str, object] | None] = field(default_factory=dict)
+    values_by_facet: Counter[tuple[str | None, str | None]] = field(default_factory=Counter)
+    # (provenance, unit key, ((method, end), ...)) -> [identities, first row per row].
+    pending: dict[
+        tuple[str | None, str, tuple[tuple[str | None, str], ...]], tuple[int, list[int]]
+    ] = field(default_factory=dict)
+
+    def add(self, table: pa.Table) -> None:
+        stat_vars = cast("list[str]", table.column("stat_var").to_pylist())
+        facets = [
+            cast("dict[str, object]", json.loads(text))
+            for text in cast("list[str]", table.column("facet").to_pylist())
+        ]
+        entities = cast("list[list[dict[str, str]]]", table.column("entities").to_pylist())
+        observations = cast("list[int]", table.column("observations").to_pylist())
+        first_periods = cast("list[str]", table.column("first_period").to_pylist())
+        latest_periods = cast("list[str]", table.column("latest_period").to_pylist())
+
+        identities: dict[str, list[tuple[int, str | None, str]]] = {}
+        for i, (stat_var, facet, refs, values) in enumerate(
+            zip(stat_vars, facets, entities, observations, strict=True)
+        ):
+            first, latest = (
+                parse_time_period(first_periods[i]),
+                parse_time_period(latest_periods[i]),
+            )
+            self.grains.update((first.grain, latest.grain))
+            if self.start is None or first.start < self.start:
+                self.start = first.start
+            if self.end is None or latest.end > self.end:
+                self.end = latest.end
+            for entity in refs:
+                self.entities.setdefault(entity["role"], set()).add(entity["ref"])
+            method = cast("str | None", facet.get("measurementMethod"))
+            self.values_by_facet[(method, cast("str | None", facet.get("provenance")))] += values
+            identity = _series_identity(stat_var, refs, facet)
+            identities.setdefault(identity, []).append((self.rows_seen + i, method, latest.end))
+
+        for identity_rows in identities.values():
+            facet = facets[identity_rows[0][0] - self.rows_seen]
+            unit = cast("str | dict[str, object] | None", facet.get("unit"))
+            unit_key = json.dumps(unit, sort_keys=True, separators=(",", ":"))
+            self.units.setdefault(unit_key, unit)
+            key = (
+                cast("str | None", facet.get("provenance")),
+                unit_key,
+                tuple((method, end) for _, method, end in identity_rows),
+            )
+            positions = [position for position, _, _ in identity_rows]
+            if (held := self.pending.get(key)) is None:
+                self.pending[key] = (1, positions)
+            else:
+                self.pending[key] = (held[0] + 1, [*map(min, held[1], positions)])
+        self.rows_seen += table.num_rows
+
+    def finish(self) -> SeriesSummary:
+        signatures: dict[
+            tuple[str | None, str, tuple[tuple[str | None, bool], ...]], tuple[int, list[int]]
+        ] = {}
+        for (provenance, unit_key, rows), (count, positions) in self.pending.items():
+            key = (
+                provenance,
+                unit_key,
+                tuple((method, end == self.end) for method, end in rows),
+            )
+            if (held := signatures.get(key)) is None:
+                signatures[key] = (count, positions)
+            else:
+                signatures[key] = (held[0] + count, [*map(min, held[1], positions)])
+        return SeriesSummary(
+            start=self.start,
+            end=self.end,
+            grains=frozenset(self.grains),
+            entities_by_role=tuple(
+                RoleEntities(role=role, entities=len(refs)) for role, refs in self.entities.items()
+            ),
+            values_by_facet=tuple(self.values_by_facet.items()),
+            units=tuple(self.units.items()),
+            signatures=tuple(
+                SeriesSignature(
+                    provenance=provenance,
+                    unit_key=unit_key,
+                    rows=rows,
+                    identities=count,
+                    first_rows=tuple(positions),
+                )
+                for (provenance, unit_key, rows), (count, positions) in signatures.items()
+            ),
+        )
+
+
+def summarise_series(tables: Iterable[pa.Table]) -> SeriesSummary:
+    """The `SeriesSummary` of consecutive statistics tables, the tables `fold_series_figures`
+    takes. For every `continuing`, `summarise_series(tables).counted(continuing)` equals the
+    same fields of `fold_series_figures(tables, continuing=continuing)`."""
+    fold = _SummaryFold()
+    for table in tables:
+        fold.add(table)
+        # The loop name would keep this table alive while the next slice computes.
+        del table
+    return fold.finish()
 
 
 class SeriesStatisticsSink:

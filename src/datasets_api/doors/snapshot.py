@@ -35,7 +35,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from artifact_store import Tier
-from code_index.shared import get_index
+from code_index.query import CodeIndex
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     ArtifactNotFound,
@@ -103,15 +103,15 @@ class SnapshotBackpressure(Backpressure):
 
 
 def _stored_snapshot_manifest(
-    stored_version: StoredVersion, *, settings: DatasetsBuildSettings
+    stored_version: StoredVersion, *, settings: DatasetsBuildSettings, code_index: CodeIndex
 ) -> Manifest:
     """The stored version's manifest with no artifacts, its `output_options` derived from its
-    stored profile and current capabilities."""
+    stored profile and the current capabilities of the serving `code_index`."""
     capabilities = build_capabilities(
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
-        code_index_stamp=get_index().stamp,
-        declarations=get_index().declarations,
+        code_index_stamp=code_index.stamp,
+        declarations=code_index.declarations,
         settings=settings,
     )
     facts = stored_manifest_facts(stored_version)
@@ -123,7 +123,7 @@ def _stored_snapshot_manifest(
                 profile,
                 identity=cast("Mapping[str, object]", facts.definition.get("identity", {})),
                 capabilities=capabilities,
-                parties=get_index().parties,
+                parties=code_index.parties,
                 datasets=source_refs_of(facts.trace),
             )
             if profile is not None
@@ -354,6 +354,7 @@ def read_snapshot_manifest(
     settings: DatasetsBuildSettings,
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None = None,
     enrichment_digest: str | None,
+    code_index: CodeIndex,
     revoked_under: Sequence[str] = (),
     move_facts_stamp: str | None = None,
 ) -> Manifest:
@@ -382,6 +383,8 @@ def read_snapshot_manifest(
     lists every link and states no stamp, for a read that serves no listing to a client.
     `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`), under
     which each file states the move facts its link stores (`render.stored_artifact_entry`).
+    `code_index` is the serving code index, whose declarations and parties derive the
+    manifest's `output_options`.
     """
     read_at = now()
     stored = read_stored_version(
@@ -401,6 +404,7 @@ def read_snapshot_manifest(
         rendering_keys=rendering_keys,
         enrichment_digest=enrichment_digest,
         move_facts_stamp=move_facts_stamp,
+        code_index=code_index,
     )
 
 
@@ -413,11 +417,12 @@ def servable_snapshot_manifest(
     settings: DatasetsBuildSettings,
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None,
     enrichment_digest: str | None,
+    code_index: CodeIndex,
     move_facts_stamp: str | None = None,
 ) -> Manifest:
     """The manifest `read_snapshot_manifest` gives of `stored`, a version it read at `now`, for
     a caller that has read the version itself (`read_servable_version`)."""
-    manifest = _stored_snapshot_manifest(stored.version, settings=settings)
+    manifest = _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)
     servable = servable_listable_locations(
         stored.servable,
         now=now,
@@ -450,10 +455,11 @@ def read_snapshot_currency(
     snapshot_reader: SnapshotReader,
     now: Clock,
     settings: DatasetsBuildSettings,
+    code_index: CodeIndex,
     revoked_under: Sequence[str] = (),
 ) -> Manifest:
     """Load stored manifest fields for write-free definition currency checks. `revoked_under`
-    is `read_snapshot_manifest`'s.
+    and `code_index` are `read_snapshot_manifest`'s.
 
     Check spec, version, and revocation once, then return an empty artifact list.
     """
@@ -465,7 +471,7 @@ def read_snapshot_currency(
         now=now(),
         revoked_under=revoked_under,
     )
-    return _stored_snapshot_manifest(stored.version, settings=settings)
+    return _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)
 
 
 def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
@@ -488,6 +494,7 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
                 revoked_under=subject_ids,
                 enrichment_digest=current.code_index.enrichment_digest,
                 move_facts_stamp=facts_stamp(current.code_index),
+                code_index=current.code_index,
             )
             return with_retention(
                 manifest,

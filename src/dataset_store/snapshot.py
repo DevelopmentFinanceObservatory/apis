@@ -109,6 +109,12 @@ class ManifestFacts:
     `incomplete_after_built_at` is the `built_at` of the origin catalogue build that judged
     `incomplete_after`, a collapse's that of its base's, and `None` with it or on a version
     recorded before versions stored it.
+    `labels_incomplete` says why `output_profile`'s graph fields were not read
+    (`datasets_api.serve.LabelsIncomplete`): `deadline` when the label read ran out of time,
+    `graph_error` when the graph failed it. Every ref then counts as missing each graph field
+    (`materialise.profile.MeasuredProfile.unlabelled`). `None` when the labels were read, and
+    on a version recorded before versions stored it or by an image that does not write it,
+    neither of which records a profile whose read failed.
     """
 
     prepared_at: datetime
@@ -124,6 +130,7 @@ class ManifestFacts:
     default_scope_plural: bool | None = None
     incomplete_after: Sequence[Mapping[str, object]] | None = None
     incomplete_after_built_at: datetime | None = None
+    labels_incomplete: str | None = None
 
 
 @dataclass(frozen=True)
@@ -175,6 +182,7 @@ VERSION_FACT_COLUMNS = (
     "continuations",
     "incomplete_after",
     "incomplete_after_built_at",
+    "labels_incomplete",
 )
 
 
@@ -193,6 +201,7 @@ def version_fact_values(facts: VersionFacts) -> tuple[object, ...]:
             _json(None if facts.continuations is None else list(facts.continuations)),
             _json(None if facts.incomplete_after is None else list(facts.incomplete_after)),
             facts.incomplete_after_built_at,
+            None,
         )
     return (
         facts.prepared_at,
@@ -211,6 +220,7 @@ def version_fact_values(facts: VersionFacts) -> tuple[object, ...]:
         None,
         _json(None if facts.incomplete_after is None else list(facts.incomplete_after)),
         facts.incomplete_after_built_at,
+        facts.labels_incomplete,
     )
 
 
@@ -260,6 +270,7 @@ def _version_facts(
             ),
             incomplete_after=cast("list[Mapping[str, object]] | None", row["incomplete_after"]),
             incomplete_after_built_at=built_at,
+            labels_incomplete=cast("str | None", row["labels_incomplete"]),
         )
     input_content_versions = cast("list[str] | None", row["input_content_versions"])
     if input_content_versions is not None:

@@ -293,45 +293,35 @@ class VersionDescriber(Protocol):
         ...
 
 
-# The facts a rendered artifact carries. An artifact links to a version only when the stored
-# record holds the same values, so every linked artifact dates and cites as its record.
-RENDERED_FACT_FIELDS = ("prepared_at", "citation")
-# The facts a collapsed version takes from its base record beyond those (`render._render_pass`,
-# `manifest.collapsed_head_manifest`). A collapse is written only when the stored base holds the
-# same values, so a collapsed version warns and traces as the base on record does.
-COLLAPSED_FACT_FIELDS = (*RENDERED_FACT_FIELDS, "warnings", "trace")
-
-
 @dataclass(frozen=True)
 class VersionWrite:
     """Everything one serve writes for a version, for `VersionRecordWriter.write_version`.
 
     `record` is inserted once, and its `artifacts` (the canonical frame and series statistics, which
-    depend on no option and carry no fact a render reads) are linked whoever inserted it. `rendered`
-    are artifacts rendered from `record`'s `RENDERED_FACT_FIELDS`, and `collapsed` the full-collapse
-    version recorded from that render with its own artifacts. Both are written only when the stored
-    record holds those fields, and `COLLAPSED_FACT_FIELDS` with a collapse. That is so when this call inserts it, or when `record` carries the
-    stored facts it was read from. `inventory` holds the inventory row each written artifact owes.
+    depend on no option and carry no fact a render reads) are linked whoever inserted it. Their
+    inventory rows are written before it (`VersionRecordWriter.write_inventory`).
+
+    `judged_built_at` is the `built_at` of the catalogue build that judged this call's own
+    record (`manifest.JudgedIncompleteAfter.built_at`), `None` when this call judged none. It is
+    kept apart from `record`'s `incomplete_after_built_at`, which a version on record keeps from
+    its stored judgement when this call judged none. On a version already on record whose
+    stored judgement names a build, only a write judged by that build or a later one stores the
+    reads its build made of the frame again (`version_store._refresh_rebuilt_reads`).
     """
 
     record: VersionRecord
-    inventory: tuple[InventoryEntry, ...] = ()
-    rendered: tuple[ArtifactRecord, ...] = ()
-    collapsed: VersionRecord | None = None
+    judged_built_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class WrittenVersion:
     """What a `write_version` call stored.
 
-    `rendered` says whether the rendered artifacts and the collapsed version were written.
-    `state` is the version the response serves, read in the same transaction. It is the collapsed
-    version when written, else the record. `created` says this call inserted that version, so
-    `state` holds this call's body. Otherwise it holds the stored one.
+    `state` is the version the response serves, read in the same transaction. `created` says
+    this call inserted it, so `state` holds this call's body. Otherwise it holds the stored one.
     """
 
     created: bool
-    rendered: bool
     state: VersionState
 
 
@@ -397,12 +387,25 @@ class VersionRecordWriter(Protocol):
         link stores, a record of none included, so the last run to write wins. Return how many
         links the write updated, none when the version links no such file, and what the link
         stores after the call (`DerivedRecordWrite`)."""
+
+    def write_inventory(
+        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
+    ) -> None:
+        """Write `entries`, the inventory rows the artifacts a serve of `subject_id` at
+        `content_version` stored owe, in one transaction (`inventory.write_entry`), before the
+        version write links them. A row no link names yet is harmless: the reconciliation sweep
+        counts its object as neither orphaned nor missing.
+
+        Raises:
+            ArtifactRecordConflictError: A recorded row differs in bucket or size. It carries
+                `subject_id` and `content_version`, and nothing is written.
+            DatasetsStoreUnavailable: The store failed. Nothing is written.
+        """
         ...
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
-        """Store `write` in one transaction. It writes the inventory rows, the record and its
-        links, then the rendered links and collapsed version when the stored record holds the
-        rendered body fields, and reads back the version the response serves."""
+        """Store `write` in one transaction. It writes the record and its links, and reads back
+        the version the response serves."""
         ...
 
 
@@ -450,10 +453,14 @@ class NullVersionRecordWriter:
         # Nothing is linked, so no link stores the record.
         return DerivedRecordWrite(updated=0, stored=None)
 
+    def write_inventory(
+        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
+    ) -> None:
+        pass
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.
-        served = write.collapsed if write.collapsed is not None else write.record
-        return WrittenVersion(created=True, rendered=True, state=unlinked_state(served))
+        return WrittenVersion(created=True, state=unlinked_state(write.record))
 
 
 def unlinked_state(record: VersionRecord) -> VersionState:
@@ -531,11 +538,14 @@ class ReadRendering:
 class HeadVersion:
     """A version a listing by head names (`VersionLister.list_head_versions`), with every file
     linked under it (`links`), whichever heads each names. `base_content_version` is the base its
-    record keeps, the one it was first recorded from."""
+    record keeps, the one it was first recorded from. `labels_incomplete` says its output
+    profile's labels were not read (`ManifestFacts.labels_incomplete`), so a later write of it
+    reads them (`version_store._refresh_labelled_profile`)."""
 
     content_version: str
     base_content_version: str | None
     links: tuple[HeadLink, ...] = ()
+    labels_incomplete: bool = False
 
 
 @dataclass(frozen=True)
@@ -697,6 +707,10 @@ class SubjectHead:
     the head without stating a family leaves it behind, and a moved basis resolves families
     afresh.
     `None` on a head no write has reached since the column was added.
+
+    `labels_incomplete` says whether the head's version record holds an output profile whose
+    labels were not read (`ManifestFacts.labels_incomplete`), as a head read states it. A head a
+    write returns reads no version record and states `None`.
     """
 
     subject_id: str
@@ -706,6 +720,7 @@ class SubjectHead:
     materialisation_id: int | None
     dependencies: Mapping[str, object] | None
     family: RecordedFamily | None = None
+    labels_incomplete: bool | None = None
 
 
 @dataclass(frozen=True)

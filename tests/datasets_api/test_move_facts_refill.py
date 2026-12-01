@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import contextvars
 import dataclasses
+import logging
 import math
+import sys
+import threading
 from collections.abc import Callable
 from concurrent.futures import Future
 from typing import Any
@@ -16,7 +19,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from artifact_store import Tier
-from datasets_api import analysis, current, render, serve
+from datasets_api import analysis, current, ledger, move_facts, pricing, render
 from datasets_api.manifest_models import deferred_move_facts
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
 from datasets_api.operations import move_facts_refill
@@ -114,13 +117,17 @@ def _counting_evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
 
 
 def _counting_renders(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """The options of each file rendered from now on of a version an analysis did not compute:
+    a run that computes stores its own frame's file (`doors.publish.store_published_frame`),
+    which no root reads, so it is left out."""
     renders: list[object] = []
 
     def recorded(**kwargs: Any) -> RenderedDefinition:
-        renders.append(kwargs["options"])
+        if not str(kwargs["spec"]["spec_id"]).startswith("ops_"):
+            renders.append(kwargs["options"])
         return render_and_store(**kwargs)
 
-    for module in (current, serve, render):
+    for module in (current, render):
         monkeypatch.setattr(module, "render_and_store", recorded)
     return renders
 
@@ -335,9 +342,12 @@ def _mint_links(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
     return [row["move_facts"] for row in rows if "groupby" not in row["rendering"]]
 
 
-def _deferred_mint(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
+def _deferred_mint(monkeypatch: pytest.MonkeyPatch, *, by: str = "time") -> tuple[Any, ...]:
     """The version store, the deps, the operation store and the claimed refill of a rig whose
-    mint, left too little time, deferred the facts of its file of two StatVars."""
+    mint deferred the facts of its file of two StatVars: left too little time (`by="time"`),
+    or priced without the summed read's fold (`by="price"`), the fold priced past any class
+    cap so the render's price with it passes the ledger's cap and the render alone fits
+    (`pricing.render_with_facts`). The refill is priced as the worker prices it."""
     stores: list[LiveOperationStore] = []
 
     def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
@@ -346,7 +356,10 @@ def _deferred_mint(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
 
     tasks = FakeTaskClient()
     with monkeypatch.context() as short:
-        short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
+        if by == "time":
+            short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
+        else:
+            short.setattr(pricing, "facts_fold_bytes", lambda _rows, **_kwargs: sys.maxsize)
         captured = _captured_deps(short)
         client, store, root = _rig(
             operation_store=operation_store, task_client=tasks, task_creates=InlineTaskCreates()
@@ -644,17 +657,23 @@ def test_a_refill_stores_nothing_over_a_link_written_while_it_read(
 
     def raced(*args: Any, **kwargs: Any) -> FileMoveFacts:
         read = file_move_facts(*args, **kwargs)
-        deps.version_writer.record_artifact(
-            subject_id=identity["subject_id"],
-            content_version=identity["content_version"],
-            artifact=ArtifactRecord(
-                artifact_digest=digest,
-                rendering=location.rendering,
-                media_type=location.media_type,
-                enrichment_digest=deps.code_index.enrichment_digest,
-                move_facts=later,
-            ),
+        # The other render writes from its own thread, holding no reservation of the refill's.
+        writer = threading.Thread(
+            target=deps.version_writer.record_artifact,
+            kwargs={
+                "subject_id": identity["subject_id"],
+                "content_version": identity["content_version"],
+                "artifact": ArtifactRecord(
+                    artifact_digest=digest,
+                    rendering=location.rendering,
+                    media_type=location.media_type,
+                    enrichment_digest=deps.code_index.enrichment_digest,
+                    move_facts=later,
+                ),
+            },
         )
+        writer.start()
+        writer.join()
         return read
 
     monkeypatch.setattr(move_facts_refill, "file_move_facts", raced)
@@ -776,48 +795,70 @@ def test_a_stale_link_refill_leaves_a_read_written_under_another_index_since(
     assert _summed_links(store) == [(digest, later)]
 
 
-class _FreedWithinSeconds:
-    """The facts' fold permits as another render's facts hold them, freeing one within
-    `seconds`: a wait at least that long takes it, a shorter one does not."""
+def test_a_mint_whose_price_cannot_hold_the_summed_read_defers_it_to_the_refill(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A mint whose render priced with the summed read's fold passes its class's cap renders
+    priced alone and runs no summed read: its file of two StatVars links a deferred read,
+    logged as skipped, and queues the refill. The worker, under a reservation of its own
+    priced for the fold (`pricing.facts_refill`), states the facts a mint whose price holds
+    the fold states at once."""
+    caplog.set_level(logging.INFO, logger=move_facts.__name__)
+    store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
+    assert any(
+        "the render's reservation did not price the summed read" in record.getMessage()
+        for record in caplog.records
+    )
+    asked: list[pricing.Price] = []
+    priced = pricing.facts_refill
 
-    def __init__(self, seconds: float) -> None:
-        self.seconds = seconds
+    def asking(*args: Any, **kwargs: Any) -> pricing.Price:
+        asked.append(priced(*args, **kwargs))
+        return asked[-1]
 
-    def acquire(self, timeout: float) -> bool:
-        return timeout >= self.seconds
+    monkeypatch.setattr(pricing, "facts_refill", asking)
 
-    def release(self) -> None:
-        pass
+    run_operation(operation=refill, deps=deps, operation_store=operations)
+
+    (refilled,) = _mint_links(store)
+    _fresh_client, fresh_store, _fresh_root = _rig()
+    (minted,) = _mint_links(fresh_store)
+    assert minted["facts"]["summed_read"] == {"refusal": None, "stat_vars": 2}
+    assert refilled["facts"] == minted["facts"]
+    ((kind, held),) = [(price.kind, price.bytes) for price in asked]
+    assert kind is pricing.PriceKind.facts_refill
+    assert held <= deps.materialise_ledger.cap(ledger.CallerClass.background)
 
 
-def test_a_refill_waits_for_the_facts_fold_permit_up_to_its_deadline(
+def test_a_refill_the_ledger_declines_is_released_for_a_later_delivery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Off the request, the refill's summed read waits for a facts' fold permit until its own
-    deadline, well past a render's `_FACTS_PERMIT_WAIT_S`, so a permit another render frees
-    within a few seconds lets the first attempt store the facts in place of a stamped null."""
-    store, deps, _operations, refill = _deferred_mint(monkeypatch)
-    target = refill_target(refill.request_identity)
-    assert target is not None
-    monkeypatch.setattr(render, "_facts_fold_permits", lambda: _FreedWithinSeconds(5.0))
+    """The refill reserves as the background class with no wait. While other holders leave it
+    no room, the ledger declines it, the row goes back to Cloud Tasks and the link keeps its
+    deferred read; a later delivery, once the bytes are free, states the facts."""
+    store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
+    held_ledger = deps.materialise_ledger
+    holding = held_ledger.reserve(
+        held_ledger.cap(ledger.CallerClass.outside), caller=ledger.CallerClass.outside, timeout=0
+    )
+    assert holding is not None
+    try:
+        with pytest.raises(OperationTransientFailure):
+            run_operation(operation=refill, deps=deps, operation_store=operations)
+    finally:
+        holding.release()
+    (still,) = _mint_links(store)
+    assert "facts" not in still
 
-    outcomes = [
-        refill_move_facts(
-            subject_id=refill.request_identity["subject_id"],
-            content_version=refill.request_identity["content_version"],
-            target=target,
-            deps=deps,
-            final=False,
-        )
-        for _ in range(MAX_REFILL_ATTEMPTS)
-    ]
-
-    assert outcomes == [
-        RefillOutcome.STORED,
-        *[RefillOutcome.NOTHING] * (MAX_REFILL_ATTEMPTS - 1),
-    ]
+    again = operations.claim(
+        refill.id,
+        submission_count=refill.submission_count,
+        lease_seconds=60,
+        final_delivery=False,
+    )
+    assert again is not None
+    run_operation(operation=again, deps=deps, operation_store=operations)
     (refilled,) = _mint_links(store)
-    assert refilled["facts"] is not None
     assert refilled["facts"]["summed_read"] == {"refusal": None, "stat_vars": 2}
 
 

@@ -11,7 +11,7 @@ A pinned frame has no expiry. A working frame is guaranteed until
 `WORKING_TIER_RETENTION` after its `stored_at`. Inside retention a download signs the stored
 copy and stores nothing, so `stored_at` stays. A download of the frame itself after that point,
 while its bytes survive, renews it (`doors.files.renew_and_resolve`) and restarts the clock.
-Past that point the frame also renews when a render from it re-uploads its bytes
+Past that point the frame also renews, by a server-side copy, when a render reads it
 (`doors.files.render_version_from_frame`). That happens when the file selector renders a file the
 version holds no surviving copy of, and when a link click finds its own file's bytes gone. When
 the frame's bytes are gone too, both refuse `artifact_expired`. A definition GET or a mint over

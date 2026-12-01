@@ -27,6 +27,7 @@ import graph_release.service as release_service_module
 from artifact_store import StoredArtifact, Tier
 from code_index.shared import get_index, get_measure_index
 from datasets_api import deps as deps_module
+from datasets_api import pricing
 from datasets_api import serve as serve_module
 from datasets_api.admission import (
     STALE_CHECK_SECONDS,
@@ -36,7 +37,7 @@ from datasets_api.admission import (
 from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.mint_errors import MintBackpressure
-from datasets_api.ledger import ByteLedger, CallerClass, Charge, Reservation
+from datasets_api.ledger import ByteLedger, CallerClass, Reservation
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import NullTaskClient
 from datasets_api.versions import NullHeadWriter, SubjectHead
@@ -639,7 +640,10 @@ def test_bounded_materialise_slot_caps_the_wait_at_the_nearer_deadline() -> None
         with (
             pytest.raises(MintBackpressure),
             bounded_materialise_slot(
-                semaphore, charge=Charge.build, wait_seconds=10, deadline=deadline
+                semaphore,
+                charge=pricing.build(semaphore.build_charge),
+                wait_seconds=10,
+                deadline=deadline,
             ),
         ):
             pass
@@ -661,7 +665,10 @@ def test_bounded_materialise_slot_with_no_deadline_waits_the_full_setting() -> N
         with (
             pytest.raises(MintBackpressure),
             bounded_materialise_slot(
-                semaphore, charge=Charge.build, wait_seconds=0.1, deadline=None
+                semaphore,
+                charge=pricing.build(semaphore.build_charge),
+                wait_seconds=0.1,
+                deadline=None,
             ),
         ):
             pass
@@ -682,7 +689,9 @@ def test_a_release_swap_takes_the_whole_ledger_under_a_stream_of_arrivals() -> N
     def _arrive() -> None:
         while not stop.is_set():
             try:
-                with bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=0.5):
+                with bounded_materialise_slot(
+                    permits, charge=pricing.build(permits.build_charge), wait_seconds=0.5
+                ):
                     time.sleep(0.005)
             except MintBackpressure:
                 pass
@@ -755,7 +764,9 @@ def test_a_release_swap_drains_callers_already_past_the_gate() -> None:
 
     def _wait_past_the_gate() -> None:
         try:
-            with bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=1.0):
+            with bounded_materialise_slot(
+                permits, charge=pricing.build(permits.build_charge), wait_seconds=1.0
+            ):
                 time.sleep(0.02)
         except MintBackpressure:
             outcomes.append("gave_up")
@@ -1055,12 +1066,13 @@ def _logged_transport(log: _PermitLog, *, release: threading.Event | None = None
     return transport, entered
 
 
-def test_one_permit_is_held_from_the_first_sdmx_request_to_the_last_artifact_write(
+def test_a_mint_holds_one_permit_for_its_build_and_one_for_its_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A mint holds one materialise permit across its whole frame life: taken before its
-    first SDMX request and released only after its frame1, statistics and requested rendering
-    are written."""
+    """A mint holds one materialise permit across its build: taken before its first SDMX
+    request and released only after its canonical frame and statistics are written. Its
+    requested rendering renders from the stored frame under a permit of its own, taken after
+    the build's is released."""
     log = _PermitLog()
     _count_permits(monkeypatch, log)
     transport, _ = _logged_transport(log)
@@ -1073,12 +1085,13 @@ def test_one_permit_is_held_from_the_first_sdmx_request_to_the_last_artifact_wri
 
     assert resp.status_code == 200, resp.text
     kinds = log.kinds()
-    assert kinds.count("acquire") == 1
-    assert kinds.count("release") == 1
-    assert kinds.count("write") >= 3
-    last_write = len(kinds) - 1 - kinds[::-1].index("write")
+    assert kinds.count("acquire") == kinds.count("release") == 2
+    built = kinds.index("release")
+    rendering = kinds.index("acquire", built)
     assert kinds.index("acquire") < kinds.index("sdmx")
-    assert last_write < kinds.index("release")
+    assert kinds[:built].count("write") == 2
+    assert "sdmx" not in kinds[built:]
+    assert kinds[rendering:].count("write") == 1
     assert log.held_at("sdmx") == log.held_at("write") == {1}
 
 
@@ -1267,7 +1280,9 @@ def test_a_request_waiting_for_a_permit_refuses_within_a_wait_slice_of_a_swap() 
 
     def work() -> None:
         try:
-            with bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=10):
+            with bounded_materialise_slot(
+                permits, charge=pricing.build(permits.build_charge), wait_seconds=10
+            ):
                 outcomes.append("built")
         except MintBackpressure:
             outcomes.append("refused")
@@ -1333,7 +1348,9 @@ def test_a_swap_that_lands_as_a_request_takes_its_permit_gives_the_permit_back()
     with (
         bound_release(cast(Release, release)),
         pytest.raises(MintBackpressure),
-        bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=1),
+        bounded_materialise_slot(
+            permits, charge=pricing.build(permits.build_charge), wait_seconds=1
+        ),
     ):
         ran.append(True)
 
@@ -1358,7 +1375,9 @@ def test_a_request_at_the_gate_during_a_swap_refuses_without_taking_a_permit() -
 
     def work() -> None:
         try:
-            with bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=10):
+            with bounded_materialise_slot(
+                permits, charge=pricing.build(permits.build_charge), wait_seconds=10
+            ):
                 outcomes.append("built")
         except MintBackpressure:
             outcomes.append("refused")
@@ -1394,7 +1413,9 @@ def test_a_sliced_wait_ends_at_its_bound_and_looks_once_a_slice() -> None:
         with (
             bound_release(cast(Release, release)),
             pytest.raises(MintBackpressure),
-            bounded_materialise_slot(permits, charge=Charge.build, wait_seconds=wait_seconds),
+            bounded_materialise_slot(
+                permits, charge=pricing.build(permits.build_charge), wait_seconds=wait_seconds
+            ),
         ):
             pass
         elapsed = time.monotonic() - started
@@ -1412,21 +1433,22 @@ def test_a_materialisation_frees_its_frame_before_its_permit_is_released(
 ) -> None:
     """A mint, and a definition posted to the options route of a deployment that never
     registered it, each materialise a frame under one permit. When the request gives the
-    permit back, nothing references the materialisation that holds the frame."""
+    permit back, nothing references the materialisation that holds the frame, nor when the mint
+    gives back the permit its rendering took after it."""
     with _client(materialise_builds=1, transport=_OverlapTrackingTransport()) as minting:
         minted = minting.post("/api/datasets", json=_scope(statvar=_REF_B))
         assert minted.status_code == 200, minted.text
     definition = minted.json()["definition"]
     permits = _ledger(1, _FrameTrackingLedger)
     monkeypatch.setattr(deps_module, "build_ledger", lambda _settings: permits)
-    real_prewrite = serve_module.prewrite_definition
+    real_materialise = serve_module.materialise_group
 
-    def watched_prewrite(**kwargs):
-        prewrite = real_prewrite(**kwargs)
-        permits.watch(prewrite.result)
-        return prewrite
+    def watched_materialise(*args, **kwargs):
+        result = real_materialise(*args, **kwargs)
+        permits.watch(result)
+        return result
 
-    monkeypatch.setattr(serve_module, "prewrite_definition", watched_prewrite)
+    monkeypatch.setattr(serve_module, "materialise_group", watched_materialise)
     with _client(materialise_builds=1, transport=_OverlapTrackingTransport()) as client:
         if route == "mint":
             resp = client.post("/api/datasets", json=_scope(statvar=_REF_B))
@@ -1437,4 +1459,4 @@ def test_a_materialisation_frees_its_frame_before_its_permit_is_released(
 
     assert resp.status_code == 200, resp.text
     assert len(permits.read) == 1
-    assert permits.freed_at_release == [True]
+    assert permits.freed_at_release == ([True, True] if route == "mint" else [True])

@@ -1,6 +1,7 @@
-"""Re-export spec-registry fixtures, provide the shared SQLite version store, and check every
-analysis summary served against the client contract (`served_summaries_are_checked`).
-Other datasets API test doubles live in sibling modules.
+"""Re-export spec-registry fixtures, provide the shared SQLite version store, check every
+analysis summary served against the client contract (`served_summaries_are_checked`), and refuse
+a database transaction under a ledger reservation in every test. Other datasets API test doubles
+live in sibling modules.
 """
 
 from collections.abc import Mapping
@@ -19,7 +20,21 @@ from tests.spec_registry.conftest import (  # noqa: F401 -- re-exported for data
     wire_definition_for,
 )
 
+from ._held_io import refuse_held_transactions
 from ._version_record_store import FakeVersionRecordDatasetStore
+
+
+@pytest.fixture(autouse=True)
+def refused_held_transactions(monkeypatch: pytest.MonkeyPatch):
+    """Refuse every database transaction a test opens while the context holds a ledger
+    reservation, or bytes one handed over (`_held_io.refuse_held_transactions`), and fail the
+    test on any refused one, a refusal the service caught included. The store read's location
+    lookup is the one exemption."""
+    refused = refuse_held_transactions(monkeypatch)
+    yield refused
+    assert refused == [], (
+        f"transactions opened under a ledger reservation or handed bytes: {refused}"
+    )
 
 
 @pytest.fixture

@@ -48,11 +48,16 @@ from .conftest import FakeDatasetStore
 from .test_definition_door import _coverage_service as _definition_coverage_service
 from .test_pin_door import FakeArtifactReferenceWriter
 
-_MINT_TRANSACTIONS = 7
+# A first mint of a sidecar: the definition read, its registration and read-back, the head
+# read, the stored frame's and statistics' inventory rows, the version record and the head
+# advance, then the rendering made from the stored frame as a head hit makes it (the version
+# state, the version's links, the frame's location, the file's write and its link, and the links
+# read back) and the retention read.
+_MINT_TRANSACTIONS = 14
 _HEAD_HIT_TRANSACTIONS = 4
 # A first mint under a non-canonical posted id adds the served definition's registration and
 # binding.
-_ALIAS_MINT_TRANSACTIONS = 8
+_ALIAS_MINT_TRANSACTIONS = 15
 # A head hit under a non-canonical posted id adds the served definition's read and binding.
 _ALIAS_HEAD_HIT_TRANSACTIONS = 5
 # Past the recheck window a head hit also records the head's check and its dispatch, and confirms
@@ -193,7 +198,7 @@ def _counted(budget: _Budget) -> str:
     return "\n".join(budget.transactions)
 
 
-def test_a_first_mint_makes_at_most_seven_transactions_one_borrow_at_a_time(surface):
+def test_a_first_mint_makes_at_most_fourteen_transactions_one_borrow_at_a_time(surface):
     budget = surface.budget
     budget.reset()
 
@@ -207,7 +212,9 @@ def test_a_first_mint_makes_at_most_seven_transactions_one_borrow_at_a_time(surf
     assert budget.signings == 0
 
 
-def test_a_first_mint_of_a_spec_id_with_its_definition_makes_at_most_seven_transactions(surface):
+def test_a_first_mint_of_a_spec_id_with_its_definition_makes_at_most_fourteen_transactions(
+    surface,
+):
     """The mint a Search answer hands over: an unregistered `spec_id` with its definition
     sidecar, whose read, registration and read-back precede the serve."""
     budget = surface.budget
@@ -300,10 +307,10 @@ def _alias_surface(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[_Surface, 
         yield built, {"schema_version": 1, "input": posted, "options": {"bundle": False}}
 
 
-def test_a_first_mint_under_a_non_canonical_posted_id_makes_at_most_eight_transactions(
+def test_a_first_mint_under_a_non_canonical_posted_id_makes_at_most_fifteen_transactions(
     monkeypatch,
 ):
-    """The seven of a first mint, and the transaction that registers the served definition and
+    """The fourteen of a first mint, and the transaction that registers the served definition and
     binds it to the posted id."""
     with _alias_surface(monkeypatch) as (built, mint):
         built.budget.reset()

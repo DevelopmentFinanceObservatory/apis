@@ -1,31 +1,46 @@
 """`serve_definition` runs synchronously on the Datasets surface's work executor, or in the worker.
-Its prewrite half materialises resolved requests and builds a manifest with an empty artifact list.
-Its write half stores artifacts, renders the requested rendering, records the version, and
-advances the head. `datasets_api.current.serve_current` calls it for every materialising entry
-point.
+It builds a version, describes it and records it, in three stages, and renders nothing.
+`datasets_api.current.serve_current` calls it for every materialising entry point, and answers a
+call that asks for a rendering from the recorded version as it answers a head
+(`current.head_rendering`).
 
-Group members materialise across `member_concurrency` workers. The materialise timing covers
-the full fan-out. The prewrite half records output-profile CPU in a separate `Server-Timing`
-phase.
+1. Build (`build_version`), inside one ledger reservation of the build charge
+   (`ServeDeps.materialise_ledger`, `pricing.build`): materialise the resolved requests, then
+   store the canonical frame and the series statistics. It returns a `BuiltVersion`, which holds
+   no frame, so the frame is freed before the reservation is given back. Holding nothing, the
+   serve then writes the inventory rows the two stores owe in their own transaction
+   (`VersionRecordWriter.write_inventory`).
+2. Describe (`describe_version`), holding nothing: read the output profile's labels
+   (`labelled_profile`), recording why when the read fails, so the stored work is still
+   recorded, read the stored version when the caller's head
+   names the result, read the citation and the origin findings from the graph, judge the rows
+   (`manifest.judged_record`), count the year coverage (`manifest.year_coverage`), assemble the
+   manifest and read the description record's labels (`version_descriptions.mint_describers`).
+3. Record, holding nothing: write the version and its canonical frame and statistics links in
+   one transaction (`VersionRecordWriter.write_version`), then record the run and advance the
+   head (`_record_run`).
 
-`serve_definition` streams the canonical frame from every frame chunk beside the requested
-rendering on a worker, at every size, and joins it before recording the version. A failed
-canonical frame write fails the serve before the head advances, so a head names a version only
-once its canonical frame, statistics and materialisation row are durable. A later serve of the
-version writes the frame again.
+No graph read runs under the build charge but materialisation's own (`_materialise_scoped`),
+whose SDMX and graph reads produce the rows the charge prices, the empty-probe refusal checks
+included. Group members materialise across `member_concurrency` workers. The materialise timing
+covers the full fan-out, and the build records output-profile CPU in a separate `Server-Timing`
+phase. The canonical frame streams into the store from every frame chunk under `store_frame`,
+and the statistics under `store_statistics`.
 
 A serve's store work is a fixed set of transactions, each holding one `dataset_store` borrow at
 a time: the head read its caller makes, a read of the stored version only when that head names
-the result's `content_version`, one write transaction for the version record, every artifact's
-inventory row and link and any collapsed version (`VersionRecordWriter.write_version`), and one
-for the materialisation row and head advance. The write transaction also writes each version's
-description record (`version_descriptions.mint_describers`), whose labels one batched graph read
-gathers just before it. Artifacts are stored through a `deferred` view
-of the artifact store, whose writes add their inventory rows to an `InventoryBatch` for the
-write transaction and read no inventory for new bytes, so the frame worker opens no
-transaction beside the request thread. The canonical frame and the requested rendering overlap.
-Each times under its own phase, `store_frame` and `store_rendering`, beside `store_statistics` for
-the series statistics, and frame encoding runs inside `store_frame`.
+the result's `content_version`, one write transaction for the inventory rows of the canonical
+frame and statistics, one for the version record and their links, and one for the
+materialisation row and head advance. Artifacts are stored through a `deferred` view of the
+artifact store, whose writes add their inventory rows to an `InventoryBatch` and read no
+inventory for new bytes, so the build's reservation waits on no record write. A failed
+canonical frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and records nothing, so a head
+names a version only once its canonical frame, statistics and materialisation row are durable.
+A describe or record stage that raises leaves the stored frame and statistics inventoried and
+unlinked, which the reconciliation sweep reports as neither orphaned nor missing, and a retry's
+write of the same bytes deduplicates against them. A version a concurrent
+first mint recorded first is found by the write transaction, which links this call's frame and
+statistics beside its record and answers its stored body.
 
 Every run records one `datasets.materialisation` row (`MaterialisationRecord`) after the version
 record commits: the trigger, release, code index, catalogue, coverage and graph generation it ran
@@ -37,30 +52,26 @@ attempt has taken raises `HeadFenceLost` with neither row written. The caller re
 materialising and passes its `content_version`, or `None`, for compare-and-set, and
 `serve_definition` returns the head it wrote (`ServedDefinition`).
 
-`serve_definition` holds one ledger reservation of the build charge (`ServeDeps.materialise_ledger`,
-`ledger.Charge.build`) from before its first SDMX request to its last artifact write, since the
-frame stays alive through citation, canonical frame, statistics and rendering. The ledger bounds
-the bytes those frames hold at once, and so peak memory.
-
-`ServeDeps.deadline` bounds every SDMX, graph and metadata read of a serve; a bundle whose
-metadata reads run out of time is linked as incomplete (`incomplete_artifact`). `ServeDeps.work_deadline` bounds a whole
-worker run. The write half checks it before the version record and before each artifact render
-and upload, and raises `WorkDeadlinePassed` once it has passed, so no write starts after it.
+`ServeDeps.deadline` bounds every SDMX, graph and metadata read of a serve. `ServeDeps.work_deadline`
+bounds a whole worker run. A serve checks it before it stores the canonical frame, after it writes
+the inventory rows of what it stored, and before the version record, and raises
+`WorkDeadlinePassed` once it has passed. The inventory rows are written whatever the deadline
+says, since their bytes are stored, so a run past its deadline leaves nothing it stored
+uninventoried and starts no other write.
 """
 
 from __future__ import annotations
 
-import contextvars
 import logging
 import math
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
+from enum import StrEnum
 from functools import partial
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from artifact_store import ArtifactStore, ArtifactStoreError
 from artifact_store.inventory import InventoryBatch, InventoryEntry
@@ -82,6 +93,7 @@ from dataset_store.snapshot import (
     VersionState,
     select_servable_locations,
 )
+from datasets_api import pricing
 from datasets_api.adapter import (
     composite_components,
     family_basis,
@@ -90,40 +102,31 @@ from datasets_api.adapter import (
 )
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.default_enrichment import coverage_roles, resolve_enrichment
-from datasets_api.ledger import ByteLedger, Charge
 from datasets_api.manifest import (
     JudgedIncompleteAfter,
     assemble_manifest,
-    collapsed_citation,
-    collapsed_head_manifest,
-    collapsed_incomplete_after,
     coverage_facts_of,
     definition_version_record,
     healed_citation,
     judged_record,
-    manifest_output_options,
     persisted_manifest,
     provenance_refs_of,
-    reshape_warning_models,
+    recorded_output_options,
     source_refs_of,
-    stored_manifest_facts,
     with_held_back,
+    with_stat_vars_within_trace,
     year_coverage,
 )
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CitationModel,
     CitationSource,
-    CoverageModel,
     Manifest,
     WarningModel,
     year_coverage_counted,
 )
-from datasets_api.mint_models import GroupbyOptions, MintOptions
-from datasets_api.move_facts import facts_stamp, served_partial_years
+from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import NullOperationStore, OperationStore
-from datasets_api.operations.move_facts_refill import queue_move_facts_refill
 from datasets_api.operations.task_client import NullTaskClient, TaskClient
 from datasets_api.origin import (
     OriginGap,
@@ -134,20 +137,16 @@ from datasets_api.origin import (
     un_unavailable_warnings,
     withheld_finding,
 )
-from datasets_api.query_options import encode_query_options
 from datasets_api.render import (
     DerivedVersion,
-    artifact_rendering_keys,
     complete_rendering,
     incomplete_rendering,
-    render_and_store,
     render_and_store_canonical_frame,
     render_and_store_series_statistics,
-    states_move_facts,
     stored_artifact_entry,
 )
 from datasets_api.timings import count, phase, record_elapsed
-from datasets_api.version_descriptions import MintDescribers, mint_describers
+from datasets_api.version_descriptions import mint_describers
 from datasets_api.version_store import current_rendering_keys
 from datasets_api.versions import (
     ArtifactRecord,
@@ -162,12 +161,10 @@ from datasets_api.versions import (
     VersionRecord,
     VersionRecordWriter,
     VersionWrite,
-    WrittenVersion,
     link_digest,
-    rendering_stamp,
 )
+from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
 from dc_sdmx import SdmxClient
-from dfo_platform.config import PublicSiteSettings
 from materialise import (
     CollectionFacetProbe,
     EnrichmentLookup,
@@ -176,8 +173,8 @@ from materialise import (
     RowProgress,
     materialise_group,
 )
-from materialise.bundle import ReproducingCall
 from materialise.ceiling import check_ceiling
+from materialise.codes import MaterialisationWarning
 from materialise.composite import (
     ComponentResult,
     ComponentYears,
@@ -186,39 +183,44 @@ from materialise.composite import (
     rows_in_years,
     stacked_years,
 )
-from materialise.continued_series import ContinuedSeries, continued_series_of_trace
+from materialise.continued_series import ContinuedSeries
+from materialise.dependencies import Dependencies
 from materialise.errors import (
     DefaultFacetUndefinedError,
     DestinationUnclassifiedError,
     MaterialisationUsageError,
 )
 from materialise.graph import GraphReader
-from materialise.profile import OutputProfile, compute_output_profile_from_chunks
+from materialise.held_runs import HeldRun
+from materialise.profile import (
+    MeasuredProfile,
+    OutputProfile,
+    measure_output_profile_from_chunks,
+)
 from materialise.provenance_doc import (
     SourceCitation,
     read_source_citations,
 )
 from materialise.rate_tables import RateTableCache
+from materialise.reported_share import YearTotals
+from materialise.series_conversion import SeriesConversion, SeriesKey
 from materialise.statistics import (
     SeriesFigures,
     SeriesStatisticsFile,
     SeriesStatisticsSink,
     compute_series_statistics_table,
 )
-from materialise.trace import StatedFamily, stated_five_tuples
-from materialise.window import Coverage
+from materialise.trace import ManifestTrace, StatedFamily
+from materialise.window import Coverage, LatestYear, ReadSeries
 from origin_catalogue import UnBlockedPlaces, current_catalogue, recording_un_blocked_places
 from series_coverage.index import CoverageIndex, Estimate
 from spec_registry.reader import StoredDefinition
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    # The deps name the ledger the build reserves on; nothing here calls into it.
+    from datasets_api.ledger import ByteLedger
 
-DEFINITION_ROUTE_LIVE = True
-"""Whether the definition retrieval route (`GET /api/datasets/{id}`) is
-mounted on this deployment. A bundle's reproducing call is only published
-once that route exists to serve it. `datasets_api.doors.definition`
-mounts it unconditionally, so this is `True` for every deployment that
-composes `datasets_api.app.datasets_surface`."""
+logger = logging.getLogger(__name__)
 
 # Logs every canonical frame store failure once, with `spec_id` and `content_version`, whether it
 # fails the serve alone or beside another write's failure. The value is the name the alert matches.
@@ -228,6 +230,11 @@ CANONICAL_FRAME_STORE_FAILED_MARKER = "frame1_store_failed"
 # `content_version` and cited refs. The next render of that version reads again and links a
 # complete artifact beside it on success.
 BUNDLE_LINKED_INCOMPLETE_MARKER = "bundle_linked_incomplete"
+
+# Logs an output profile recorded without its labels because their graph read failed, with the
+# subject, `content_version` and the reason (`LabelsIncomplete`). The next write of that version
+# whose read succeeds replaces the profile (`version_store._refresh_labelled_profile`).
+PROFILE_LABELS_INCOMPLETE_MARKER = "profile_labels_incomplete"
 
 _RAW_FETCH_GUARD_MARGIN = 1.5
 """The 1.5 margin covers rows added between the exact coverage snapshot and live SDMX fetch.
@@ -262,12 +269,6 @@ def refs_from_resolved_stat_vars(entries: Iterable[Mapping[str, object]]) -> tup
     return tuple(cast(str, entry["ref"]) for entry in entries)
 
 
-def _resolved_stat_var_refs(result: MaterialisationResult) -> tuple[str, ...]:
-    """Returns every resolved `dcid:` StatVar, including zero-row members, from the materialisation
-    trace. Groupby uses these refs for population checks."""
-    return refs_from_resolved_stat_vars(result.trace.resolved_stat_vars)
-
-
 @dataclass(frozen=True)
 class ServeDeps:
     sdmx: SdmxClient
@@ -284,9 +285,9 @@ class ServeDeps:
     # One process-wide rate-table cache shared by materialisations.
     rate_cache: RateTableCache
     version_writer: VersionRecordWriter = field(default_factory=NullVersionRecordWriter)
-    # Reads the version record `version_writer` persists, before rendering, when the caller's
-    # head names the result's version, so a re-mint renders its bundle from the stored citation
-    # (`_persisted_state`). `None` reads nothing.
+    # Reads the version record `version_writer` persists, when the caller's head names the
+    # result's version, so a re-mint describes from the stored record (`_persisted_state`).
+    # `None` reads nothing.
     snapshot_reader: SnapshotReader | None = None
     # Records each run and advances the head to it. Callers read the head before materialising.
     # The default writer reads nothing and treats writes as no-ops.
@@ -297,8 +298,8 @@ class ServeDeps:
     # Absolute monotonic deadline for the ledger wait, SDMX fetches, and every graph read: the
     # citation read, the documentation read, and the code label read. `None` means no deadline.
     deadline: float | None = None
-    # Absolute monotonic deadline of a whole worker run, checked before the version record and
-    # before each artifact render and upload. `None` checks nothing.
+    # Absolute monotonic deadline of a whole worker run, checked before the canonical frame write
+    # and before the version record. `None` checks nothing.
     work_deadline: float | None = None
     # A worker run's operation claim, checked in the head advance's own transaction
     # (`HeadWriter.advance_head`). `None` fences nothing.
@@ -323,31 +324,12 @@ def _persisted_state(
     the version is on record, else `None` with no read.
 
     A version on record that the head does not name, such as one a concurrent first mint just
-    recorded, is found by the write transaction instead (`VersionRecordWriter.write_version`),
-    and the write half renders again from it.
+    recorded, is found by the write transaction instead (`VersionRecordWriter.write_version`).
     """
     if snapshot_reader is None or content_version != head_content_version:
         return None
     with phase("snapshot_read"):
         return snapshot_reader.read_version_state(subject_id, content_version)
-
-
-def _render_citation(persisted: StoredVersion | None, *, assembled: CitationModel) -> CitationModel:
-    """The stored record's citation when the version was already on record, else `assembled`.
-
-    A re-mint then cites, names and dates its bundle as the first mint did.
-    """
-    if persisted is None:
-        return assembled
-    return CitationModel.model_validate(stored_manifest_facts(persisted).citation)
-
-
-def _render_prepared_at(persisted: StoredVersion | None, *, assembled: datetime) -> datetime:
-    """The stored record's `prepared_at` when the version was already on record, else
-    `assembled`, as `_render_citation` chooses the citation."""
-    if persisted is None:
-        return assembled
-    return stored_manifest_facts(persisted).prepared_at
 
 
 def _prepared_now() -> datetime:
@@ -460,51 +442,23 @@ def with_linked_artifacts(
     return manifest.model_copy(update={"artifacts": artifacts})
 
 
-def bundle_linked(
-    locations: Sequence[StoredArtifactLocation],
-    *,
-    options: MintOptions,
-    site: PublicSiteSettings,
-    now: datetime,
-    enrichment_digest: str | None,
-) -> bool:
-    """Whether `locations`, a version's linked locations, hold a servable artifact under the
-    bundle rendering `options` asks for, keyed under `enrichment_digest`
-    (`render.artifact_rendering_keys`). The response then lists that artifact
-    (`with_linked_artifacts`), so this call's render is discarded and needs no live
-    documentation read. `False` for a bare rendering."""
-    if not options.bundle:
-        return False
-    keys = artifact_rendering_keys(options, site=site, enrichment_digest=enrichment_digest)
-    return any(
-        location.rendering_key in keys for location in select_servable_locations(locations, now=now)
-    )
-
-
 def bundle_citations(
     citation: CitationModel,
     *,
     options: MintOptions,
-    on_record: bool,
-    linked: bool,
-    documentation_complete: bool,
     graph: GraphReader,
     deadline: float | None,
     coverage_index: CoverageIndex | None,
 ) -> tuple[dict[str, CitationSource], bool]:
-    """The sources a render cites by ref, and whether the graph reads behind them answered.
+    """The sources a render of `options` from the recorded version whose citation is `citation`
+    cites by ref, and whether the graph reads behind them answered.
 
-    Only a bundle carries documentation and licences. For a version already on record (`on_record`)
-    whose bundle is not yet linked (`linked`, from `bundle_linked`) they come from
-    `healed_citation`, read within `deadline`. A linked bundle is what the response lists, so the
-    render cites the stored citation as it is. A first mint renders what it just read, and
-    `documentation_complete` says whether those reads answered.
+    Only a bundle carries documentation and licences. Its sources come from `healed_citation`,
+    which fills the stored citation's empty fields with a read within `deadline`. Any other
+    rendering cites the stored citation as it is.
     """
-    sources = citation.sources_by_ref()
-    if not options.bundle or linked:
-        return sources, True
-    if not on_record:
-        return sources, documentation_complete
+    if not options.bundle:
+        return citation.sources_by_ref(), True
     healed, complete = healed_citation(
         citation,
         graph=graph,
@@ -544,54 +498,166 @@ def incomplete_artifact(
 
 
 @dataclass(frozen=True)
-class DefinitionPrewrite:
-    """Carries the resolved materialisation and empty-artifact manifest into the write half.
-    `manifest` serves `GET /api/datasets/{id}/options`. The write half adds rendering and warnings.
-    `manifest.prepared_at` is this call's instant, which the write half keeps only when the
-    version is not yet on record.
+class SeriesStatisticsFacts:
+    """The facts of a stored `series-statistics/1` file the describe stage reads: its series
+    count and the figures folded from it, without the file's bytes
+    (`manifest.StatisticsFacts`)."""
+
+    series_count: int
+    figures: SeriesFigures
+
+
+@dataclass(frozen=True)
+class BuiltVersion:
+    """What a build hands on once its canonical frame and series statistics are stored
+    (`build_version`). It holds no frame, no table and no `MaterialisationResult`, so the build's
+    reservation ends with the frame freed and the stages after it hold nothing.
+
+    The members a manifest, a version record and a judged record read of the materialisation
+    (`manifest.MintFacts`) keep `MaterialisationResult`'s names. `un_blocked` is the UN reads a
+    plain identity's run recorded as unserved, and `component_runs` what a composite's
+    component runs read (`_ComponentRun`); each is `None` for the other kind of identity. The
+    origin reads of the describe stage take them (`_origin_findings`, `_component_findings`).
+    `frame_record` and `statistics_artifact` are the stored canonical frame and statistics, and
+    `inventory` the inventory rows their writes owe, which the serve writes once the build's
+    reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is the frame's
+    measured profile, whose labels the describe stage reads (`LabelledVersion`).
+    """
+
+    content_version: str
+    frame_sha256: str
+    trace: ManifestTrace
+    coverage: Coverage
+    warnings: tuple[MaterialisationWarning, ...]
+    series_statistics: SeriesStatisticsFacts
+    output_profile: MeasuredProfile
+    dependencies: Dependencies
+    series_conversions: Mapping[SeriesKey, SeriesConversion]
+    default_scope: tuple[str, ...]
+    probe_empty: bool
+    latest_years: Mapping[str, LatestYear]
+    read_series: Mapping[str, ReadSeries]
+    year_totals: Mapping[tuple[str | None, str], YearTotals]
+    held_runs: tuple[HeldRun, ...]
+    un_blocked: UnBlockedPlaces | None
+    component_runs: tuple[_ComponentRun, ...] | None
+    frame_record: ArtifactRecord
+    statistics_artifact: ArtifactEntryModel
+    inventory: tuple[InventoryEntry, ...]
+
+
+class LabelsIncomplete(StrEnum):
+    """Why the graph read of an output profile's labels failed (`labelled_profile`), as a
+    version records it (`ManifestFacts.labels_incomplete`)."""
+
+    deadline = "deadline"
+    """The read ran past the call's deadline (`GraphDeadlineExceededError`)."""
+    graph_error = "graph_error"
+    """The graph failed the read (`GraphReadError`), or its response passed the client's byte
+    cap (`GraphCapExceededError`)."""
+
+
+def labelled_profile(
+    profile: MeasuredProfile,
+    *,
+    enrichment: EnrichmentLookup,
+    deadline: float | None,
+    subject_id: str,
+    content_version: str,
+    resolved_stat_vars: Iterable[str] | None = None,
+) -> tuple[OutputProfile, LabelsIncomplete | None]:
+    """`profile` with its graph fields read through `enrichment` within `deadline`
+    (`MeasuredProfile.labelled`), stating whether its frame's StatVars are all among
+    `resolved_stat_vars`, the trace's, when they are given, and `None`. A read the graph
+    client fails, by
+    `GraphReadError` or `GraphCapExceededError`, gives the profile with every
+    ref missing each graph field (`MeasuredProfile.unlabelled`) and why it failed, logged as
+    `PROFILE_LABELS_INCOMPLETE_MARKER`, so a call whose frame and statistics are stored still
+    records the version and answers. The version records the reason with the profile, and a
+    later write of it whose read succeeds replaces the profile
+    (`version_store._refresh_labelled_profile`)."""
+    try:
+        return (
+            profile.labelled(enrichment, deadline=deadline, resolved_stat_vars=resolved_stat_vars),
+            None,
+        )
+    except (GraphReadError, GraphCapExceededError) as exc:
+        reason = (
+            LabelsIncomplete.deadline
+            if isinstance(exc, GraphDeadlineExceededError)
+            else LabelsIncomplete.graph_error
+        )
+        logger.warning(
+            "%s spec_id=%s content_version=%s reason=%s",
+            PROFILE_LABELS_INCOMPLETE_MARKER,
+            subject_id,
+            content_version,
+            reason,
+            exc_info=True,
+        )
+        return profile.unlabelled(resolved_stat_vars=resolved_stat_vars), reason
+
+
+@dataclass(frozen=True)
+class LabelledVersion(BuiltVersion):
+    """A built version whose output profile's labels are read (`_labelled`), the
+    `manifest.MintFacts` the describe and record stages read. `labels_incomplete` says why the
+    read failed, `None` when it did not (`labelled_profile`)."""
+
+    output_profile: OutputProfile
+    labels_incomplete: LabelsIncomplete | None
+
+
+def _labelled(
+    built: BuiltVersion, *, subject_id: str, enrichment: EnrichmentLookup, deadline: float | None
+) -> LabelledVersion:
+    """`built` with its output profile's graph fields read through `enrichment`, within
+    `deadline` (`labelled_profile`), stating whether every StatVar of its frame is one its
+    trace resolved (`OutputProfile.stat_vars_within_trace`), which bounds a groupby's groups
+    (`groupby.recorded_fold_groups`). Every build's profile is labelled here, once, holding
+    nothing."""
+    profile, labels_incomplete = labelled_profile(
+        built.output_profile,
+        enrichment=enrichment,
+        deadline=deadline,
+        subject_id=subject_id,
+        content_version=built.content_version,
+        resolved_stat_vars=refs_from_resolved_stat_vars(built.trace.resolved_stat_vars),
+    )
+    facts = {
+        member.name: getattr(built, member.name)
+        for member in fields(BuiltVersion)
+        if member.name != "output_profile"
+    }
+    return LabelledVersion(**facts, output_profile=profile, labels_incomplete=labels_incomplete)
+
+
+@dataclass(frozen=True)
+class DescribedVersion:
+    """A built version with what the describe stage read and assembled for its record
+    (`describe_version`). `manifest` is the response a call with no rendering answers while
+    the version is not on record, with no artifacts.
+
+    `built`'s trace records the places its origin warnings name. `persisted` is the stored
+    version and its links when the caller's head names this version (`_persisted_state`), else
+    `None`. `judged` is how complete the rows are, judged per source against the catalogue
+    bound to the mint, with the `held_back` runs judged with it (`manifest.judged_record`),
+    `None` when it could not be judged. `provenance_refs` are the provenance refs the rows
+    carry (`provenance_refs_of`), a composite's own. `describer` describes the version in the
+    transaction that writes it (`version_descriptions.mint_describers`), `None` when building
+    it failed.
     """
 
     stored: StoredDefinition
-    result: MaterialisationResult
+    built: LabelledVersion
     manifest: Manifest
-    # `read_source_citations` over this call's provenance ref, with documentation only when the
-    # version is not yet on record. The write half builds every manifest from this map.
-    source_citations: Mapping[str, SourceCitation]
-    # `datasets_api.origin`'s `withheld_by_registry` and `un_system_unavailable` warnings for this
-    # call, found once here and joined to every manifest the write half builds. Empty when the
-    # version is on record, whose stored warnings every response serves.
-    origin_warnings: tuple[WarningModel, ...]
-    # The provenance refs this call's rows carry (`provenance_refs_of`): a composite's own.
+    persisted: VersionState | None
+    judged: JudgedIncompleteAfter | None
     provenance_refs: list[str]
-    # The sources this call's figures come from (`manifest.source_refs_of`), which the citation
-    # names: a composite's component tables, else `provenance_refs`.
-    citation_refs: list[str]
-    spec_dict: dict[str, object]
-    # All requests share a role signature, so rendering uses the first request's roles.
-    entity_columns: tuple[str, ...]
-    # Carried into final manifest assembly so both halves use the same stamp.
-    coverage_stamp: str | None = None
-    # The stored version and its linked locations when the caller's head names this call's
-    # `content_version` (`_persisted_state`), else `None`.
-    persisted: VersionState | None = None
-    # `False` when a documentation read in `source_citations` failed.
-    documentation_complete: bool = True
-    # The coverage snapshot materialisation read, for the documentation a bundle render reads.
-    coverage_index: CoverageIndex | None = None
-    # The year members of the version's `coverage` (`manifest.year_coverage`), counted here
-    # from the index the run elected over and joined to every manifest the write half builds.
-    year_coverage: Mapping[str, object] = field(default_factory=dict)
-    # How complete the rows are, judged per source against the catalogue bound to the mint,
-    # with the `held_back` runs judged with it and that catalogue's `built_at`
-    # (`manifest.judged_record`); `None` when it could not be judged.
-    judged: JudgedIncompleteAfter | None = None
+    describer: VersionDescriber | None
 
 
-def _documentation_complete(source_citations: Mapping[str, SourceCitation]) -> bool:
-    return not any(citation.documentation_read_failed for citation in source_citations.values())
-
-
-def _prewrite_citations(
+def _mint_citations(
     graph: GraphReader,
     refs: Sequence[str],
     *,
@@ -599,9 +665,9 @@ def _prewrite_citations(
     deadline: float | None,
     coverage_index: CoverageIndex | None,
 ) -> dict[str, SourceCitation]:
-    """A prewrite's `read_source_citations` over `refs`, within `deadline`. A documentation read
-    that fails links the bundle as incomplete (`incomplete_artifact`), so a later render reads
-    again."""
+    """A mint's `read_source_citations` over `refs`, within `deadline`. A documentation read
+    that fails leaves the source's documentation fields empty on the record, so a bundle render
+    reads them again (`healed_citation`)."""
     return read_source_citations(
         graph,
         refs,
@@ -646,7 +712,6 @@ def _materialise_scoped(
     graph: GraphReader,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     member_concurrency: int,
     rate_cache: RateTableCache,
     coverage_index: CoverageIndex | None,
@@ -668,7 +733,6 @@ def _materialise_scoped(
                     ceiling=ceiling,
                     materialiser_build=materialiser_build,
                     capability_version=capability_version,
-                    enrichment=enrichment,
                     parties=code_index.parties,
                     member_concurrency=member_concurrency,
                     rate_cache=rate_cache,
@@ -729,7 +793,6 @@ def _materialise_components(
     stored: StoredDefinition,
     code_index: CodeIndex,
     graph: GraphReader,
-    enrichment: EnrichmentLookup,
     deadline: float | None,
     coverage_index: CoverageIndex | None,
 ) -> tuple[MaterialisationResult, tuple[_ComponentRun, ...]]:
@@ -743,8 +806,9 @@ def _materialise_components(
     under its own pinned provenances, as its rows are, so a run is charged its rows in those
     years. The composite's years are then settled from the rows the runs read
     (`materialise.composite.stacked_years`), and the composed frame's rows checked against
-    `ceiling`. A run's origin findings are read only for a version not on record
-    (`_component_findings`). A component no request names, a spliced one whose periods the window does not reach, is
+    `ceiling`. Composing reads no graph: its output profile is measured, and the describe stage
+    reads its labels (`_labelled`). A run's origin findings are read only for a version not on
+    record (`_component_findings`). A component no request names, a spliced one whose periods the window does not reach, is
     left out. Raises `MaterialisationUsageError` without `coverage_index`, which a composite's
     years are read from, and `DestinationUnclassifiedError` before any read when a component
     reads a population `coverage_index` holds a destination outside of, or cannot list the
@@ -813,7 +877,6 @@ def _materialise_components(
             composite=composite,
             window=identity_requested_window(stored.identity),
             role_columns=requests[0].declared_roles,
-            enrichment=enrichment,
             parties=code_index.parties,
             digest=composite_digest(composite, index=code_index),
         )
@@ -844,42 +907,28 @@ def _component_findings(
     return _OriginFindings(warnings=tuple(warnings), gaps=tuple(gaps))
 
 
-def prewrite_definition(
+def build_version(
     *,
     stored: StoredDefinition,
     requests: Sequence[MaterialisationRequest],
-    sdmx: SdmxClient,
-    graph: GraphReader,
+    deps: ServeDeps,
     ceiling: int,
-    materialiser_build: str,
-    capability_version: str,
-    enrichment: EnrichmentLookup,
-    code_index: CodeIndex,
-    rate_cache: RateTableCache,
-    member_concurrency: int,
-    settings: DatasetsBuildSettings,
     precomputed_probe: CollectionFacetProbe | None = None,
-    deadline: float | None = None,
-    coverage_stamp: str | None = None,
     coverage_index: CoverageIndex | None = None,
     progress: RowProgress | None = None,
-    snapshot_reader: SnapshotReader | None = None,
-    head_content_version: str | None = None,
-    documented: bool = True,
-) -> DefinitionPrewrite:
-    """Materialises one pinned request or the resolved members of a described-arm spec into one
-    frame, version, and trace. It returns before artifact writes. The options route answers with
-    its manifest.
+) -> BuiltVersion:
+    """Materialise one pinned request or the resolved members of a described-arm spec into one
+    frame, version and trace, store its canonical frame and series statistics, and return what
+    the stages after the build read (`BuiltVersion`), which holds no frame. The caller holds a
+    ledger reservation of the build charge across this call (`serve_definition`), and the frame
+    is freed when it returns.
 
-    The caller holds a ledger reservation across this call and every write of the frame it
-    returns (`serve_definition`). A supplied `precomputed_probe` reuses a facet probe the caller
-    already made. The absolute deadline bounds SDMX fetches and graph reads, the citation read
-    included. `member_concurrency` limits concurrent member fetches.
-
-    The same `code_index` builds the manifest and renders output. `coverage_stamp` adds lineage.
-    Materialisation determines identity. Role-bearing requests require `coverage_index`. Its absence
-    raises `MaterialisationUsageError` before fetching. Subject-only requests may omit it.
-    `progress` forwards worker progress. Profile CPU is recorded separately from materialisation.
+    A supplied `precomputed_probe` reuses a facet probe the caller already made. `deps.deadline`
+    bounds SDMX fetches and graph reads, and `deps.member_concurrency` limits concurrent member
+    fetches. `ceiling` is the raw-fetch guard. Role-bearing requests require `coverage_index`;
+    its absence raises `MaterialisationUsageError` before fetching. Subject-only requests may
+    omit it. `progress` forwards worker progress. Profile CPU is recorded separately from
+    materialisation.
 
     A result whose facet probe was empty (`MaterialisationResult.probe_empty`) refuses here,
     before anything is written, when the UN could not serve its places, the registry
@@ -889,135 +938,232 @@ def prewrite_definition(
     refusal becomes the UN or registry refusal by the same two checks
     (`origin.refuse_unserved_selection`).
 
-    The citation read takes each source's documentation only when `documented` and the
-    version is not on record. `snapshot_reader` is read, in one transaction, only when the
-    caller's head names the result's `content_version` (`head_content_version`). A re-mint
-    renders from the stored citation (`bundle_citations`).
-
     Every read runs under the identity's pinned provenances
     (`adapter.pinned_provenance_scope`), so a pinned source is admitted before DFO
-    precedence and the withheld re-reads name no source the pin leaves out. A composite
-    identity's requests materialise per component, each under its component identity's pins,
-    and compose into one frame (`_materialise_components`); its citation names the component
-    tables (`manifest.source_refs_of`), and its rows carry the composite's provenance.
-    `precomputed_probe` serves a plain identity alone.
+    precedence. A composite identity's requests materialise per component, each under its
+    component identity's pins, and compose into one frame (`_materialise_components`), and its
+    rows carry the composite's provenance. `precomputed_probe` serves a plain identity alone.
+
+    The canonical frame streams into the store from every frame chunk, then the statistics are
+    stored, both through a `deferred` view of the artifact store, whose inventory rows the
+    caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
+    frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
+    is checked before either write.
     """
-    components = composite_components(stored.identity, code_index=code_index)
+    components = composite_components(stored.identity, code_index=deps.code_index)
     materialise = partial(
         _materialise_scoped,
-        sdmx=sdmx,
-        graph=graph,
-        materialiser_build=materialiser_build,
-        capability_version=capability_version,
-        enrichment=enrichment,
-        member_concurrency=member_concurrency,
-        rate_cache=rate_cache,
+        sdmx=deps.sdmx,
+        graph=deps.graph,
+        materialiser_build=deps.materialiser_build,
+        capability_version=deps.capability_version,
+        member_concurrency=deps.member_concurrency,
+        rate_cache=deps.rate_cache,
         coverage_index=coverage_index,
-        deadline=deadline,
+        deadline=deps.deadline,
         progress=progress,
-        code_index=code_index,
+        code_index=deps.code_index,
     )
-    with pinned_provenance_scope(stored.identity) if components is None else nullcontext():
-        if components is None:
+    un_blocked: UnBlockedPlaces | None = None
+    runs: tuple[_ComponentRun, ...] | None = None
+    if components is None:
+        with pinned_provenance_scope(stored.identity):
             result, un_blocked = materialise(
                 requests, ceiling=ceiling, precomputed_probe=precomputed_probe
             )
-            runs: tuple[_ComponentRun, ...] | None = None
-        else:
-            result, runs = _materialise_components(
-                requests,
-                components=components,
-                ceiling=ceiling,
-                materialise=materialise,
-                stored=stored,
-                code_index=code_index,
-                graph=graph,
-                enrichment=enrichment,
-                deadline=deadline,
-                coverage_index=coverage_index,
-            )
-        record_elapsed("profile", result.output_profile_seconds)
-        provenance_refs = provenance_refs_of(result.trace.facets)
-        citation_refs = source_refs_of(result.trace)
-        persisted = _persisted_state(
-            snapshot_reader,
-            subject_id=stored.spec_id,
+    else:
+        result, runs = _materialise_components(
+            requests,
+            components=components,
+            ceiling=ceiling,
+            materialise=materialise,
+            stored=stored,
+            code_index=deps.code_index,
+            graph=deps.graph,
+            deadline=deps.deadline,
+            coverage_index=coverage_index,
+        )
+    record_elapsed("profile", result.output_profile_seconds)
+    # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how many of
+    # the rows a build fetched it kept.
+    count("build_rows_kept", result.coverage.rows)
+    _check_work_deadline(deps, "storing the canonical frame and the series statistics")
+    batch = InventoryBatch()
+    artifact_store = deps.artifact_store.deferred(batch)
+    frame_record = _store_canonical_frame(
+        result, subject_id=stored.spec_id, artifact_store=artifact_store
+    )
+    statistics_artifact = render_and_store_series_statistics(
+        data=result.series_statistics.data,
+        subject_id=stored.spec_id,
+        content_version=result.content_version,
+        artifact_store=artifact_store,
+    )
+    return BuiltVersion(
+        content_version=result.content_version,
+        frame_sha256=result.frame_sha256,
+        trace=result.trace,
+        coverage=result.coverage,
+        warnings=result.warnings,
+        series_statistics=SeriesStatisticsFacts(
+            series_count=result.series_statistics.series_count,
+            figures=result.series_statistics.figures,
+        ),
+        output_profile=result.output_profile,
+        dependencies=result.dependencies,
+        series_conversions=result.series_conversions,
+        default_scope=result.default_scope,
+        probe_empty=result.probe_empty,
+        latest_years=result.latest_years,
+        read_series=result.read_series,
+        year_totals=result.year_totals,
+        held_runs=result.held_runs,
+        un_blocked=un_blocked,
+        component_runs=runs,
+        frame_record=frame_record,
+        statistics_artifact=statistics_artifact,
+        inventory=tuple(batch.entries),
+    )
+
+
+def _store_canonical_frame(
+    result: MaterialisationResult, *, subject_id: str, artifact_store: ArtifactStore
+) -> ArtifactRecord:
+    """Store the canonical frame of `result` (`render.render_and_store_canonical_frame`). An
+    `ArtifactStoreError` from its write is logged as `CANONICAL_FRAME_STORE_FAILED_MARKER`
+    before it propagates."""
+    try:
+        return render_and_store_canonical_frame(
+            frame_chunks=result.frame_chunks(),
+            subject_id=subject_id,
             content_version=result.content_version,
+            artifact_store=artifact_store,
+        )
+    except ArtifactStoreError:
+        logger.error(
+            "%s spec_id=%s content_version=%s",
+            CANONICAL_FRAME_STORE_FAILED_MARKER,
+            subject_id,
+            result.content_version,
+            exc_info=True,
+        )
+        raise
+
+
+def describe_version(
+    built: BuiltVersion,
+    *,
+    stored: StoredDefinition,
+    requests: Sequence[MaterialisationRequest],
+    deps: ServeDeps,
+    coverage_stamp: str | None = None,
+    coverage_index: CoverageIndex | None = None,
+    head_content_version: str | None = None,
+    documented: bool = True,
+) -> DescribedVersion:
+    """Describe `built` for its record, holding no reservation: read its output profile's
+    labels (`_labelled`), a failed read giving a profile without them and its reason, so the
+    version is recorded all the same, then read the stored version when
+    the caller's head names it (`head_content_version`, `_persisted_state`), the citation of
+    the sources its figures come from (`manifest.source_refs_of`), with each source's
+    documentation only when `documented` and the version is not on record, and the origin
+    findings of its reads when it is not on record (`_origin_findings`, `_component_findings`).
+    Then judge its rows (`manifest.judged_record`), count its year coverage
+    (`manifest.year_coverage`), assemble its manifest with no artifacts, and read the labels
+    its description record names (`version_descriptions.mint_describers`). Every graph read is
+    bounded by `deps.deadline`.
+
+    A plain identity's reads run under its pinned provenances
+    (`adapter.pinned_provenance_scope`), so the withheld re-reads name no source the pin
+    leaves out, and a composite's origin reads under each component identity's. A
+    composite's citation names its component tables. `coverage_stamp` adds lineage, and
+    `coverage_index` is the snapshot materialisation read, for the documentation read and the
+    year coverage. A documentation read that fails is recorded on the citation, so the next
+    render of the version reads again.
+    """
+    labelled = _labelled(
+        built, subject_id=stored.spec_id, enrichment=deps.enrichment, deadline=deps.deadline
+    )
+    with (
+        pinned_provenance_scope(stored.identity)
+        if labelled.component_runs is None
+        else nullcontext()
+    ):
+        persisted = _persisted_state(
+            deps.snapshot_reader,
+            subject_id=stored.spec_id,
+            content_version=labelled.content_version,
             head_content_version=head_content_version,
         )
+        citation_refs = source_refs_of(labelled.trace)
         with phase("citation"):
-            source_citations = _prewrite_citations(
-                graph,
+            source_citations = _mint_citations(
+                deps.graph,
                 citation_refs,
                 documented=documented and persisted is None,
-                deadline=deadline,
+                deadline=deps.deadline,
                 coverage_index=coverage_index,
             )
         # A version on record serves the origin findings it recorded (`persisted_manifest`).
         if persisted is not None:
             origin = _NO_ORIGIN_FINDINGS
-        elif runs is not None:
-            origin = _component_findings(runs, graph=graph, deadline=deadline)
+        elif labelled.component_runs is not None:
+            origin = _component_findings(
+                labelled.component_runs, graph=deps.graph, deadline=deps.deadline
+            )
         else:
+            assert labelled.un_blocked is not None
             origin = _origin_findings(
                 requests,
-                probe_empty=result.probe_empty,
-                coverage=result.coverage,
-                default_scope=result.default_scope,
-                un_blocked=un_blocked,
-                graph=graph,
-                deadline=deadline,
+                probe_empty=labelled.probe_empty,
+                coverage=labelled.coverage,
+                default_scope=labelled.default_scope,
+                un_blocked=labelled.un_blocked,
+                graph=deps.graph,
+                deadline=deps.deadline,
             )
-        origin_warnings = origin.warnings
-        # Every manifest built from `result` records the places those warnings name.
-        result = replace(
-            result,
+        # Every manifest built from `labelled` records the places those warnings name.
+        labelled = replace(
+            labelled,
             trace=replace(
-                result.trace, origin_gaps=tuple(gap.as_trace_entry() for gap in origin.gaps)
+                labelled.trace, origin_gaps=tuple(gap.as_trace_entry() for gap in origin.gaps)
             ),
         )
-        spec_dict: dict[str, object] = {
-            "schema_version": stored.schema_version,
-            "spec_id": stored.spec_id,
-            "identity": stored.identity,
-        }
-        judged = judged_record(result, requests=requests)
-        years = year_coverage(result, requests=requests, index=coverage_index, judged=judged)
+        judged = judged_record(labelled, requests=requests)
+        years = year_coverage(labelled, requests=requests, index=coverage_index, judged=judged)
         manifest = assemble_manifest(
             stored=stored,
-            materialisation=result,
+            materialisation=labelled,
             artifacts=[],
             provenance_refs=citation_refs,
             source_citations=source_citations,
             prepared_at=_prepared_now(),
-            capability_version=capability_version,
-            materialiser_build=materialiser_build,
-            code_index=code_index,
-            settings=settings,
-            extra_warnings=origin_warnings,
+            capability_version=deps.capability_version,
+            materialiser_build=deps.materialiser_build,
+            code_index=deps.code_index,
+            settings=deps.settings,
+            extra_warnings=origin.warnings,
             coverage_stamp=coverage_stamp,
             year_coverage=years,
         )
-        # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how
-        # many of the rows a build fetched it kept.
-        count("build_rows_kept", result.coverage.rows)
-        return DefinitionPrewrite(
-            stored=stored,
-            result=result,
-            manifest=manifest,
-            source_citations=source_citations,
-            origin_warnings=origin_warnings,
-            provenance_refs=provenance_refs,
-            citation_refs=citation_refs,
-            spec_dict=spec_dict,
-            entity_columns=requests[0].declared_roles,
-            coverage_stamp=coverage_stamp,
-            persisted=persisted,
-            documentation_complete=_documentation_complete(source_citations),
-            coverage_index=coverage_index,
-            year_coverage=years,
-            judged=judged,
-        )
+    described = DescribedVersion(
+        stored=stored,
+        built=labelled,
+        manifest=manifest,
+        persisted=persisted,
+        judged=judged,
+        provenance_refs=provenance_refs_of(labelled.trace.facets),
+        describer=None,
+    )
+    describers = mint_describers(
+        _base_record(described, artifacts=()),
+        figures=labelled.series_statistics.figures,
+        collapsed=None,
+        code_index=deps.code_index,
+        enrichment=deps.enrichment,
+        deadline=deps.deadline,
+    )
+    return replace(described, describer=describers.version)
 
 
 @dataclass(frozen=True)
@@ -1037,7 +1183,6 @@ def serve_definition(
     *,
     stored: StoredDefinition,
     requests: Sequence[MaterialisationRequest],
-    options: MintOptions | None,
     deps: ServeDeps,
     trigger: Trigger,
     trace_id: str | None = None,
@@ -1048,102 +1193,114 @@ def serve_definition(
     coverage_index: CoverageIndex | None = None,
     progress: RowProgress | None = None,
 ) -> ServedDefinition:
-    """Materialises with `prewrite_definition`, then writes artifacts and the version record,
-    and records the run as a materialisation under `trigger`, advancing the head in the same
-    transaction as that record. The caller reads the head and passes it as `expected_head`
-    (`None` for no head). The head advances only while it names the run `expected_head` names,
-    and the prewrite reads the stored version only when that head names the result.
-    `precomputed_probe` and `progress` are forwarded. `options` `None` records the version, its
-    canonical frame and statistics, renders nothing, and returns the prewrite manifest with no
-    artifacts, or the stored body (`persisted_manifest`) when the version is on record.
+    """Build the version (`build_version`), describe it (`describe_version`) and record it with
+    its canonical frame and statistics, then record the run as a materialisation under
+    `trigger`, advancing the head in the same transaction as that record. It renders nothing
+    and returns the described manifest with no artifacts, or the stored body
+    (`persisted_manifest`) when the version is on record. The caller reads the head and passes
+    it as `expected_head` (`None` for no head). The head advances only while it names the run
+    `expected_head` names, and the describe stage reads the stored version only when that head
+    names the result. `precomputed_probe` and `progress` are forwarded.
 
     `ceiling` overrides the raw-fetch guard. `None` uses `deps.ceiling`. `coverage_stamp` adds
     manifest lineage, while `coverage_index` feeds materialisation.
 
-    One ledger reservation is held from before materialisation to after the last artifact write,
-    waiting up to the earlier of `settings.materialise_wait_seconds` and `deps.deadline`. A full
-    ledger, or a swap that replaced the request's bound release, raises retryable
-    `MintBackpressure` (503) before anything is fetched. The prewrite and its frame are bound
-    only in the function the slot calls, so they are freed before the reservation is given back.
+    The build holds one ledger reservation of the build charge, waiting up to the earlier of
+    `settings.materialise_wait_seconds` and `deps.deadline`. A full ledger, or a swap that
+    replaced the request's bound release, raises retryable `MintBackpressure` (503) before
+    anything is fetched. The build returns a `BuiltVersion`, which holds no frame, so the frame
+    is freed before the reservation is given back, and the describe and record stages, which
+    wait on the graph and the store, hold nothing. The inventory rows the build's stores owe are
+    written before the describe stage, whatever the work deadline says (`_record_inventory`), so
+    a work deadline that passed during the build, or a describe or record stage that raises,
+    leaves the stored bytes inventoried.
     """
-
-    def _materialise_and_record() -> ServedDefinition:
-        prewrite = prewrite_definition(
-            stored=stored,
-            requests=requests,
-            sdmx=deps.sdmx,
-            graph=deps.graph,
-            ceiling=ceiling if ceiling is not None else deps.ceiling,
-            materialiser_build=deps.materialiser_build,
-            capability_version=deps.capability_version,
-            enrichment=deps.enrichment,
-            code_index=deps.code_index,
-            rate_cache=deps.rate_cache,
-            member_concurrency=deps.member_concurrency,
-            settings=deps.settings,
-            precomputed_probe=precomputed_probe,
-            deadline=deps.deadline,
-            coverage_stamp=coverage_stamp,
-            coverage_index=coverage_index,
-            progress=progress,
-            snapshot_reader=deps.snapshot_reader,
-            head_content_version=(
-                expected_head.content_version if expected_head is not None else None
-            ),
-        )
-        manifest = _write_definition_artifacts(
-            prewrite=prewrite, options=options, deps=deps, trace_id=trace_id
-        )
-        head = _record_run(
-            prewrite,
-            deps=deps,
-            trigger=trigger,
-            trace_id=trace_id,
-            expected_materialisation_id=(
-                expected_head.materialisation_id if expected_head is not None else None
-            ),
-        )
-        return ServedDefinition(
-            manifest=manifest,
-            head=head,
-            family=prewrite.result.trace.family_statement,
-            content_version=prewrite.result.content_version,
-        )
-
     with bounded_materialise_slot(
         deps.materialise_ledger,
-        charge=Charge.build,
+        charge=pricing.build(deps.settings.materialise_build_charge_bytes),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
-        return _materialise_and_record()
+        built = build_version(
+            stored=stored,
+            requests=requests,
+            deps=deps,
+            ceiling=ceiling if ceiling is not None else deps.ceiling,
+            precomputed_probe=precomputed_probe,
+            coverage_index=coverage_index,
+            progress=progress,
+        )
+    _record_inventory(built, subject_id=stored.spec_id, deps=deps)
+    described = describe_version(
+        built,
+        stored=stored,
+        requests=requests,
+        deps=deps,
+        coverage_stamp=coverage_stamp,
+        coverage_index=coverage_index,
+        head_content_version=expected_head.content_version if expected_head is not None else None,
+    )
+    manifest = _record_version(described, deps=deps, trace_id=trace_id)
+    head = _record_run(
+        described,
+        deps=deps,
+        trigger=trigger,
+        trace_id=trace_id,
+        coverage_stamp=coverage_stamp,
+        expected_materialisation_id=(
+            expected_head.materialisation_id if expected_head is not None else None
+        ),
+    )
+    return ServedDefinition(
+        manifest=manifest,
+        head=head,
+        family=built.trace.family_statement,
+        content_version=built.content_version,
+    )
+
+
+def _record_inventory(built: BuiltVersion, *, subject_id: str, deps: ServeDeps) -> None:
+    """Write the inventory rows `built`'s stores owe in their own transaction
+    (`VersionRecordWriter.write_inventory`), for `subject_id`, whatever the work deadline says,
+    since the bytes are already stored, then check the deadline. The version write links
+    them."""
+    if built.inventory:
+        with phase("record"):
+            deps.version_writer.write_inventory(
+                built.inventory, subject_id=subject_id, content_version=built.content_version
+            )
+    _check_work_deadline(deps, "describing the version")
 
 
 def _base_record(
-    prewrite: DefinitionPrewrite,
+    described: DescribedVersion,
     *,
-    persisted: VersionState | None,
     artifacts: Sequence[ArtifactRecord],
     describer: VersionDescriber | None = None,
 ) -> VersionRecord:
-    """The version record of `prewrite`'s materialisation, linking `artifacts` and described by
-    `describer`. It takes the stored body when the version is on record (`persisted`), else
-    this call's. A stored body whose year coverage was never counted
-    (`year_coverage_counted`) takes this call's year members, and every stored body takes this
+    """The version record of `described`, linking `artifacts` and described by `describer`.
+    It takes the stored body when the version is on record (`DescribedVersion.persisted`),
+    else this call's. A stored body whose year coverage was never counted
+    (`year_coverage_counted`) takes this call's year members, every stored body takes this
     call's judged record (`_judged_facts`), which the write stores on the version unless an
     older build judged it than the one that judged the stored record
-    (`VersionRecordWriter.write_version`)."""
-    judged = prewrite.judged
+    (`VersionRecordWriter.write_version`), and every stored body takes the reads this call's
+    build made of the frame again (`_with_rebuilt_reads`), which the write stores too unless
+    the stored record was judged by a later build than this call's own judgement, or this call
+    judged none (`VersionWrite.judged_built_at`)."""
+    judged = described.judged
     record = definition_version_record(
-        manifest=prewrite.manifest,
-        stored=prewrite.stored,
-        materialisation=prewrite.result,
+        manifest=described.manifest,
+        stored=described.stored,
+        materialisation=described.built,
         artifacts=[],
         record_only_artifacts=artifacts,
         incomplete_after=None if judged is None else judged.entries,
         incomplete_after_built_at=None if judged is None else judged.built_at,
+        labels_incomplete=described.built.labels_incomplete,
     )
     record = replace(record, describer=describer)
+    persisted = described.persisted
     if persisted is None:
         return record
     facts = persisted.version.facts
@@ -1157,27 +1314,35 @@ def _base_record(
             cast("Sequence[Mapping[str, object]]", stored_runs or []),
         )
         facts = replace(facts, coverage=coverage)
-    return replace(record, facts=_judged_facts(facts, judged))
+    assert isinstance(record.facts, ManifestFacts)
+    return replace(record, facts=_judged_facts(_with_rebuilt_reads(facts, record.facts), judged))
 
 
-def _recorded_partial_years(
-    prewrite: DefinitionPrewrite, *, persisted: VersionState | None
-) -> frozenset[int] | None:
-    """The partial years (`move_facts.served_partial_years`) of the coverage and judged record
-    the version record of `prewrite` stores (`_base_record`): the stored version's with this
-    call's judged record in place when the version is on record (`persisted`), else this
-    call's, so a re-render from the stored frame reads the same ones (`current`)."""
-    facts = persisted.version.facts if persisted is not None else None
-    if isinstance(facts, ManifestFacts):
-        recorded = _judged_facts(facts, prewrite.judged)
-        return served_partial_years(
-            CoverageModel.model_validate(recorded.coverage),
-            incomplete_after=recorded.incomplete_after,
-        )
-    return served_partial_years(
-        prewrite.manifest.coverage,
-        incomplete_after=None if prewrite.judged is None else prewrite.judged.entries,
-    )
+def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> ManifestFacts:
+    """`stored` with what a build of the same frame reads again (`rebuilt`): the members its
+    trace resolved (`resolved_stat_vars`) and the rows its coverage counts (`rows`), each where
+    `rebuilt` states it, and `rebuilt`'s output profile and marker (`labels_incomplete`) only
+    when the stored profile's labels were not read and `rebuilt`'s were. Every other pair keeps
+    the stored profile and marker, so a build whose own label read failed never puts its
+    profile over a stored one. A rebuild exists to replace what the stored record cannot serve,
+    such as a trace written before traces carried the members, and the write stores the members
+    and rows on the version (`version_store._refresh_rebuilt_reads`), and the profile it takes
+    here (`version_store._refresh_labelled_profile`).
+
+    A kept profile takes `rebuilt`'s word on whether every StatVar of the frame is among the
+    members (`OutputProfile.stat_vars_within_trace`) with those members, since the stored
+    word was said of the members they replace (`with_stat_vars_within_trace`)."""
+    trace, coverage = dict(stored.trace), dict(stored.coverage)
+    profile = stored.output_profile
+    if "resolved_stat_vars" in rebuilt.trace:
+        trace["resolved_stat_vars"] = rebuilt.trace["resolved_stat_vars"]
+        profile = with_stat_vars_within_trace(profile, of=rebuilt.output_profile)
+    if "rows" in rebuilt.coverage:
+        coverage["rows"] = rebuilt.coverage["rows"]
+    stored = replace(stored, trace=trace, coverage=coverage, output_profile=profile)
+    if stored.labels_incomplete is None or rebuilt.labels_incomplete is not None:
+        return stored
+    return replace(stored, output_profile=rebuilt.output_profile, labels_incomplete=None)
 
 
 def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) -> ManifestFacts:
@@ -1196,209 +1361,45 @@ def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) ->
     )
 
 
-def _describers(
-    prewrite: DefinitionPrewrite, *, deps: ServeDeps, rendered: _RenderPass | None
-) -> MintDescribers:
-    """The describers of the versions this serve writes: its own and the derived version
-    `rendered` holds. Their labels are read here, before the write transaction."""
-    collapsed = None
-    if rendered is not None and rendered.collapsed is not None:
-        assert rendered.collapsed_figures is not None
-        collapsed = (rendered.collapsed, rendered.collapsed_figures)
-    return mint_describers(
-        _base_record(prewrite, persisted=prewrite.persisted, artifacts=()),
-        figures=prewrite.result.series_statistics.figures,
-        collapsed=collapsed,
-        collapsed_summed=rendered is None or rendered.collapsed_summed,
-        collapsed_adds=rendered is None or rendered.collapsed_adds,
-        collapsed_groupby=None if rendered is None else rendered.collapsed_groupby,
-        code_index=deps.code_index,
-        enrichment=deps.enrichment,
-        deadline=deps.deadline,
-    )
-
-
-def _frame_result(
-    frame_future: Future[ArtifactRecord], prewrite: DefinitionPrewrite
-) -> ArtifactRecord:
-    """The stored canonical frame, joined from its worker. An `ArtifactStoreError` from its
-    write is logged as `CANONICAL_FRAME_STORE_FAILED_MARKER` before it propagates."""
-    try:
-        return frame_future.result()
-    except ArtifactStoreError:
-        logger.error(
-            "%s spec_id=%s content_version=%s",
-            CANONICAL_FRAME_STORE_FAILED_MARKER,
-            prewrite.stored.spec_id,
-            prewrite.result.content_version,
-            exc_info=True,
-        )
-        raise
-
-
-def _failed_frame_result(
-    frame_future: Future[ArtifactRecord], prewrite: DefinitionPrewrite
-) -> ArtifactRecord | None:
-    """The stored canonical frame, joined from its worker while a primary failure propagates,
-    or `None` when its write failed too. Every frame failure is logged (`_frame_result` logs a
-    store failure), so the primary one is raised."""
-    try:
-        return _frame_result(frame_future, prewrite)
-    except ArtifactStoreError:
-        return None
-    except Exception:
-        logger.exception(
-            "canonical frame write also raised while the primary write failed "
-            "spec_id=%s content_version=%s",
-            prewrite.stored.spec_id,
-            prewrite.result.content_version,
-        )
-    return None
-
-
-def _write_definition_artifacts(
-    *,
-    prewrite: DefinitionPrewrite,
-    options: MintOptions | None,
-    deps: ServeDeps,
-    trace_id: str | None,
+def _record_version(
+    described: DescribedVersion, *, deps: ServeDeps, trace_id: str | None
 ) -> Manifest:
-    """Stores the canonical frame, the series statistics and the requested rendering, then writes
-    the version record, every artifact's inventory row and link, and any collapsed version in one
-    transaction (`VersionRecordWriter.write_version`), and builds the response from what that
-    transaction read back. Artifacts are stored through a `deferred` view of the artifact store,
-    so no artifact write opens a transaction, and the frame worker runs beside the statistics
-    and the requested rendering. The wire warning order is materialisation, reshape,
-    citation, then facet defaults. Manifest assembly builds its citation from
-    `prewrite.source_citations` and makes no graph read.
-
-    The render dates and cites as the stored record when the prewrite found the version on
-    record, else as this call's manifest. When a concurrent first mint recorded the version in
-    between, the transaction links only the canonical frame and statistics, and the requested
-    rendering renders again from the stored record and links in a second transaction, so every
-    linked artifact dates and cites as its record. When the requested rendering raises and the
-    canonical frame is stored, the version is recorded with its canonical frame and statistics
-    before the failure propagates. A version is recorded only with its canonical frame and
-    statistics. A failed canonical frame write records nothing, logs
-    `CANONICAL_FRAME_STORE_FAILED_MARKER` and leaves the head where it was. `options` `None`
-    renders nothing and returns `prewrite.manifest`, or the stored version's
-    (`persisted_manifest`) when it is on record before the write or the write finds it."""
-    _check_work_deadline(deps, "rendering the canonical frame and the series statistics")
-    stored = prewrite.stored
-    result = prewrite.result
-    if options is not None:
-        # The default enrichment follows the roles of the version just built.
-        options = resolve_enrichment(options, coverage=prewrite.manifest.coverage)
-    batch = InventoryBatch()
-    artifact_store = deps.artifact_store.deferred(batch)
-    # Copy the caller's timing and trace context before submission. Workers use separate contexts.
-    frame_context = contextvars.copy_context()
-    statistics_artifact: ArtifactEntryModel | None = None
-    rendered: _RenderPass | None = None
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="datasets-frame") as frame_pool:
-        frame_future = frame_pool.submit(
-            frame_context.run,
-            render_and_store_canonical_frame,
-            frame_chunks=result.frame_chunks(),
-            subject_id=stored.spec_id,
-            content_version=result.content_version,
-            artifact_store=artifact_store,
-        )
-        try:
-            statistics_artifact = render_and_store_series_statistics(
-                data=result.series_statistics.data,
-                subject_id=stored.spec_id,
-                content_version=result.content_version,
-                artifact_store=artifact_store,
-            )
-            if options is not None:
-                rendered = _render_pass(
-                    prewrite,
-                    options=options,
-                    deps=deps,
-                    artifact_store=artifact_store,
-                    persisted=prewrite.persisted,
-                    statistics_artifact=statistics_artifact,
-                )
-        except BaseException:
-            frame_record = _failed_frame_result(
-                cast("Future[ArtifactRecord]", frame_future), prewrite
-            )
-            if statistics_artifact is not None and frame_record is not None:
-                try:
-                    _check_work_deadline(deps, "recording the version")
-                    describers = _describers(prewrite, deps=deps, rendered=None)
-                    with phase("record"):
-                        deps.version_writer.write_version(
-                            VersionWrite(
-                                record=_base_record(
-                                    prewrite,
-                                    persisted=prewrite.persisted,
-                                    artifacts=_option_free(statistics_artifact, frame_record),
-                                    describer=describers.version,
-                                ),
-                                inventory=batch.entries,
-                            ),
-                            trace_id=trace_id,
-                        )
-                except Exception:
-                    logger.exception(
-                        "recording the version also raised while the primary write failed "
-                        "spec_id=%s content_version=%s",
-                        stored.spec_id,
-                        result.content_version,
-                    )
-            raise
-        # A failed frame write raises here, before the version is recorded or the head advances.
-        # `Context.run` hides the worker's return type from static analysis.
-        frame_record = _frame_result(cast("Future[ArtifactRecord]", frame_future), prewrite)
-    assert statistics_artifact is not None
-    option_free = _option_free(statistics_artifact, frame_record)
+    """Write the version record of `described` and its canonical frame and statistics links in
+    one transaction (`VersionRecordWriter.write_version`), and return
+    what the serve answers: the described manifest when this call inserted the version, else
+    the stored body (`persisted_manifest`), whether the version was on record before the build
+    or a concurrent first mint recorded it since, with the output options its stored profile
+    offers (`recorded_output_options`)."""
+    built = described.built
     _check_work_deadline(deps, "recording the version")
-    describers = _describers(prewrite, deps=deps, rendered=rendered)
-    if rendered is None:
-        with phase("record"):
-            written = deps.version_writer.write_version(
-                VersionWrite(
-                    record=_base_record(
-                        prewrite,
-                        persisted=prewrite.persisted,
-                        artifacts=option_free,
-                        describer=describers.version,
-                    ),
-                    inventory=batch.entries,
-                ),
-                trace_id=trace_id,
-            )
-        # A version on record, known before the write or found by it, serves its stored body.
-        if written.created:
-            return prewrite.manifest
-        return persisted_manifest(stored=written.state.version, served=prewrite.manifest)
-    assert options is not None
     with phase("record"):
         written = deps.version_writer.write_version(
-            rendered.write(option_free, inventory=batch.entries, describers=describers),
+            VersionWrite(
+                record=_base_record(
+                    described,
+                    artifacts=_option_free(built.statistics_artifact, built.frame_record),
+                    describer=described.describer,
+                ),
+                judged_built_at=None if described.judged is None else described.judged.built_at,
+            ),
             trace_id=trace_id,
         )
-    if not written.rendered:
-        # A concurrent first mint recorded the version first. Render again from its record.
-        rebatch = InventoryBatch()
-        rendered = _render_pass(
-            prewrite,
-            options=options,
-            deps=deps,
-            artifact_store=deps.artifact_store.deferred(rebatch),
-            persisted=written.state,
-            statistics_artifact=statistics_artifact,
-        )
-        _check_work_deadline(deps, "recording the rendering")
-        with phase("record"):
-            written = deps.version_writer.write_version(
-                rendered.write((), inventory=rebatch.entries, describers=describers),
-                trace_id=trace_id,
+    if written.created:
+        return described.manifest
+    stored = written.state.version
+    served = described.manifest.model_copy(
+        update={
+            "output_options": recorded_output_options(
+                stored,
+                served=described.manifest.output_options,
+                capability_version=deps.capability_version,
+                materialiser_build=deps.materialiser_build,
+                code_index=deps.code_index,
+                settings=deps.settings,
             )
-    rendered.queue_refill(deps)
-    return rendered.response(written, now=utc_now())
+        }
+    )
+    return persisted_manifest(stored=stored, served=served)
 
 
 def _option_free(
@@ -1421,327 +1422,6 @@ def _artifact_record(artifact: ArtifactEntryModel) -> ArtifactRecord:
     )
 
 
-@dataclass(frozen=True)
-class _RenderPass:
-    """The requested rendering of a version, rendered from one body (`persisted`, else the
-    prewrite manifest), with the manifest it answers and what linking it writes."""
-
-    prewrite: DefinitionPrewrite
-    persisted: VersionState | None
-    manifest: Manifest
-    # This call's reshape warnings alone: a stored version keeps the origin findings it recorded.
-    reshape_warnings: tuple[WarningModel, ...]
-    # `CodeIndex.enrichment_digest`: the salt of the keys the response looks its links up under.
-    enrichment_digest: str
-    # `move_facts.facts_stamp` of the serving code index: the stamp of the links' facts it states.
-    move_facts_stamp: str
-    # Linked to the base version: the rendering, unless it belongs to a derived version.
-    links: tuple[ArtifactRecord, ...]
-    # A derived version (`render.DerivedVersion`), recorded with its artifacts, the series
-    # figures of its statistics, and whether its frame sums the definition's variables.
-    collapsed: VersionRecord | None
-    collapsed_figures: SeriesFigures | None
-    collapsed_summed: bool = True
-    # Whether that collapse added StatVars together (`render.DerivedVersion.adds`).
-    collapsed_adds: bool = True
-    # The groupby that summed it, whose `codes` select the StatVars it adds.
-    collapsed_groupby: GroupbyOptions | None = None
-    # The rendered file's link and the version it is linked to, whose deferred move facts the
-    # worker reads once the write is recorded (`queue_refill`).
-    rendered_link: tuple[str, ArtifactRecord] | None = None
-
-    def queue_refill(self, deps: ServeDeps) -> None:
-        """Queue the refill of the rendered file's move facts when its render deferred them
-        (`operations.move_facts_refill`). The write is recorded, so the worker finds the
-        link."""
-        if self.rendered_link is None:
-            return
-        content_version, link = self.rendered_link
-        queue_move_facts_refill(
-            deps,
-            subject_id=self.prewrite.stored.spec_id,
-            content_version=content_version,
-            artifact=link,
-        )
-
-    def write(
-        self,
-        option_free: Sequence[ArtifactRecord],
-        *,
-        inventory: Sequence[InventoryEntry],
-        describers: MintDescribers,
-    ) -> VersionWrite:
-        return VersionWrite(
-            record=_base_record(
-                self.prewrite,
-                persisted=self.persisted,
-                artifacts=option_free,
-                describer=describers.version,
-            ),
-            inventory=tuple(inventory),
-            rendered=self.links,
-            collapsed=None
-            if self.collapsed is None
-            else replace(self.collapsed, describer=describers.collapsed),
-        )
-
-    def response(self, written: WrittenVersion, *, now: datetime) -> Manifest:
-        """The manifest this call answers. It is the call's own, with the store's links, when it
-        recorded the served version, else the stored version (`persisted_response`)."""
-        subject_id = self.prewrite.stored.spec_id
-        locations = written.state.locations
-        if written.created:
-            return with_linked_artifacts(
-                self.manifest,
-                subject_id=subject_id,
-                locations=locations,
-                now=now,
-                enrichment_digest=self.enrichment_digest,
-                move_facts_stamp=self.move_facts_stamp,
-            )
-        return persisted_response(
-            subject_id=subject_id,
-            persisted=written.state.version,
-            locations=locations,
-            served=self.manifest,
-            reshape_warnings=self.reshape_warnings,
-            now=now,
-            enrichment_digest=self.enrichment_digest,
-            move_facts_stamp=self.move_facts_stamp,
-        )
-
-
-def _render_pass(
-    prewrite: DefinitionPrewrite,
-    *,
-    options: MintOptions,
-    deps: ServeDeps,
-    artifact_store: ArtifactStore,
-    persisted: VersionState | None,
-    statistics_artifact: ArtifactEntryModel,
-) -> _RenderPass:
-    """Render and store the rendering `options` asks for from `persisted`'s facts when the
-    version is on record, else from the prewrite manifest, and assemble the manifest it
-    answers. A render whose graph metadata reads failed is linked as incomplete
-    (`incomplete_artifact`), so the next render of this version reads again."""
-    stored = prewrite.stored
-    result = prewrite.result
-    persisted_version = persisted.version if persisted is not None else None
-    render_citation = _render_citation(persisted_version, assembled=prewrite.manifest.citation)
-    render_prepared_at = _render_prepared_at(
-        persisted_version, assembled=prewrite.manifest.prepared_at
-    )
-    citations, documentation_complete = bundle_citations(
-        render_citation,
-        options=options,
-        on_record=persisted is not None,
-        linked=persisted is not None
-        and bundle_linked(
-            persisted.locations,
-            options=options,
-            site=deps.settings.site,
-            now=utc_now(),
-            enrichment_digest=deps.code_index.enrichment_digest,
-        ),
-        documentation_complete=prewrite.documentation_complete,
-        graph=deps.graph,
-        deadline=deps.deadline,
-        coverage_index=prewrite.coverage_index,
-    )
-    _check_work_deadline(deps, "rendering the requested rendering")
-    rendered = render_and_store(
-        frame_chunks=result.frame_chunks,
-        options=options,
-        spec=prewrite.spec_dict,
-        provenance_refs=prewrite.provenance_refs,
-        citation_refs=prewrite.citation_refs,
-        citations=citations,
-        reproducing_call=(
-            ReproducingCall(
-                path=f"/api/datasets/{stored.spec_id}",
-                options=encode_query_options(options),
-            )
-            if DEFINITION_ROUTE_LIVE
-            else None
-        ),
-        content_version=result.content_version,
-        prepared_at=render_prepared_at,
-        site=deps.settings.site,
-        artifact_store=artifact_store,
-        entity_columns=prewrite.entity_columns,
-        enrichment=deps.enrichment,
-        pivot_max_output_cells=deps.settings.pivot_max_output_cells,
-        groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
-        code_index=deps.code_index,
-        resolved_stat_var_refs=_resolved_stat_var_refs(result),
-        output_profile=result.output_profile,
-        deadline=deps.deadline,
-        partial_years=(
-            _recorded_partial_years(prewrite, persisted=persisted)
-            if states_move_facts(options)
-            else None
-        ),
-        stated_five_tuples=stated_five_tuples(result.trace.resolved_stat_vars),
-        version_roles=coverage_roles(prewrite.manifest.coverage),
-    )
-    artifact, reshape_warnings, derived = rendered.artifact, rendered.warnings, rendered.derived
-    if not (documentation_complete and rendered.labels_complete):
-        artifact = incomplete_artifact(
-            artifact,
-            subject_id=stored.spec_id,
-            content_version=(
-                derived.content_version if derived is not None else result.content_version
-            ),
-            refs=prewrite.citation_refs,
-            documentation_complete=documentation_complete,
-            labels_complete=rendered.labels_complete,
-        )
-    reshape_models = reshape_warning_models(reshape_warnings)
-    call_warnings = prewrite.origin_warnings + reshape_models
-    # A derived version (a multi-contributor collapse, a party-totals cut) is a version of its
-    # own. Record the base version separately so a plain GET can still resolve it. A rendering
-    # of the base frame shares the base version. The head stays on the base materialisation,
-    # and definition retrieval derives the derived version on a head hit.
-    if derived is None:
-        manifest = assemble_manifest(
-            stored=stored,
-            materialisation=result,
-            artifacts=[artifact, statistics_artifact],
-            provenance_refs=prewrite.citation_refs,
-            source_citations=prewrite.source_citations,
-            prepared_at=render_prepared_at,
-            capability_version=deps.capability_version,
-            materialiser_build=deps.materialiser_build,
-            code_index=deps.code_index,
-            settings=deps.settings,
-            extra_warnings=call_warnings,
-            coverage_stamp=prewrite.coverage_stamp,
-            year_coverage=prewrite.year_coverage,
-        )
-        return _RenderPass(
-            prewrite=prewrite,
-            persisted=persisted,
-            manifest=manifest,
-            reshape_warnings=reshape_models,
-            enrichment_digest=deps.code_index.enrichment_digest,
-            move_facts_stamp=facts_stamp(deps.code_index),
-            links=(_artifact_record(artifact),),
-            collapsed=None,
-            collapsed_figures=None,
-            rendered_link=(result.content_version, _artifact_record(artifact)),
-        )
-    derived_statistics = derived_statistics_file(
-        derived,
-        continuing=continued_series_of_trace(
-            {"facets": result.trace.facets, "continuations": result.trace.continuations}
-        ),
-    )
-    derived_result = replace(
-        result,
-        frame_sha256=derived.frame_sha256,
-        content_version=derived.content_version,
-        trace=replace(result.trace, party_totals_left_out=derived.party_totals_left_out),
-        coverage=derived_coverage(result.coverage, derived),
-        series_statistics=derived_statistics,
-        output_profile=derived_output_profile(
-            derived, enrichment=deps.enrichment, parties=deps.code_index.parties
-        ),
-    )
-    _check_work_deadline(deps, "rendering the derived version's canonical frame")
-    derived_frame_record = render_and_store_canonical_frame(
-        frame_chunks=derived.frame_chunks(),
-        subject_id=stored.spec_id,
-        content_version=derived.content_version,
-        artifact_store=artifact_store,
-    )
-    _check_work_deadline(deps, "rendering the derived version's series statistics")
-    derived_statistics_artifact = render_and_store_series_statistics(
-        data=derived_statistics.data,
-        subject_id=stored.spec_id,
-        content_version=derived.content_version,
-        artifact_store=artifact_store,
-    )
-    # The derived identity cites and dates as its base record does, and so does every
-    # concurrent writer of it, so its record is written with its artifacts. A base version on
-    # record gives the derived one its body, as a head hit does (`collapsed_head_manifest`),
-    # and this call only its output options and its own diagnostics.
-    if persisted is None:
-        manifest = assemble_manifest(
-            stored=stored,
-            materialisation=derived_result,
-            artifacts=[artifact, derived_statistics_artifact],
-            provenance_refs=prewrite.citation_refs,
-            source_citations=prewrite.source_citations,
-            prepared_at=render_prepared_at,
-            capability_version=deps.capability_version,
-            materialiser_build=deps.materialiser_build,
-            code_index=deps.code_index,
-            settings=deps.settings,
-            extra_warnings=call_warnings,
-            coverage_stamp=prewrite.coverage_stamp,
-            year_coverage=prewrite.year_coverage,
-        )
-        manifest = manifest.model_copy(
-            update={
-                "citation": collapsed_citation(render_citation, base=manifest)
-                if derived.summed
-                else render_citation
-            }
-        )
-    else:
-        output_options = manifest_output_options(
-            derived_result,
-            stored=stored,
-            capability_version=deps.capability_version,
-            materialiser_build=deps.materialiser_build,
-            code_index=deps.code_index,
-            settings=deps.settings,
-        )
-        base = persisted.version
-        if isinstance(base.facts, ManifestFacts):
-            base = replace(base, facts=_judged_facts(base.facts, prewrite.judged))
-        manifest = collapsed_head_manifest(
-            manifest=persisted_manifest(stored=base, served=prewrite.manifest),
-            derived=derived,
-            artifact=artifact,
-            statistics_artifact=derived_statistics_artifact,
-            series_count=derived_statistics.series_count,
-            output_options=output_options,
-            extra_warnings=reshape_models,
-        )
-    return _RenderPass(
-        prewrite=prewrite,
-        persisted=persisted,
-        manifest=manifest,
-        reshape_warnings=reshape_models,
-        enrichment_digest=deps.code_index.enrichment_digest,
-        move_facts_stamp=facts_stamp(deps.code_index),
-        links=(),
-        collapsed=definition_version_record(
-            manifest=manifest,
-            stored=stored,
-            materialisation=derived_result,
-            artifacts=[artifact, derived_statistics_artifact],
-            record_only_artifacts=[derived_frame_record],
-            base_content_version=result.content_version,
-            frame_summed=derived.summed,
-            code_index_stamp=rendering_stamp(deps.code_index.stamp.content_hash),
-            incomplete_after=collapsed_incomplete_after(
-                None if prewrite.judged is None else prewrite.judged.entries,
-                derived_statistics.figures,
-            ),
-            incomplete_after_built_at=(
-                None if prewrite.judged is None else prewrite.judged.built_at
-            ),
-        ),
-        collapsed_figures=derived_statistics.figures,
-        collapsed_summed=derived.summed,
-        collapsed_adds=derived.adds,
-        collapsed_groupby=derived.groupby,
-        rendered_link=(derived.content_version, _artifact_record(artifact)),
-    )
-
-
 def derived_statistics_file(
     derived: DerivedVersion, *, continuing: Sequence[ContinuedSeries]
 ) -> SeriesStatisticsFile:
@@ -1753,51 +1433,38 @@ def derived_statistics_file(
     return sink.finish()
 
 
-def derived_output_profile(
-    derived: DerivedVersion, *, enrichment: EnrichmentLookup, parties: Mapping[str, PartyRow]
-) -> OutputProfile:
-    """The output profile of `derived`'s frame over its role columns."""
-    return compute_output_profile_from_chunks(
-        derived.frame_chunks,
-        role_columns=derived.role_columns,
-        enrichment=enrichment,
-        parties=parties,
-    )
-
-
-def derived_coverage(coverage: Coverage, derived: DerivedVersion) -> Coverage:
-    """`coverage`, its base's, with `derived`'s row count and each dimension `derived`
-    counts anew (`DerivedVersion.distinct`)."""
-    return replace(
-        coverage,
-        rows=derived.rows,
-        dimensions=tuple(
-            {
-                **dimension,
-                "count": derived.distinct.get(str(dimension["label"]), dimension["count"]),
-            }
-            for dimension in coverage.dimensions
-        ),
+def measured_derived_profile(
+    derived: DerivedVersion, *, parties: Mapping[str, PartyRow]
+) -> MeasuredProfile:
+    """The output profile of `derived`'s frame over its role columns, its graph fields still
+    to read (`MeasuredProfile.labelled`)."""
+    return measure_output_profile_from_chunks(
+        derived.frame_chunks, role_columns=derived.role_columns, parties=parties
     )
 
 
 def _materialisation_record(
-    prewrite: DefinitionPrewrite, *, deps: ServeDeps, trigger: Trigger, trace_id: str | None
+    described: DescribedVersion,
+    *,
+    deps: ServeDeps,
+    trigger: Trigger,
+    trace_id: str | None,
+    coverage_stamp: str | None,
 ) -> MaterialisationRecord:
-    """The `datasets.materialisation` row of the run `prewrite` holds."""
-    result = prewrite.result
-    trace = result.trace
+    """The `datasets.materialisation` row of the run `described` holds."""
+    built = described.built
+    trace = built.trace
     return MaterialisationRecord(
-        subject_id=prewrite.stored.spec_id,
-        content_version=result.content_version,
+        subject_id=described.stored.spec_id,
+        content_version=built.content_version,
         trigger=trigger,
         materialiser_build=deps.materialiser_build,
         frame_grammar_version=trace.frame_grammar_version,
         code_index_stamp=deps.code_index.stamp.content_hash,
         origin_catalogue_build_id=catalogue_build_id(),
-        coverage_stamp=prewrite.coverage_stamp,
+        coverage_stamp=coverage_stamp,
         graph_generation=trace.graph_revision,
-        dependencies=result.dependencies.as_json(),
+        dependencies=built.dependencies.as_json(),
         selection={"facets": list(trace.facets)},
         conversion={"entries": list(trace.conversion)} if trace.conversion is not None else None,
         trace_id=trace_id,
@@ -1805,11 +1472,12 @@ def _materialisation_record(
 
 
 def _record_run(
-    prewrite: DefinitionPrewrite,
+    described: DescribedVersion,
     *,
     deps: ServeDeps,
     trigger: Trigger,
     trace_id: str | None,
+    coverage_stamp: str | None,
     expected_materialisation_id: int | None,
 ) -> SubjectHead | None:
     """Record the run and advance the subject's head to its version, with the family its trace
@@ -1817,14 +1485,18 @@ def _record_run(
     compare-and-set on the observed run in the same transaction, returning the head written. A
     lost race keeps the run's row, leaves the head the winner wrote, and returns `None`. A worker
     run's `deps.head_fence` that no longer holds raises `HeadFenceLost` and writes neither."""
-    result = prewrite.result
+    built = described.built
     with phase("head_advance"):
         materialisation = _materialisation_record(
-            prewrite, deps=deps, trigger=trigger, trace_id=trace_id
+            described,
+            deps=deps,
+            trigger=trigger,
+            trace_id=trace_id,
+            coverage_stamp=coverage_stamp,
         )
         written = deps.head_store.advance_head(
             materialisation=materialisation,
-            family=result.trace.family_statement,
+            family=built.trace.family_statement,
             basis=family_basis(deps),
             expected_materialisation_id=expected_materialisation_id,
             fence=deps.head_fence,
@@ -1835,6 +1507,6 @@ def _record_run(
             "content_version=%s",
             materialisation.subject_id,
             expected_materialisation_id,
-            result.content_version,
+            built.content_version,
         )
     return written

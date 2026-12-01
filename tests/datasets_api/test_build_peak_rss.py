@@ -31,6 +31,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -73,14 +74,27 @@ _IMAGE_MALLOC_ENV = {"MALLOC_MMAP_THRESHOLD_": "131072", "MALLOC_TRIM_THRESHOLD_
 _FETCHED_PER_KEPT_ENV = "DATASETS_BUILD_PEAK_FETCHED_PER_KEPT"
 
 
-class _DroppingArtifactStore(FakeArtifactStore):
-    """Keeps each stored artifact as an empty body, so the store holds no more than a live
-    store does once its upload returns."""
+class _SpillingArtifactStore(FakeArtifactStore):
+    """Keeps each stored artifact's body in a file and an empty body in memory, so the store
+    holds no more than a live store does once its upload returns, and a read of the stored
+    frame, which the mint's rendering makes, reads the body back as a live store's would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._files = tempfile.TemporaryDirectory()
+
+    def _path(self, digest: str, tier: Tier) -> Path:
+        return Path(self._files.name) / f"{tier.value}-{digest.removeprefix('sha256:')}"
 
     def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
         stored = super().put(data, tier=tier)
+        self._path(stored.digest, tier).write_bytes(data)
         self._objects[(stored.digest, tier.value)] = b""
         return stored
+
+    def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
+        super().get(artifact_digest=artifact_digest, tier=tier)
+        return self._path(artifact_digest, tier).read_bytes()
 
 
 _CSV_HEADER = (
@@ -159,7 +173,7 @@ def _mint(
             base_url="https://datacommons.one.org/core/api",
             transport=httpx.MockTransport(handler),
         ),
-        artifact_store=_DroppingArtifactStore(),
+        artifact_store=_SpillingArtifactStore(),
         coverage=FakeCoverageService(index),
         operation_store=NullOperationStore(),
     )

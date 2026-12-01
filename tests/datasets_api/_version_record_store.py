@@ -53,6 +53,7 @@ CREATE TABLE datasets.version_record (
     continuations TEXT,
     incomplete_after TEXT,
     incomplete_after_built_at TEXT,
+    labels_incomplete TEXT,
     frame_sha256 TEXT,
     frame_summed INTEGER,
     PRIMARY KEY (subject_id, content_version)

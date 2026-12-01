@@ -38,7 +38,11 @@ from materialise.enrichment import EnrichmentLookup
 from materialise.errors import MaterialisationUsageError, ZeroRowUnitError
 from materialise.finish import _coverage_below_scope_warning
 from materialise.frame_build import build_frame
-from materialise.profile import compute_output_profile, compute_output_profile_from_chunks
+from materialise.profile import (
+    MeasuredProfile,
+    compute_output_profile,
+    compute_output_profile_from_chunks,
+)
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace
 from materialise.window import Coverage, RequestedWindow
@@ -207,7 +211,6 @@ def _compose(
         composite=composite,
         window=RequestedWindow(kind="range", start_year=years[0], end_year=years[1]),
         role_columns=_ROLES,
-        enrichment=_ENRICHMENT,
         parties={},
         digest=_DIGEST,
     )
@@ -948,7 +951,8 @@ def test_the_frame_is_composed_once_and_every_later_pass_reads_the_same_rows():
         *members_i,
     ]
     assert result.frame_sha256 == stream_frame_sha256(iter(passes[0]))
-    assert result.output_profile == compute_output_profile_from_chunks(
+    assert isinstance(result.output_profile, MeasuredProfile)
+    assert result.output_profile.labelled(_ENRICHMENT) == compute_output_profile_from_chunks(
         result.frame_chunks, role_columns=_ROLES, enrichment=_ENRICHMENT, parties={}
     )
     statistics = SeriesStatisticsSink(continuing=())

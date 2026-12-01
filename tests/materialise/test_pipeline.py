@@ -16,7 +16,6 @@ import pytest
 from dc_sdmx import SdmxClient, SdmxResponseError
 from dfo_platform.problem import Alternative
 from materialise import (
-    EnrichmentLookup,
     MaterialisationCancelled,
     MaterialisationRequest,
     RowProgress,
@@ -163,7 +162,6 @@ def test_happy_path_bound_facets_all_three_axes_non_empty_result():
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -211,7 +209,6 @@ def test_progress_counter_ends_equal_to_the_frame_row_count():
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -239,7 +236,6 @@ def test_a_cancelled_progress_stops_the_spec_at_its_first_chunk_boundary():
             request,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -251,13 +247,13 @@ def test_a_cancelled_progress_stops_the_spec_at_its_first_chunk_boundary():
 
 def test_output_profile_seconds_measures_only_the_profile_call(monkeypatch: pytest.MonkeyPatch):
     """The reported duration includes the profile call's 20 ms sleep."""
-    real_compute_output_profile = finish_module.compute_output_profile
+    real_measure = finish_module.measure_output_profile_from_chunks
 
-    def _slow_compute_output_profile(*args: object, **kwargs: object):
+    def _slow_measure(*args: object, **kwargs: object):
         time.sleep(0.02)
-        return real_compute_output_profile(*args, **kwargs)
+        return real_measure(*args, **kwargs)
 
-    monkeypatch.setattr(finish_module, "compute_output_profile", _slow_compute_output_profile)
+    monkeypatch.setattr(finish_module, "measure_output_profile_from_chunks", _slow_measure)
 
     csv_body = _CSV_HEADER + _csv_row(recipient="country/TGO", year="2015", value="1000")
     sdmx, _requests = _sdmx_client(csv_body)
@@ -271,7 +267,6 @@ def test_output_profile_seconds_measures_only_the_profile_call(monkeypatch: pyte
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -304,7 +299,6 @@ def test_role_set_divergence_between_declared_roles_and_the_sdmx_response_refuse
             request,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -320,7 +314,6 @@ def _spec(request: MaterialisationRequest, *, sdmx, graph, coverage=None):
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -433,7 +426,6 @@ def test_subject_only_request_with_no_bound_entity_over_the_row_ceiling_refuses_
             _subject_request(),
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",
@@ -580,7 +572,6 @@ def test_role_bearing_request_with_no_bound_entity_fetches_every_covered_entity(
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -610,7 +601,6 @@ def test_unbound_role_bearing_request_with_a_window_outside_coverage_materialise
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -638,7 +628,6 @@ def test_series_statistics_populated_and_content_version_is_independent_of_them(
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -671,7 +660,6 @@ def test_empty_result_zero_rows_survive_window_filter():
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -704,7 +692,6 @@ def test_blank_obs_value_row_surviving_filters_is_empty_result_not_a_stale_windo
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -738,7 +725,6 @@ def test_over_ceiling_raises_with_real_coverage_named_in_detail():
             request,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=1,
             materialiser_build="build-123",
@@ -773,7 +759,6 @@ def test_narrow_window_over_a_raw_response_past_the_ceiling_still_succeeds():
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         ceiling=ceiling,
         materialiser_build="build-123",
@@ -807,7 +792,6 @@ def test_raw_fetch_guard_trip_refuses_over_ceiling_naming_the_raw_abort():
             request,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=ceiling,
             materialiser_build="build-123",
@@ -845,7 +829,6 @@ def test_counted_early_refusal_aborts_the_stream_before_reading_every_chunk():
             request,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=ceiling,
             materialiser_build="build-123",
@@ -876,7 +859,6 @@ def test_latest_window_over_a_huge_raw_response_does_not_early_refuse_and_succee
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         ceiling=ceiling,
         materialiser_build="build-123",
@@ -936,7 +918,6 @@ def test_coverage_below_scope_warning(
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -1002,7 +983,6 @@ def test_coverage_below_scope_carries_only_the_unserved_entity():
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -1025,7 +1005,6 @@ def test_coverage_below_scope_caps_carried_entities_at_five():
         request,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
