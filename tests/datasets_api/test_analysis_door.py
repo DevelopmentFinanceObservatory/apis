@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 
 import datasets_api.analysis as analysis
 import datasets_api.doors.analysis as analysis_door
+import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
 from dataset_store.snapshot import SnapshotRevoked
@@ -37,6 +38,7 @@ from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
 from datasets_api.ledger import CallerClass, Charge, Reservation
+from datasets_api.render import stored_frame_read_bytes
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
@@ -1321,17 +1323,31 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     monkeypatch: pytest.MonkeyPatch, computed: bool
 ) -> None:
     """Every read of the stored frame a verification compares with is made while it holds a
-    ledger reservation: the output digest a computed frame is compared by, and the frame hash
-    of a pair recording none, read for a refused computation with no computed frame held."""
+    ledger reservation, and is priced: the output digest a computed frame is compared by is
+    read beside the computed frame, so the read adds what it holds to the reservation before
+    allocating it (`render.stored_frame_read_bytes`), its object and then its rows. The frame
+    hash of a pair recording none, read for a refused computation with no computed frame held,
+    is priced by the reservation's own charge and adds nothing."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
-    held_at_read: list[int] = []
+    # Per stored frame read: the bytes held when it starts, the copy it decodes, its rows, and
+    # the bytes held once that copy is decoded.
+    reads: list[list[Any]] = []
     linked = analysis.linked_stored_frame
+    decode = render.read_stored_frame
+
+    def held() -> int:
+        return sum(shared[0].get().materialise_ledger.held_by_class().values())
 
     def recorded(*args: Any, **kwargs: Any) -> Any:
-        held_at_read.append(sum(shared[0].get().materialise_ledger.held_by_class().values()))
+        reads.append([held()])
         return linked(*args, **kwargs)
+
+    def decoded(data: bytes, *, media_type: str, digest: str) -> Frame:
+        frame = decode(data, media_type=media_type, digest=digest)
+        reads[-1].extend([digest, frame.num_rows, held()])
+        return frame
 
     with _client(
         stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
@@ -1348,12 +1364,28 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
         monkeypatch.setattr(analysis, "linked_stored_frame", recorded)
+        monkeypatch.setattr(render, "read_stored_frame", decoded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        locations = {
+            location.artifact_digest: location
+            for location in stores.snapshot_reader.read_artifact_locations(
+                stored["spec_id"], stored["content_version"]
+            )
+        }
 
     assert response.status_code == 200, response.text
     assert response.json()["outcome"] == ("same" if computed else "different")
-    assert held_at_read
-    assert all(held > 0 for held in held_at_read), held_at_read
+    assert reads
+    for at_start, digest, rows, at_decode in reads:
+        assert at_start > 0
+        location = locations[digest]
+        priced = (
+            stored_frame_read_bytes(location, rows=None)
+            + stored_frame_read_bytes(location, rows=rows)
+            if computed
+            else 0
+        )
+        assert at_decode - at_start == priced
 
 
 class _CopyingSource(_RenamingSource):
