@@ -275,10 +275,11 @@ def frame_warnings(
     policy counts two on that value. A row raised by a root version's own stored warning
     holds no set and warns under every policy, since that warning reads no policy
     (`analysis.summed_evidence`). A release dropping one reporter of a value adding three
-    leaves the row standing while two remain. So a stored answer under `serving_policy` and
-    the manifest read under it agree: a run under that policy that warned stored a row the
-    rule reads, and when it did not warn, no value adds two reporters it names, so no stored
-    row qualifies."""
+    leaves the row standing while two remain. A run under `serving_policy` that warned stored
+    a row the rule reads, so the manifest warns wherever such a run's answer does. A row past
+    its budget holds the union of its sets (`recipe_store.stored_summed_reporters`), which
+    also warns under a policy naming two reporters no single value added together, so there
+    the manifest can warn where a run under that policy would not."""
     serving_key = overlap_policy_key(serving_policy)
     codes: dict[str, None] = {}
     own: dict[str, dict[str, Any]] = {}

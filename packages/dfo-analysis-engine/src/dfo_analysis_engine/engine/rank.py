@@ -110,6 +110,7 @@ from dfo_analysis_engine.engine.columnar import (
     group_members,
     group_rows,
     in_periods,
+    no_sets,
     repeated,
     reported,
     reporters_of,
@@ -210,13 +211,14 @@ class RankResult:
     measured against. `private_parties` are the `(role, party)` pairs of the
     ranked roles whose party is of the private class, which the digest tags.
     `reporters_summed` is, under `sum`, the most overlapping reporters
-    (`run_rank`'s `overlapping_reporters`) whose rows one kept entity's value
-    adds together (`columnar.reporters_summed`), and 0 otherwise.
-    `summed_reporters` holds, for each value adding two or more of them, the
-    ones it adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
-    `reporter_cells` names, per row of `frame`, every reporter whose rows its
-    value reads (`columnar.reported`), which a next verb reads; None when
-    `frame` carries no `reporting_organisation` column.
+    (`run_rank`'s `overlapping_reporters`) one kept entity's value of two or
+    more rows adds together, every one those rows read
+    (`columnar.group_cells`), and 0 otherwise.
+    `summed_reporters` holds the distinct sets of them each value adding two or
+    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -238,8 +240,8 @@ class RankResult:
     private_parties: tuple[tuple[str, str], ...] = ()
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[frozenset[str]] = field(
-        default=frozenset(), metadata={NOT_A_FACT: True}
+    summed_reporters: pa.Array = field(
+        default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
@@ -267,14 +269,15 @@ def _kept_members(
     entity_columns: Sequence[str],
     per_period: bool,
     overlapping: frozenset[str],
+    adds: bool,
 ) -> GroupCells | None:
-    """Each of `kept`'s `reporting_organisation` cell: the member every row of `table`, the
-    windowed rows, that its entity holds shares, or that its entity holds in its period under
-    `per_period` (`columnar.group_cells`), with how many of `overlapping` its rows hold. None
-    when `table` carries no such column."""
+    """Each of `kept`'s reporter cell, read off the rows of `table`, the windowed rows, that
+    its entity holds, or that its entity holds in its period under `per_period`
+    (`columnar.group_cells`), with, when `adds`, how many of `overlapping` its value adds
+    together. None when `table` carries no `reporting_organisation` column."""
     keys = (*entity_columns, TIME_PERIOD_COLUMN) if per_period else tuple(entity_columns)
     groups = group_rows(table, keys)
-    cells = group_cells(table, groups, overlapping=overlapping)
+    cells = group_cells(table, groups, overlapping=overlapping, adds=adds)
     if cells is None:
         return None
     group_keys = (
@@ -817,7 +820,8 @@ def run_rank(
         kept=kept,
         entity_columns=entity_columns,
         per_period=per_period,
-        overlapping=overlapping_reporters if aggregation == "sum" else frozenset(),
+        overlapping=overlapping_reporters,
+        adds=aggregation == "sum",
     )
     columns |= attribute_column(cells_of(kept_cells))
     output_frame, reporter_cells = reported(

@@ -10,9 +10,9 @@
 -- declares overlapping and the engine counts when one value adds them. The same function keys
 -- the run's stored answer, so an answer and its warning row name one policy.
 -- `overlapping_reporters` stores the set itself. `summed_reporters` holds the evidence the
--- warning rests on, a JSON array of sorted arrays: for each value of the frame adding two or
--- more of those reporters, the ones it adds, counting what every step below it read, with no
--- array another array holds. It is empty when only a root version's own stored warning raised
+-- warning rests on, a JSON array of distinct sorted arrays: the sets of those reporters the
+-- values of the frame adding two or more of them add together, where a value adding two or
+-- more rows adds every reporter those rows read in the steps below it. It is empty when only a root version's own stored warning raised
 -- the warning, which reads no policy (`datasets_api.analysis.summed_evidence`). A reader
 -- serving another policy keeps the row while that policy names two members of one array, and
 -- keeps a row of an empty array under every policy (`datasets_api.derived.frame_warnings`),
@@ -20,8 +20,9 @@
 -- arrays are exact while their JSON text takes at most 64 KiB
 -- (`datasets_api.recipe_store.MAX_SUMMED_REPORTER_BYTES`); past that the row holds one array,
 -- their union (`datasets_api.recipe_store.stored_summed_reporters`), which warns under every
--- policy the arrays warn under and is no larger than `overlapping_reporters`. No CHECK bounds
--- the column, since the union's size follows the policy's.
+-- policy the arrays warn under, and also under a policy naming two reporters no single value
+-- added together. It is no larger than `overlapping_reporters`. No CHECK bounds the column,
+-- since the union's size follows the policy's.
 --
 -- The warnings live here, outside `datasets.frame_recipe.recipe`, so the recipe body is the
 -- first writer's for good and its size is the size checked when it was written

@@ -99,6 +99,7 @@ from dfo_analysis_engine.engine.columnar import (
     agreed_cells,
     attribute_column,
     cells_of,
+    no_sets,
     repeated,
     reported,
     reporters_of,
@@ -329,13 +330,14 @@ class ShareOfResult:
     pooled in each flow party role (`dfo_analysis_engine.engine.common.PooledParties`),
     read from the cells behind `frame`'s rows, so a cell left out adds nothing.
     `reporters_summed` is the most overlapping reporters
-    (`overlapping_reporters`) whose rows one side's sum behind a row adds
-    together (`columnar.reporters_summed`).
-    `summed_reporters` holds, for each value adding two or more of them, the
-    ones it adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
-    `reporter_cells` names, per row of `frame`, every reporter whose rows its
-    value reads (`columnar.reported`), which a next verb reads; None when
-    `frame` carries no `reporting_organisation` column.
+    (`overlapping_reporters`) one side's sum of two or more rows behind a row
+    adds together, every one those rows read (`columnar.group_cells`); a
+    ratio itself adds none.
+    `summed_reporters` holds the distinct sets of them each value adding two or
+    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -362,8 +364,8 @@ class ShareOfResult:
     numerator_pooled: tuple[PooledParties, ...] = ()
     denominator_pooled: tuple[PooledParties, ...] = ()
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[frozenset[str]] = field(
-        default=frozenset(), metadata={NOT_A_FACT: True}
+    summed_reporters: pa.Array = field(
+        default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
@@ -654,7 +656,11 @@ def run_share_of(
                     for index, column in enumerate(numerator_by)
                 },
                 **attribute_column(
-                    agreed_cells(cells_of(numerator_members), cells_of(denominator_members))
+                    agreed_cells(
+                        cells_of(numerator_members),
+                        cells_of(denominator_members),
+                        overlapping=overlapping_reporters,
+                    )
                 ),
             },
             role_keys=numerator_by,

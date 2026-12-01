@@ -205,9 +205,9 @@ class GrowthResult:
     `window_end` (one with no row inside the window included), then
     `zero_or_sign_crossing_base` and `non_finite`. With
     `len(entity_growths)` they make every entity the narrowed input holds.
-    `reporter_cells` names, per row of `frame`, every reporter whose rows its
-    value reads (`columnar.reported`), which a next verb reads; None when
-    `frame` carries no `reporting_organisation` column.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -285,12 +285,15 @@ def run_growth(
     entity_by: Sequence[str],
     change: GrowthChange = "relative",
     pinned_unit: UnitCell | None = None,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> GrowthResult:
     """Compute each entity's growth across `[window_start, window_end]`
     (whole calendar years) -- a relative rate or an absolute change per
     `change`. See the module docstring for the endpoint and non-finite-base
     policies; see each raised exception's own docstring for its refusal
     condition.
+    `overlapping_reporters` names the member provenances whose accounts overlap, which each
+    row's reporter cell carries on (`columnar.agreed_cells`); a growth rate adds none.
     """
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
@@ -447,6 +450,7 @@ def run_growth(
             agreed_cells(
                 row_cells(windowed, _indices(groups.offsets[index] for index in computed)),
                 row_cells(windowed, _indices(groups.offsets[index + 1] - 1 for index in computed)),
+                overlapping=overlapping_reporters,
             )
         ),
     }

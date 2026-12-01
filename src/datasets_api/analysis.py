@@ -141,6 +141,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Annotated, Any, Literal, Protocol, Self
 
+import pyarrow as pa
 import rfc8785
 from dfo_descriptions import MAX_STEPS_BYTES, StepsError, check_steps, steps_bytes
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
@@ -224,7 +225,7 @@ from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
 from dfo_analysis_engine.calls import admit
-from dfo_analysis_engine.engine.columnar import maximal_sets
+from dfo_analysis_engine.engine.columnar import distinct_sets, no_sets
 from dfo_analysis_engine.evaluate import (
     Evaluation,
     Policy,
@@ -1042,22 +1043,18 @@ def analysis_warnings(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> 
     ]
 
 
-def summed_evidence(
-    evaluation: Evaluation, roots: Sequence[ResolvedRoot]
-) -> frozenset[frozenset[str]]:
+def summed_evidence(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> pa.Array:
     """The overlapping reporters the `reporters_summed` warning of `analysis_warnings` rests
-    on: none when a root version's own sum raises it, since that stored warning reads no
-    policy, else the set of them each value adding two or more adds together, over every
-    summing step (`EvaluatedStep.summed_reporters`), keeping only the largest sets
-    (`maximal_sets`). Any policy naming two members of one set warns of that value, so a
-    stored warning row holds under it (`derived.frame_warnings`)."""
+    on, as distinct sets joined by `REPORTER_SEPARATOR`: none when a root version's own sum
+    raises it, since that stored warning reads no policy, else those each value adding two or
+    more adds together, over every summing step (`EvaluatedStep.summed_reporters`). Any policy
+    naming two members of one set warns of that value, so a stored warning row holds under it
+    (`derived.frame_warnings`). The row stores them within its budget
+    (`recipe_store.stored_summed_reporters`)."""
     if any(root.reporters_summed for root in roots):
-        return frozenset()
-    return maximal_sets(
-        summed
-        for step in evaluation.steps
-        if step.reporters_summed >= 2
-        for summed in step.summed_reporters
+        return no_sets()
+    return distinct_sets(
+        *(step.summed_reporters for step in evaluation.steps if step.reporters_summed >= 2)
     )
 
 

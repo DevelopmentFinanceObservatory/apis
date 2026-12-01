@@ -25,7 +25,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex
-from datasets_api import analysis
+from datasets_api import analysis, recipe_store
 from datasets_api.analysis import (
     AnalysisRequest,
     ResolvedRoot,
@@ -55,6 +55,7 @@ from datasets_api.recipe_store import (
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_summed_message
 from description.facts import CaveatFact
+from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
 from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, ledger_index
 
 from ._analysis_doubles import (
@@ -95,20 +96,25 @@ _THIRD = "provenance/LedgerThird"
 _WARNED = [{"code": "reporters_summed", "severity": "warn", "message": reporters_summed_message()}]
 
 
-def _ledger_frame() -> Frame:
+def _ledger_frame(
+    rows: tuple[tuple[str, str, str, float], ...] = (
+        ("country/USA", "2022", NORTH, 100.0),
+        ("country/GBR", "2022", SOUTH, 80.0),
+    ),
+) -> Frame:
     """Kenya's 2022 receipts as North reports 100 from the USA and South reports 80 from the
-    UK, one flow two publishers can each account for."""
-    rows = [("country/USA", NORTH, 100.0), ("country/GBR", SOUTH, 80.0)]
+    UK, one flow two publishers can each account for, or Kenya's `(origin, year, member,
+    value)` receipts of `rows`."""
     table = pa.table(
         {
             "stat_var": ["dcid:Amount_Disbursed"] * len(rows),
             "financingRecipient": ["country/KEN"] * len(rows),
-            "origin": [origin for origin, _, _ in rows],
-            "time_period": ["2022"] * len(rows),
-            "value": [value for _, _, value in rows],
+            "origin": [origin for origin, _, _, _ in rows],
+            "time_period": [year for _, year, _, _ in rows],
+            "value": [value for _, _, _, value in rows],
             "unit": ["dcid:USDollar"] * len(rows),
             "provenance": [LEDGER] * len(rows),
-            REPORTING_ORGANISATION_COLUMN: [member for _, member, _ in rows],
+            REPORTING_ORGANISATION_COLUMN: [member for _, _, member, _ in rows],
         }
     )
     return build_frame_from_arrow(table, role_keys=["financingRecipient", "origin"])
@@ -180,6 +186,22 @@ def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_run_warning_row(
     lean = AnalysisReady.model_validate({**body, "summary": None}).model_dump(mode="json")
     assert "summary" not in lean
     assert lean["warnings"] == _WARNED
+
+
+@pytest.mark.parametrize(
+    "stored", [["provenance/North"], [[1]], {"sets": []}], ids=["names", "numbers", "object"]
+)
+def test_a_run_warning_row_whose_summed_reporters_are_no_sets_fails_its_read(stored: Any) -> None:
+    stores = Stores()
+    result = _run(stores, _SUMMED, _ledger_source(stores))
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_run_warning SET summed_reporters = %s",
+            (json.dumps(stored),),
+        )
+
+    with pytest.raises(ValueError, match="summed_reporters"):
+        _run_warnings(stores, result)
 
 
 def test_an_inner_sum_warns_under_a_top_step_that_adds_nothing() -> None:
@@ -324,6 +346,43 @@ def test_a_derived_root_of_a_warned_run_carries_the_warning_on_its_manifest_and_
 
     assert warnings == _WARNED
     assert onward.body()["warnings"] == _WARNED
+
+
+# The USA's subtotal adds North's 2022 receipts to Third's 2023 ones, Third outside the
+# Ledger's policy of North and South; the UK's adds South's two years.
+_SUBTOTALLED = (
+    ("country/USA", "2022", NORTH, 100.0),
+    ("country/USA", "2023", _THIRD, 30.0),
+    ("country/GBR", "2022", SOUTH, 80.0),
+    ("country/GBR", "2023", SOUTH, 20.0),
+)
+_SUBTOTAL = step(
+    "aggregate", dataset(_LEDGER_SPEC, _LEDGER_V1), aggregation="sum", group_by=["origin"]
+)
+
+
+@pytest.mark.parametrize("derived", [False, True], ids=["inline", "derived root"])
+def test_a_total_over_subtotals_warns_whether_the_subtotals_come_inline_or_stored(
+    derived: bool,
+) -> None:
+    """Neither subtotal adds North to South, so the subtotal run warns of nothing. The total
+    adds both, whether the request sends the subtotal step inline or names the stored
+    subtotal frame as a derived root, which the run expands from its recipe."""
+    stores = Stores()
+    roots = source(
+        stores,
+        frames={(_LEDGER_SPEC, _LEDGER_V1): _ledger_frame(_SUBTOTALLED)},
+        newest={_LEDGER_SPEC: _LEDGER_V1},
+        code_index=ledger_index(),
+    )
+    subtotals = _run(stores, _SUBTOTAL, roots)
+    inner = subtotals.evaluation.ref.model_dump() if derived else _SUBTOTAL
+
+    total = _run(stores, step("aggregate", inner, aggregation="sum", group_by=[]), roots)
+
+    assert subtotals.body()["warnings"] == []
+    assert _values(total) == [230.0]
+    assert total.body()["warnings"] == _WARNED
 
 
 def test_a_rerun_under_one_policy_with_a_reworded_message_is_what_the_manifest_serves(
@@ -774,27 +833,40 @@ _CHAIN = [f"provenance/Chain{index:04d}" for index in range(4_000)]
 
 
 @pytest.mark.parametrize(
-    ("summed", "stored"),
+    ("summed", "stored", "built"),
     [
         pytest.param(
             [{_A, _B}, {_B, _C}, {_C, _D}],
             [{_A, _B}, {_B, _C}, {_C, _D}],
+            1,
             id="exact-under-budget",
         ),
         pytest.param(
             [set(pair) for pair in pairwise(_CHAIN)],
             [set(_CHAIN)],
+            0,
             id="union-over-budget",
         ),
     ],
 )
 def test_a_run_warning_row_stores_its_sets_exactly_within_the_budget(
-    summed: list[set[str]], stored: list[set[str]]
+    summed: list[set[str]],
+    stored: list[set[str]],
+    built: int,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A run's sets are stored as they are while their JSON fits the budget, and as their
-    union past it. Either row still warns once the policy drops the first reporter, since the
-    second and third remain in one stored set."""
-    held = stored_summed_reporters(frozenset(frozenset(each) for each in summed))
+    union past it, read off the joined sets without building their JSON. Either row still
+    warns once the policy drops the first reporter, since the second and third remain in one
+    stored set."""
+    measured: list[int] = []
+    measure = recipe_store._summed_json
+    monkeypatch.setattr(
+        recipe_store, "_summed_json", lambda sets: measured.append(len(sets)) or measure(sets)
+    )
+    joined = pa.array([REPORTER_SEPARATOR.join(sorted(each)) for each in summed], type=pa.string())
+
+    held = stored_summed_reporters(joined)
     first = min(set().union(*summed))
     row = RunWarnings(
         policy_key=overlap_policy_key(set().union(*summed)),
@@ -804,6 +876,7 @@ def test_a_run_warning_row_stores_its_sets_exactly_within_the_budget(
     )
 
     assert held == {frozenset(each) for each in stored}
+    assert len(measured) == built
     assert frame_warnings([row], serving_policy=row.overlapping_reporters - {first}) == _WARNED
 
 

@@ -274,9 +274,9 @@ class JoinResult:
     `left_unmatched_entity_count` and `right_unmatched_entity_count` count
     each side's role-column values that matched in no period, the entities
     the output holds no row for; 0 for a join on `time_period` alone.
-    `reporter_cells` names, per row of `frame`, every reporter whose rows its
-    value reads (`columnar.reported`), which a next verb reads; None when
-    `frame` carries no `reporting_organisation` column.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame

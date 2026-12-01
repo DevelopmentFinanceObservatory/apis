@@ -251,9 +251,9 @@ class FilterResult:
     `frame.rows`. `units` is every distinct unit the kept rows declare, with
     `None` for rows that declare none. `unmatched_breakdown_values` names each
     predicate on a breakdown column that matched no row, a fact only when there
-    is one (`FACT_WHEN_SET`). `reporter_cells` names, per row of `frame`, every reporter whose rows its
-    value reads (`columnar.reported`), which a next verb reads; None when
-    `frame` carries no `reporting_organisation` column."""
+    is one (`FACT_WHEN_SET`). `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows."""
 
     frame: Frame
     total_row_count: int

@@ -52,6 +52,7 @@ from dfo_analysis_engine.engine.columnar import (
     cells_of,
     distinct,
     frame_from_columns,
+    no_sets,
     repeated,
     reported,
     reporters_of,
@@ -99,13 +100,13 @@ class SumOfResult:
     """Everything `dfo_analysis_engine.calls.call_verb` needs to write the store and render the
     digest. `facet_selections` are the axes both sides agree on, the ones
     the result carries; each side's own selections are kept for the trace.
-    `reporters_summed` is 2 where some period adds rows of two different
-    overlapping reporters (`run_sum_of`'s `overlapping_reporters`), else 0.
-    `summed_reporters` holds, for each period adding two or more of them, the
-    ones it adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
-    `reporter_cells` names, per row of `frame`, every reporter whose rows its
-    value reads (`columnar.reported`), which a next verb reads; None when
-    `frame` carries no `reporting_organisation` column."""
+    `reporters_summed` is the most overlapping reporters (`run_sum_of`'s
+    `overlapping_reporters`) one period's two rows read, where two or more, else 0.
+    `summed_reporters` holds the distinct sets of them each period adding two or
+    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows."""
 
     frame: Frame
     stat_var: str
@@ -125,8 +126,8 @@ class SumOfResult:
     left_out: tuple[PeriodLeftOut, ...] = ()
     exclusions: Exclusions = field(default_factory=Exclusions)
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[frozenset[str]] = field(
-        default=frozenset(), metadata={NOT_A_FACT: True}
+    summed_reporters: pa.Array = field(
+        default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
@@ -194,7 +195,10 @@ def run_sum_of(
 
     count = len(period_sums)
     members = row_members(
-        row_cells(left_matched), row_cells(right_matched), overlapping=overlapping_reporters
+        row_cells(left_matched),
+        row_cells(right_matched),
+        overlapping=overlapping_reporters,
+        adds=True,
     )
     output_frame, reporter_cells = reported(
         frame_from_columns(

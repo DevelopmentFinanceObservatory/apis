@@ -19,6 +19,7 @@ from frame_fixtures import (
 from dfo_analysis_engine import calls
 from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.engine.aggregate import run_aggregate
+from dfo_analysis_engine.engine.columnar import reporter_sets
 from dfo_analysis_engine.engine.paired import run_paired_compare
 from dfo_analysis_engine.engine.rank import run_rank
 from dfo_analysis_engine.evaluate import Policy, RootFrame, evaluate, latest_period_of
@@ -341,7 +342,69 @@ def test_a_total_counts_the_overlapping_reporters_its_subtotals_add(
     top = evaluation.steps[0]
     assert evaluation.frame.table.column("value").to_pylist() == [250.0]
     assert evaluation.frame.table.column(REPORTING_ORGANISATION_COLUMN).to_pylist() == [None]
-    assert (top.reporters_summed, top.summed_reporters) == (len(policy), {policy})
+    assert (top.reporters_summed, reporter_sets(top.summed_reporters)) == (len(policy), {policy})
+
+
+# USA's rows over GBR's, year by year: 2020 reads North and South, 2021 East and South.
+_RATIO = _node(
+    "share_of",
+    {"frame_ref": _root(0)},
+    numerator_entity={"reporter": "dcid:USA"},
+    denominator_entity={"reporter": "dcid:GBR"},
+)
+
+
+@pytest.mark.parametrize(
+    ("tree", "policy", "summed"),
+    [
+        pytest.param(
+            _node(
+                "aggregate",
+                {
+                    "frame_ref": _node(
+                        "aggregate",
+                        {"frame_ref": _root(0)},
+                        aggregation="mean",
+                        group_by=["reporter"],
+                    )
+                },
+                aggregation="sum",
+                group_by=["reporter"],
+            ),
+            frozenset({_NORTH, _EAST}),
+            set(),
+            id="one mean a group",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _RATIO}, aggregation="sum", group_by=["time_period"]),
+            frozenset({_NORTH, _SOUTH}),
+            set(),
+            id="one ratio a group",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _RATIO}, aggregation="sum", group_by=[]),
+            frozenset({_NORTH, _SOUTH}),
+            {frozenset({_NORTH, _SOUTH})},
+            id="two ratios summed",
+        ),
+    ],
+)
+def test_a_sum_counts_the_reporters_of_the_rows_it_adds_together(
+    tree: dict[str, Any], policy: frozenset[str], summed: set[frozenset[str]]
+) -> None:
+    """A sum adding one row to a group adds no accounts, whatever the reporters that row read:
+    USA's mean reads North and East, and a 2020 ratio reads North and South. Summing the two
+    ratios adds North's 2020 rows to South's."""
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
+        policy=Policy(overlapping_reporters=policy),
+    )
+
+    assert [
+        (step.verb, step.reporters_summed, reporter_sets(step.summed_reporters))
+        for step in evaluation.steps
+    ] == [("aggregate", 2 if summed else 0, summed), (evaluation.steps[1].verb, 0, set())]
 
 
 @pytest.mark.parametrize(

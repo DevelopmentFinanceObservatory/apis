@@ -216,9 +216,9 @@ class CompareResult:
     `frame.rows`. `stat_var` labels every result row; `left_stat_vars` and
     `right_stat_vars` keep what each side measured, and `left_entities` and
     `right_entities` the entities each side holds (`held_entities`), for the
-    step's `sides` and the digest's label. `reporter_cells` names, per row of `frame`, every reporter whose rows its
-    value reads (`columnar.reported`), which a next verb reads; None when
-    `frame` carries no `reporting_organisation` column.
+    step's `sides` and the digest's label. `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -538,12 +538,15 @@ def run_compare(
     right_entity: Mapping[str, str],
     left_pinned_unit: UnitCell | None = None,
     right_pinned_unit: UnitCell | None = None,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> CompareResult:
     """Compare `left_frame`'s (narrowed by `left_entity`) and `right_frame`'s
     (narrowed by `right_entity`) own single-entity time series over their
     intersected periods, labelling every result row `stat_var`. See the
     module docstring for what a "slice" and "the two sides" mean; see each
     raised exception's own docstring for its refusal condition.
+    `overlapping_reporters` names the member provenances whose accounts overlap, which each
+    row's reporter cell carries on (`columnar.agreed_cells`); a difference adds none.
     """
     left, right = slice_pair(
         left_frame,
@@ -601,7 +604,13 @@ def run_compare(
                 ),
                 UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
                 **facet_columns(output_facets, count=count),
-                **attribute_column(agreed_cells(row_cells(left_matched), row_cells(right_matched))),
+                **attribute_column(
+                    agreed_cells(
+                        row_cells(left_matched),
+                        row_cells(right_matched),
+                        overlapping=overlapping_reporters,
+                    )
+                ),
             },
             role_keys=(),
         )

@@ -144,10 +144,10 @@ class SideSums:
     def members(
         self, cells: Sequence[tuple[Key, str]], *, overlapping: frozenset[str]
     ) -> GroupCells | None:
-        """The `reporting_organisation` cell of each of `cells`, (key, period) cells of
-        `by_key`: the member every row its sum reads shares, null where they differ, with how
-        many of `overlapping` its sum adds together (`columnar.group_cells`). None when the
-        side's rows carry no such column."""
+        """The reporter cell of each of `cells`, (key, period) cells of `by_key`, read off the
+        rows its sum reads, with how many of `overlapping` its sum adds together where it adds
+        two or more rows (`columnar.group_cells`). None when the side's rows carry no
+        `reporting_organisation` column."""
         rows = [self.cell_rows[cell] for cell in cells]
         sizes = [len(positions) for positions in rows]
         return group_cells(
@@ -158,6 +158,7 @@ class SideSums:
                 offsets=(0, *accumulate(sizes)),
             ),
             overlapping=overlapping,
+            adds=True,
         )
 
 
