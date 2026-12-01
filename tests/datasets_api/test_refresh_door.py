@@ -16,6 +16,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import datasets_api.admission as admission_module
 import datasets_api.current as current_module
 import datasets_api.doors.refresh as refresh_module
 import datasets_api.serve as serve_module
@@ -2765,12 +2766,17 @@ class _HeldRebuild:
 
 
 def _held_rebuild(
-    monkeypatch: pytest.MonkeyPatch, *, first_rebuild_raises: Exception | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    first_rebuild_raises: Exception | None = None,
+    **rig_kwargs: object,
 ) -> _HeldRebuild:
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     # A slot for every caller, so only the shared rebuild keeps them out of materialisation.
-    plain = _plain_rig(materialise_builds=4, materialise_wait_seconds=_SHORT_WAIT_SECONDS)
+    plain = _plain_rig(
+        materialise_builds=4, materialise_wait_seconds=_SHORT_WAIT_SECONDS, **rig_kwargs
+    )
     plain.rig.head_store.age_head(plain.spec_id, age=_PAST_INTERVAL)
     plain.move_data()
     held = _HeldRebuild(
@@ -2820,6 +2826,78 @@ def test_concurrent_refreshes_and_a_definition_read_enter_materialisation_once(
     )
     (manifest,) = [answer for answer in answers if "status" not in answer]
     assert manifest["content_version"] == new_head
+
+
+def test_callers_waiting_on_a_rebuild_find_the_rendering_it_made_linked(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Five callers ask one stale subject for a rendering its head lacks. The one that rebuilds
+    renders it inside its rebuild turn, after the build's reservation, so the four that waited
+    on the rebuild read the new head with the rendering linked: one render reservation in all,
+    and every caller lists the same file."""
+    # Two work threads past the callers, which Studio keeps, so every outside caller is seated.
+    held = _held_rebuild(monkeypatch, work_max_concurrency=7)
+    plain, rig = held.plain, held.plain.rig
+    renders = _count_materialise_slots(monkeypatch)
+    waiting: list[int] = []
+    woke = threading.Event()
+    real_wait = admission_module._sliced_wait
+
+    def counted_wait(*args, **kwargs):
+        waiting.append(1)
+        try:
+            return real_wait(*args, **kwargs)
+        finally:
+            woke.set()
+
+    monkeypatch.setattr(admission_module, "_sliced_wait", counted_wait)
+    real_render = current_module.render_and_store
+
+    def slow_first_render(*args, **kwargs):
+        # A waiter woken while the rebuild's rendering is still being made would make its own.
+        # Half a second gives it the time to.
+        if len(renders) == 1:
+            woke.wait(timeout=0.5)
+        return real_render(*args, **kwargs)
+
+    monkeypatch.setattr(current_module, "render_and_store", slow_first_render)
+
+    def read_parquet() -> None:
+        held.responses.append(
+            rig.client.get(f"/api/datasets/{plain.spec_id}?format=parquet&bundle=false")
+        )
+
+    # The client context keeps every request on one portal loop.
+    callers = [
+        threading.Thread(target=contextvars.copy_context().run, args=(read_parquet,))
+        for _ in range(5)
+    ]
+    for caller in callers:
+        caller.start()
+    assert held.entered.wait(timeout=5.0), "no caller reached materialisation"
+    waited_until = time.monotonic() + 5.0
+    while len(waiting) < 4 and time.monotonic() < waited_until:
+        time.sleep(0.01)
+    assert len(waiting) == 4
+    held.release.set()
+    for caller in callers:
+        caller.join(timeout=10.0)
+
+    assert [resp.status_code for resp in held.responses] == [200] * 5, [
+        resp.text for resp in held.responses
+    ]
+    assert len(held.entries) == 1
+    assert len(renders) == 1
+    new_head = rig.head_store.head_for(plain.spec_id).content_version
+    answers = [resp.json() for resp in held.responses]
+    assert {answer["content_version"] for answer in answers} == {new_head}
+    files = {
+        artifact["artifact_digest"]
+        for answer in answers
+        for artifact in answer["artifacts"]
+        if artifact["rendering"].get("format") == "parquet"
+    }
+    assert len(files) == 1
 
 
 def test_a_failed_shared_rebuild_leaves_each_waiter_to_rebuild_and_answer_for_itself(

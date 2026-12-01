@@ -2477,28 +2477,32 @@ def _check_currency(
             if isinstance(recheck, str):
                 raise
             return recheck
-    if on_materialised is not None:
-        on_materialised(served.content_version)
-    if trigger != "worker" and served.head is not None:
-        # Only a store that won the head queues, since a render ahead renders from the head.
-        _queue_render_ahead(subject_id, served.content_version, snapshot=snapshot, deps=deps)
+        if on_materialised is not None:
+            on_materialised(served.content_version)
+        if trigger != "worker" and served.head is not None:
+            # Only a store that won the head queues, since a render ahead renders from the head.
+            _queue_render_ahead(subject_id, served.content_version, snapshot=snapshot, deps=deps)
+        # The build's reservation has ended. Rendering inside the turn means the callers that
+        # waited on this rebuild find the rendering linked when they read the head again.
+        manifest = (
+            served.manifest
+            if options is None
+            else _minted_rendering(
+                served,
+                subject_id=subject_id,
+                options=options,
+                deps=deps,
+                coverage_snapshot=snapshot,
+                trace_id=trace_id,
+                revoked_under=revoked_under,
+                strip_pointer=strip_pointer,
+            )
+        )
     written = served.head
     if written is None:
         # A concurrent update won the head. Stamp its confirmation.
         with phase("head_read"):
             written = deps.head_store.read_head(subject_id)
-    manifest = served.manifest
-    if options is not None:
-        manifest = _minted_rendering(
-            served,
-            subject_id=subject_id,
-            options=options,
-            deps=deps,
-            coverage_snapshot=snapshot,
-            trace_id=trace_id,
-            revoked_under=revoked_under,
-            strip_pointer=strip_pointer,
-        )
     return stamp_trace(
         manifest,
         served_from="materialise",
@@ -2528,9 +2532,11 @@ def _minted_rendering(
     states. A caller's
     `HeadLoader` is not asked, since it decides whether a head answers before any rebuild, as
     the frame refresh's does (`doors.refresh`), and the rebuild has settled that. The rebuild's
-    reservation has ended and its turn has passed, so the render waits on the ledger as any
-    head hit does and may raise retryable `MintBackpressure`, after which the retry is a head
-    hit. A render that refuses leaves the version recorded and the head advanced, and with
+    reservation has ended, so the render waits on the ledger as any head hit does and may raise
+    retryable `MintBackpressure`, after which the retry is a head hit. It runs inside the
+    rebuild's turn (`admission.RebuildFlights.turn`), so the callers waiting on the rebuild
+    wake once the rendering is linked and answer from the head without rendering it again. A
+    render that refuses leaves the version recorded and the head advanced, and with
     `strip_pointer` a body-pointing refusal is marked `without_pointers`, as the rebuild's own
     are.
 
