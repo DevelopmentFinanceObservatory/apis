@@ -58,6 +58,7 @@ from datasets_api.doors.definition import JudgedHead
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.manifest_models import CoverageModel
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import render_and_store
@@ -990,6 +991,7 @@ def _ledger_frame_layout(
     frame = build_frame_from_arrow(pa.table(cells), role_keys=list(_LEDGER_ROLES))
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(ledger_index()),
         frame_chunks=lambda: iter((frame,)),
         options=MintOptions(format="parquet", bundle=False, layout="frame", columns=list(columns)),
         spec={"spec_id": _SPEC},

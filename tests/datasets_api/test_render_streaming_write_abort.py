@@ -93,6 +93,7 @@ def test_render_and_store_streaming_write_aborts_when_the_chunk_iterator_raises(
 
     with pytest.raises(_UpstreamFailure):
         render_and_store(
+            facts_stamp=None,
             frame_chunks=_chunks,
             options=MintOptions(format="csv", bundle=False),
             spec={"spec_id": "streaming-write-abort"},

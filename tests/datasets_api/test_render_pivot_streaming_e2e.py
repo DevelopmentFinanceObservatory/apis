@@ -16,6 +16,7 @@ from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api import render as render_module
 from datasets_api.mint_models import GroupbyOptions, MintOptions, PivotOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import render_and_store
 from materialise.enrichment import EnrichmentLookup
 from materialise.pipeline import ConcatenatedFrameChunks
@@ -50,6 +51,7 @@ def _render(
 ):
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=None if code_index is None else serving_facts_stamp(code_index),
         frame_chunks=chunks,
         options=options,
         spec={"spec_id": "pivot-streaming-e2e"},
@@ -282,6 +284,7 @@ _GROUPBY_RESOLVED_REFS = ("dcid:SV_A", "dcid:SV_B", "dcid:SV_C")
 def _render_groupby_pivot(chunks: Callable[[], Iterator[Frame]]):
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_INDEX),
         frame_chunks=chunks,
         options=MintOptions(
             format="csv",

@@ -25,6 +25,7 @@ from datasets_api.manifest_models import (
     TransformationStepModel,
 )
 from datasets_api.mint_models import MintOptions, PivotOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import (
     render_and_store,
 )
@@ -167,6 +168,7 @@ def _render_crs(
     store = FakeArtifactStore()
     options = MintOptions(format="csv", bundle=True)
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(get_index()) if with_index else None,
         frame_chunks=lambda: iter((_CRS_TABLE,)),
         options=options,
         spec=_CRS_SPEC,
@@ -336,6 +338,7 @@ def test_a_crs_bundle_prints_the_site_link_only_for_a_replayable_identity(
 ):
     store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=None,
         frame_chunks=lambda: iter((_CRS_TABLE,)),
         options=MintOptions(format="csv", bundle=True),
         spec=spec,
@@ -469,6 +472,7 @@ def test_a_pivot_heading_a_spreadsheet_escapes_is_documented_by_its_written_name
     this pivot fills one heading, so an Excel row ends in an empty cell, and still validates."""
     store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_age_index(f"{trigger}AgeBandLow")),
         frame_chunks=lambda: iter((_AGE_TABLE,)),
         options=MintOptions(
             format=format_,
@@ -518,6 +522,7 @@ def test_a_pivot_by_a_decoded_axis_names_its_codes_from_the_code_index(pivot, tm
     table names with the code index's labels, and the column is described as a code."""
     store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_age_index("AgeBandLow")),
         frame_chunks=lambda: iter((_AGE_TABLE,)),
         options=MintOptions(format="csv", bundle=True, pivot=pivot),
         spec={"spec_id": "spec_age_bands"},

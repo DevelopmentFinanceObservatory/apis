@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 from collections.abc import Sequence
@@ -1027,7 +1028,11 @@ def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity
     first_response: list = []
     # Share one portal loop for both requests; this door's test surface has no lifespan.
     with client:
-        first_thread = threading.Thread(target=lambda: first_response.append(_post()))
+        # The test binds the session's release, which a door reads; the thread carries it.
+        first_thread = threading.Thread(
+            target=contextvars.copy_context().run,
+            args=(lambda: first_response.append(_post()),),
+        )
         first_thread.start()
         # The blocking writer holds the only executor slot until released.
         assert blocking_writer.entered.wait(timeout=5.0), (

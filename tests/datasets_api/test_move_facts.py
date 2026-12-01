@@ -24,6 +24,7 @@ from code_index.types import StatVarRow
 from datasets_api import current, manifest_models, move_facts, render, version_store
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import FRAME_LAYOUT, RenderedDefinition, render_and_store
 from datasets_api.version_store import LiveVersionLister
@@ -224,6 +225,7 @@ def _render(
     rows = _rows(stat_vars) if rows is None else rows
     return render_and_store(
         # Two chunks, so the facts and the streamed sum each read the frame across them.
+        facts_stamp=serving_facts_stamp(index),
         frame_chunks=frame_chunks_of(columns, [rows[:5], rows[5:]]),
         options=options,
         spec={"spec_id": "spec_move_facts"},

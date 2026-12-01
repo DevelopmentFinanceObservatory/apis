@@ -132,9 +132,18 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     return seen
 
 
+def _deps(**fields: Any) -> Any:
+    """A stand-in for the Datasets `Deps` holding `fields`, which serves as itself
+    (`Deps.serving`)."""
+    deps = SimpleNamespace(**fields)
+    deps.serving = lambda: deps
+    return deps
+
+
 def _newest() -> DatasetsNewestFrames:
-    deps = SimpleNamespace(recipe_store=None)
-    return DatasetsNewestFrames(DepsCell(deps), running=RunningAnalyses(), budget_seconds=5)
+    return DatasetsNewestFrames(
+        DepsCell(_deps(recipe_store=None)), running=RunningAnalyses(), budget_seconds=5
+    )
 
 
 _CUT = StoredRendering(
@@ -384,7 +393,7 @@ def test_a_live_check_of_a_card_whose_recipe_no_run_replays_keeps_its_frame_quie
         lambda current: AnalysisBounds(refuse_unmigrated_recipes=refuse),
     )
     newest = DatasetsNewestFrames(
-        DepsCell(SimpleNamespace(recipe_store=stores.recipe_store)),
+        DepsCell(_deps(recipe_store=stores.recipe_store)),
         running=RunningAnalyses(),
         budget_seconds=5,
     )

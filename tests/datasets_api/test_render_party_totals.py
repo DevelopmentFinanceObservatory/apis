@@ -10,6 +10,7 @@ from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import PartyRow, RoleAxis, StatVarRow, WholeMarker
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import compute_operation_id
 from datasets_api.render import (
     RenderedDefinition,
@@ -154,6 +155,7 @@ def _render(
 ) -> tuple[RenderedDefinition, str]:
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_INDEX),
         frame_chunks=lambda: iter((frame,)),
         options=options,
         spec={"spec_id": _SPEC_ID, "identity": _IDENTITY},

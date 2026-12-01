@@ -185,7 +185,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from code_index.query import CodeIndex
-from dataset_store.snapshot import SharedVersionReads, stamped_reader
+from dataset_store.snapshot import SharedVersionReads
 from datasets_api.admission import (
     SlotWhileKeying,
     bound_release_served,
@@ -602,7 +602,7 @@ def analysis_stores(current: Deps) -> AnalysisStores:
     """What a run over the surface's `Deps` stores its frame and recipe through."""
     stamp = serving_facts_stamp(current.code_index)
     return AnalysisStores(
-        snapshot_reader=stamped_reader(current.snapshot_reader, stamp),
+        snapshot_reader=current.snapshot_reader,
         version_writer=current.version_writer,
         artifact_store=current.artifact_store,
         recipe_store=current.recipe_store,
@@ -834,7 +834,7 @@ def _key_job(
     with keying_holds_no_bytes():
         if body.latest != STORED:
             return _keyed(deps=deps, current=current, body=body, trace_id=trace_id, settled=settled)
-        reads = SharedVersionReads(stamped_reader(current.snapshot_reader, deps.facts_stamp))
+        reads = SharedVersionReads(current.snapshot_reader)
         try:
             return _keyed(
                 deps=replace(deps, snapshot_reader=reads),

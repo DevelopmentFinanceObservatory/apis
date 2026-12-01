@@ -166,7 +166,6 @@ from datasets_api.move_facts import (
     MoveFactsTap,
     RootViewUnread,
     judged_digest,
-    serving_facts_stamp,
 )
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.party_totals import (
@@ -3596,7 +3595,7 @@ def render_and_store(
     facts_sum_priced: bool = False,
     move_facts: bool = True,
     member_coverage: MemberCoverage | None = None,
-    facts_stamp: str | None = None,
+    facts_stamp: str | None,
 ) -> RenderedDefinition:
     """Renders one definition to a stored artifact and returns its reshape warnings.
     `frame_chunks` returns a fresh pass over the materialised frame's `Frame` chunks in order. Long
@@ -3633,9 +3632,8 @@ def render_and_store(
     the years each holds (`groupby.MemberCoverage`), which a sum over a dataset of reporting
     organisations reads an absent member by; without it such a sum reads every absent member
     unknown. `facts_stamp` is the facts stamp the caller serves, which the file's move facts are
-    keyed by (`move_facts.facts_stamp`); a caller that gives none keys them under the release
-    bound where it renders (`move_facts.serving_facts_stamp`). `citation_refs` are the sources
-    the bundle names and the datasets whose
+    keyed by (`move_facts.facts_stamp`), `None` for a render with no `code_index`, which reads
+    none. `citation_refs` are the sources the bundle names and the datasets whose
     totals the file splits out, `provenance_refs` when `None`. A composite's rows carry its own
     provenance and its citation names its component tables
     (`datasets_api.manifest.source_refs_of`). A collapse frame mints its own version,
@@ -3976,7 +3974,7 @@ def render_and_store(
         content_version=effective_content_version,
     )
     if tap is not None:
-        assert code_index is not None
+        assert code_index is not None and facts_stamp is not None
         with phase("move_facts"):
             facts_deadline = move_facts_deadline(deadline, subject_id=subject_id)
             if facts_deadline is not None:
@@ -3992,11 +3990,7 @@ def render_and_store(
             artifact = artifact.model_copy(
                 update={
                     "move_facts": None if unread else facts,
-                    "move_facts_stamp": None
-                    if unread
-                    else facts_stamp
-                    if facts_stamp is not None
-                    else serving_facts_stamp(code_index),
+                    "move_facts_stamp": None if unread else facts_stamp,
                     "move_facts_judged": judged_digest(partial_years),
                 }
             )
@@ -4800,6 +4794,7 @@ def render_and_store_frame_file(
         pivot_max_output_cells=0,
         groupby_fold_max_rows=0,
         resolved_stat_var_refs=(),
+        facts_stamp=None,
     )
     artifact = rendered.artifact
     return ArtifactRecord(

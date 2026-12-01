@@ -29,14 +29,20 @@ import asyncio
 import functools
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 
 from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dataset_store import LiveDatasetStore, close_shared_pool, shared_pool
 from dataset_store.clock import Clock, utc_now
-from dataset_store.snapshot import ArtifactReferenceWriter, LiveSnapshotReader, SnapshotReader
+from dataset_store.snapshot import (
+    ArtifactReferenceWriter,
+    LiveSnapshotReader,
+    SnapshotReader,
+    stamped_reader,
+)
 from datasets_api.admission import RebuildFlights
 from datasets_api.allowance import LiveAllowanceLedger, SharedAllowanceLedger, allowance_limits
 from datasets_api.config import DatasetsBuildSettings, DatasetsSettings, check_pool_covers_holders
@@ -49,6 +55,7 @@ from datasets_api.generation import (
     register_place_scope_memo,
 )
 from datasets_api.ledger import ByteLedger
+from datasets_api.move_facts import coverage_key, facts_stamp
 from datasets_api.operation_store import LiveOperationStore, OperationStore
 from datasets_api.operations.task_client import (
     TaskClient,
@@ -65,7 +72,8 @@ from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVer
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
 from dc_sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
 from dfo_platform.build import build_commit
-from graph_release.service import ReleaseService
+from graph_release.context import current_release
+from graph_release.service import Release, ReleaseService
 from materialise import EnrichmentLookup
 from materialise.facets import VariableBreadthReader
 from materialise.graph import GraphReader
@@ -142,22 +150,54 @@ class Deps:
         """The code index this request reads. A request's dependency views take it once."""
         return self.code_index_source()
 
+    def serving(self) -> Deps:
+        """This bundle as the request it is read in serves it: its `snapshot_reader` reads the
+        move facts rows of the request's facts stamp alone (`move_facts.serving_facts_stamp`,
+        `dataset_store.snapshot.stamped_reader`), the stamp of the request's code index and
+        bound release. The view is built once per request context and release.
+
+        Raises:
+            graph_release.context.ReleaseNotBound: No release is bound.
+        """
+        release = current_release()
+        code_index = self.code_index
+        held = _SERVING.get()
+        if held is not None and held[0] is self and held[1] is release and held[2] is code_index:
+            return held[3]
+        view = replace(
+            self,
+            snapshot_reader=stamped_reader(
+                self.snapshot_reader, facts_stamp(code_index, coverage_key(release))
+            ),
+        )
+        _SERVING.set((self, release, code_index, view))
+        return view
+
+
+_SERVING: ContextVar[tuple[Deps, Release, CodeIndex, Deps] | None] = ContextVar(
+    "datasets_serving_deps", default=None
+)
+"""The `Deps.serving` view the running request built, with what it was built of."""
+
 
 class DepsCell:
     """The surface's `Deps`, set when its lifespan starts.
 
     Doors are built before the lifespan opens their dependencies, so each route reads the bundle
-    from the cell when it serves a request.
+    from the cell when it serves a request, as that request serves it (`Deps.serving`): no door
+    reaches a snapshot reader that reads every move facts row.
     """
 
     def __init__(self, deps: Deps | None = None) -> None:
         self._deps = deps
 
     def get(self) -> Deps:
-        """The bundle. Raises `RuntimeError` before the surface's lifespan has started."""
+        """The bundle as the request serves it (`Deps.serving`). Raises `RuntimeError` before
+        the surface's lifespan has started, and `ReleaseNotBound` outside a request's release.
+        """
         if self._deps is None:
             raise RuntimeError("the Datasets surface's dependencies are read before its lifespan")
-        return self._deps
+        return self._deps.serving()
 
     def set(self, deps: Deps) -> None:
         self._deps = deps

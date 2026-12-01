@@ -12,6 +12,7 @@ from code_index import CodeIndex, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api import render as render_module
 from datasets_api.mint_models import GroupbyOptions, MintOptions, PivotOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import _RenderReads, _reshape, _stream_bare_pivot, render_and_store
 from materialise.enrichment import EnrichmentLookup
 from materialise.pipeline import ConcatenatedFrameChunks
@@ -278,6 +279,7 @@ def test_render_and_store_never_builds_a_concatenated_frame_chunks_for_this_comb
     monkeypatch.setattr(ConcatenatedFrameChunks, "from_chunks", _refuse)
     monkeypatch.setattr(render_module, "_RESHAPE_CHUNK_ROWS", 1)
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_INDEX_ONE_CONTRIBUTOR),
         frame_chunks=frame_chunks_of(_COLUMNS, (_ONE_CONTRIBUTOR_ROWS,)),
         options=_options(),
         spec={"spec_id": "collapses-nothing-pivot-e2e"},

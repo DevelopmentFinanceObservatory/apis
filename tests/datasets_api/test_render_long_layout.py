@@ -28,6 +28,7 @@ from datasets_api import render as render_module
 from datasets_api.default_enrichment import with_default_enrichment
 from datasets_api.manifest_models import CitationSource
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.render import RenderedDefinition, reads_graph_names, render_and_store
 from dc_graph import GraphDeadlineExceededError, GraphReadError
@@ -211,6 +212,7 @@ def _render(
     rows = [row for chunk in chunks for row in chunk]
     store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_with_parties(index, parties)),
         frame_chunks=_frame_chunks(chunks, source=source),
         options=options,
         spec=spec or {"spec_id": "family"},

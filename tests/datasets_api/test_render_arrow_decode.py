@@ -15,6 +15,7 @@ from dfo_frame_grammar.grammar import UnitRequest
 
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration
 from datasets_api import render
+from datasets_api.move_facts import serving_facts_stamp
 from materialise.enrichment import EnrichmentLookup
 from materialise.errors import MaterialisationUsageError
 from materialise.formats import ArrowRows, Rendering, write_csv, write_parquet
@@ -213,6 +214,7 @@ def _render_frame_file(fmt: str):
         for year in ("2021", "2022")
     ]
     return render.render_and_store(
+        facts_stamp=serving_facts_stamp(_two_system_index()),
         frame_chunks=frame_chunks_of(
             ("stat_var", "recipient", "time_period", "value", "unit", "provenance"),
             [rows[:5], rows[5:]],

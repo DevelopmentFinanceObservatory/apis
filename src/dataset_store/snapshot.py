@@ -511,6 +511,12 @@ def _stored_location(
     )
 
 
+EVERY_FACTS_ROW: None = None
+"""The `facts_stamp` of a `LiveSnapshotReader` that loads every move facts row of a file, under
+any stamp: maintenance and the reference gate read so. A serving reader reads its request's
+stamp (`datasets_api.deps.Deps.serving`)."""
+
+
 class LiveSnapshotReader:
     """`SnapshotReader` backed by one read-only store transaction per public call.
 

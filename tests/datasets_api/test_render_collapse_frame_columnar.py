@@ -19,6 +19,7 @@ from code_index.declarations import CRS, DATASETS
 from code_index.types import PartyRow, RoleAxis, StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import RenderedDefinition, render_and_store
 from materialise.content_version import mint_version, stream_frame_sha256
 from materialise.enrichment import EnrichmentLookup
@@ -207,6 +208,7 @@ def _render(
 ) -> tuple[RenderedDefinition, bytes]:
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(code_index),
         frame_chunks=lambda: iter((frame,)),
         options=options,
         spec={"spec_id": "spec_columnar"},

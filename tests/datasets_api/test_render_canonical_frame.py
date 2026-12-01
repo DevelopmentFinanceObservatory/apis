@@ -67,6 +67,7 @@ def _fresh_chunks(frame: Frame) -> list[Frame]:
 
 def _render_digest(chunks, *, options: MintOptions, store: FakeArtifactStore) -> str:
     rendered = render_and_store(
+        facts_stamp=None,
         frame_chunks=lambda: iter(chunks),
         options=options,
         spec={"spec_id": "spec_immutable"},

@@ -11,6 +11,7 @@ from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import render_and_store
 from materialise import groupby_codes
 from materialise.enrichment import EnrichmentLookup
@@ -125,6 +126,7 @@ def _render(
 ):
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_INDEX),
         frame_chunks=chunks if isinstance(chunks, ParquetFrameChunks) else lambda: iter(chunks),
         options=MintOptions(
             format="csv", bundle=False, groupby=GroupbyOptions(by=["crsPurpose"], op="sum")

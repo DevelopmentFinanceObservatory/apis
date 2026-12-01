@@ -17,6 +17,7 @@ from code_index.declarations import CRS, DAC2A, DAC2A_BILATERAL
 from code_index.types import PartyRow, RoleAxis
 from datasets_api.analysis_roots import frame_from_frame_layout
 from datasets_api.mint_models import MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import render_and_store
 from dfo_analysis_engine.engine.rank import run_rank
 from materialise.content_version import mint_version
@@ -92,6 +93,7 @@ def _render(frame: Frame, *, cited: list[str], options: MintOptions) -> bytes:
     """The file `frame` renders to under `options` for a version citing `cited`."""
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
+        facts_stamp=serving_facts_stamp(_INDEX),
         frame_chunks=lambda: iter((frame,)),
         options=options,
         spec={"spec_id": "spec_party_kind_sources"},

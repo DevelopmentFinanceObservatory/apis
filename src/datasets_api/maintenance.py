@@ -739,6 +739,7 @@ from dataset_store.connection import default_is_broken
 from dataset_store.errors import DatasetStoreError, PoolTimeoutError
 from dataset_store.provider import close_shared_pool, shared_pool
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     FrameLineage,
     LiveSnapshotReader,
@@ -1323,7 +1324,7 @@ def _frame1_exposures(
     no canonical copy outlives (`_exposed_frame1`), in order. The working bucket's listing
     (`objects`) is read only when a version's sole exposed copies are past retention. A version
     a run has converted is left out, so a rerun selects nothing for it."""
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     working_objects = partial(objects, Tier.working)
     for subject_id, content_version in _frame1_only_versions(store):
         exposed = _exposed_frame1(
@@ -1366,7 +1367,7 @@ def _hashless_frames(
     first. A version whose canonical copies are all gone holds no frame a read decodes, so it
     is left out. The working bucket's listing (`objects`) is read only when a version's copies
     are all past retention."""
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     working_objects = partial(objects, Tier.working)
     for subject_id, content_version in _hashless_versions(store):
         if (subject_id, content_version) in leaving:
@@ -1411,7 +1412,7 @@ def _stat_vars_unrecorded(
             "WHERE s.subject_id = v.subject_id AND s.content_version = v.content_version) "
             "ORDER BY v.subject_id, v.content_version"
         )
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     for row in rows:
         subject_id, content_version = str(row["subject_id"]), str(row["content_version"])
         with store.transaction() as tx:
@@ -1775,7 +1776,7 @@ def _verify_frame1(
     exposed: set[tuple[str, str]] = set()
     unconvertible = unpresentable = 0
     objects = _bucket_listings(artifact_store)
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     frame1_max_bytes = _card_load_frame1_max_bytes()
     for subject_id, content_version, exposure, location in _frame1_exposures(
         store, now=now, objects=objects
@@ -1948,7 +1949,7 @@ def _plan_frame1(
     (`_unhashable`), and record StatVars for or leave unreadable (`_stat_vars_unreadable`), as
     the verify does, on one listing of each bucket."""
     objects = _bucket_listings(artifact_store)
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     frame1_max_bytes = _card_load_frame1_max_bytes()
     planned: list[tuple[str, str, Frame1Exposure, StoredArtifactLocation]] = []
     unconvertible = unpresentable = 0
@@ -2087,7 +2088,7 @@ def run_backfill_frame1(
         _plan_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows, budget=budget)
         return 0
     writer = LiveVersionRecordWriter(store=store)
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     frame1_max_bytes = _card_load_frame1_max_bytes()
     converted = unconvertible = unpresentable = failed = 0
     for subject_id, content_version, exposure, location in _frame1_exposures(
@@ -2475,7 +2476,7 @@ def run_backfill_continuations(*, store: DatasetStore, deadline: datetime, now: 
     to `continuations IS NULL`, so a second run, or a row a publish filled meanwhile, changes
     nothing. A version that fails is logged with its traceback and tried again on the next run.
     """
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version FROM datasets.version_record "
@@ -2545,7 +2546,7 @@ def run_backfill_descriptions(
     described do not. A collapse whose base holds no record, as when the base failed earlier in
     the run, is logged with both content versions and counted as a permanent failure, so a
     later run derives it from the base's record."""
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     deadline = now() + budget
     run_backfill_continuations(store=store, deadline=deadline, now=now)
     versions = _unrecorded_versions(store)
@@ -3306,7 +3307,7 @@ def run_backfill_frame_summed(
     whose cut does not match, and whose base frame, by its recorded count or its decoded rows,
     holds more than `fold_max_rows` rows, the job's fold ceiling, is tried for no collapse,
     logged and left NULL (`PAST_FOLD_CEILING`)."""
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     counts = dict.fromkeys(FrameSummedOutcome, 0)
     failed = 0
     after = ("", "")
@@ -3502,7 +3503,7 @@ def run_backfill_party_kind_coverage(
     left alone, so a second run changes nothing. A version that fails is logged with its
     traceback and left as it is, and one whose copies differ is logged at `ERROR`
     (`datasets_party_kind_backfill_copies_differ`) and left as it is."""
-    reader = LiveSnapshotReader(store=store)
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     counts = dict.fromkeys(PartyKindOutcome, 0)
     failed = 0
     after = ("", "")
@@ -3575,7 +3576,7 @@ def _replay_source(
     store: DatasetStore, *, artifact_store: ArtifactStore, now: Clock, frame1_max_bytes: int
 ) -> StoredRootSource:
     return StoredRootSource(
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         recipes=LiveRecipeStore(store=store),
         now=now,
@@ -4422,7 +4423,7 @@ def run_normalise_recipes(
             (form,),
         )
     current = cast(int, cast(Mapping[str, Any], counted)["current"])
-    snapshots = LiveSnapshotReader(store=datasets)
+    snapshots = LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW)
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
     raw_single = cache(partial(_raw_single, snapshots))
@@ -6351,7 +6352,7 @@ def _stored_disposition(
     location = None
     try:
         stored = read_servable_version(
-            LiveSnapshotReader(store=datasets),
+            LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW),
             subject_id=spec_id,
             content_version=content_version,
             now=now,

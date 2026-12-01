@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextvars
 import dataclasses
+import json
 import logging
 import math
 import sys
@@ -23,6 +24,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from artifact_store import Tier
+from dataset_store import snapshot as snapshot_module
 from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
 from datasets_api.manifest_models import FactsKey, facts_row
@@ -1513,3 +1515,40 @@ def test_a_file_read_under_another_coverage_release_is_read_again_under_it(
     assert [row["stamp"] for row in rows] == [earlier_read["stamp"], identity["stamp"]]
     assert rows[0] == earlier_read
     assert rows[1]["facts"] is not None
+
+
+def test_a_door_reads_only_the_serving_stamp_s_rows_of_a_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file holds move facts rows under two stamps. Every door reads versions through the
+    request's snapshot reader, which reads the serving stamp's rows alone: the snapshot door,
+    the definition door and the analysis read all ask for that stamp, and none asks for every
+    row."""
+    client, store, tree, _deps, _operations, _tasks, digest, current_read = _stale_rig(
+        monkeypatch, "fresh"
+    )
+    _store_link_facts(store, digest, {**current_read, "stamp": "earlier-stamp"})
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.move_facts (subject_id, content_version, artifact_digest, "
+            "stamp, judged, move_facts, written_at) SELECT subject_id, content_version, "
+            "artifact_digest, %s, %s, %s, written_at FROM datasets.move_facts "
+            "WHERE artifact_digest = %s",
+            (current_read["stamp"], current_read["judged"], json.dumps(current_read), digest),
+        )
+    root = tree["inputs"]["data"]
+    asked: list[object] = []
+    rows_of = snapshot_module._move_facts_rows
+
+    def recorded(tx: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs["stamp"])
+        return rows_of(tx, **kwargs)
+
+    monkeypatch.setattr(snapshot_module, "_move_facts_rows", recorded)
+
+    snapshot = client.get(f"/api/datasets/{root['spec_id']}/{root['content_version']}")
+    analysed = _post(client, tree)
+
+    assert snapshot.status_code == analysed.status_code == 200, snapshot.text
+    assert asked
+    assert set(asked) == {current_read["stamp"]}

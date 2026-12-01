@@ -75,7 +75,6 @@ from dataset_store.snapshot import (
     SnapshotRevoked,
     StoredArtifactLocation,
     read_servable_version,
-    stamped_reader,
 )
 
 # Register the route converter before building routes.
@@ -258,7 +257,7 @@ def derived_reads(current: Deps) -> DerivedReads:
     """The stores a derived read reads, from the surface's `Deps`."""
     stamp = serving_facts_stamp(current.code_index)
     return DerivedReads(
-        snapshot_reader=stamped_reader(current.snapshot_reader, stamp),
+        snapshot_reader=current.snapshot_reader,
         artifact_store=current.artifact_store,
         recipe_reader=current.recipe_store,
         facts_stamp=derived_facts_stamp(stamp),
