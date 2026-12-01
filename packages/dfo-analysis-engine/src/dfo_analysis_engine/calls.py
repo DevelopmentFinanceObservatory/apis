@@ -192,10 +192,10 @@ __all__ = [
     "carry_rule",
     "checked_call",
     "derive_frame_content_version",
+    "facts_stand",
     "mint_identity",
     "move_facts",
     "op_spec_hash_checked",
-    "restated_facts",
 ]
 
 # The least share of the expected grid an `aggregate` or `rank` result covers.
@@ -1064,39 +1064,21 @@ def _partial_periods(periods: Sequence[str], bound: str | None) -> list[str] | N
     return [period for period in periods if _period_end_key(period) > _period_end_key(bound)]
 
 
-def restated_facts(
-    facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Sequence[str]
-) -> dict[str, Any] | None:
-    """`facts`, the JSON of a result's move facts (`VerbResult.move_facts`), with the parts
-    its roots' facts decide read again from `carried`, the facts the result carries now
-    (`carry`): `additive_across_entities`, `dimensionless` and `periods.complete_through`,
-    over `periods`, the result's distinct periods, as `_result_facts` reads them. Every other
-    member reads the result's rows, `complete_through` and whether `dimensionless` is False
-    alone, so it stands while those do. None when `complete_through` moves, since the stated
-    calls end at it, or when `dimensionless` moves to or from False and a growth is stated,
-    since that decides which change the growth tries first (`_stated_calls`), or when
-    `additive_across_entities` moves to or from True and a rank is stated, since that
-    decides whether the rank sums an entity's rows. Checking calls
-    over another window or in another order needs the result's rows, so only a recompute
-    states them."""
-    complete_through = period_facts(
-        periods, _partial_periods(periods, carried.complete_through)
-    ).complete_through
-    if complete_through != facts["periods"]["complete_through"]:
-        return None
-    if (carried.dimensionless is False) != (facts["dimensionless"] is False) and any(
-        call["verb"] == "growth" for call in facts.get("calls") or ()
-    ):
-        return None
-    if (carried.additive_across_entities is True) != (
-        facts["additive_across_entities"] is True
-    ) and any(call["verb"] == "rank" for call in facts.get("calls") or ()):
-        return None
-    return {
-        **facts,
-        "additive_across_entities": carried.additive_across_entities,
-        "dimensionless": carried.dimensionless,
-    }
+def facts_stand(facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Sequence[str]) -> bool:
+    """Whether `facts`, the JSON of a result's move facts (`VerbResult.move_facts`), state the
+    three facts its roots decide as a result carrying `carried` (`carry`) states them:
+    `additive_across_entities` and `dimensionless` equal, and `periods.complete_through` the
+    bound `carried.complete_through` gives over `periods`, the result's distinct periods, as
+    `_result_facts` reads it. A bound that is no time period reads as none
+    (`_readable_bound`). Every stated call reads these three, so facts that stand are the facts
+    a recompute under `carried` states, and any other facts are not."""
+    bound = _readable_bound(carried.complete_through)
+    complete_through = period_facts(periods, _partial_periods(periods, bound)).complete_through
+    return (
+        facts["periods"]["complete_through"] == complete_through
+        and facts["additive_across_entities"] == carried.additive_across_entities
+        and facts["dimensionless"] == carried.dimensionless
+    )
 
 
 # The pair each call shape `move_facts` checks names its frame by. A check mints no id.

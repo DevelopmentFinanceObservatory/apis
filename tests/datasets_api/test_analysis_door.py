@@ -1690,10 +1690,10 @@ _SUMMED = step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["
 def test_a_stored_answer_whose_roots_move_its_complete_through_is_a_miss_without_its_summary(
     monkeypatch: pytest.MonkeyPatch, include: list[str]
 ) -> None:
-    """A request that leaves `summary` out still checks the stored answer's facts under its
-    roots' facts now: a root complete through 2022 moves the result's `complete_through` from
-    null, so the stored body is a miss and the run reads its roots again, and the embedded
-    manifest states the recomputed facts."""
+    """A request that leaves `summary` out still checks the record of the frame's facts against
+    its roots' facts now: a root complete through 2022 moves the result's `complete_through`
+    from null, so the stored body is a miss and the run reads its roots again, and the embedded
+    manifest states the recomputed record."""
     stores = Stores()
     roots = _carrying(stores)
     with _client(stores, roots, monkeypatch) as client:
@@ -1709,31 +1709,47 @@ def test_a_stored_answer_whose_roots_move_its_complete_through_is_a_miss_without
         assert again.json()["manifest"]["move_facts"]["periods"]["complete_through"] == "2022"
 
 
+def _frame_link(stores: Stores) -> dict[str, Any]:
+    """The link row of the one derived frame's frame file."""
+    with stores.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT * FROM datasets.version_artifact WHERE subject_id LIKE 'ops_%'", ()
+        )
+    (row,) = [row for row in rows if cast("dict[str, Any]", row["rendering"]).get("layout")]
+    return dict(row)
+
+
 @pytest.mark.parametrize("include", [[], ["summary"]], ids=["lean", "summary"])
-def test_a_stored_answer_whose_facts_lack_a_member_is_a_miss(
+def test_a_stored_answer_whose_record_lacks_a_member_is_a_miss(
     monkeypatch: pytest.MonkeyPatch, include: list[str]
 ) -> None:
-    """A stored answer whose facts lack `sum_all`, which a default would read as a passing
-    check, is unreadable, so the run computes the answer again and states whole facts."""
+    """A record on the frame file's link whose facts lack `sum_all`, which a default would read
+    as a passing check, is unread, so the run computes the answer again, rewrites the record and
+    states whole facts."""
     stores = Stores()
     roots = _carrying(stores)
     with _client(stores, roots, monkeypatch) as client:
         assert client.post(_PATH, json={"tree": _SUMMED}).status_code == 200
+        row = _frame_link(stores)
+        record = cast("dict[str, Any]", row["move_facts"])
+        facts = {k: v for k, v in record["facts"].items() if k != "sum_all"}
         with stores.store.transaction() as tx:
-            row = tx.fetch_one("SELECT request_key, body FROM datasets.analysis_answer", ())
-            assert row is not None
-            body = cast("dict[str, Any]", row["body"])
-            facts = body["summary"]["move_facts"]
-            body["summary"]["move_facts"] = {k: v for k, v in facts.items() if k != "sum_all"}
             tx.execute(
-                "UPDATE datasets.analysis_answer SET body = %s WHERE request_key = %s",
-                (body, row["request_key"]),
+                "UPDATE datasets.version_artifact SET move_facts = %s "
+                "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+                (
+                    {**record, "facts": facts},
+                    row["subject_id"],
+                    row["content_version"],
+                    row["rendering_key"],
+                ),
             )
         reads = roots.reads
         again = client.post(_PATH, json={"tree": _SUMMED, "include": include})
 
     assert again.status_code == 200, again.text
     assert roots.reads > reads
+    assert _frame_link(stores)["move_facts"] == record
     if include:
         assert "sum_all" in again.json()["summary"]["move_facts"]
 
@@ -1741,29 +1757,34 @@ def test_a_stored_answer_whose_facts_lack_a_member_is_a_miss(
 @pytest.mark.parametrize(
     "include", [["summary", "manifest"], ["manifest"]], ids=["with-summary", "manifest-only"]
 )
-def test_the_embedded_manifest_states_the_facts_the_answer_states_after_a_refill(
+def test_a_root_gaining_facts_recomputes_and_the_response_states_one_set(
     monkeypatch: pytest.MonkeyPatch, include: list[str]
 ) -> None:
-    """A stored hit whose root's link gained facts states its summary's facts under them, and
-    the embedded manifest states the same facts, with or without the summary, so one response
-    states one set of facts."""
+    """Once a root's link gains facts that move the result's additivity, the stored record no
+    longer stands, so a repeat computes the answer again and rewrites the record; its summary,
+    its embedded manifest and the derived GET state that record, with or without the
+    summary."""
     stores = Stores()
     roots = _carrying(stores)
     with _client(stores, roots, monkeypatch) as client:
-        assert client.post(_PATH, json={"tree": _SUMMED}).status_code == 200
+        first = client.post(_PATH, json={"tree": _SUMMED, "include": ["summary"]})
+        assert first.status_code == 200, first.text
+        assert first.json()["summary"]["move_facts"]["additive_across_entities"] is None
         reads = roots.reads
         roots.carried = CarriedFacts(additive_across_entities=True)
-        summarised = client.post(_PATH, json={"tree": _SUMMED, "include": ["summary"]})
         response = client.post(_PATH, json={"tree": _SUMMED, "include": include})
+        member = response.json()["ref"]["members"][0]
+        derived = client.get(
+            f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
+        )
 
-    assert summarised.status_code == response.status_code == 200, response.text
-    assert roots.reads == reads
-    facts = summarised.json()["summary"]["move_facts"]
+    assert response.status_code == derived.status_code == 200, response.text
+    assert roots.reads > reads
+    facts = response.json()["manifest"]["move_facts"]
     assert facts["additive_across_entities"] is True
-    body = response.json()
-    assert body["manifest"]["move_facts"] == facts
+    assert derived.json()["move_facts"] == facts
     if "summary" in include:
-        assert body["summary"]["move_facts"] == facts
+        assert response.json()["summary"]["move_facts"] == facts
 
 
 @pytest.mark.parametrize("include", [[], ["summary"]], ids=["empty", "summary"])
@@ -1850,16 +1871,16 @@ def test_a_large_answer_sends_and_stores_its_summary_bounded(
 ) -> None:
     """A rank per period over 3,000 recipients in 3 years answers and stores a summary that
     holds the head of each year's ranking beside the count of all 9,000 ranks, and a stored
-    hit restates its facts (`analysis.restated_summary`) into the same summary."""
+    hit sets the facts of the frame's record into the same summary (`analysis._with_record`)."""
     stores = Stores()
-    restated: list[dict[str, Any]] = []
-    restate = analysis.restated_summary
+    stated: list[dict[str, Any]] = []
+    with_record = analysis._with_record
 
     def recording(*args: Any) -> dict[str, Any]:
-        restated.append(restate(*args))
-        return restated[-1]
+        stated.append(with_record(*args))
+        return stated[-1]
 
-    monkeypatch.setattr(analysis, "restated_summary", recording)
+    monkeypatch.setattr(analysis, "_with_record", recording)
     roots = source(
         stores,
         frames={(AID, AID_V1): _wide_aid_frame(3000, ("2020", "2021", "2022"))},
@@ -1897,7 +1918,8 @@ def test_a_large_answer_sends_and_stores_its_summary_bounded(
         rank["rank"] for rank in result["entity_ranks"][:20]
     )
     assert "move_facts" in summary
-    assert restated == [summary]
+    assert stated[-1] == summary
+    assert len(stated) == 2
     assert stored.content == computed.content
     assert record is not None and record.body["summary"] == summary
 
@@ -2263,7 +2285,7 @@ def test_a_stored_hit_times_every_stage_under_a_named_phase(
     base = source(stores)
     roots = _SlowResolveSource(frames=base.frames, newest=base.newest, recipes=base.recipes)
     read_answer = stores.recipe_store.read_answer
-    real_derived_manifest = analysis_door.answer_manifest_model
+    real_derived_manifest = analysis_door.derived_manifest_model
 
     def slow_read_answer(**kwargs: Any) -> Any:
         time.sleep(roots.delay)
@@ -2274,7 +2296,7 @@ def test_a_stored_hit_times_every_stage_under_a_named_phase(
         return real_derived_manifest(**kwargs)
 
     monkeypatch.setattr(stores.recipe_store, "read_answer", slow_read_answer)
-    monkeypatch.setattr(analysis_door, "answer_manifest_model", slow_derived_manifest)
+    monkeypatch.setattr(analysis_door, "derived_manifest_model", slow_derived_manifest)
     with _client(stores, roots, monkeypatch) as client:
         pinned = client.post(_PATH, json={"tree": _PINNED_NEWEST})
         roots.delay = _STAGE_DELAY_SECONDS

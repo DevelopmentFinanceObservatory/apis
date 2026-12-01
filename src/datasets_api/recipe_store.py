@@ -43,14 +43,9 @@ An analysis answer (`AnswerRecord`) is the 200 body of `POST /api/datasets/analy
 `datasets.analysis_answer` under the run's request key (`datasets_api.analysis.request_key`)
 beside the frame pair it names and its facts basis (`datasets_api.analysis.facts_basis`).
 `write_answer` replaces the key's row, so a recomputed answer stands in for one whose frame
-file is no longer served, and writes the answer format and execution identity it was computed
-under beside it. Every read gives the facts basis and the move facts the answer states, its
-summary's or, for a summary served as its minimal envelope, its basis's
-(`AnswerRecord.move_facts`). `read_answer` with `summary` false reads the body without its
-`summary`, removed by the query, for a request that does not ask for it. `read_answer_facts`
-reads the facts and basis of the newest answer naming a pair under one answer format and
-execution identity, by the pair alone, so a reader of the frame learns them from the record and
-reads no frame.
+file is no longer served. `read_answer` with `summary` false reads the body without its
+`summary`, removed by the query, for a request that does not ask for it, and the facts basis
+either way, since a hit checks the frame's move facts record against it.
 
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 """
@@ -74,7 +69,6 @@ from dfo_frame_grammar.grammar import (
 
 from dataset_store import DatasetStore, Transaction
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api.manifest_models import stored_move_facts
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.root_options import (
     UNREADABLE_BODY,
@@ -137,15 +131,10 @@ class RecipeWritten:
 @dataclass(frozen=True)
 class AnswerRecord:
     """An analysis run's 200 body under its request key, the frame pair it names, and the
-    facts basis its summary's move facts are read again under
+    facts basis a hit checks the record of its frame's move facts against
     (`datasets_api.analysis.facts_basis`), `None` for a body whose summary states none. A read
     also gives `recipe`, the `normal_form_hash` and `replay_key` the pair's stored recipe holds
-    now, `None` when the pair holds none, and `move_facts`, the facts the answer states
-    (`AnswerFacts.move_facts`), whether or not the body read holds its summary; a write leaves
-    both unset. A write stores `answer_format` and `execution_identity`, the answer format and
-    the canonical execution identity its request key folds (`datasets_api.analysis.request_key`),
-    which `read_answer_facts` matches; `read_answer` reads them back, `None` on a row written
-    before the columns."""
+    now, `None` when the pair holds none; a write leaves it unset."""
 
     request_key: str
     spec_id: str
@@ -153,22 +142,6 @@ class AnswerRecord:
     body: Mapping[str, object]
     facts_basis: Mapping[str, object] | None = None
     recipe: Mapping[str, str] | None = None
-    move_facts: Mapping[str, object] | None = None
-    answer_format: str | None = None
-    execution_identity: str | None = None
-
-
-@dataclass(frozen=True)
-class AnswerFacts:
-    """The move facts a stored analysis answer states, as stored: its `summary.move_facts`, or
-    the facts its basis keeps for a summary served as its minimal envelope
-    (`datasets_api.analysis.answer_basis`), `None` when it states none; its facts basis
-    (`datasets_api.analysis.facts_basis`), which they are read again under; and `recipe`, the
-    `normal_form_hash` and `replay_key` its ref names, whose root order the basis indexes."""
-
-    move_facts: Mapping[str, object] | None
-    facts_basis: Mapping[str, object] | None
-    recipe: Mapping[str, object] | None = None
 
 
 class RecipeRefusal(Refusal):
@@ -292,19 +265,7 @@ class RecipeReader(Protocol):
         ...
 
 
-class AnswerFactsReader(Protocol):
-    def read_answer_facts(
-        self, *, spec_id: str, content_version: str, answer_format: str, execution_identity: str
-    ) -> AnswerFacts | None:
-        """The facts of the newest analysis answer naming the pair that was written under
-        `answer_format` and `execution_identity`, the rows a request key of the serving build
-        reaches, `request_key` breaking a tie on when they were recorded. `None` when no such
-        answer names the pair, as for a frame a client published or one only an earlier format
-        or engine computed."""
-        ...
-
-
-class RecipeStore(RecipeReader, AnswerFactsReader, Protocol):
+class RecipeStore(RecipeReader, Protocol):
     def normalised(self, record: RecipeRecord) -> NormalisedRecipe:
         """`record` as `write_recipe` stores it: a body stating `RECIPE_FORM` as it is, and any
         other brought to that form as `maintenance normalise-recipes` brings a stored row
@@ -360,20 +321,11 @@ class RecipeStore(RecipeReader, AnswerFactsReader, Protocol):
     def read_answer(self, *, request_key: str, summary: bool = True) -> AnswerRecord | None:
         """Return the analysis answer stored under `request_key`, or `None`. With `summary`
         false the body leaves out its `summary` member, which the store never sends; the facts
-        basis and `move_facts` are read either way."""
+        basis is read either way."""
         ...
 
     def write_answer(self, record: AnswerRecord) -> None:
         """Store `record` under its request key, replacing the key's row."""
-        ...
-
-    def stamp_answer_build(
-        self, *, request_key: str, answer_format: str, execution_identity: str
-    ) -> None:
-        """Write `answer_format` and `execution_identity` on the answer stored under
-        `request_key` when it holds neither, as a row written before the columns does. A
-        request key folds both, so a row a key of this build reaches was computed under
-        them."""
         ...
 
 
@@ -1003,8 +955,7 @@ class LiveRecipeStore:
             "AND recipe.content_version = answer.content_version) AS recipe_{column}"
         )
         row = self._fetch_one(
-            f"SELECT subject_id, content_version, {body}, facts_basis, {_STATED_FACTS}, "
-            "answer_format, execution_identity, "
+            f"SELECT subject_id, content_version, {body}, facts_basis, "
             f"{held.format(column='normal_form_hash')}, {held.format(column='replay_key')} "
             "FROM datasets.analysis_answer AS answer WHERE request_key = %s",
             (request_key,),
@@ -1018,9 +969,6 @@ class LiveRecipeStore:
             content_version=cast(str, row["content_version"]),
             body=cast(Mapping[str, object], row["body"]),
             facts_basis=cast("Mapping[str, object] | None", row.get("facts_basis")),
-            move_facts=_stated_facts(row["move_facts"], row=f"request_key={request_key}"),
-            answer_format=cast("str | None", row["answer_format"]),
-            execution_identity=cast("str | None", row["execution_identity"]),
             recipe=None
             if row["recipe_normal_form_hash"] is None
             else {
@@ -1029,52 +977,6 @@ class LiveRecipeStore:
             },
         )
 
-    def read_answer_facts(
-        self, *, spec_id: str, content_version: str, answer_format: str, execution_identity: str
-    ) -> AnswerFacts | None:
-        # Only the facts and basis leave the database: a summary runs to megabytes
-        # (`analysis_answer_by_pair` serves the filter and the order).
-        row = self._fetch_one(
-            f"SELECT {_STATED_FACTS}, facts_basis, "
-            "body -> 'ref' -> 'members' -> 0 -> 'spec' -> 'recipe' AS recipe "
-            "FROM datasets.analysis_answer "
-            "WHERE subject_id = %s AND content_version = %s "
-            "AND answer_format = %s AND execution_identity = %s "
-            "ORDER BY recorded_at DESC, request_key DESC LIMIT 1",
-            (spec_id, content_version, answer_format, execution_identity),
-            reading=f"analysis answer facts of {spec_id!r} {content_version!r}",
-        )
-        if row is None:
-            return None
-        return AnswerFacts(
-            move_facts=_stated_facts(
-                row["move_facts"],
-                row=f"spec_id={spec_id} content_version={content_version}",
-            ),
-            facts_basis=_mapping(row["facts_basis"]),
-            recipe=_mapping(row["recipe"]),
-        )
-
-    def stamp_answer_build(
-        self, *, request_key: str, answer_format: str, execution_identity: str
-    ) -> None:
-        failure: str | None = None
-        sqlstate: str | None = None
-        try:
-            with self._store.transaction() as tx:
-                tx.execute(
-                    "UPDATE datasets.analysis_answer "
-                    "SET answer_format = %s, execution_identity = %s "
-                    "WHERE request_key = %s "
-                    "AND answer_format IS NULL AND execution_identity IS NULL",
-                    (answer_format, execution_identity, request_key),
-                )
-        except Exception as exc:
-            failure = f"stamping analysis answer {request_key!r} failed: {safe_diagnostics(exc)}"
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-
     def write_answer(self, record: AnswerRecord) -> None:
         failure: str | None = None
         sqlstate: str | None = None
@@ -1082,16 +984,13 @@ class LiveRecipeStore:
             with self._store.transaction() as tx:
                 tx.execute(
                     "INSERT INTO datasets.analysis_answer "
-                    "(request_key, subject_id, content_version, body, facts_basis, recorded_at, "
-                    "answer_format, execution_identity) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                    "(request_key, subject_id, content_version, body, facts_basis, recorded_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s) "
                     "ON CONFLICT (request_key) DO UPDATE SET "
                     "subject_id = EXCLUDED.subject_id, "
                     "content_version = EXCLUDED.content_version, "
                     "body = EXCLUDED.body, facts_basis = EXCLUDED.facts_basis, "
-                    "recorded_at = EXCLUDED.recorded_at, "
-                    "answer_format = EXCLUDED.answer_format, "
-                    "execution_identity = EXCLUDED.execution_identity",
+                    "recorded_at = EXCLUDED.recorded_at",
                     (
                         record.request_key,
                         record.spec_id,
@@ -1099,8 +998,6 @@ class LiveRecipeStore:
                         dict(record.body),
                         None if record.facts_basis is None else dict(record.facts_basis),
                         self._now(),
-                        record.answer_format,
-                        record.execution_identity,
                     ),
                 )
         except Exception as exc:
@@ -1126,24 +1023,6 @@ class LiveRecipeStore:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         return row
-
-
-# The move facts a stored answer states: its summary's, else, for a summary served as its
-# minimal envelope, which states none, those its basis keeps (`analysis.answer_basis`).
-_STATED_FACTS = "COALESCE(body -> 'summary' -> 'move_facts', facts_basis -> 'facts') AS move_facts"
-
-
-def _mapping(value: object) -> Mapping[str, object] | None:
-    """`value`, a JSON column read, when it is an object, else `None`."""
-    return cast("Mapping[str, object]", value) if isinstance(value, Mapping) else None
-
-
-def _stated_facts(value: object, *, row: str) -> Mapping[str, object] | None:
-    """The move facts column `value` of the answer `row` as its JSON, `None` when it states
-    none or is unreadable (`manifest_models.stored_move_facts`), which a reader takes as a
-    miss where its basis says the answer stated facts (`analysis.restated_answer_facts`)."""
-    facts = stored_move_facts(value, row=row)
-    return None if facts is None else facts.model_dump(mode="json")
 
 
 _DIVERGENCE_CONSTRAINT_IDS = {

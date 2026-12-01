@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal, NotRequired, cast, get_args
 
 from pydantic import (
@@ -782,8 +783,7 @@ def shared_move_facts(
 ) -> MoveFactsModel | None:
     """The move facts a version's listed files share, given each file's rendering and the
     facts its link states: those every bare frame-layout Parquet file states, `None` when none
-    is listed, one states none or two differ. `Manifest.move_facts` states them, and the
-    derived manifest reads them again for a root that carried them (`derived._link_facts`)."""
+    is listed, one states none or two differ, which `Manifest.move_facts` states."""
     stated = [facts for rendering, facts in files if _states_move_facts(rendering)]
     if not stated or any(facts is None or facts != stated[0] for facts in stated):
         return None
@@ -964,7 +964,7 @@ def stored_move_facts(stored: object, *, row: str) -> MoveFactsModel | None:
     member the models declare: the models default a nullable member to None, and a null
     `sum_all`, `sum_over` or call `code` says the call passes, so a truncated row must not
     read as one. An unreadable row logs one warning naming `row`. Every read of stored facts
-    takes this helper (`linked_move_facts`, `recipe_store.LiveRecipeStore`)."""
+    takes this helper (`linked_move_facts`, `derived_frame_facts`)."""
     if stored is None:
         return None
     missing = _missing_members(MoveFactsModel, stored)
@@ -994,6 +994,41 @@ def linked_move_facts(
     return stored_move_facts(
         stored.get("facts"), row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
     )
+
+
+@dataclass(frozen=True)
+class RecordRead:
+    """A derived frame's move facts record read under one stamp (`derived_frame_facts`):
+    `facts`, the JSON of facts `MoveFactsModel` reads whole, `None` for a run whose result
+    stated none."""
+
+    facts: Mapping[str, object] | None
+
+
+def derived_frame_facts(
+    stored: Mapping[str, object] | None,
+    *,
+    subject_id: str,
+    artifact_digest: str,
+    stamp: str,
+) -> RecordRead | None:
+    """The record a derived frame's file link stores (`datasets.version_artifact.move_facts`),
+    which the run that computed the frame wrote (`analysis.derived_facts_stamp`), read under
+    `stamp`, the serving one: a read of the facts, a read of none, or `None` for unread. Unread
+    is a link storing no record, one of another digest or stamp, or one whose facts this build
+    cannot read (`stored_move_facts`, which logs it). Every door stating a derived frame's facts
+    reads them here."""
+    if stored is None or not move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
+        return None
+    facts = stored.get("facts")
+    if facts is None:
+        return RecordRead(facts=None)
+    read = stored_move_facts(
+        facts, row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
+    )
+    if read is None:
+        return None
+    return RecordRead(facts=cast("Mapping[str, object]", facts))
 
 
 class ColumnOptionModel(BaseModel):

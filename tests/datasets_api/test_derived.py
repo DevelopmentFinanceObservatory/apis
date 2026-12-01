@@ -17,19 +17,17 @@ import pytest
 import rfc8785
 from fastapi.testclient import TestClient
 
-import datasets_api.derived as derived
 import datasets_api.doors.analysis as analysis_door
 from artifact_store import Tier
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import DAC2A_BILATERAL
 from dataset_store.snapshot import ManifestFacts, StoredVersion
-from datasets_api.analysis import AnalysisRequest, prepare_analysis, run_analysis, stored_answer
+from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.derived import root_reads, roots_citation
 from datasets_api.doors.derived import DerivedManifestRoot, link_cache_control
-from datasets_api.render import frame_file_location, stored_frame_location
+from datasets_api.render import frame_file_location, frame_file_rendering, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
-from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister
 from materialise.formats import canonical_frame_document, read_canonical_frame_table
 from materialise.frame_build import build_frame
@@ -420,225 +418,83 @@ def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
     assert requested == []
 
 
-# How a row an earlier answer format, an earlier engine, or a writer from before the build
-# columns wrote differs from one this build writes.
-_EARLIER_BUILDS = {
-    "earlier-format": "answer_format = 'analysis_answer/8'",
-    "earlier-engine": "execution_identity = 'engine-0|grammar-0.0.0|reduction-0'",
-    "unrecorded": "answer_format = NULL, execution_identity = NULL",
-}
-
-
-def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> None:
-    """Leave the pair's stored answers as `answer` names: as the run stored them, cut to the
-    minimal envelope whose basis keeps the facts, stating facts of an earlier shape or lacking
-    a member, its recipe rewritten since, its basis naming no links, written
-    by an earlier build (`_EARLIER_BUILDS`), or gone."""
-    pair = (member["spec"]["spec_id"], member["content_version"])
+def _frame_file_link(stores: Stores, member: dict[str, Any]) -> dict[str, Any]:
+    """The link row of the frame file of the pair `member` names."""
     with stores.store.transaction() as tx:
-        if answer == "gone":
-            tx.execute(
-                "DELETE FROM datasets.analysis_answer "
-                "WHERE subject_id = %s AND content_version = %s",
-                pair,
-            )
-            return
-        if answer == "stated":
-            return
-        if answer == "rewritten-recipe":
-            # A rewrite moved the pair's recipe hashes after the answer was stored.
-            tx.execute(
-                "UPDATE datasets.frame_recipe SET normal_form_hash = %s "
-                "WHERE subject_id = %s AND content_version = %s",
-                ("f" * 64, *pair),
-            )
-            return
-        if answer in _EARLIER_BUILDS:
-            tx.execute(
-                f"UPDATE datasets.analysis_answer SET {_EARLIER_BUILDS[answer]} "
-                "WHERE subject_id = %s AND content_version = %s",
-                pair,
-            )
-            return
-        row = tx.fetch_one(
-            "SELECT request_key, body, facts_basis FROM datasets.analysis_answer "
+        rows = tx.fetch_all(
+            "SELECT * FROM datasets.version_artifact "
             "WHERE subject_id = %s AND content_version = %s",
-            pair,
+            (member["spec"]["spec_id"], member["content_version"]),
         )
-        assert row is not None
-        body = cast("dict[str, Any]", row["body"])
-        basis = cast("dict[str, Any]", row["facts_basis"])
-        if answer == "unlinked":
-            # An answer stored before bases named the links their roots read.
-            basis = {key: value for key, value in basis.items() if key != "links"}
-            tx.execute(
-                "UPDATE datasets.analysis_answer SET facts_basis = %s WHERE request_key = %s",
-                (basis, row["request_key"]),
-            )
-            return
-        facts = body["summary"].pop("move_facts")
-        if answer == "minimal":
-            basis = {**basis, "facts": facts}
-        elif answer == "truncated":
-            # Stored without `sum_all`, which would read as a passing check if defaulted.
-            body["summary"]["move_facts"] = {k: v for k, v in facts.items() if k != "sum_all"}
-        else:
-            body["summary"]["move_facts"] = {**facts, "version": 1}
-        tx.execute(
-            "UPDATE datasets.analysis_answer SET body = %s, facts_basis = %s "
-            "WHERE request_key = %s",
-            (body, basis, row["request_key"]),
-        )
+    (row,) = [
+        row
+        for row in rows
+        if cast("dict[str, Any]", row["rendering"]) == frame_file_rendering(SITE)
+    ]
+    return dict(row)
 
 
-@pytest.mark.parametrize(
-    ("answer", "states_facts"),
-    [
-        ("stated", True),
-        ("minimal", True),
-        ("earlier-shape", False),
-        ("truncated", False),
-        ("rewritten-recipe", False),
-        ("unlinked", False),
-        ("gone", False),
-        ("earlier-format", False),
-        ("earlier-engine", False),
-        ("unrecorded", False),
-    ],
-)
-def test_the_manifest_states_the_facts_the_analysis_summary_stated_reading_no_frame(
-    monkeypatch: pytest.MonkeyPatch, answer: str, states_facts: bool
+def test_the_manifest_reads_its_facts_from_the_frame_files_link_alone(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The derived manifest states the move facts the analysis answer's summary stated over
-    the frame, read from the stored answer, a minimal envelope's from its basis, and reads
-    no stored file to learn them. A pair whose answer states none, or none this build reads,
-    and one whose only answer an earlier answer format or engine wrote, which no request key of
-    this build reaches, answer 200 with the member null."""
+    """The manifest states the record the run wrote on the frame file's link, read in the
+    servable listing of the pair it reads anyway: it reads no stored answer, no stored file,
+    and no version but the pair's and those its roots' citations read."""
     stores = Stores()
     result = run_analysis(
         AnalysisRequest.model_validate({"tree": _CHAIN}),
         source=_roots(stores),
         stores=stores.analysis(),
     )
-    summary_facts = result.body()["summary"]["move_facts"]
-    assert summary_facts["rows"] > 0
     member = result.ref()["members"][0]
-    _rewrite_answers(stores, member, answer)
+
+    def no_answer(**_: object) -> None:
+        raise AssertionError("the derived manifest read a stored answer")
+
+    monkeypatch.setattr(stores.recipe_store, "read_answer", no_answer)
 
     def no_frame_read(**_: object) -> bytes:
         raise AssertionError("the derived manifest read a stored file")
 
+    monkeypatch.setattr(stores.artifact_store, "get", no_frame_read)
+    subjects: list[str] = []
+    for name in ("read_version", "read_version_state", "read_artifact_locations"):
+        read = getattr(stores.snapshot_reader, name)
+
+        def recording(subject_id: str, *args: Any, _read: Any = read, **kwargs: Any) -> Any:
+            subjects.append(subject_id)
+            return _read(subject_id, *args, **kwargs)
+
+        monkeypatch.setattr(stores.snapshot_reader, name, recording)
+
     with _client(stores, monkeypatch) as client:
-        monkeypatch.setattr(stores.artifact_store, "get", no_frame_read)
         response = client.get(_path(member))
 
     assert response.status_code == 200, response.text
-    assert response.json()["move_facts"] == (summary_facts if states_facts else None)
+    assert response.json()["move_facts"] == result.body()["summary"]["move_facts"]
+    assert set(subjects) <= {member["spec"]["spec_id"], AID, POPULATION}
 
 
-def test_a_stored_hit_stamps_the_build_on_an_answer_written_before_the_columns(
+def test_a_frame_file_link_storing_no_record_states_null_facts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An answer written before the build columns states no facts on the derived manifest
-    until a stored hit, whose request key folds the answer format and execution identity,
-    stamps them on it."""
-    stores = Stores()
-    request = AnalysisRequest.model_validate({"tree": _CHAIN})
-    result = run_analysis(request, source=_roots(stores), stores=stores.analysis())
-    member = result.ref()["members"][0]
-    _rewrite_answers(stores, member, "unrecorded")
-
-    with _client(stores, monkeypatch) as client:
-        before = client.get(_path(member)).json()["move_facts"]
-        hit = stored_answer(
-            prepare_analysis(request, source=_roots(stores)), stores=stores.analysis()
-        )
-        after = client.get(_path(member)).json()["move_facts"]
-
-    assert before is None
-    assert hit is not None
-    assert after == result.body()["summary"]["move_facts"]
-
-
-def test_a_stored_hit_whose_build_stamp_fails_still_answers(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Stamping the build on an answer written before the columns is bookkeeping: a store
-    failure leaves the row as it was and the hit answers."""
-    stores = Stores()
-    request = AnalysisRequest.model_validate({"tree": _CHAIN})
-    result = run_analysis(request, source=_roots(stores), stores=stores.analysis())
-    _rewrite_answers(stores, result.ref()["members"][0], "unrecorded")
-
-    def unavailable(**_: object) -> None:
-        raise DatasetsStoreUnavailable("stamping failed")
-
-    monkeypatch.setattr(stores.recipe_store, "stamp_answer_build", unavailable)
-    hit = stored_answer(prepare_analysis(request, source=_roots(stores)), stores=stores.analysis())
-
-    assert hit is not None
-    assert hit["ref"] == result.ref()
-
-
-def test_a_link_read_that_fails_states_null_facts(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A store failure reading the links the answer's roots read states the facts null; the
-    manifest still answers."""
+    """A frame file whose link stores no record, as a client's publish links it, states null
+    facts."""
     stores = Stores()
     member = _stored(stores)
-
-    def unavailable(*_: object) -> None:
-        raise DatasetsStoreUnavailable("reading the link failed")
+    row = _frame_file_link(stores, member)
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_artifact SET move_facts = NULL "
+            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+            (row["subject_id"], row["content_version"], row["rendering_key"]),
+        )
 
     with _client(stores, monkeypatch) as client:
-        assert client.get(_path(member)).json()["move_facts"] is not None
-        monkeypatch.setattr(derived, "_link_facts", unavailable)
         response = client.get(_path(member))
 
     assert response.status_code == 200, response.text
     assert response.json()["move_facts"] is None
-
-
-def test_answers_of_one_pair_recorded_at_one_instant_are_read_by_request_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Two answers naming one pair recorded at the same instant, as two request keys computing
-    one frame do, are told apart by request key, so every read states the same one."""
-    stores = Stores()
-    member = _stored(stores)
-    pair = (member["spec"]["spec_id"], member["content_version"])
-    with stores.store.transaction() as tx:
-        row = tx.fetch_one(
-            "SELECT body, facts_basis, recorded_at, answer_format, execution_identity "
-            "FROM datasets.analysis_answer WHERE subject_id = %s AND content_version = %s",
-            pair,
-        )
-        assert row is not None
-        body = cast("dict[str, Any]", row["body"])
-        for key, rows in (("f" * 64, 999), ("0" * 64, 998)):
-            summary = {
-                **body["summary"],
-                "move_facts": {**body["summary"]["move_facts"], "rows": rows},
-            }
-            tx.execute(
-                "INSERT INTO datasets.analysis_answer (request_key, subject_id, content_version, "
-                "body, facts_basis, recorded_at, answer_format, execution_identity) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                (
-                    key,
-                    *pair,
-                    {**body, "summary": summary},
-                    row["facts_basis"],
-                    row["recorded_at"],
-                    row["answer_format"],
-                    row["execution_identity"],
-                ),
-            )
-
-    with _client(stores, monkeypatch) as client:
-        response = client.get(_path(member))
-
-    assert response.status_code == 200, response.text
-    assert response.json()["move_facts"]["rows"] == 999
 
 
 def test_an_unknown_frame_refuses_snapshot_not_found(monkeypatch: pytest.MonkeyPatch) -> None:

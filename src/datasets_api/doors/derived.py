@@ -6,10 +6,9 @@ and `ocv_` content version, as a format 2 ref's member names it.
   accepted as never computed again, its roots with their renderings and the group totals
   each root's read left out (`party_totals_left_out`, absent when none), the citation of their
   sources, the periods its rolling steps resolved to, `left_out`, every series a step of
-  the recipe dropped for a data gap, and `move_facts`, the facts the analysis route stated
-  over the frame, read from its stored answer and stated again under the facts the links its
-  roots read carry now, with no root resolved and no frame read; null in the cases
-  `DerivedManifest.move_facts` lists.
+  the recipe dropped for a data gap, and `move_facts`, the record of the frame's move facts its
+  frame file's link stores, written by the last analysis run that computed the frame
+  (`derived.read_derived_manifest`), or null.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/files/{digest}` serves the file a format 2 ref's
   derived member names by its `artifact.digest`, as the dataset link
   (`doors.files`) serves a dataset version's: 302 to a signed storage URL with
@@ -51,7 +50,6 @@ import functools
 import logging
 import zlib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
@@ -75,6 +73,7 @@ from dataset_store.snapshot import (
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
 from datasets_api.admission import bounded_materialise_slot
+from datasets_api.analysis import derived_facts_stamp
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_snapshot import ArtifactExpired, SnapshotSigningFailed
@@ -107,13 +106,11 @@ from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
 from datasets_api.ledger import Charge, hand_over_held
 from datasets_api.manifest_models import (
     CitationModel,
-    MoveFactsModel,
     MoveFactsWire,
     PartyTotalsLeftOutModel,
     RetentionModel,
 )
 from datasets_api.mint_models import MintOptions
-from datasets_api.move_facts import facts_stamp
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.recipe_store import RecipeReader
@@ -218,18 +215,10 @@ class DerivedManifest(BaseModel):
     )
     move_facts: MoveFactsWire | None = Field(
         description="the facts that guard analysis calls over this frame "
-        "(`manifest_models.MoveFactsModel`), as a repeat of the analysis that computed it "
-        "states them: the `summary.move_facts` of the newest answer stored naming this pair "
-        "under the serving answer format and engine, stated again under the facts its roots "
-        "carry now, read from the links the answer names with no frame read. Null when no such "
-        "answer names the pair (as for a frame a client published, or one only an earlier "
-        "answer format or engine computed), when that answer states no facts, when it was "
-        "stored before answers named the links their roots read, when a root's link was not "
-        "named, is gone, stores facts this build cannot read (a shape it does not read, or a "
-        "member missing) or cannot be read, when the links' facts now move the frame's "
-        "`complete_through` or flip `dimensionless` under a stated growth or additivity under "
-        "a stated rank, which only a recompute states, and when the answer's ref names recipe "
-        "hashes other than the pair's recipe record's"
+        "(`manifest_models.MoveFactsModel`), stored with the frame's file by the last analysis "
+        "run that computed it. Null when no run computing it under the serving code index, "
+        "answer format and engine stored them, as for a frame a client published, and when "
+        "that run's result stated none"
     )
 
 
@@ -239,8 +228,7 @@ def derived_reads(current: Deps) -> DerivedReads:
         snapshot_reader=current.snapshot_reader,
         artifact_store=current.artifact_store,
         recipe_reader=current.recipe_store,
-        answer_reader=current.recipe_store,
-        facts_stamp=facts_stamp(current.code_index),
+        facts_stamp=derived_facts_stamp(current.code_index),
         enrichment=current.enrichment,
         version_writer=current.version_writer,
         now=current.now,
@@ -256,25 +244,12 @@ def derived_manifest_model(*, id: str, content_version: str, current: Deps) -> D
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
     """
     facts = read_derived_manifest(
-        spec_id=id, content_version=content_version, reads=derived_reads(current)
+        spec_id=id,
+        content_version=content_version,
+        reads=derived_reads(current),
+        site=current.settings.site,
     )
     return DerivedManifest.model_validate(manifest_body(facts))
-
-
-def answer_manifest_model(
-    *, id: str, content_version: str, current: Deps, move_facts: MoveFactsModel | None
-) -> DerivedManifest:
-    """`derived_manifest_model` for an analysis answer that embeds it, stating `move_facts`,
-    the facts that answer states, so one response states one set of facts; nothing is read for
-    them here.
-
-    Raises:
-        SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
-    """
-    facts = read_derived_manifest(
-        spec_id=id, content_version=content_version, reads=derived_reads(current), read_facts=False
-    )
-    return DerivedManifest.model_validate(manifest_body(replace(facts, move_facts=move_facts)))
 
 
 def derived_manifest(*, id: str, content_version: str, current: Deps) -> dict[str, Any]:
@@ -774,7 +749,6 @@ def build_derived_files_door(*, deps: DepsCell) -> DoorContribution:
 __all__ = [
     "DerivedBackpressure",
     "DerivedManifest",
-    "answer_manifest_model",
     "build_derived_door",
     "build_derived_files_door",
     "derived_file",

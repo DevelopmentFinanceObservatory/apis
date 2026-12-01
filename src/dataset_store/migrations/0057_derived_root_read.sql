@@ -1,0 +1,38 @@
+-- Which derived versions were computed from which root versions.
+--
+-- A row says that an analysis run computing the derived version `(subject_id, content_version)`
+-- read the root version `(root_subject_id, root_content_version)`: the version listing the file
+-- the root read, the one whose links its move facts came from. The run writes it beside its
+-- record of the derived frame's move facts on the frame file's link
+-- (`datasets_api.version_store.LiveVersionRecordWriter.store_derived_facts`), and a later run of
+-- the same pair moves `recorded_at` to its own write.
+--
+-- When the refill of a root version's link stores facts that change what its roots carry
+-- (`datasets_api.operations.move_facts_refill`), the refill reads the derived versions that read
+-- that root here (`LiveVersionRecordWriter.derived_readers`), newest first, and queues a
+-- recompute of each, up to its cap (`datasets_api.operations.derived_facts_refresh`), so the
+-- derived manifest states facts under the refilled root without another analysis request. The
+-- primary key leads with the root version, so that read scans the root's own rows alone.
+--
+-- A derived version computed before this table has no row, and nothing backfills it: its next
+-- analysis run writes one. Rows are never updated past `recorded_at` and never deleted.
+--
+-- 0001_bootstrap.sql's ALTER DEFAULT PRIVILEGES covers this table for the runtime role, and
+-- 0012_worker_role.sql makes the worker role a member of it, so this migration needs no GRANT
+-- statements of its own. The foreign key takes SHARE ROW EXCLUSIVE on `version_record` for the
+-- moment the empty table is created; `lock_timeout` fails it after five seconds, so later writes
+-- do not queue behind it. The previous image never reads or writes the table. Re-running this
+-- migration changes nothing.
+
+SET LOCAL lock_timeout = '5s';
+
+CREATE TABLE IF NOT EXISTS datasets.derived_root_read (
+    root_subject_id text NOT NULL,
+    root_content_version text NOT NULL,
+    subject_id text NOT NULL,
+    content_version text NOT NULL,
+    recorded_at timestamptz NOT NULL,
+    PRIMARY KEY (root_subject_id, root_content_version, subject_id, content_version),
+    FOREIGN KEY (subject_id, content_version)
+        REFERENCES datasets.version_record (subject_id, content_version)
+);

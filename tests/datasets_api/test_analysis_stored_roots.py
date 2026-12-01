@@ -16,21 +16,27 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
+import dfo_client_contract.analysis_summary as analysis_summary
 import httpx
 import pytest
+from dfo_client_contract.analysis_summary import envelope_kind
 
 import datasets_api.analysis as analysis
 import datasets_api.analysis_roots as analysis_roots
 import datasets_api.current as current
 import datasets_api.doors.analysis as analysis_door
+from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.manifest_models import deferred_move_facts
+from datasets_api.move_facts import facts_stamp
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.renewal import RENEW_MARKER
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import TaskCreatePool
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
+from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_platform.timings import count
 from spec_registry.identity import recompute_identity
@@ -50,6 +56,7 @@ from .test_definition_door import _client
 from .test_definition_door_currency import _PAST_INTERVAL, _FakeHeadStore
 from .test_meta_doors import _operation
 from .test_renew_on_read import _INSIDE_THE_MARGIN, _answer_frame, _renewals
+from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _PATH = "/api/datasets/analysis"
 _CUT = {"without_party_totals": True}
@@ -93,9 +100,13 @@ class _Rig:
         # creates a stored read hands off.
         self.task_creates = TaskCreatePool()
         self.operations = LiveOperationStore(store=self.store)
+        self.artifacts = _InventoryRecordingArtifactStore(
+            inventory=LiveArtifactInventory(store=self.store)
+        )
         self.client = _client(
             graph=_graph(),
             store=definitions,
+            artifact_store=self.artifacts,
             sdmx_transport=httpx.MockTransport(
                 lambda request: httpx.Response(
                     200,
@@ -213,12 +224,12 @@ def test_a_stored_request_shares_the_pinned_cut_requests_key_and_answer(
 # answers are filed under these keys, so a change to one recomputes every such answer once. A
 # Spec root's is the pinned cut request's key; `latest: true` is a member of its own key.
 _NEWEST_CUT_KEYS = {
-    ("summed", "spec_root"): "a1e639b50f31e3ccc0b7cf1f9b1534f0445f56f62f3d12c3fdf3b260e9363024",
-    ("summed", "latest"): "c61df5495011d84cf0b8375032b464383ef8a00239848a10c568c3692cef1d3e",
+    ("summed", "spec_root"): "06bf74dc9a9ac66e596357c9eb3a02e891f2c191814bd4f95e530014e523cdc0",
+    ("summed", "latest"): "d12598c9bc9fcb0e81d2a0c6f86e58d88980af9131ddad22304ceb2419dbdb81",
     ("unsummed-cut", "spec_root"): (
-        "f3d2ff4c61faf4403774527404e2d82c42c40317a3d07de9584f1e7f7db08368"
+        "1a14f3b37fe476f10552a57a47f494793d2a95d66a141afcf61724b8b8f2e26a"
     ),
-    ("unsummed-cut", "latest"): "aa2244659c82128cfd2a512d1682971ac7298d46ab0f45dacfd42447797359cb",
+    ("unsummed-cut", "latest"): "e687f0f88535545217c6ee30a11a36a1ecadc3312aa98192f1b485850fe71746",
 }
 
 
@@ -320,24 +331,24 @@ def test_a_render_stating_every_fact_unknown_drops_the_facts_its_records_stated(
     assert carried == [CarriedFacts()]
 
 
-def test_an_answer_is_stored_under_its_request_key_and_read_under_its_roots_facts(
+def test_an_answer_whose_record_its_keyed_roots_contradict_is_computed_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The render at locate reads facts other than those the records state. The answer states
-    the facts the render read and is stored under the request key, which keys no facts. The
-    next request under that key answers the stored body, computing nothing, with the facts
-    its own roots carry."""
+    the facts the render read, which the run writes as the frame's record, and is stored under
+    the request key, which keys no facts. The next request under that key carries the facts the
+    records state while it keys, which the record does not stand against, so the stored body is
+    a miss: the run computes again, reading the file the first run rendered, and states the
+    facts that file's link carries."""
     rig = _Rig(monkeypatch)
     rig.age_rendered_files()
     source = analysis_roots.LiveRootSource
     rendered = source._rendered
     read = CarriedFacts(additive_across_entities=True, dimensionless=True, complete_through=None)
-    stated: list[CarriedFacts | None] = []
 
     def other_facts(self: Any, root: Any, deferred: Any) -> Any:
         made = rendered(self, root, deferred)
         assert made.carried != read
-        stated.append(made.carried)
         return dataclasses.replace(made, carried=read)
 
     monkeypatch.setattr(source, "_rendered", other_facts)
@@ -355,15 +366,9 @@ def test_an_answer_is_stored_under_its_request_key_and_read_under_its_roots_fact
     with rig.store.transaction() as tx:
         rows = tx.fetch_all("SELECT request_key FROM datasets.analysis_answer", ())
     assert [row["request_key"] for row in rows] == rig.keys[:1] == rig.keys[1:]
-    assert evaluations == []
+    assert len(evaluations) == 1
     assert second.json()["ref"] == first.json()["ref"]
-    (facts,) = stated
-    assert facts is not None
-    moved = second.json()["summary"]["move_facts"]
-    assert (moved["dimensionless"], moved["additive_across_entities"]) == (
-        facts.dimensionless,
-        facts.additive_across_entities,
-    )
+    assert second.json()["summary"]["move_facts"]["dimensionless"] is False
 
 
 def test_a_stored_miss_refuses_a_head_revoked_after_keying(
@@ -723,131 +728,19 @@ def test_a_stored_hit_reads_each_record_once(
     assert _db_transactions(hit) == transactions
 
 
-def _answer_links(rig: _Rig) -> list[dict[str, Any]]:
-    """The links the one stored answer's facts basis names, one per root."""
-    with rig.store.transaction() as tx:
-        rows = tx.fetch_all("SELECT facts_basis FROM datasets.analysis_answer", ())
-    (row,) = rows
-    basis = cast("dict[str, Any]", row["facts_basis"])
-    return basis["links"]
-
-
-def _named_files(link: dict[str, Any]) -> list[str]:
-    """Every file `link` reads facts from: its own, then those whose facts it shares."""
-    return [*link["artifact_digests"], *(link["shared_digests"] or ())]
-
-
-def _refill(rig: _Rig, links: list[dict[str, Any]], **facts: Any) -> None:
-    """Rewrite the facts each file `links` name stores, as a refill reading them anew would,
-    with `facts` in place, `periods` members by their own names. A file whose link stores no
-    facts is left as it is."""
-    periods = facts.pop("periods", {})
-    with rig.store.transaction() as tx:
-        for link in links:
-            for digest in _named_files(link):
-                row = tx.fetch_one(
-                    "SELECT rendering_key, move_facts FROM datasets.version_artifact "
-                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
-                    (link["spec_id"], link["content_version"], digest),
-                )
-                assert row is not None
-                stored = cast("dict[str, Any] | None", row["move_facts"])
-                if stored is None or stored.get("facts") is None:
-                    continue
-                read = stored["facts"]
-                stored = {
-                    **stored,
-                    "facts": {**read, **facts, "periods": {**read["periods"], **periods}},
-                }
-                tx.execute(
-                    "UPDATE datasets.version_artifact SET move_facts = %s "
-                    "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-                    (stored, link["spec_id"], link["content_version"], row["rendering_key"]),
-                )
-
-
 def _derived(rig: _Rig, member: dict[str, Any]) -> httpx.Response:
     return rig.client.get(
         f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
     )
 
 
-@pytest.mark.parametrize("step", [_SUMMED, _UNSUMMED], ids=["sum-minted", "cut-minted"])
-@pytest.mark.parametrize("aged", [False, True], ids=["file-served", "file-aged-out"])
-def test_the_derived_manifest_states_the_facts_a_stored_hit_states_from_records(
-    monkeypatch: pytest.MonkeyPatch, step: dict[str, Any], aged: bool
-) -> None:
-    """The stored answer names the link each root read its facts from, a file of the version
-    a sum or cut minted from the dataset version, so the derived manifest reads those links'
-    facts from records, resolving no root and rendering nothing, and states the facts a stored
-    hit of the analysis states, the root's file served or aged out."""
-    rig = _Rig(monkeypatch)
-    assert rig.pinned(step).status_code == 200
-    links = _answer_links(rig)
-    assert all(link["content_version"] not in (rig.raw, None) for link in links)
-    assert all(_named_files(link) for link in links)
-    if aged:
-        rig.age_rendered_files()
-    hit = rig.stored(step)
-    renders = rig.renders
-
-    manifest = _derived(rig, hit.json()["ref"]["members"][0])
-
-    assert hit.status_code == manifest.status_code == 200, manifest.text
-    assert rig.renders == renders
-    facts = hit.json()["summary"]["move_facts"]
-    assert facts["dimensionless"] is False
-    assert manifest.json()["move_facts"] == facts
-
-
-@pytest.mark.parametrize(
-    ("refilled", "moved"),
-    [
-        ({"additive_across_entities": True}, False),
-        ({"periods": {"complete_through": "2020"}}, True),
-    ],
-    ids=["restated", "moved"],
-)
-def test_the_derived_manifest_states_the_facts_a_repeat_analysis_states_after_a_refill(
-    monkeypatch: pytest.MonkeyPatch, refilled: dict[str, Any], moved: bool
-) -> None:
-    """After a refill rewrites the facts on the links the answer's roots read, the derived
-    manifest states the facts a repeat of the analysis states: the stored facts restated
-    under the links' facts, or null when they move `complete_through`, which only the
-    repeat's recompute states."""
-    rig = _Rig(monkeypatch)
-    first = rig.pinned(_UNSUMMED)
-    assert first.status_code == 200
-    _refill(rig, _answer_links(rig), **refilled)
-    evaluations: list[object] = []
-    evaluate = analysis.evaluate
-    monkeypatch.setattr(
-        analysis, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
-    )
-
-    stated = _derived(rig, first.json()["ref"]["members"][0]).json()["move_facts"]
-    repeat = rig.pinned(_UNSUMMED)
-
-    assert repeat.status_code == 200, repeat.text
-    facts = repeat.json()["summary"]["move_facts"]
-    assert facts != first.json()["summary"]["move_facts"]
-    if moved:
-        assert len(evaluations) == 1
-        assert stated is None
-        assert facts["periods"]["complete_through"] == "2020"
-    else:
-        assert evaluations == []
-        assert stated == facts
-        assert facts["additive_across_entities"] is True
-
-
-def _frame_file(rig: _Rig, content_version: str) -> dict[str, Any]:
-    """The link row of the one bare frame-layout Parquet file of `content_version`."""
+def _pair_link(rig: _Rig, member: dict[str, Any]) -> dict[str, Any]:
+    """The link row of the frame file of the derived pair `member` names."""
     with rig.store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT * FROM datasets.version_artifact "
             "WHERE subject_id = %s AND content_version = %s",
-            (rig.spec_id, content_version),
+            (member["spec"]["spec_id"], member["content_version"]),
         )
     (row,) = [
         row
@@ -858,14 +751,15 @@ def _frame_file(rig: _Rig, content_version: str) -> dict[str, Any]:
     return dict(row)
 
 
-def _state_facts(rig: _Rig, row: dict[str, Any], facts: dict[str, Any] | None) -> None:
-    """Store `facts` as what the file of the link `row` states, read under its stamp."""
+def _plant(rig: _Rig, row: dict[str, Any], facts: dict[str, Any]) -> None:
+    """Store `facts` as the derived record on the link `row`, under the serving stamp."""
+    stamp = analysis.derived_facts_stamp(_code_index())
     with rig.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.version_artifact SET move_facts = %s "
             "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
             (
-                {**row["move_facts"], "facts": facts},
+                {"artifact_digest": row["artifact_digest"], "stamp": stamp, "facts": facts},
                 row["subject_id"],
                 row["content_version"],
                 row["rendering_key"],
@@ -873,107 +767,289 @@ def _state_facts(rig: _Rig, row: dict[str, Any], facts: dict[str, Any] | None) -
         )
 
 
-def _twin(rig: _Rig, row: dict[str, Any]) -> dict[str, Any]:
-    """Link a second bare frame-layout Parquet file beside the link `row`, stating its facts
-    and stored as its file is, and return the twin's link row."""
-    digest = "sha256:" + "f" * 64
-    twin = {
-        **row,
-        "artifact_digest": digest,
-        "rendering_key": "f" * 64,
-        "rendering": {**row["rendering"], "columns": ["provider"]},
-        "move_facts": {**row["move_facts"], "artifact_digest": digest},
-    }
-    with rig.store.transaction() as tx:
-        (stored,) = tx.fetch_all(
-            "SELECT * FROM datasets.artifact_location WHERE artifact_digest = %s",
-            (row["artifact_digest"],),
-        )
-        tx.execute(
-            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, %s)",
-            (digest, 1),
-        )
-        tx.execute(
-            "INSERT INTO datasets.artifact_location "
-            "(artifact_digest, tier, bucket, object_name, stored_at) VALUES (%s, %s, %s, %s, %s)",
-            (digest, stored["tier"], stored["bucket"], digest, stored["stored_at"]),
-        )
-        tx.execute(
-            "INSERT INTO datasets.version_artifact (subject_id, content_version, "
-            "artifact_digest, rendering_key, rendering, media_type, move_facts) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            tuple(twin[column] for column in _LINK_COLUMNS),
-        )
-    return twin
-
-
-_LINK_COLUMNS = (
-    "subject_id",
-    "content_version",
-    "artifact_digest",
-    "rendering_key",
-    "rendering",
-    "media_type",
-    "move_facts",
-)
-
-
-def test_the_derived_manifest_drops_the_facts_once_the_files_a_root_shared_them_from_diverge(
+def test_facts_planted_on_the_derived_frames_link_are_stated_by_a_repeat_and_the_get(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A root that carried the facts its version's listed files shared names those files, so
-    once a refill leaves two of them stating different facts the derived manifest states the
-    root's facts unknown, as a read of the version's manifest then would
-    (`Manifest.move_facts`): what the root alone decided, `dimensionless` here, is unknown.
-    The listing names a second frame-layout file, as one listing two links of a rendering
-    would."""
+    """One record serves every door: facts planted on the derived frame's link under the
+    serving stamp, differing from the stored body's in `rows`, which no hit rule reads, are
+    the facts a repeat POST states in its summary and embedded manifest and the facts the
+    derived GET states."""
     rig = _Rig(monkeypatch)
     first = rig.pinned(_UNSUMMED)
-    assert first.status_code == 200
-    row = _frame_file(rig, rig.cut)
-    twin = _twin(rig, row)
-    with rig.store.transaction() as tx:
-        (answer,) = tx.fetch_all(
-            "SELECT request_key, facts_basis FROM datasets.analysis_answer", ()
-        )
-        basis = cast("dict[str, Any]", answer["facts_basis"])
-        (link,) = basis["links"]
-        assert link["artifact_digests"] == []
-        assert row["artifact_digest"] in link["shared_digests"]
-        link = {**link, "shared_digests": [*link["shared_digests"], twin["artifact_digest"]]}
-        tx.execute(
-            "UPDATE datasets.analysis_answer SET facts_basis = %s WHERE request_key = %s",
-            ({**basis, "links": [link]}, answer["request_key"]),
-        )
+    assert first.status_code == 200, first.text
     member = first.json()["ref"]["members"][0]
-    shared = _derived(rig, member).json()["move_facts"]
+    facts = first.json()["summary"]["move_facts"]
+    planted = {**facts, "rows": facts["rows"] + 1000}
+    _plant(rig, _pair_link(rig, member), planted)
 
-    _state_facts(rig, twin, {**twin["move_facts"]["facts"], "additive_across_entities": True})
-    diverged = _derived(rig, member)
+    root = {"spec_id": rig.spec_id, "content_version": rig.cut, "rendering": _CUT}
+    repeat = rig.client.post(
+        _PATH,
+        json={
+            "tree": {**_UNSUMMED, "inputs": {"data": root}},
+            "include": ["summary", "manifest"],
+        },
+    )
+    stated = _derived(rig, member)
 
-    assert shared == first.json()["summary"]["move_facts"]
-    assert diverged.status_code == 200, diverged.text
-    assert diverged.json()["move_facts"] == {**shared, "dimensionless": None}
+    assert repeat.status_code == stated.status_code == 200, repeat.text
+    assert repeat.json()["ref"] == first.json()["ref"]
+    assert repeat.json()["summary"]["move_facts"] == planted
+    assert repeat.json()["manifest"]["move_facts"] == planted
+    assert stated.json()["move_facts"] == planted
 
 
-def test_the_derived_manifest_states_the_facts_a_roots_files_came_to_share(
+@pytest.mark.parametrize("gone", ["bytes", "location"], ids=["bytes-gone", "aged-out"])
+def test_relinking_the_derived_frame_file_keeps_its_record(
+    monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    """A frame file rendered and linked again from the stored frame, the same bytes, as the
+    derived file route does once its bytes or its location are gone, links them with no facts,
+    and the link keeps the record it stores."""
+    rig = _Rig(monkeypatch)
+    first = rig.pinned(_UNSUMMED)
+    assert first.status_code == 200, first.text
+    member = first.json()["ref"]["members"][0]
+    row = _pair_link(rig, member)
+    _plant(rig, row, {**first.json()["summary"]["move_facts"], "rows": 7})
+    planted = _pair_link(rig, member)["move_facts"]
+    digest = row["artifact_digest"]
+    if gone == "bytes":
+        for key in [key for key in rig.artifacts._objects if key[0] == digest]:
+            del rig.artifacts._objects[key]
+    else:
+        with rig.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest = %s",
+                ("2000-01-01T00:00:00+00:00", digest),
+            )
+
+    response = rig.client.get(
+        f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}/file",
+        params={"format": "parquet", "bundle": "false", "layout": "frame"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert any(key[0] == digest for key in rig.artifacts._objects)
+    relinked = _pair_link(rig, member)
+    assert relinked["artifact_digest"] == digest
+    assert relinked["move_facts"] == planted
+
+
+def _evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Each engine evaluation from here on, by its arguments."""
+    evaluations: list[object] = []
+    evaluate = analysis.evaluate
+    monkeypatch.setattr(
+        analysis, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
+    )
+    return evaluations
+
+
+def _post(rig: _Rig, step: dict[str, Any] = _UNSUMMED, **members: Any) -> httpx.Response:
+    """The pinned cut request of `step` with `include` naming the summary and the manifest."""
+    root = {"spec_id": rig.spec_id, "content_version": rig.cut, "rendering": _CUT}
+    return rig.client.post(
+        _PATH,
+        json={
+            "tree": {**step, "inputs": {"data": root}},
+            "include": ["summary", "manifest"],
+            **members,
+        },
+    )
+
+
+def _states_one_record(rig: _Rig, response: httpx.Response) -> dict[str, Any] | None:
+    """Assert that `response`, an analysis answer, its embedded manifest and the derived GET of
+    its pair state one set of facts, and return them. A minimal envelope states none in the
+    summary."""
+    assert response.status_code == 200, response.text
+    body = response.json()
+    stated = _derived(rig, body["ref"]["members"][0])
+    assert stated.status_code == 200, stated.text
+    facts = stated.json()["move_facts"]
+    assert body["manifest"]["move_facts"] == facts
+    if envelope_kind(body["summary"]) != "minimal":
+        assert body["summary"].get("move_facts") == facts
+    return facts
+
+
+def _root_link(rig: _Rig) -> dict[str, Any]:
+    """The link row of the cut version's bare frame-layout Parquet file, the file the pinned
+    cut root reads."""
+    return _pair_link(rig, {"spec": {"spec_id": rig.spec_id}, "content_version": rig.cut})
+
+
+def _store_link(rig: _Rig, row: dict[str, Any], move_facts: dict[str, Any]) -> None:
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_artifact SET move_facts = %s "
+            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+            (move_facts, row["subject_id"], row["content_version"], row["rendering_key"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "fresh",
+        "repeat",
+        "deferred-then-refilled",
+        "stamp-moved",
+        "file-restored",
+        "minimal",
+        "second-key",
+        "no-facts",
+        "unchecked",
+    ],
+)
+def test_every_door_states_the_record_the_last_computing_run_stored(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """A POST with its summary and manifest, and the derived GET of its pair, state one record:
+    the one the last run that computed the pair wrote on the frame file's link. After a refill
+    the GET states the record as it was until a repeat recomputes; after the stamp moves it
+    states none until then."""
+    rig = _Rig(monkeypatch)
+    if case == "minimal":
+        monkeypatch.setattr(
+            analysis,
+            "fit_summary",
+            lambda summary: analysis_summary._minimal_header(analysis_summary._omitted(summary)),
+        )
+    if case == "no-facts":
+        monkeypatch.setattr(engine_calls, "_result_facts", lambda *a, **k: None)
+    if case == "unchecked":
+        monkeypatch.setattr(engine_calls, "RESULT_FACTS_MAX_CELLS", 0)
+    root = _root_link(rig)
+    if case == "deferred-then-refilled":
+        _store_link(
+            rig,
+            root,
+            deferred_move_facts(
+                artifact_digest=root["artifact_digest"],
+                stamp=facts_stamp(_code_index()),
+                attempts=0,
+                graph=False,
+            ),
+        )
+
+    first = _post(rig)
+    facts = _states_one_record(rig, first)
+    member = first.json()["ref"]["members"][0]
+
+    if case == "fresh":
+        assert facts is not None and facts["dimensionless"] is False
+    elif case == "repeat":
+        evaluations = _evaluations(monkeypatch)
+        assert _states_one_record(rig, _post(rig)) == facts
+        assert evaluations == []
+    elif case == "deferred-then-refilled":
+        assert facts is not None and facts["dimensionless"] is None
+        _store_link(rig, root, root["move_facts"])
+        assert _derived(rig, member).json()["move_facts"] == facts
+        again = _states_one_record(rig, _post(rig))
+        assert again is not None and again["dimensionless"] is False
+    elif case == "stamp-moved":
+        row = _pair_link(rig, member)
+        _store_link(rig, row, {**row["move_facts"], "stamp": "an-earlier-stamp"})
+        assert _derived(rig, member).json()["move_facts"] is None
+        assert _states_one_record(rig, _post(rig)) == facts
+    elif case == "file-restored":
+        digest = _pair_link(rig, member)["artifact_digest"]
+        for key in [key for key in rig.artifacts._objects if key[0] == digest]:
+            del rig.artifacts._objects[key]
+        restored = rig.client.get(
+            f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}/file",
+            params={"format": "parquet", "bundle": "false", "layout": "frame"},
+        )
+        assert restored.status_code == 200, restored.text
+        assert _derived(rig, member).json()["move_facts"] == facts
+    elif case == "minimal":
+        assert "move_facts" not in first.json()["summary"]
+        assert facts is not None
+    elif case == "second-key":
+        newest = rig.client.post(
+            _PATH,
+            json={
+                "tree": {
+                    **_UNSUMMED,
+                    "inputs": {
+                        "data": {
+                            "spec_id": rig.spec_id,
+                            "content_version": rig.raw,
+                            "rendering": _CUT,
+                        }
+                    },
+                },
+                "latest": True,
+                "include": ["summary", "manifest"],
+            },
+        )
+        assert newest.json()["ref"]["members"][0]["content_version"] == member["content_version"]
+        assert rig.keys[-1] != rig.keys[0]
+        assert _states_one_record(rig, newest) == facts
+    elif case == "no-facts":
+        assert facts is None
+        assert _pair_link(rig, member)["move_facts"]["facts"] is None
+    else:
+        assert facts is not None and facts["checked"] is False
+
+
+def test_a_record_that_no_longer_stands_is_recomputed_and_rewritten(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A root whose version's files stated no facts when it was read names those files, so
-    once a refill gives them facts the derived manifest states the facts a repeat of the
-    analysis states."""
+    """Facts settled on a root's link that move the result's additivity leave the stored record
+    standing no longer, so a repeat computes the answer again, the link holds the new record,
+    and the GET states it."""
     rig = _Rig(monkeypatch)
-    row = _frame_file(rig, rig.cut)
-    facts = row["move_facts"]["facts"]
-    _state_facts(rig, row, None)
-    first = rig.pinned(_UNSUMMED)
-    assert first.status_code == 200
-    assert first.json()["summary"]["move_facts"]["dimensionless"] is None
-    _state_facts(rig, row, facts)
+    first = _post(rig)
+    facts = _states_one_record(rig, first)
+    assert facts is not None and facts["additive_across_entities"] is None
+    root = _root_link(rig)
+    record = root["move_facts"]
+    _store_link(
+        rig,
+        root,
+        {**record, "facts": {**record["facts"], "additive_across_entities": True}},
+    )
+    evaluations = _evaluations(monkeypatch)
 
-    stated = _derived(rig, first.json()["ref"]["members"][0]).json()["move_facts"]
-    repeat = rig.pinned(_UNSUMMED)
+    again = _post(rig)
 
-    assert repeat.status_code == 200, repeat.text
-    assert repeat.json()["summary"]["move_facts"]["dimensionless"] is False
-    assert stated == repeat.json()["summary"]["move_facts"]
+    assert len(evaluations) == 1
+    stated = _states_one_record(rig, again)
+    assert stated is not None and stated["additive_across_entities"] is True
+    link = _pair_link(rig, first.json()["ref"]["members"][0])
+    assert link["move_facts"]["facts"] == stated
+
+
+@pytest.mark.parametrize(
+    ("step", "aged", "stored"),
+    [
+        (_UNSUMMED, False, False),
+        (_SUMMED, False, False),
+        (_UNSUMMED, True, True),
+        (_SUMMED, True, True),
+    ],
+    ids=["pinned", "summed", "deferred-at-keying", "summed-deferred-at-keying"],
+)
+def test_a_repeat_computes_nothing(
+    monkeypatch: pytest.MonkeyPatch, step: dict[str, Any], aged: bool, stored: bool
+) -> None:
+    """Keying resolves roots with renders deferred and the run resolves them as it reads them,
+    so the record a run writes must stand against the roots a repeat keys, or every repeat
+    computes again: for a pinned root, a summed root, and a root whose file aged out, kept
+    deferred at keying."""
+    rig = _Rig(monkeypatch)
+    if aged:
+        rig.age_rendered_files()
+    first = rig.stored(step) if stored else rig.pinned(step)
+    assert first.status_code == 200, first.text
+    evaluations = _evaluations(monkeypatch)
+
+    again = rig.stored(step) if stored else rig.pinned(step)
+
+    assert again.status_code == 200, again.text
+    assert evaluations == []
+    assert again.json()["summary"]["move_facts"] == first.json()["summary"]["move_facts"]

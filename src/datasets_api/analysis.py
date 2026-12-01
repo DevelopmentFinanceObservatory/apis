@@ -133,15 +133,18 @@ and the answer format (`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200
 key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basis
 (`facts_basis`), so a later request with the same key answers the stored body
 (`stored_answer`) while the frame file it names is still served, reading no frame. The roots'
-move facts decide no number and key nothing: the stored body's `summary.move_facts` is read
-again under the facts the request's roots carry (`restated_summary`), so a root whose file
-gains its facts answers the stored body with them. When those facts move the result's
-`complete_through`, where the summary's stated calls end, the stored body is a miss and the
-run computes and stores the answer again. A summary stored as its minimal envelope states no
-move facts, so its basis keeps them (`answer_basis`), and the stored body is a miss whenever
-the roots' facts move them. The summary served, fresh or stored, passes
+move facts decide no number and key nothing. A derived frame's move facts are a record stored
+with its frame file's link under the derived stamp (`derived_facts_stamp`), written by the run
+that computes the frame, whether it published the frame or found it held, and every door states
+that record (`manifest_models.derived_frame_facts`): the run's own body states the record as
+the link holds it after its write, and a stored body states it in place of the facts it was
+stored with. A stored body is a hit only while the record is read under the serving stamp and
+stands against the request's roots (`dfo_analysis_engine.calls.facts_stand`): additivity,
+dimensionlessness and the bound its calls end at, read from the roots' facts through the steps
+its basis keeps, each as the record states it. Any other stored body is a miss, and the run
+computes the answer and rewrites the record. The summary served, fresh or stored, passes
 through `wire_summary` last, after the codes its unmatched values hold are named and its move
-facts are stated again, so the contract's byte ceiling is measured on the JSON served. The body's
+facts are set from the record, so the contract's byte ceiling is measured on the JSON served. The body's
 shape facts (`rows`, `role_keys`, `stat_var_count`, `exclusions`, `time`, `execution_identity`)
 are read from the evaluation's typed fields, whatever envelope the summary takes; under the
 minimal envelope the body states `exclusions` null with `exclusion_counts` in its place
@@ -213,6 +216,7 @@ from dataset_store.snapshot import (
     read_servable_version,
 )
 from datasets_api.admission import stored_read_reserver
+from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_record import MAX_SUMMED_NAMED
 from datasets_api.doors.publish import (
     PUBLISH_MAX_ROWS,
@@ -220,6 +224,7 @@ from datasets_api.doors.publish import (
     write_frame_recipe,
 )
 from datasets_api.ledger import ByteLedger
+from datasets_api.manifest_models import RecordRead, derived_frame_facts
 from datasets_api.mint_models import (
     PARTY_TOTALS,
     GroupbyOptions,
@@ -228,6 +233,7 @@ from datasets_api.mint_models import (
     refuse_unfolded_party_totals,
     without_party_totals_field,
 )
+from datasets_api.move_facts import facts_stamp
 from datasets_api.output_digest import minted_variable_names, output_digest, stat_vars
 from datasets_api.publish_models import (
     MAX_RECIPE_BYTES,
@@ -262,13 +268,12 @@ from datasets_api.replay_verdict import (
     replay_verdict,
 )
 from datasets_api.root_options import READ_OPTIONS, ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
-from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
-from dfo_analysis_engine.calls import CarriedFacts, admit, restated_facts
+from dfo_analysis_engine.calls import CarriedFacts, admit, facts_stand
 from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.evaluate import (
     Evaluation,
@@ -966,24 +971,6 @@ class StoredHead:
 
 
 @dataclass(frozen=True, kw_only=True)
-class FactsLink:
-    """Where a root's move facts were read from, under the version `{spec_id,
-    content_version}` that lists the rendering the root read, as the source reads them
-    (`analysis_roots._root`): the facts the link of the first of `artifact_digests` stating
-    facts stores (`datasets.version_artifact.move_facts`), else, when `shared_digests` is
-    given, the facts the files it names share (`manifest_models.shared_move_facts`, the rule
-    of `Manifest.move_facts`), the files the version's manifest listed when the root was read,
-    else every fact unknown. A stored answer keeps one per root in its facts basis
-    (`facts_basis`), so a reader restates its facts against those links' current facts
-    (`derived.read_derived_manifest`) without resolving a root."""
-
-    spec_id: str
-    content_version: str
-    artifact_digests: tuple[str, ...] = ()
-    shared_digests: tuple[str, ...] | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
 class ResolvedRoot:
     """A root at the version it is read at.
 
@@ -997,9 +984,7 @@ class ResolvedRoot:
     a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
     `carried` is what the move facts of its rendering state about its measure and periods
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
-    as every fact unknown. `facts_link` is the link `carried` was read from (`FactsLink`),
-    `None` where the source cannot name one, which leaves a derived read of the answer stating
-    no facts."""
+    as every fact unknown."""
 
     frame: FrameRef
     dataset: FrameRef
@@ -1016,7 +1001,6 @@ class ResolvedRoot:
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
     carried: CarriedFacts | None = field(default=None, compare=False)
-    facts_link: FactsLink | None = field(default=None, compare=False)
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -1119,6 +1103,9 @@ class AnalysisStores:
     # frame the run computed (`admission.stored_read_reserver`); `None` where none bounds the
     # process.
     ledger: ByteLedger | None
+    # The stamp a derived frame's move facts record is written and read under
+    # (`derived_facts_stamp`).
+    facts_stamp: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1134,6 +1121,19 @@ class AnalysisBounds:
     max_join_rows: int = DEFAULT_MAX_JOIN_ROWS
     sum_selected_codes: bool = False
     refuse_unmigrated_recipes: bool = False
+
+
+def settings_bounds(settings: DatasetsBuildSettings) -> AnalysisBounds:
+    """The tree-size, root-row and join-row bounds `settings` give a run, whether its inferred
+    sums read the codes their filters keep, and whether it refuses a derived root on a recipe
+    not yet at the canonical form."""
+    return AnalysisBounds(
+        max_nodes=settings.analysis_max_nodes,
+        max_root_rows=settings.analysis_max_root_rows,
+        max_join_rows=settings.analysis_max_join_rows,
+        sum_selected_codes=settings.analysis_sum_selected_codes,
+        refuse_unmigrated_recipes=settings.analysis_refuse_unmigrated_recipes,
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1223,8 +1223,8 @@ class AnalysisResult:
 def wire_summary(summary: Mapping[str, Any]) -> dict[str, Any]:
     """`summary` as `POST /api/datasets/analysis` serves it, fitted within the contract's byte
     ceiling (`dfo_client_contract.analysis_summary.fit_summary`). A fresh body passes its
-    summary here once the codes its unmatched values hold are named, a stored one once its
-    move facts are stated again (`restated_summary`); nothing changes a summary after this,
+    summary here once the codes its unmatched values hold are named and its move facts are set
+    from the record (`_with_record`); nothing changes a summary after this,
     so the ceiling holds on the JSON served. A summary the fit cuts to a smaller envelope is
     logged at error, since only a value of megabytes reaches the ceiling."""
     fitted = fit_summary(summary)
@@ -3172,114 +3172,67 @@ def _evaluated_tree(
         roots=tuple(replace(root, source=None) for root in ordered),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
-        facts_basis=facts_basis(evaluation, order, [root.facts_link for root in ordered]),
+        facts_basis=facts_basis(evaluation, order),
     )
 
 
-def facts_basis(
-    evaluation: Evaluation, order: Sequence[int], links: Sequence[FactsLink | None]
-) -> dict[str, Any] | None:
-    """What a stored answer keeps to state its result's move facts under the facts its roots
-    state when it is read (`restated_summary`), `None` when its summary states none:
+def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] | None:
+    """What a stored answer keeps to check the record of its frame's move facts against the
+    facts the request's roots carry (`_record_stands`), `None` when its summary states none:
     `carry`, how the result's facts were read from its roots' (`Evaluation.carry`); `roots`,
     the position among the request's resolved roots of each root index `carry` names
-    (`order`); `links`, where each root index read its facts from (`links`,
-    `ResolvedRoot.facts_link`), null where none is named; and `periods`, the result's distinct
-    periods, which its `periods.complete_through` reads."""
+    (`order`); and `periods`, the result's distinct periods, which its
+    `periods.complete_through` reads."""
     if evaluation.shape.move_facts is None:
         return None
     return {
         "carry": evaluation.carry,
         "roots": list(order),
-        "links": [None if link is None else asdict(link) for link in links],
         "periods": distinct(evaluation.frame.table, "time_period"),
     }
 
 
-@dataclass(frozen=True)
-class RestatedFacts:
-    """The move facts a stored answer states under the facts its roots carry now
-    (`restated_answer_facts`), `None` when it states none."""
-
-    facts: dict[str, Any] | None
-
-
-def restated_answer_facts(
-    facts: Mapping[str, Any] | None,
-    basis: Mapping[str, Any] | None,
-    roots: Sequence[CarriedFacts],
-) -> RestatedFacts | None:
-    """`facts`, the move facts a stored answer states (`recipe_store.AnswerFacts`), read again
-    under `roots`, the facts each root index of `basis` (`facts_basis`) carries now, through
-    the steps `basis` keeps (`dfo_analysis_engine.calls.restated_facts`): the answer's numbers
-    read no fact, so a root whose facts a refill stored states the facts a recompute states.
-    An answer with no basis states its facts as stored. None when the roots' facts move the
-    result's `complete_through`, so only a recompute states its calls.
-
-    A summary served as its minimal envelope states no move facts, so its basis keeps them
-    under `facts` (`answer_basis`): they stand while they read the same under the roots' facts
-    now, and are None when they move, since a recompute states them and may fit a larger
-    envelope. A minimal envelope whose basis keeps no facts cannot be checked, and is None too,
-    as are facts the store found unreadable beside a basis (`manifest_models.stored_move_facts`).
-    A basis keeps `facts` exactly for a minimal envelope."""
-    if basis is None:
-        return RestatedFacts(facts=None if facts is None else dict(facts))
-    minimal = "facts" in basis
-    if facts is None:
-        # A basis is stored only beside facts, so none here were unreadable as stored.
-        return None
-    if len(roots) != len(basis["roots"]):
-        return None
-    carried = carried_through(basis["carry"], dict(enumerate(roots)))
-    restated = restated_facts(facts, carried=carried, periods=basis["periods"])
-    if restated is None or (minimal and restated != dict(facts)):
-        return None
-    return RestatedFacts(facts=restated)
+def derived_facts_stamp(index: CodeIndex) -> str:
+    """The stamp a derived frame's move facts record is written and read under: the facts
+    stamp of `index` (`move_facts.facts_stamp`), the answer format and the engine's execution
+    identity, so a record retires when the code index, the facts' shape or the engine moves."""
+    identity = current_execution_identity().canonical_string()
+    return f"{facts_stamp(index)}+{ANSWER_FORMAT}+{identity}"
 
 
-def _carried_roots(
-    basis: Mapping[str, Any] | None, resolved: Sequence[ResolvedRoot]
-) -> list[CarriedFacts]:
-    """The facts each root index of `basis` carries, read from `resolved`, the request's roots
-    at the positions `basis` names, every fact unknown for a root that states none."""
-    if basis is None:
-        return []
-    return [resolved[position].carried or CarriedFacts() for position in basis["roots"]]
-
-
-def restated_summary(
-    summary: Mapping[str, Any],
-    basis: Mapping[str, Any] | None,
-    resolved: Sequence[ResolvedRoot],
-) -> dict[str, Any] | None:
-    """`summary`, a stored answer's, with its `move_facts` read again under the facts
-    `resolved`, the request's roots, carry now (`restated_answer_facts`). None when the
-    answer is a miss. A minimal envelope, which states no move facts, stands as it is while
-    the facts its basis keeps stand."""
-    minimal = basis is not None and "facts" in basis
-    stated = basis["facts"] if minimal else summary.get("move_facts")
-    restated = restated_answer_facts(
-        stated if isinstance(stated, Mapping) else None, basis, _carried_roots(basis, resolved)
+def _record_stands(
+    record: RecordRead, basis: Mapping[str, Any] | None, resolved: Sequence[ResolvedRoot]
+) -> bool:
+    """Whether `record`, a derived frame's move facts as its link stores them, stands against
+    `resolved`, the request's roots: a record of none stands where the answer's basis says its
+    summary stated none, and facts stand where they state what the roots' facts give through
+    the steps `basis` keeps (`dfo_analysis_engine.calls.facts_stand`), every fact unknown for a
+    root that states none."""
+    if record.facts is None or basis is None:
+        return record.facts is None and basis is None
+    if any(position >= len(resolved) for position in basis["roots"]):
+        return False
+    roots = {
+        index: resolved[position].carried or CarriedFacts()
+        for index, position in enumerate(basis["roots"])
+    }
+    return facts_stand(
+        record.facts,
+        carried=carried_through(basis["carry"], roots),
+        periods=basis["periods"],
     )
-    if restated is None:
-        return None
-    if minimal or restated.facts is None:
+
+
+def _with_record(summary: Mapping[str, Any], record: RecordRead | None) -> dict[str, Any]:
+    """`summary` stating the facts `record` holds, a derived frame's record read from its link,
+    in place of its own: none for a record of none or one unread. A minimal envelope states no
+    move facts, and stays as it is."""
+    if envelope_kind(summary) == "minimal":
         return dict(summary)
-    return {**summary, "move_facts": restated.facts}
-
-
-def answer_basis(
-    served: Mapping[str, Any], evaluation: Evaluation, basis: Mapping[str, Any] | None
-) -> dict[str, Any] | None:
-    """The facts basis stored beside a body whose summary is served as `served`: `basis`
-    (`facts_basis`), with the move facts of `evaluation`'s summary under `facts` when
-    `served` is its minimal envelope, which drops them, so a later read checks the envelope
-    against them (`restated_summary`)."""
-    if basis is None:
-        return None
-    if envelope_kind(served) != "minimal":
-        return dict(basis)
-    return {**basis, "facts": evaluation.summary["move_facts"]}
+    if record is None or record.facts is None:
+        return {key: value for key, value in summary.items() if key != "move_facts"}
+    # In place, so the summary's members keep their order.
+    return {**summary, "move_facts": dict(record.facts)}
 
 
 SUMMED_READ: Mapping[str, Any] = {"by": ["time_period"], "op": "sum"}
@@ -3382,8 +3335,11 @@ def compute_analysis(
 # answer stored with a full summary is served, and states `exclusions` null with
 # `exclusion_counts` beside a summary in its minimal envelope (`served_exclusions`).
 # Format 9 states the unchecked facts of a result past the facts' cell cap or budget
-# (`MoveFacts.checked`), where format 8 stated none.
-ANSWER_FORMAT = "analysis_answer/9"
+# (`MoveFacts.checked`), where format 8 stated none. Format 10 states the move facts the record
+# on the frame file's link holds (`derived_facts_stamp`), and a stored body is a hit only while
+# that record stands against the request's roots, so every stored answer misses once and its
+# recompute writes the record.
+ANSWER_FORMAT = "analysis_answer/10"
 
 
 def _keyed_tree(node: object) -> object:
@@ -3406,9 +3362,8 @@ def request_key(
     result's numbers read. Two requests under one key compute one frame and answer one body,
     so a body's `derived_roots` names the base each root was read through. The facts each
     root's move facts carry (`ResolvedRoot.carried`) decide no number, so they key nothing: a
-    stored answer states its `summary.move_facts` under the facts its roots state when it is
-    read (`restated_summary`), and a root whose file gains its facts answers the stored body,
-    unless they move the result's `complete_through`.
+    stored answer is a hit only while the record of its frame's move facts stands against the
+    facts its roots carry (`stored_answer`).
     A `latest: "stored"` request is keyed with `latest` false, over the versions its roots
     resolved to, so it shares its key with a pinned request naming them
     (`prepare_analysis`)."""
@@ -3479,19 +3434,18 @@ def stored_answer(
     stores: AnalysisStores,
     summary: bool = True,
     on_hit: Callable[[str, str, StoredArtifactLocation], None] | None = None,
-    on_facts: Callable[[RestatedFacts], None] | None = None,
 ) -> dict[str, Any] | None:
     """The body stored under `prepared`'s key while its frame file is still served at the
-    digest the body's ref names and its ref names the recipe hashes the pair holds, else
-    `None`. With `summary` false the body is read without its `summary`
-    (`RecipeStore.read_answer`). A body whose move facts the request's roots cannot restate
-    (`restated_answer_facts`) is a miss too, with or without its summary. A hit calls `on_hit`
-    with the pair the body names and its frame file's location, which the door hands to the
-    renewal of a file near the end of its working-tier retention
-    (`operations.renewal.renew_if_expiring`), and `on_facts` with the facts the answer states
-    under its roots' facts, read in the same read whether or not the summary is, so a caller
-    stating them beside the body reads the answer once. The read, the file check and the calls
-    time under the `stored_answer` phase.
+    digest the body's ref names, its ref names the recipe hashes the pair holds, and the record
+    of the frame's move facts on that file's link, read under the serving stamp
+    (`manifest_models.derived_frame_facts`), stands against the request's roots
+    (`_record_stands`), else `None`. A record that does not stand, unread or read, is a miss
+    with or without the summary, logged with its reason. A hit's summary states the record's
+    facts (`_with_record`). With `summary` false the body is read without its `summary`
+    (`RecipeStore.read_answer`). A hit calls `on_hit` with the pair the body names and its
+    frame file's location, which the door hands to the renewal of a file near the end of its
+    working-tier retention (`operations.renewal.renew_if_expiring`). The read, the file check
+    and `on_hit` time under the `stored_answer` phase.
 
     Raises:
         SnapshotRevoked: The pair the body names is taken down.
@@ -3511,59 +3465,28 @@ def stored_answer(
         # them, would hand out a ref no replay finds, so it is a miss whatever wrote it.
         if stored.recipe is None or dict(member["spec"]["recipe"]) != dict(stored.recipe):
             return None
-        # The facts are checked whether or not the summary is read, so a body whose roots'
-        # facts moved where its stated calls end is a miss either way.
-        restated = restated_answer_facts(
-            stored.move_facts,
-            stored.facts_basis,
-            _carried_roots(stored.facts_basis, prepared.resolved),
+        record = derived_frame_facts(
+            held.location.move_facts,
+            subject_id=stored.spec_id,
+            artifact_digest=held.artifact_digest,
+            stamp=stores.facts_stamp,
         )
-        if restated is None:
+        if record is None or not _record_stands(record, stored.facts_basis, prepared.resolved):
+            logger.info(
+                "datasets_analysis_facts_miss reason=%s request_key=%s spec_id=%s "
+                "content_version=%s",
+                "unread" if record is None else "moved",
+                prepared.key,
+                stored.spec_id,
+                stored.content_version,
+            )
             return None
         if "summary" in body:
-            stated = restated_summary(body["summary"], stored.facts_basis, prepared.resolved)
-            # The summary's facts are those `restated` checked, so it restates as they did.
-            assert stated is not None
-            body["summary"] = wire_summary(stated)
+            body["summary"] = wire_summary(_with_record(body["summary"], record))
             body |= served_exclusions(body["summary"], body["exclusions"])
-        if stored.answer_format is None and stored.execution_identity is None:
-            # A row written before the build columns, reached by a key of this build, which
-            # folds both, so the derived manifest reads it from now on.
-            # Bookkeeping: a failed stamp leaves the row for a later hit, and the hit stands.
-            try:
-                stores.recipe_store.stamp_answer_build(
-                    request_key=prepared.key,
-                    answer_format=ANSWER_FORMAT,
-                    execution_identity=current_execution_identity().canonical_string(),
-                )
-            except DatasetsStoreUnavailable:
-                logger.warning(
-                    "analysis answer build not stamped request_key=%s", prepared.key, exc_info=True
-                )
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
-        if on_facts is not None:
-            on_facts(restated)
         return body
-
-
-def answer_move_facts(
-    prepared: PreparedAnalysis, *, stores: AnalysisStores
-) -> dict[str, Any] | None:
-    """The move facts the answer stored under `prepared`'s key states under the facts its
-    roots carry now (`restated_answer_facts`), read without its summary: the facts a
-    `summary` that `stored_answer` restates states, or, for a summary served as its minimal
-    envelope, those its basis keeps. `None` when it states none, when no answer is stored under
-    the key, and when the roots' facts move them."""
-    stored = stores.recipe_store.read_answer(request_key=prepared.key, summary=False)
-    if stored is None:
-        return None
-    restated = restated_answer_facts(
-        stored.move_facts,
-        stored.facts_basis,
-        _carried_roots(stored.facts_basis, prepared.resolved),
-    )
-    return None if restated is None else restated.facts
 
 
 def run_prepared(
@@ -3575,9 +3498,10 @@ def run_prepared(
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
     trace_id: str | None = None,
 ) -> AnalysisResult:
-    """Compute and store `prepared`'s tree, then store its body under `prepared.key` with its
-    facts basis (`facts_basis`), so a later request under the key states the facts its own
-    roots carry (`stored_answer`). The result holds the computed frame (`Evaluation.frame`),
+    """Compute and store `prepared`'s tree, write the record of its frame's move facts on the
+    frame file's link (`_recorded_facts`), then store its body under `prepared.key` with its
+    facts basis (`facts_basis`), which a later request under the key checks the record against
+    (`stored_answer`). The result holds the computed frame (`Evaluation.frame`),
     so a caller that keeps it keeps the frame past `permit`. A caller answering a request
     takes `answer_prepared`.
 
@@ -3664,10 +3588,13 @@ def _stored_run[T](
     trace_id: str | None,
     then: Callable[[AnalysisResult, dict[str, Any]], T],
 ) -> tuple[AnswerRecord, T]:
-    """Read `located`, compute and store `prepared`'s tree, and return the answer record to
-    write under `prepared.key`, its body and facts basis, and what `then` makes of the result
-    and the body. The caller holds the run's reservation, and the frames read and computed
-    live only in this call."""
+    """Read `located`, compute and store `prepared`'s tree, write the record of its frame's
+    move facts (`_recorded_facts`), and return the answer record to write under
+    `prepared.key`, its body and facts basis, and what `then` makes of the result and the body.
+    The body's summary states the record as the link holds it after the write, so a response
+    states what the link holds, also when a concurrent run of the same pair wrote last. The
+    caller holds the run's reservation, and the frames read and computed live only in this
+    call."""
     computed = _evaluated(
         prepared.working,
         located,
@@ -3677,6 +3604,7 @@ def _stored_run[T](
     )
     with phase("store_frame"):
         stored = _store(computed, stores, trace_id=trace_id)
+        record = _recorded_facts(computed, stored, stores)
     evaluation = replace(
         computed.evaluation,
         ref=stored.ref,
@@ -3688,7 +3616,7 @@ def _stored_run[T](
             }
         ),
         summary={
-            **computed.evaluation.summary,
+            **_with_record(computed.evaluation.summary, record),
             **pair(stored.ref),
             "frame_content_version": stored.frame_content_version,
         },
@@ -3707,16 +3635,47 @@ def _stored_run[T](
         recipe=stored.recipe,
     )
     body = result.body()
-    record = AnswerRecord(
+    answer = AnswerRecord(
         request_key=prepared.key,
         spec_id=evaluation.ref.spec_id,
         content_version=evaluation.ref.content_version,
         body=body,
-        facts_basis=answer_basis(body["summary"], evaluation, computed.facts_basis),
-        answer_format=ANSWER_FORMAT,
-        execution_identity=current_execution_identity().canonical_string(),
+        facts_basis=computed.facts_basis,
     )
-    return record, then(result, body)
+    return answer, then(result, body)
+
+
+def _recorded_facts(
+    computed: Computed, stored: _StoredFrame, stores: AnalysisStores
+) -> RecordRead | None:
+    """Write the record of the move facts of `computed`'s frame, its top step's summary facts,
+    on the link of the frame file `stored` names, under the derived stamp, in place of what the
+    link holds, a read of none for a result stating none, and record the root versions the run
+    read (`VersionRecordWriter.store_derived_facts`); return the record as the link holds it
+    after the write (`manifest_models.derived_frame_facts`), `None` when it holds none this
+    build reads.
+
+    Raises:
+        DatasetsStoreUnavailable: The write failed.
+    """
+    ref = stored.ref
+    held = stores.version_writer.store_derived_facts(
+        subject_id=ref.spec_id,
+        content_version=ref.content_version,
+        artifact_digest=stored.artifact_digest,
+        move_facts={
+            "artifact_digest": stored.artifact_digest,
+            "stamp": stores.facts_stamp,
+            "facts": computed.evaluation.summary.get("move_facts"),
+        },
+        roots=[(root.dataset.spec_id, root.dataset.content_version) for root in computed.roots],
+    )
+    return derived_frame_facts(
+        held,
+        subject_id=ref.spec_id,
+        artifact_digest=stored.artifact_digest,
+        stamp=stores.facts_stamp,
+    )
 
 
 def run_analysis(

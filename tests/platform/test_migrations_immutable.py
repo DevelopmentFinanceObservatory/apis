@@ -143,8 +143,8 @@ _DATASET_STORE = {
     "0056_version_root_reads.sql": (
         "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
     ),
-    "0057_analysis_answer_by_pair.sql": (
-        "c74beb571e8c58fda4cdaeda1d86e0417b207a3ef685d0b314310a65b7728211"
+    "0057_derived_root_read.sql": (
+        "5727ee5e51f569cdf30cf562f08979b707fcd0d4fd958223302b3ea06767e261"
     ),
 }
 

@@ -129,8 +129,9 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The deferred read queues one refill. The worker stores the facts with the link from the
-    stored frame and the file, rendering nothing, and the next analysis over the root states
-    the facts its root now carries."""
+    stored frame and the file, rendering nothing, and the next analysis over the root, whose
+    stored record no longer stands against them, computes again and states the facts its root
+    now carries."""
     client, store, tree, first, deps, operations, tasks = _deferred_rig(monkeypatch)
     assert [envelope.get("deferred") for envelope in _stored_envelopes(store)] == [
         {"attempts": 0, "graph": False}
@@ -150,16 +151,15 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     evaluations = _counting_evaluations(monkeypatch)
     again = _post(client, tree)
     assert again.status_code == 200, again.text
-    # The answer stored while the root's facts were absent answers, computing nothing, with
-    # the facts its root carries now.
-    assert evaluations == []
+    # The record written while the root's facts were absent does not stand against them.
+    assert len(evaluations) == 1
     assert again.json()["ref"] == first["ref"]
     assert again.json()["summary"]["move_facts"]["dimensionless"] is False
     with store.transaction() as tx:
         tx.execute("DELETE FROM datasets.analysis_answer", ())
     recomputed = _post(client, tree)
     assert recomputed.status_code == 200, recomputed.text
-    assert len(evaluations) == 1
+    assert len(evaluations) == 2
     assert again.json() == recomputed.json()
 
 
@@ -324,11 +324,12 @@ def test_a_refill_whose_own_frame_left_every_tier_reads_the_base_frame(
 
 
 def _mint_links(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
-    """The move facts the mint's own frame file's link stores."""
+    """The move facts the mint's own frame file's link stores, apart from the record the
+    analysis wrote on its derived frame's file."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT rendering, move_facts FROM datasets.version_artifact "
-            "WHERE move_facts IS NOT NULL",
+            "WHERE move_facts IS NOT NULL AND subject_id NOT LIKE 'ops_%'",
             (),
         )
     return [row["move_facts"] for row in rows if "groupby" not in row["rendering"]]

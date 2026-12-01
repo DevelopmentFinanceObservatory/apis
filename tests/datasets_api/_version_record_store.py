@@ -21,7 +21,7 @@ from datasets_api.versions import MaterialisationRecord, Trigger
 from ._operation_store import _OPERATION_SCHEMA, _lease_end, _to_sqlite_paramstyle
 
 # The schema covers version records, artifacts and their heads, what analysis reads recorded of a
-# version, revocations, references, caller allowances,
+# version, the root versions each derived version was computed from, revocations, references, caller allowances,
 # inventory, frame recipes and their pre-images, analysis answers, exports, description records, materialisation runs, subject heads,
 # and the registry's definitions, bindings and quarantine that `LiveHeadStore.read_stored_heads` reads. `LiveRecipeStore` and `LiveVersionLister` over this store are the recipe and
 # version-list doubles.
@@ -156,9 +156,15 @@ CREATE TABLE datasets.analysis_answer (
     content_version TEXT NOT NULL,
     body TEXT NOT NULL,
     facts_basis TEXT,
+    recorded_at TEXT NOT NULL
+);
+CREATE TABLE datasets.derived_root_read (
+    root_subject_id TEXT NOT NULL,
+    root_content_version TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
-    answer_format TEXT,
-    execution_identity TEXT
+    PRIMARY KEY (root_subject_id, root_content_version, subject_id, content_version)
 );
 CREATE TABLE datasets.export (
     export_id TEXT PRIMARY KEY,

@@ -127,7 +127,6 @@ from datasets_api.analysis import (
     STORED,
     AnalysisPending,
     DatasetRoot,
-    FactsLink,
     HeadFrameUnreadable,
     HeadsUnsettled,
     Latest,
@@ -662,14 +661,12 @@ def _root(
     base_content_version: str | None = None,
     stamp: str | None = None,
     move_facts: MoveFactsModel | None = None,
-    facts_link: FactsLink | None = None,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
     (`LiveRootSource._deferred`), read through `source`, rendered from the dataset version
-    `base_content_version`. It carries the move facts of `artifact`, else `move_facts`, read
-    as `facts_link` names (`carried_facts`), and names where (`ResolvedRoot.facts_link`):
-    `artifact`'s link first, then `facts_link`'s."""
+    `base_content_version`. It carries the move facts of `artifact`, else `move_facts`, the
+    version's (`carried_facts`)."""
     columns = tuple(options.get("columns") or ())
     if artifact is not None:
         stamp = artifact.enrichment_stamp
@@ -701,15 +698,6 @@ def _root(
         base_content_version=base_content_version,
         carried=carried_facts(
             artifact.move_facts if artifact is not None and artifact.move_facts else move_facts
-        ),
-        facts_link=FactsLink(
-            spec_id=spec_id,
-            content_version=content_version,
-            artifact_digests=(
-                *(() if artifact is None else (artifact.artifact_digest,)),
-                *(() if facts_link is None else facts_link.artifact_digests),
-            ),
-            shared_digests=None if facts_link is None else facts_link.shared_digests,
         ),
     )
 
@@ -1698,8 +1686,9 @@ class LiveRootSource:
         party-kind cells is named by the stamp a render under the serving code index writes
         (`versions.enrichment_stamp` over the version's roles), the stamp a read of the
         rendered file names. The root carries the facts the version's link of
-        `rendering_keys` stores (`_linked_facts`), as a read of the file does, so a stored answer
-        states the facts a read of the file states (`analysis.restated_summary`)."""
+        `rendering_keys` stores (`_linked_facts`), as a read of the file does, so keying checks a
+        stored answer's record against the facts a run reading the file carries
+        (`analysis.stored_answer`)."""
         spec_id = root.spec_id
         manifest = (
             stored
@@ -1725,7 +1714,7 @@ class LiveRootSource:
             base=root.content_version if content_version != root.content_version else None,
             stamp=stamp,
             stat_vars=stat_vars,
-            linked=self._linked_facts(spec_id, content_version, rendering_keys, options),
+            move_facts=self._linked_facts(spec_id, content_version, rendering_keys, options),
         )
         return replace(
             resolved,
@@ -1778,14 +1767,13 @@ class LiveRootSource:
         content_version: str,
         rendering_keys: Sequence[str],
         options: Mapping[str, Any],
-    ) -> tuple[MoveFactsModel | None, str | None]:
+    ) -> MoveFactsModel | None:
         """The move facts the link of `rendering_keys` of `{spec_id, content_version}` stores
         under the serving index (`manifest_models.linked_move_facts`), whether or not its file
-        is still stored, else `None`, and that link's file digest, `None` when no link of the
-        rendering is read. A rendering of `options` that states no move facts
+        is still stored, else `None`. A rendering of `options` that states no move facts
         (`render.states_move_facts`) reads no link."""
         if not rendering_keys or not states_move_facts(MintOptions.model_validate(options)):
-            return None, None
+            return None
         location = next(
             (
                 location
@@ -1797,14 +1785,13 @@ class LiveRootSource:
             None,
         )
         if location is None:
-            return None, None
-        facts = linked_move_facts(
+            return None
+        return linked_move_facts(
             location.move_facts,
             subject_id=spec_id,
             artifact_digest=location.artifact_digest,
             stamp=facts_stamp(self._deps.code_index),
         )
-        return facts, location.artifact_digest
 
     def _recorded_rendering(
         self,
@@ -1987,15 +1974,13 @@ class LiveRootSource:
         base: str | None = None,
         stamp: str | None = None,
         stat_vars: Sequence[str] | None,
-        linked: tuple[MoveFactsModel | None, str | None] = (None, None),
+        move_facts: MoveFactsModel | None = None,
     ) -> ResolvedRoot:
         """The root `manifest`, the version `content_version`, read with `options`. A groupby's
         version names `base`, the dataset version it was made from, else its record's base,
         and counts what it summed over `stat_vars`, the StatVars with data in the dataset
         version it renders (`_Resolution.stat_vars`). `stamp` names a file `manifest` does not
-        list (`_root`), whose facts and file `linked` gives (`_linked_facts`), else the root
-        carries the facts `manifest`'s files share, the link naming both (`FactsLink`). A file
-        `manifest` lists from a link
+        list (`_root`), whose link stores `move_facts`. A file `manifest` lists from a link
         that stores a deferred read of its move facts, or facts read under another stamp or
         none, queues their refill (`operations.move_facts_refill.queue_served_refills`), so a
         refill whose first queue failed, and a link written before the serving index's facts
@@ -2012,13 +1997,7 @@ class LiveRootSource:
             rows=manifest.coverage.rows,
             source=None if artifact is None else _FrameLayoutFile(artifact),
             stamp=stamp,
-            move_facts=linked[0] if linked[0] is not None else manifest.move_facts,
-            facts_link=FactsLink(
-                spec_id=spec_id,
-                content_version=content_version,
-                artifact_digests=() if linked[1] is None else (linked[1],),
-                shared_digests=tuple(a.artifact_digest for a in manifest.artifacts),
-            ),
+            move_facts=move_facts if move_facts is not None else manifest.move_facts,
         )
         if "groupby" not in options:
             return root
@@ -2111,13 +2090,6 @@ class LiveRootSource:
             base_content_version=_listed_base(options, content_version),
             # The rendering's facts, as a stored root carries its rendering's.
             move_facts=unstored.artifact.move_facts if unstored.artifact is not None else None,
-            facts_link=None
-            if unstored.artifact is None
-            else FactsLink(
-                spec_id=spec_id,
-                content_version=unstored.content_version,
-                artifact_digests=(unstored.artifact.artifact_digest,),
-            ),
         )
         if "groupby" not in options or unstored.content_version == content_version:
             return root
@@ -2190,15 +2162,9 @@ class LiveRootSource:
         if rendered.frame != root.frame:
             _log_rendered_anew(root, rendered)
             raise AnalysisPending(operations=(), retry_after_s=_RENDERED_ANEW_RETRY_AFTER_S)
-        # A render whose file states no facts leaves those the records stated, and their link.
-        if rendered.carried is None:
-            return replace(root, source=rendered.source)
-        return replace(
-            root,
-            source=rendered.source,
-            carried=rendered.carried,
-            facts_link=rendered.facts_link,
-        )
+        # A render whose file states no facts leaves those the records stated.
+        carried = rendered.carried if rendered.carried is not None else root.carried
+        return replace(root, source=rendered.source, carried=carried)
 
     def _located(self, root: ResolvedRoot) -> LocatedRoot:
         if isinstance(root.source, _Deferred):

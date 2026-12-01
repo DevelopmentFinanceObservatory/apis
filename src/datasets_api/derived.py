@@ -19,20 +19,15 @@ stored under an `ops_` id and an `ocv_` content version.
   published, and `recipe` is null, with no roots, for a frame published without a recipe;
 - `citation`: the sources of every root, the root versions' own citations merged, each source
   once;
-- `move_facts`: the move facts of the frame the analysis route stated in the `summary` of the
-  newest answer it stored naming the pair under the serving answer format and execution
-  identity (`recipe_store.AnswerFactsReader`), stated again under the facts the links its
-  roots read carry now (`analysis.restated_answer_facts`), as a repeat of that analysis states
-  them. The answer's facts basis names those links (`analysis.FactsLink`), a file a root
-  read or the files whose shared facts it carried (`manifest_models.shared_move_facts`), so
-  the read resolves no root and reads no frame. Null when: no such answer names the pair, as for a
-  frame a client published or one only an earlier format or engine computed; that answer
-  states no facts; it was stored before facts bases named their links; a root's link was
-  not named, is gone, or stores facts this build cannot read (a shape it does not read, or a
-  member missing, `manifest_models.stored_move_facts`); a link could not be read; the links'
-  facts now move the frame's `complete_through`, or flip `dimensionless` under a stated growth
-  or additivity under a stated rank (`calls.restated_facts`), which only a recompute states;
-  or the answer's ref names recipe hashes other than the pair's recipe record's.
+- `move_facts`: the record of the frame's move facts its frame file's link stores
+  (`datasets.version_artifact.move_facts`), written by the last analysis run that computed the
+  frame, read under the serving stamp (`manifest_models.derived_frame_facts`,
+  `analysis.derived_facts_stamp`). The read takes the link the version's servable listing
+  already holds, so it reads no answer, no recipe hash, no root and no frame. The record
+  describes the frame's bytes, so a recipe rewrite leaves it. Null for a link storing no record
+  under the serving stamp, as for a frame a client published, one no run has computed since
+  the stamp moved, or one whose servable listing holds no frame file, for a run whose result
+  stated none, and for a record this build cannot read.
 
 A version with no record refuses `snapshot_not_found`, a revoked one `snapshot_revoked`, and a
 frame past retention `artifact_expired`.
@@ -66,7 +61,6 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from dfo_frame_grammar import Frame
-from pydantic import ValidationError
 
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
@@ -79,25 +73,19 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     read_servable_version,
 )
-from datasets_api.analysis import (
-    ANSWER_FORMAT,
-    resolved_periods,
-    restated_answer_facts,
-)
+from datasets_api.analysis import resolved_periods
 from datasets_api.codes_snapshot import ArtifactExpired
 from datasets_api.manifest_models import (
     CitationModel,
     CitationSource,
     MoveFactsModel,
     RetentionModel,
-    move_facts_read,
-    shared_move_facts,
-    stored_move_facts,
+    derived_frame_facts,
 )
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import TRACE_KEY
 from datasets_api.publish_models import Recipe
-from datasets_api.recipe_store import AnswerFactsReader, RecipeReader, RecipeRecord
+from datasets_api.recipe_store import RecipeReader, RecipeRecord
 from datasets_api.render import (
     frame_file_location,
     refuse_frame1_past_decode_bound,
@@ -107,8 +95,6 @@ from datasets_api.render import (
 from datasets_api.retention import version_retention
 from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from datasets_api.versions import VersionRecordWriter
-from dfo_analysis_engine.calls import CarriedFacts
-from dfo_analysis_engine.execution_identity import current_execution_identity
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.config import PublicSiteSettings
 from materialise import EnrichmentLookup
@@ -151,11 +137,9 @@ class DerivedReads:
     version_writer: VersionRecordWriter
     artifact_store: ArtifactStore
     recipe_reader: RecipeReader
-    answer_reader: AnswerFactsReader
-    """Reads the move facts the analysis route stored for a pair (`read_derived_manifest`)."""
     facts_stamp: str
-    """The stamp of the facts the serving code index reads (`move_facts.facts_stamp`), which a
-    link's stored facts must hold to state facts (`manifest_models.move_facts_read`)."""
+    """The stamp a derived frame's move facts record is read under
+    (`analysis.derived_facts_stamp`)."""
     enrichment: EnrichmentLookup
     now: Clock
     frame1_max_bytes: int
@@ -289,132 +273,16 @@ class DerivedManifestFacts:
     move_facts: MoveFactsModel | None
 
 
-def _stated_facts(
-    reads: DerivedReads, *, spec_id: str, content_version: str, record: RecipeRecord | None
-) -> MoveFactsModel | None:
-    """The move facts the newest analysis answer stored naming the pair under the serving
-    answer format and execution identity states under the facts the links its roots read
-    carry now (`_linked_roots`, `analysis.restated_answer_facts`). `None` when it states none,
-    when its basis names no links (an answer stored before bases kept them), when a link is
-    unnamed, gone or unreadable, when the links' facts move them, and when the answer's ref
-    names recipe hashes other than `record`'s, as `analysis.stored_answer` refuses it. Facts of
-    a shape this build does not read are none, logged with the pair."""
-    stored = reads.answer_reader.read_answer_facts(
-        spec_id=spec_id,
-        content_version=content_version,
-        answer_format=ANSWER_FORMAT,
-        execution_identity=current_execution_identity().canonical_string(),
-    )
-    if stored is None or stored.move_facts is None:
-        return None
-    if record is None or dict(stored.recipe or {}) != {
-        "normal_form_hash": record.normal_form_hash,
-        "replay_key": record.replay_key,
-    }:
-        return None
-    roots: Sequence[CarriedFacts] | None = ()
-    if stored.facts_basis is not None:
-        try:
-            roots = _linked_roots(reads, stored.facts_basis)
-        except DatasetsStoreUnavailable:
-            logger.warning(
-                "derived move facts links unread spec_id=%s content_version=%s",
-                spec_id,
-                content_version,
-                exc_info=True,
-            )
-            return None
-    if roots is None:
-        return None
-    restated = restated_answer_facts(stored.move_facts, stored.facts_basis, roots)
-    if restated is None or restated.facts is None:
-        return None
-    try:
-        return MoveFactsModel.model_validate(restated.facts)
-    except ValidationError:
-        logger.warning(
-            "stored answer move facts unreadable spec_id=%s content_version=%s",
-            spec_id,
-            content_version,
-            exc_info=True,
-        )
-        return None
-
-
-def _linked_roots(reads: DerivedReads, basis: Mapping[str, object]) -> list[CarriedFacts] | None:
-    """The facts each root index of `basis` carries now, read from the link it was read from
-    (`analysis.FactsLink`), with no root resolved and no frame read. `None` when the basis
-    names no links or any link's facts cannot be read (`_link_facts`).
-
-    Raises:
-        DatasetsStoreUnavailable: A link could not be read.
-    """
-    links = basis.get("links")
-    if not isinstance(links, list):
-        return None
-    carried: list[CarriedFacts] = []
-    for link in links:
-        facts = _link_facts(reads, link)
-        if facts is None:
-            return None
-        carried.append(facts)
-    return carried
-
-
-def _link_facts(reads: DerivedReads, link: object) -> CarriedFacts | None:
-    """The facts the link `link` (`analysis.FactsLink` as JSON) carries now, read as the run's
-    root source read them (`analysis_roots._root`): the facts the first of its
-    `artifact_digests` whose link states facts under the serving index stores, else, when it
-    names `shared_digests`, the facts those files share now (`manifest_models.
-    shared_move_facts`, the rule of `Manifest.move_facts`), else every fact unknown. `None`
-    when `link` names no version, a file it names is no longer linked, or a file's stored
-    facts are unreadable (`manifest_models.stored_move_facts`)."""
-    if not isinstance(link, Mapping):
-        return None
-    named = cast("Mapping[str, Any]", link)
-    spec_id, content_version = str(named["spec_id"]), str(named["content_version"])
-    digests = [str(digest) for digest in named.get("artifact_digests") or ()]
-    shared = named.get("shared_digests")
-    listed = [] if shared is None else [str(digest) for digest in shared]
-    locations = {
-        location.artifact_digest: location
-        for location in reads.snapshot_reader.read_artifact_locations(spec_id, content_version)
-    }
-    read: dict[str, MoveFactsModel | None] = {}
-    for digest in [*digests, *listed]:
-        location = locations.get(digest)
-        if location is None:
-            return None
-        stored = location.move_facts
-        if stored is None or not move_facts_read(
-            stored, artifact_digest=digest, stamp=reads.facts_stamp
-        ):
-            read[digest] = None
-            continue
-        facts = stored_move_facts(
-            stored.get("facts"), row=f"subject_id={spec_id} artifact_digest={digest}"
-        )
-        if facts is None and stored.get("facts") is not None:
-            return None
-        read[digest] = facts
-    facts = next((read[digest] for digest in digests if read[digest] is not None), None)
-    if facts is None and shared is not None:
-        facts = shared_move_facts((locations[digest].rendering, read[digest]) for digest in listed)
-    if facts is None:
-        return CarriedFacts()
-    return CarriedFacts(
-        additive_across_entities=facts.additive_across_entities,
-        dimensionless=facts.dimensionless,
-        complete_through=facts.periods.complete_through,
-    )
+def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -> Recipe | None:
+    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
+    return None if record is None else Recipe.model_validate(record.body)
 
 
 def read_derived_manifest(
-    *, spec_id: str, content_version: str, reads: DerivedReads, read_facts: bool = True
+    *, spec_id: str, content_version: str, reads: DerivedReads, site: PublicSiteSettings
 ) -> DerivedManifestFacts:
-    """The facts of the derived frame `{spec_id, content_version}`. See the module docstring.
-    With `read_facts` false `move_facts` is left null and nothing is read for it, for a caller
-    that states the facts of its own answer.
+    """The facts of the derived frame `{spec_id, content_version}`, its frame file named under
+    `site`. See the module docstring.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
@@ -429,8 +297,7 @@ def read_derived_manifest(
     retention = version_retention(
         reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=now
     )
-    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
-    recipe = None if record is None else Recipe.model_validate(record.body)
+    recipe = _stored_recipe(reads, spec_id=spec_id, content_version=content_version)
     roots, citation = root_reads(
         reads.snapshot_reader,
         [] if recipe is None else recipe_roots(recipe.model_dump(mode="json")["roots"]),
@@ -442,15 +309,32 @@ def read_derived_manifest(
         recipe=recipe,
         roots=roots,
         citation=citation,
-        move_facts=_stated_facts(
-            reads,
-            spec_id=spec_id,
-            content_version=content_version,
-            record=record,
-        )
-        if read_facts
-        else None,
+        move_facts=_recorded_facts(stored.servable, spec_id=spec_id, reads=reads, site=site),
     )
+
+
+def _recorded_facts(
+    servable: Sequence[StoredArtifactLocation],
+    *,
+    spec_id: str,
+    reads: DerivedReads,
+    site: PublicSiteSettings,
+) -> MoveFactsModel | None:
+    """The facts the record on the frame file's link among `servable`, the version's servable
+    listing, states under the serving stamp (`manifest_models.derived_frame_facts`), `None` for
+    no frame file, a record unread or a record of none."""
+    location = frame_file_location(servable, site=site)
+    if location is None:
+        return None
+    record = derived_frame_facts(
+        location.move_facts,
+        subject_id=spec_id,
+        artifact_digest=location.artifact_digest,
+        stamp=reads.facts_stamp,
+    )
+    if record is None or record.facts is None:
+        return None
+    return MoveFactsModel.model_validate(record.facts)
 
 
 def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:

@@ -730,15 +730,14 @@ _SPANNED = {"rank_of_aggregate", "relative_growth"}
     ("computed_under", "read_under"),
     [("unknown", "stated"), ("unknown", "mixed"), ("stated", "mixed"), ("mixed", "unknown")],
 )
-def test_a_results_facts_restated_under_new_root_facts_are_those_a_recompute_states(
+def test_a_results_facts_stand_under_new_root_facts_exactly_when_a_recompute_states_them(
     tree: str, computed_under: str, read_under: str
 ) -> None:
     """A tree computed under one set of root facts gives the frame it gives under any other,
-    and its move facts restated under the other set (`calls.restated_facts` over
-    `carried_through`) are, member for member and each shape's refusal code and stated call
-    among them, the facts the tree computed under that set states. When the other set moves
-    the result's `complete_through`, the restatement declines, since the stated calls end
-    there, and a stored answer is computed again."""
+    and its move facts stand under the other set (`calls.facts_stand` over `carried_through`)
+    exactly when the facts the tree computed under that set states are the same facts, so a
+    stored answer whose facts stand needs no recompute. The recomputed facts stand under the
+    set they were computed under."""
     aid = _reporter_years([(r, y, 10.0) for r in _REPORTERS for y in _YEARS])
     income = _reporter_years(
         [(r, y, 100.0) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Gni"
@@ -756,105 +755,60 @@ def test_a_results_facts_restated_under_new_root_facts_are_those_a_recompute_sta
 
     stored, recomputed = evaluated(computed_under), evaluated(read_under)
     left, right = _ROOT_FACTS[read_under]
+    carried = carried_through(stored.carry, {0: left, 1: right})
+    periods = sorted(set(stored.frame.table.column("time_period").to_pylist()))
 
     assert stored.ref == recomputed.ref
     assert frame_sha256(stored.frame) == frame_sha256(recomputed.frame)
     assert "move_facts" in recomputed.summary
-    restated = calls.restated_facts(
-        stored.summary["move_facts"],
-        carried=carried_through(stored.carry, {0: left, 1: right}),
-        periods=sorted(set(stored.frame.table.column("time_period").to_pylist())),
+    assert calls.facts_stand(recomputed.summary["move_facts"], carried=carried, periods=periods)
+    assert calls.facts_stand(stored.summary["move_facts"], carried=carried, periods=periods) is (
+        stored.summary["move_facts"] == recomputed.summary["move_facts"]
     )
-    stated = stored.summary["move_facts"]["periods"]["complete_through"]
-    through = recomputed.summary["move_facts"]["periods"]["complete_through"]
-    # A result of one span, a window collapsed, is complete through no period either way.
-    moves = (computed_under, read_under) in _BOUND_MOVES and tree not in _SPANNED
-    assert (stated != through) is moves
-    assert restated == (None if moves else recomputed.summary["move_facts"])
 
 
 @pytest.mark.parametrize(
-    ("computed_under", "read_under"), [(None, False), (False, None), (True, False)]
+    ("member", "computed_under", "read_under"),
+    [
+        ("additive_across_entities", None, True),
+        ("additive_across_entities", True, None),
+        ("additive_across_entities", True, False),
+        ("dimensionless", None, False),
+        ("dimensionless", False, None),
+        ("dimensionless", False, True),
+        ("complete_through", None, "2021"),
+        ("complete_through", "2021", None),
+        ("complete_through", "2021", "2020"),
+        ("complete_through", None, "not-a-period"),
+    ],
 )
-def test_a_results_facts_decline_a_restatement_that_reorders_its_growth(
-    computed_under: bool | None, read_under: bool | None
+def test_facts_stand_only_while_each_root_fact_reads_as_computed(
+    member: str, computed_under: object, read_under: object
 ) -> None:
-    """The stated growth tries the relative change first when the result is not
-    dimensionless and the absolute one first otherwise, so a growth both pass states the
-    change tried first. Root facts that move `dimensionless` across that line reorder the
-    growth, and the stated call is no longer the one a recompute states, so the restatement
-    declines and a stored answer is computed again."""
+    """Each of the three facts a result carries from its roots moving alone, either way,
+    leaves the stored facts standing only where the result's fact reads the same: a bound that
+    is no time period reads as none, so it stands where the stored result was complete
+    through none."""
     aid = _reporter_years([(r, y, 10.0 + float(y)) for r in _REPORTERS for y in _YEARS])
+    stated = {
+        "additive_across_entities": True,
+        "dimensionless": False,
+        "complete_through": "2022",
+    }
 
-    def carried(dimensionless: bool | None) -> calls.CarriedFacts:
-        return calls.CarriedFacts(
-            additive_across_entities=True, dimensionless=dimensionless, complete_through="2022"
-        )
+    def carried(value: object) -> calls.CarriedFacts:
+        return calls.CarriedFacts(**{**stated, member: value})
 
-    def evaluated(dimensionless: bool | None) -> Any:
-        return evaluate(
-            _facts_trees()["aggregate"],
-            {0: RootFrame(ref=_ROOT, frame=aid, carried=carried(dimensionless))},
-        )
-
-    stored, recomputed = evaluated(computed_under), evaluated(read_under)
-    stored_change, recomputed_change = (
-        next(
-            call["arguments"]["change"]
-            for call in result.summary["move_facts"]["calls"]
-            if call["verb"] == "growth"
-        )
-        for result in (stored, recomputed)
+    stored = evaluate(
+        _facts_trees()["aggregate"],
+        {0: RootFrame(ref=_ROOT, frame=aid, carried=carried(computed_under))},
     )
-    assert stored_change != recomputed_change
+    periods = sorted(set(stored.frame.table.column("time_period").to_pylist()))
 
-    restated = calls.restated_facts(
+    stands = calls.facts_stand(
         stored.summary["move_facts"],
         carried=carried_through(stored.carry, {0: carried(read_under)}),
-        periods=sorted(set(stored.frame.table.column("time_period").to_pylist())),
+        periods=periods,
     )
 
-    assert restated is None
-
-
-@pytest.mark.parametrize(
-    ("computed_under", "read_under"), [(None, True), (True, False), (False, True)]
-)
-def test_a_results_facts_decline_a_restatement_that_changes_its_rank_aggregation(
-    computed_under: bool | None, read_under: bool | None
-) -> None:
-    """The stated rank sums an entity's rows only when the result is additive across
-    entities. Root facts that move `additive_across_entities` to or from true change that
-    aggregation, and the stated call is no longer the one a recompute states, so the
-    restatement declines and a stored answer is computed again."""
-    aid = _reporter_years([(r, y, 10.0) for r in _REPORTERS for y in _YEARS])
-
-    def carried(additive: bool | None) -> calls.CarriedFacts:
-        return calls.CarriedFacts(
-            additive_across_entities=additive, dimensionless=False, complete_through="2022"
-        )
-
-    def evaluated(additive: bool | None) -> Any:
-        return evaluate(
-            _facts_trees()["aggregate"],
-            {0: RootFrame(ref=_ROOT, frame=aid, carried=carried(additive))},
-        )
-
-    stored, recomputed = evaluated(computed_under), evaluated(read_under)
-    stored_rank, recomputed_rank = (
-        next(
-            call["arguments"]
-            for call in result.summary["move_facts"]["calls"]
-            if call["verb"] == "rank"
-        )
-        for result in (stored, recomputed)
-    )
-    assert stored_rank != recomputed_rank
-
-    restated = calls.restated_facts(
-        stored.summary["move_facts"],
-        carried=carried_through(stored.carry, {0: carried(read_under)}),
-        periods=sorted(set(stored.frame.table.column("time_period").to_pylist())),
-    )
-
-    assert restated is None
+    assert stands is (read_under == "not-a-period" and computed_under is None)

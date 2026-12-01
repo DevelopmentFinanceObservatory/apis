@@ -12,19 +12,20 @@ from dfo_frame_grammar import Frame
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from code_index import CodeIndex
+from code_index.shared import get_index
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.analysis import (
     STORED,
     AnalysisPending,
     AnalysisStores,
     DatasetRoot,
-    FactsLink,
     Latest,
     LocatedRoot,
     ResolvedRoot,
     RootNotStored,
     SpecRoot,
     StoredHead,
+    derived_facts_stamp,
 )
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.root_options import RootRendering, mint_options
@@ -201,8 +202,6 @@ class FakeRootSource:
             rendering=options,
             rows=frame.num_rows if self.recorded_rows else None,
             head=head,
-            # Held in memory: no file, so no link states its facts.
-            facts_link=FactsLink(spec_id=root.spec_id, content_version=content_version),
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
@@ -266,6 +265,7 @@ class Stores:
             site=SITE,
             now=lambda: self.now,
             ledger=None,
+            facts_stamp=derived_facts_stamp(get_index()),
         )
 
     def version_count(self) -> int:

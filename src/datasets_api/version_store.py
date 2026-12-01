@@ -818,6 +818,84 @@ class LiveVersionRecordWriter:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         return settled
 
+    def store_derived_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        artifact_digest: str,
+        move_facts: Mapping[str, object],
+        roots: Sequence[tuple[str, str]],
+    ) -> Mapping[str, object] | None:
+        """See `VersionRecordWriter.store_derived_facts`. The link is written and read back
+        under `lock_version_links`, which every link write takes (`_insert_artifact`), so the
+        record read back is the one the link stores after this write, or after a concurrent
+        run's that took the lock later. A render's null read keeps stored facts
+        (`_insert_artifact`); this write replaces them, since a recompute that states none
+        states the frame's facts under its stamp."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        stored: object = None
+        now = self._now()
+        try:
+            with self._store.transaction() as tx:
+                lock_version_links(tx, subject_id=subject_id, content_version=content_version)
+                tx.execute(
+                    "UPDATE datasets.version_artifact SET move_facts = %s "
+                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+                    (dict(move_facts), subject_id, content_version, artifact_digest),
+                )
+                for root_subject_id, root_content_version in dict.fromkeys(roots):
+                    tx.execute(
+                        "INSERT INTO datasets.derived_root_read (root_subject_id, "
+                        "root_content_version, subject_id, content_version, recorded_at) "
+                        "VALUES (%s, %s, %s, %s, %s) "
+                        "ON CONFLICT (root_subject_id, root_content_version, subject_id, "
+                        "content_version) DO UPDATE SET recorded_at = EXCLUDED.recorded_at",
+                        (root_subject_id, root_content_version, subject_id, content_version, now),
+                    )
+                row = tx.fetch_one(
+                    "SELECT move_facts FROM datasets.version_artifact "
+                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+                    (subject_id, content_version, artifact_digest),
+                )
+                stored = None if row is None else row["move_facts"]
+        except Exception as exc:
+            failure = (
+                f"storing derived move facts subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        return cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None
+
+    def derived_readers(self, *, spec_id: str, content_version: str) -> list[tuple[str, str]]:
+        """See `VersionRecordWriter.derived_readers`. The primary key leads with the root
+        version, so the read scans that root's rows alone."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        rows: list[Mapping[str, object]] = []
+        try:
+            with self._store.transaction() as tx:
+                rows = list(
+                    tx.fetch_all(
+                        "SELECT subject_id, content_version FROM datasets.derived_root_read "
+                        "WHERE root_subject_id = %s AND root_content_version = %s "
+                        "ORDER BY recorded_at DESC, subject_id, content_version",
+                        (spec_id, content_version),
+                    )
+                )
+        except Exception as exc:
+            failure = (
+                f"reading the derived readers of subject_id {spec_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        return [(str(row["subject_id"]), str(row["content_version"])) for row in rows]
+
     def record_replacement_artifact(
         self,
         *,
