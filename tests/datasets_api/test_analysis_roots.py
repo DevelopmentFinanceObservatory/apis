@@ -302,7 +302,7 @@ def test_a_verification_source_settles_no_head(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
     monkeypatch.setattr(analysis_door, "analysis_bounds", lambda current: None)
-    monkeypatch.setattr(analysis_door, "analysis_stores", lambda current: None)
+    monkeypatch.setattr(analysis_door, "analysis_stores", lambda current, **_: None)
     monkeypatch.setattr(analysis_door, "verification_charge", lambda current, deps: None)
     met: list[BaseException] = []
 

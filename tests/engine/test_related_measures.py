@@ -738,20 +738,24 @@ def test_a_resubmit_whose_related_read_failed_is_degraded(graph_type, degraded: 
 
 @pytest.mark.related_read_threads
 @pytest.mark.parametrize(
-    ("graph_type", "level"),
+    ("graph_type", "timeout_s", "level"),
     [
-        (_FailingSubjects, logging.WARNING),
-        (_SlowSubjects, logging.WARNING),
-        (_BrokenSubjects, logging.ERROR),
+        (_FailingSubjects, 60.0, logging.WARNING),
+        (_SlowSubjects, 0.05, logging.WARNING),
+        (_BrokenSubjects, 60.0, logging.ERROR),
     ],
     ids=["fails", "late", "raises"],
 )
 def test_a_failed_or_late_read_leaves_the_answer_definite_with_null_related_measures(
-    graph_type, level, search_settings, caplog
+    graph_type, timeout_s: float, level, search_settings, caplog
 ):
     """A graph failure or a timeout logs a warning; any other exception in the read is a
-    defect, logged at error with its traceback, and still leaves the answer standing."""
-    search_settings(related_measures_timeout_s=0.05)
+    defect, logged at error with its traceback, and still leaves the answer standing.
+
+    Only the late read meets its deadline. A failing read ends when the graph raises, so its
+    budget is one no stalled worker reaches: under a 0.05 s budget, a thread started late
+    on a loaded runner timed out before the graph raised, and logged the timeout's warning."""
+    search_settings(related_measures_timeout_s=timeout_s)
 
     with caplog.at_level(logging.WARNING, logger=related_read.__name__):
         [part] = offline_resolve(make_request("population of Kenya"), graph=graph_type()).parts
