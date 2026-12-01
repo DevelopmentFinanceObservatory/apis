@@ -181,9 +181,9 @@ from datasets_api.serve import (
     ServedDefinition,
     ServeDeps,
     bundle_citations,
-    derived_output_profile,
     derived_statistics_file,
     incomplete_artifact,
+    measured_derived_profile,
     persisted_response,
     raw_fetch_guard,
     refs_from_resolved_stat_vars,
@@ -234,7 +234,7 @@ from materialise.formats import (
 )
 from materialise.graph import GraphReader
 from materialise.pipeline import definition_family
-from materialise.profile import OutputProfile
+from materialise.profile import MeasuredProfile, OutputProfile
 from materialise.projection import totals_axes
 from materialise.rate_tables import RateTableCache
 from materialise.statistics import SeriesFigures
@@ -499,8 +499,10 @@ def load_stored(
 class _PendingDerived:
     """A head-hit derived version (`render.DerivedVersion`) whose canonical frame and statistics
     are stored, with what recording it takes and no frame (`_store_head_hit_derived`).
-    `manifest` is its response before it is recorded, `artifact` the rendering linked under it,
-    and `statistics_bytes` the size of its statistics file."""
+    `manifest` is its response before it is recorded, without the output options its profile's
+    labels decide, `artifact` the rendering linked under it, `profile` its measured output
+    profile, whose labels the record reads (`_record_head_hit_derived`), and `statistics_bytes`
+    the size of its statistics file."""
 
     manifest: Manifest
     artifact: ArtifactEntryModel
@@ -509,7 +511,7 @@ class _PendingDerived:
     schema_version: int
     base_content_version: str
     content_version: str
-    output_profile: OutputProfile
+    profile: MeasuredProfile
     frame_sha256: str
     frame_record: ArtifactRecord
     figures: SeriesFigures
@@ -532,10 +534,12 @@ def _store_head_hit_derived(
 ) -> _PendingDerived:
     """Store the canonical frame and statistics of a head-hit derived version
     (`render.DerivedVersion`): a groupby collapse, a party-totals cut, or a collapse of the cut,
-    rendered from the base version `manifest` describes, and build its response, which takes
-    `artifact`, this render's file, and the base's body (`collapsed_head_manifest`). It returns
-    what `_record_head_hit_derived` records, which holds no frame, and reads no graph, so a
-    render under its own reservation records after the reservation ends."""
+    rendered from the base version `manifest` describes, measure its output profile, and build
+    its response, which takes `artifact`, this render's file, and the base's body
+    (`collapsed_head_manifest`), with no output options. It returns what
+    `_record_head_hit_derived` records, which holds no frame, and reads no graph, so a render
+    under its own reservation reads the profile's labels and records after the reservation
+    ends."""
     derived_frame_record = render_and_store_canonical_frame(
         frame_chunks=derived.frame_chunks(),
         subject_id=subject_id,
@@ -552,29 +556,13 @@ def _store_head_hit_derived(
         artifact_store=deps.artifact_store,
     )
     reshape_models = reshape_warning_models(reshape_warnings)
-    output_profile = derived_output_profile(
-        derived, enrichment=deps.enrichment, parties=deps.code_index.parties
-    )
-    capabilities = build_capabilities(
-        capability_version=deps.capability_version,
-        build=deps.materialiser_build,
-        code_index_stamp=deps.code_index.stamp,
-        declarations=deps.code_index.declarations,
-        settings=deps.settings,
-    )
     derived_manifest = collapsed_head_manifest(
         manifest=manifest,
         derived=derived,
         artifact=artifact,
         statistics_artifact=derived_statistics_artifact,
         series_count=derived_statistics.series_count,
-        output_options=derive_output_options(
-            output_profile,
-            identity=manifest.definition.identity,
-            capabilities=capabilities,
-            parties=deps.code_index.parties,
-            datasets=source_refs_of(manifest.trace),
-        ),
+        output_options=None,
         extra_warnings=reshape_models,
     )
     return _PendingDerived(
@@ -585,7 +573,7 @@ def _store_head_hit_derived(
         schema_version=schema_version,
         base_content_version=base_content_version,
         content_version=derived.content_version,
-        output_profile=output_profile,
+        profile=measured_derived_profile(derived, parties=deps.code_index.parties),
         frame_sha256=derived.frame_sha256,
         frame_record=derived_frame_record,
         figures=derived_statistics.figures,
@@ -602,7 +590,9 @@ def _record_head_hit_derived(
     """Record and return the head-hit derived version `pending` holds
     (`_store_head_hit_derived`).
 
-    Link its artifact under its rendering, which is an incomplete one when its graph metadata
+    Read its output profile's labels first (`MeasuredProfile.labelled`), which decide the
+    response's output options. Link its artifact under its rendering, which is an incomplete
+    one when its graph metadata
     reads failed (`incomplete_artifact`). Recording the same pair again is harmless. When the
     derived version is already on record, return it as a repeat mint does
     (`persisted_response`): its stored body with the artifacts linked for it, so its stored
@@ -616,14 +606,33 @@ def _record_head_hit_derived(
     It reads no frame.
     """
     subject_id = pending.subject_id
+    output_profile = pending.profile.labelled(deps.enrichment, deadline=deps.deadline)
+    capabilities = build_capabilities(
+        capability_version=deps.capability_version,
+        build=deps.materialiser_build,
+        code_index_stamp=deps.code_index.stamp,
+        declarations=deps.code_index.declarations,
+        settings=deps.settings,
+    )
+    manifest = pending.manifest.model_copy(
+        update={
+            "output_options": derive_output_options(
+                output_profile,
+                identity=pending.manifest.definition.identity,
+                capabilities=capabilities,
+                parties=deps.code_index.parties,
+                datasets=source_refs_of(pending.manifest.trace),
+            )
+        }
+    )
     with phase("snapshot_state"):
         base = deps.snapshot_reader.read_version(subject_id, pending.base_content_version)
     created = record_collapsed_head_version(
-        manifest=pending.manifest,
+        manifest=manifest,
         subject_id=subject_id,
         schema_version=pending.schema_version,
         base_content_version=pending.base_content_version,
-        output_profile=pending.output_profile,
+        output_profile=output_profile,
         frame_sha256=pending.frame_sha256,
         frame_summed=pending.summed,
         code_index_stamp=rendering_stamp(deps.code_index.stamp.content_hash),
@@ -650,14 +659,14 @@ def _record_head_hit_derived(
         ),
     )
     if created and not is_incomplete_rendering(pending.artifact.rendering):
-        return pending.manifest
+        return manifest
     with phase("snapshot_state"):
         state = deps.snapshot_reader.read_version_state(subject_id, pending.content_version)
     if state is None:
-        return pending.manifest
+        return manifest
     if created:
         return with_linked_artifacts(
-            pending.manifest,
+            manifest,
             subject_id=subject_id,
             locations=state.locations,
             now=deps.now(),
@@ -667,7 +676,7 @@ def _record_head_hit_derived(
         subject_id=subject_id,
         persisted=state.version,
         locations=state.locations,
-        served=pending.manifest,
+        served=manifest,
         reshape_warnings=pending.reshape_warnings,
         now=deps.now(),
         enrichment_digest=deps.code_index.enrichment_digest,

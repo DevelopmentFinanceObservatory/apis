@@ -32,6 +32,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.ledger import holding
 from datasets_api.render import distinct_buffer_bytes
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
+from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import ParquetFrameChunks
 from materialise.pipeline import ConcatenatedFrameChunks, MaterialisationResult
 
@@ -121,6 +122,20 @@ def _inside(monkeypatch: pytest.MonkeyPatch, module: object, name: str, holder: 
     monkeypatch.setattr(module, name, wrapped)
 
 
+def _record_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Record every `EnrichmentLookup.lookup` over a `_RecordingGraph` as a read, cache hits
+    included."""
+    lookup = EnrichmentLookup.lookup
+
+    def recorded(self: EnrichmentLookup, *args, **kwargs):
+        graph = self._graph
+        if isinstance(graph, _RecordingGraph):
+            graph.reads.append(_Read("lookup", holding(), _INSIDE.get()))
+        return lookup(self, *args, **kwargs)
+
+    monkeypatch.setattr(EnrichmentLookup, "lookup", recorded)
+
+
 def _graph(reads: list[_Read], stat_vars: list[str], arcs) -> _RecordingGraph:
     return _RecordingGraph(
         reads,
@@ -175,9 +190,12 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
     first mint, a render refusal and a first-mint groupby collapse each read the graph while
     they hold a reservation only inside materialisation (`serve._materialise_scoped`) or a
     render's enrichment (`render.render_and_store`). Each also reads the graph holding nothing,
-    to describe the version or to read its labels."""
+    to describe the version or to read its labels. An enrichment lookup counts as a read
+    whether or not its cache answers it, so a label read placed under a reservation shows even
+    when an earlier read warmed the cache."""
     _inside(monkeypatch, serve, "_materialise_scoped", "materialise")
     _inside(monkeypatch, current, "render_and_store", "render")
+    _record_lookups(monkeypatch)
     reads: dict[str, list[_Read]] = {}
 
     def scenario(name: str) -> list[_Read]:

@@ -37,7 +37,8 @@ so the composed frame is each component's rows of one member at a time, merged a
 components by `stat_var` alone. It is composed once: the pass that hashes it also counts it,
 folds its series statistics and output profile, and writes it as Parquet, one row group per
 composed chunk (`_COMPOSED_CHUNK_TARGET_ROWS`), which every later pass reads
-(`frame_build.ParquetFrameChunks`).
+(`frame_build.ParquetFrameChunks`). The output profile is measured and its role columns' graph
+fields are left to read (`profile.MeasuredProfile`), so composing reads no graph.
 """
 
 from __future__ import annotations
@@ -75,7 +76,6 @@ from materialise.codes import MaterialisationWarning
 from materialise.content_version import mint_version_from_digest, stream_frame_sha256
 from materialise.continued_series import ContinuedSeries, continued_series_of_trace
 from materialise.dependencies import Dependencies, members_digest
-from materialise.enrichment import EnrichmentLookup
 from materialise.errors import MaterialisationUsageError
 from materialise.finish import (
     _clamped_years,
@@ -362,7 +362,6 @@ def compose_components(
     composite: CompositeDeclaration,
     window: RequestedWindow,
     role_columns: Sequence[str],
-    enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
     digest: str,
 ) -> MaterialisationResult:
@@ -370,7 +369,8 @@ def compose_components(
     module docstring states. `window` is the composite's requested window, `role_columns`
     the role columns every component's frame holds, and `digest` the composite's digest under
     the code index the run read (`code_index.composites.composite_digest`), which the
-    dependency fingerprint records.
+    dependency fingerprint records. The result's output profile is measured, its graph fields
+    left to the caller (`profile.MeasuredProfile.labelled`), so composing reads no graph.
 
     The frame's hash and `content_version` come from the composed chunks, in the one pass
     that composes them. The trace states
@@ -423,7 +423,7 @@ def compose_components(
         )
     )
     frame_chunks = sink.finish(columns=columns[0])
-    output_profile = profile.finish(frame_chunks, enrichment=enrichment)
+    output_profile = profile.measure(frame_chunks)
     served_bounds = (min(fold.all_years), max(fold.all_years)) if fold.all_years else None
     applied = compute_applied_window(window, served_bounds)
     coverage = Coverage(

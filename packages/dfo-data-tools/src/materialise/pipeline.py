@@ -52,7 +52,7 @@ from materialise.graph import Facet, GraphReader
 from materialise.group_facets import group_breadth, group_variable_breadth, select_group_facets
 from materialise.held_runs import HeldRun
 from materialise.member_conversion import decide_member_conversion, refuse_if_every_row_omitted
-from materialise.profile import OutputProfile
+from materialise.profile import MeasuredProfile, OutputProfile
 from materialise.progress import RowProgress
 from materialise.rate_tables import RateTableCache
 from materialise.reported_share import YearTotals
@@ -184,6 +184,9 @@ class MaterialisationResult:
     `held_runs` holds the runs of partial and projected years the read's sources hold past
     its served actual years, whatever its window, one per kind and source
     (`materialise.held_runs`): the runs the cut holds back unless the window opts in.
+    `output_profile` is a composite's measured profile (`composite.compose_components`), whose
+    graph fields its caller reads (`MeasuredProfile.labelled`), and every other result's
+    profile.
     """
 
     frame_chunks: Callable[[], Iterator[Frame]]
@@ -193,7 +196,7 @@ class MaterialisationResult:
     coverage: Coverage
     warnings: tuple[MaterialisationWarning, ...]
     series_statistics: SeriesStatisticsFile
-    output_profile: OutputProfile
+    output_profile: OutputProfile | MeasuredProfile
     conversion_record: ConversionRecord | None
     member_conversion_records: Mapping[str, ConversionRecord | None]
     dependencies: Dependencies

@@ -10,7 +10,8 @@ call that asks for a rendering from the recorded version as it answers a head
    no frame, so the frame is freed before the reservation is given back. Holding nothing, the
    serve then writes the inventory rows the two stores owe in their own transaction
    (`VersionRecordWriter.write_inventory`).
-2. Describe (`describe_version`), holding nothing: read the stored version when the caller's head
+2. Describe (`describe_version`), holding nothing: read a composite's output profile labels
+   (`MeasuredProfile.labelled`), read the stored version when the caller's head
    names the result, read the citation and the origin findings from the graph, judge the rows
    (`manifest.judged_record`), count the year coverage (`manifest.year_coverage`), assemble the
    manifest and read the description record's labels (`version_descriptions.mint_describers`).
@@ -62,7 +63,7 @@ import math
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, cast
@@ -181,7 +182,11 @@ from materialise.errors import (
 )
 from materialise.graph import GraphReader
 from materialise.held_runs import HeldRun
-from materialise.profile import OutputProfile, compute_output_profile_from_chunks
+from materialise.profile import (
+    MeasuredProfile,
+    OutputProfile,
+    measure_output_profile_from_chunks,
+)
 from materialise.provenance_doc import (
     SourceCitation,
     read_source_citations,
@@ -480,7 +485,9 @@ class BuiltVersion:
     origin reads of the describe stage take them (`_origin_findings`, `_component_findings`).
     `frame_record` and `statistics_artifact` are the stored canonical frame and statistics, and
     `inventory` the inventory rows their writes owe, which the serve writes once the build's
-    reservation ends (`VersionRecordWriter.write_inventory`).
+    reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is a composite's
+    measured profile, whose labels the describe stage reads (`LabelledVersion`), and every other
+    build's profile.
     """
 
     content_version: str
@@ -489,7 +496,7 @@ class BuiltVersion:
     coverage: Coverage
     warnings: tuple[MaterialisationWarning, ...]
     series_statistics: SeriesStatisticsFacts
-    output_profile: OutputProfile
+    output_profile: OutputProfile | MeasuredProfile
     dependencies: Dependencies
     series_conversions: Mapping[SeriesKey, SeriesConversion]
     default_scope: tuple[str, ...]
@@ -503,6 +510,31 @@ class BuiltVersion:
     frame_record: ArtifactRecord
     statistics_artifact: ArtifactEntryModel
     inventory: tuple[InventoryEntry, ...]
+
+
+@dataclass(frozen=True)
+class LabelledVersion(BuiltVersion):
+    """A built version whose output profile's labels are read (`_labelled`), the
+    `manifest.MintFacts` the describe and record stages read."""
+
+    output_profile: OutputProfile
+
+
+def _labelled(
+    built: BuiltVersion, *, enrichment: EnrichmentLookup, deadline: float | None
+) -> LabelledVersion:
+    """`built` with its output profile's graph fields read: a composite's measured profile
+    through `enrichment`, within `deadline` (`MeasuredProfile.labelled`). Every other build's
+    profile was read in materialisation, so it reads nothing."""
+    profile = built.output_profile
+    if isinstance(profile, MeasuredProfile):
+        profile = profile.labelled(enrichment, deadline=deadline)
+    facts = {
+        member.name: getattr(built, member.name)
+        for member in fields(BuiltVersion)
+        if member.name != "output_profile"
+    }
+    return LabelledVersion(**facts, output_profile=profile)
 
 
 @dataclass(frozen=True)
@@ -522,7 +554,7 @@ class DescribedVersion:
     """
 
     stored: StoredDefinition
-    built: BuiltVersion
+    built: LabelledVersion
     manifest: Manifest
     persisted: VersionState | None
     judged: JudgedIncompleteAfter | None
@@ -668,7 +700,6 @@ def _materialise_components(
     stored: StoredDefinition,
     code_index: CodeIndex,
     graph: GraphReader,
-    enrichment: EnrichmentLookup,
     deadline: float | None,
     coverage_index: CoverageIndex | None,
 ) -> tuple[MaterialisationResult, tuple[_ComponentRun, ...]]:
@@ -682,8 +713,9 @@ def _materialise_components(
     under its own pinned provenances, as its rows are, so a run is charged its rows in those
     years. The composite's years are then settled from the rows the runs read
     (`materialise.composite.stacked_years`), and the composed frame's rows checked against
-    `ceiling`. A run's origin findings are read only for a version not on record
-    (`_component_findings`). A component no request names, a spliced one whose periods the window does not reach, is
+    `ceiling`. Composing reads no graph: its output profile is measured, and the describe stage
+    reads its labels (`_labelled`). A run's origin findings are read only for a version not on
+    record (`_component_findings`). A component no request names, a spliced one whose periods the window does not reach, is
     left out. Raises `MaterialisationUsageError` without `coverage_index`, which a composite's
     years are read from, and `DestinationUnclassifiedError` before any read when a component
     reads a population `coverage_index` holds a destination outside of, or cannot list the
@@ -752,7 +784,6 @@ def _materialise_components(
             composite=composite,
             window=identity_requested_window(stored.identity),
             role_columns=requests[0].declared_roles,
-            enrichment=enrichment,
             parties=code_index.parties,
             digest=composite_digest(composite, index=code_index),
         )
@@ -857,7 +888,6 @@ def build_version(
             stored=stored,
             code_index=deps.code_index,
             graph=deps.graph,
-            enrichment=deps.enrichment,
             deadline=deps.deadline,
             coverage_index=coverage_index,
         )
@@ -939,7 +969,8 @@ def describe_version(
     head_content_version: str | None = None,
     documented: bool = True,
 ) -> DescribedVersion:
-    """Describe `built` for its record, holding no reservation: read the stored version when
+    """Describe `built` for its record, holding no reservation: read a composite's output
+    profile labels (`_labelled`), then read the stored version when
     the caller's head names it (`head_content_version`, `_persisted_state`), the citation of
     the sources its figures come from (`manifest.source_refs_of`), with each source's
     documentation only when `documented` and the version is not on record, and the origin
@@ -957,16 +988,19 @@ def describe_version(
     year coverage. A documentation read that fails is recorded on the citation, so the next
     render of the version reads again.
     """
+    labelled = _labelled(built, enrichment=deps.enrichment, deadline=deps.deadline)
     with (
-        pinned_provenance_scope(stored.identity) if built.component_runs is None else nullcontext()
+        pinned_provenance_scope(stored.identity)
+        if labelled.component_runs is None
+        else nullcontext()
     ):
         persisted = _persisted_state(
             deps.snapshot_reader,
             subject_id=stored.spec_id,
-            content_version=built.content_version,
+            content_version=labelled.content_version,
             head_content_version=head_content_version,
         )
-        citation_refs = source_refs_of(built.trace)
+        citation_refs = source_refs_of(labelled.trace)
         with phase("citation"):
             source_citations = _mint_citations(
                 deps.graph,
@@ -978,33 +1012,33 @@ def describe_version(
         # A version on record serves the origin findings it recorded (`persisted_manifest`).
         if persisted is not None:
             origin = _NO_ORIGIN_FINDINGS
-        elif built.component_runs is not None:
+        elif labelled.component_runs is not None:
             origin = _component_findings(
-                built.component_runs, graph=deps.graph, deadline=deps.deadline
+                labelled.component_runs, graph=deps.graph, deadline=deps.deadline
             )
         else:
-            assert built.un_blocked is not None
+            assert labelled.un_blocked is not None
             origin = _origin_findings(
                 requests,
-                probe_empty=built.probe_empty,
-                coverage=built.coverage,
-                default_scope=built.default_scope,
-                un_blocked=built.un_blocked,
+                probe_empty=labelled.probe_empty,
+                coverage=labelled.coverage,
+                default_scope=labelled.default_scope,
+                un_blocked=labelled.un_blocked,
                 graph=deps.graph,
                 deadline=deps.deadline,
             )
-        # Every manifest built from `built` records the places those warnings name.
-        built = replace(
-            built,
+        # Every manifest built from `labelled` records the places those warnings name.
+        labelled = replace(
+            labelled,
             trace=replace(
-                built.trace, origin_gaps=tuple(gap.as_trace_entry() for gap in origin.gaps)
+                labelled.trace, origin_gaps=tuple(gap.as_trace_entry() for gap in origin.gaps)
             ),
         )
-        judged = judged_record(built, requests=requests)
-        years = year_coverage(built, requests=requests, index=coverage_index, judged=judged)
+        judged = judged_record(labelled, requests=requests)
+        years = year_coverage(labelled, requests=requests, index=coverage_index, judged=judged)
         manifest = assemble_manifest(
             stored=stored,
-            materialisation=built,
+            materialisation=labelled,
             artifacts=[],
             provenance_refs=citation_refs,
             source_citations=source_citations,
@@ -1019,16 +1053,16 @@ def describe_version(
         )
     described = DescribedVersion(
         stored=stored,
-        built=built,
+        built=labelled,
         manifest=manifest,
         persisted=persisted,
         judged=judged,
-        provenance_refs=provenance_refs_of(built.trace.facets),
+        provenance_refs=provenance_refs_of(labelled.trace.facets),
         describer=None,
     )
     describers = mint_describers(
         _base_record(described, artifacts=()),
-        figures=built.series_statistics.figures,
+        figures=labelled.series_statistics.figures,
         collapsed=None,
         code_index=deps.code_index,
         enrichment=deps.enrichment,
@@ -1270,15 +1304,13 @@ def derived_statistics_file(
     return sink.finish()
 
 
-def derived_output_profile(
-    derived: DerivedVersion, *, enrichment: EnrichmentLookup, parties: Mapping[str, PartyRow]
-) -> OutputProfile:
-    """The output profile of `derived`'s frame over its role columns."""
-    return compute_output_profile_from_chunks(
-        derived.frame_chunks,
-        role_columns=derived.role_columns,
-        enrichment=enrichment,
-        parties=parties,
+def measured_derived_profile(
+    derived: DerivedVersion, *, parties: Mapping[str, PartyRow]
+) -> MeasuredProfile:
+    """The output profile of `derived`'s frame over its role columns, its graph fields still
+    to read (`MeasuredProfile.labelled`)."""
+    return measure_output_profile_from_chunks(
+        derived.frame_chunks, role_columns=derived.role_columns, parties=parties
     )
 
 
