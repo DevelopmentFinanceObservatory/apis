@@ -1950,6 +1950,26 @@ def held_stat_vars(plan: ReadPlan) -> frozenset[str]:
     return frozenset(plan.served_members)
 
 
+def stat_vars_with_points(plan: ReadPlan | None) -> frozenset[str]:
+    """The StatVars `plan` serves a point of in the years it serves each: a per-series
+    plan's held series (`PairPlan.held`), a bulk plan's served members whose selected
+    facets hold a pair with data in their own years (`BulkPlan.member_years`). Empty for
+    no plan."""
+    if plan is None:
+        return frozenset()
+    if isinstance(plan, PairPlan):
+        return frozenset(s.stat_var for s in plan.held)
+    return frozenset(
+        sv
+        for sv in plan.served_members
+        for first, last in (plan.member_years(sv),)
+        if any(
+            c.pairs.n_with_data(first_year=first, last_year=last)
+            for c in plan.selected_candidates(sv)
+        )
+    )
+
+
 def newest_served_year(plan: ReadPlan) -> int | None:
     """The newest year any series `plan` serves holds a point in, inside its years
     (`served_dates`), or None when it serves no dated point."""

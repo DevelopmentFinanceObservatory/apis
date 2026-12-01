@@ -56,6 +56,7 @@ from search.engine.retrieval.read_plan import (
     served_dates,
     served_provenances,
     serves_continuation,
+    stat_vars_with_points,
     unserved_entities,
     unserved_members,
 )
@@ -1799,6 +1800,7 @@ def build_spec(
         )
         .stating_group_totals(role_group_totals(named_groups, hashed_entities))
         .stating_data_years(years)
+        .stating_held_members(stat_vars_with_points(plan) if composite is None else frozenset())
         .stating_continued(
             composite is None and serves_continuation(_previewed(plan, preview_years))
         )

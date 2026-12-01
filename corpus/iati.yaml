@@ -28,7 +28,7 @@
 
 - id: iati-unfpa-spending-2024
   query: IATI spending by UNFPA in 2024
-  why: The word spending reads the IATI disbursements parent of types 3, 4, 7 and 8, so UNFPA, which publishes expenditure alone, answers from its expenditure.
+  why: The word spending reads the IATI disbursements parent of types 3, 4, 7 and 8, so UNFPA, which publishes expenditure alone, answers from its expenditure and says so (codes_summed).
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
   expect:
     definite:
@@ -42,7 +42,7 @@
 
 - id: iati-unfpa-disbursements-2024
   query: IATI disbursements by UNFPA in 2024
-  why: The word disbursements reads the IATI disbursements parent of types 3, 4, 7 and 8, the sum comparable to the CRS, so UNFPA, which publishes expenditure alone, answers from its expenditure.
+  why: Disbursements reads the IATI parent of types 3, 4, 7 and 8, the sum comparable to the CRS, so UNFPA, which files expenditure alone, answers from it and says so (codes_summed).
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
   expect:
     definite:

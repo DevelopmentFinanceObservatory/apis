@@ -322,6 +322,17 @@ def test_a_question_naming_iati_answers_from_the_dataset_across_its_publishers(
     assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENTS_ALL
     assert part.spec.resolved.measure_label == "disbursements"
     assert "slot_defaulted" not in {warning.code for warning in part.warnings}
+    # The publishers file type 3 disbursements alone, the figures the parent's name means.
+    assert _codes_summed(part) == []
+
+
+def _codes_summed(part: DefinitePart) -> list[tuple[str | None, str | None, str]]:
+    """The part's `codes_summed` departures as `(binding_ref, shown, text)`."""
+    return [
+        (departure.binding_ref, departure.shown, departure.text)
+        for departure in part.departures
+        if departure.code == "codes_summed"
+    ]
 
 
 _FROM_THE_UK = ExtractedEntity(text="the UK", span="the UK", role="source", cue="from")
@@ -578,6 +589,32 @@ def test_a_part_naming_iati_and_no_transaction_type_counts_disbursements(
     assert part.spec.resolved.measure_label == "disbursements"
     note = get_index().declarations[_TRANSACTION_TYPE].defaults[-1].note
     assert [w.message for w in part.warnings if w.code == "slot_defaulted"] == [note]
+    # The FCDO and Sida file type 3 disbursements alone, the figures the parent's name means.
+    assert _codes_summed(part) == []
+
+
+def test_a_sum_over_several_transaction_types_names_them(monkeypatch: pytest.MonkeyPatch):
+    """The FCDO files expenditure beside its disbursements, so the disbursements parent adds
+    types 3 and 4, and the part names both with their codes on the how slot's token."""
+    _name_dataset(monkeypatch, _IATI)
+    _patch_coverage(monkeypatch, iati=[(_IATI_EXPENDITURE, "fcdo", _FCDO_PARTY, _KEN, _IATI_YEARS)])
+
+    response = _resolve(
+        "IATI funding to Kenya in 2024",
+        _ScriptedLLM("funding", entities=(_TO_KENYA,)),
+        _graph("funding", _IATI_DISBURSEMENTS, _IATI_EXPENDITURE),
+    )
+
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENTS_ALL
+    assert _codes_summed(part) == [
+        (
+            f"how:{_TRANSACTION_TYPE}",
+            "type 3 disbursements and expenditure",
+            "These figures add type 3 disbursements and expenditure (transaction types 3 and 4).",
+        )
+    ]
 
 
 _BY_UNFPA = ExtractedEntity(text="UNFPA", span="UNFPA", role="source", cue="by")
@@ -587,7 +624,8 @@ def test_unfpas_spending_and_disbursements_answer_from_its_expenditure(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """UNFPA publishes expenditure alone. "spending" and "disbursements" both read the
-    disbursements parent on IATI's shape, so each answers from UNFPA's expenditure."""
+    disbursements parent on IATI's shape, so each answers from UNFPA's expenditure and says
+    its figures are expenditure, with no type 3 disbursements."""
     _name_dataset(monkeypatch, _IATI)
     spending, disbursements = (
         _resolve(
@@ -604,6 +642,17 @@ def test_unfpas_spending_and_disbursements_answer_from_its_expenditure(
     (part,) = disbursements.parts
     assert isinstance(part, DefinitePart), part
     assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENTS_ALL
+    for response in (spending, disbursements):
+        (part,) = response.parts
+        assert isinstance(part, DefinitePart), part
+        assert _codes_summed(part) == [
+            (
+                f"how:{_TRANSACTION_TYPE}",
+                "expenditure",
+                "These figures are expenditure (transaction type 4) alone,"
+                " with no type 3 disbursements.",
+            )
+        ]
 
 
 @pytest.mark.parametrize(
