@@ -227,9 +227,9 @@ def test_query_aliases_keys_are_normalized_and_values_resolve_in_the_pack(shared
         ("IDA", "InternationalDevelopmentAssociation", "International Development Association"),
         ("EU Institutions", "EuropeanUnionInstitutions", "European Union institutions"),
         ("Asian Development Bank", "AsianDevelopmentBank", "Asian Development Bank"),
-        # The exporter folds the ontology node's "AFC" alias into the base-schema node.
-        ("AFC", "Africa_Finance_Corporation", "Africa Finance Corporation"),
-        ("Africa Finance Corporation", "Africa_Finance_Corporation", "Africa Finance Corporation"),
+        # `SAME_ENTITY` folds the base-schema node into the one the IDS series name.
+        ("AFC", "AfricaFinanceCorporation", "Africa Finance Corporation"),
+        ("Africa Finance Corporation", "AfricaFinanceCorporation", "Africa Finance Corporation"),
         ("World Bank Group", "WorldBankGroup", "World Bank Group"),
         # Resolvekit generates no candidate for these stored aliases; the pack's alias index does.
         (

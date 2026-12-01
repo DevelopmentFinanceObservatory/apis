@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from graph_release.entities import (
     entity_records,
     parse_entities,
 )
+from tests._json_fields import json_fields
 
 
 def _party(
@@ -172,26 +174,86 @@ def test_entities_hold_the_population_a_dataset_does_not_and_merge_a_declared_pa
     )
 
 
-@pytest.mark.parametrize(
-    ("b_arcs", "match"),
-    [
-        pytest.param(
-            _arcs(codes=("2",), name=("B",), types=("Organization",)), "DAC codes", id="codes"
+def test_the_two_africa_finance_corporation_nodes_merge_into_the_one_the_datasets_publish():
+    """The graph holds `AfricaFinanceCorporation`, which carries "AFC" and is the creditor the
+    IDS series name, and `Africa_Finance_Corporation`, which no release series names. The
+    default `SAME_ENTITY` keeps the first."""
+    index = _index(
+        AfricaFinanceCorporation=_party(types=("Organization",), label="Africa Finance Corporation")
+    )
+    arcs = _Arcs(
+        {
+            "AfricaFinanceCorporation": _arcs(
+                ("AFC",), name=("Africa Finance Corporation",), types=("Organization",)
+            ),
+            "Africa_Finance_Corporation": _arcs(
+                name=("Africa Finance Corporation",), types=("Organization",)
+            ),
+        }
+    )
+
+    records = entity_records(
+        index, arcs, population=["AfricaFinanceCorporation", "Africa_Finance_Corporation"]
+    )
+
+    assert records == (
+        EntityRecord(
+            "AfricaFinanceCorporation", "Africa Finance Corporation", "organisation", ("AFC",)
         ),
-        pytest.param(_arcs(name=("B",), types=("DACUnspecifiedParty",)), "kinds", id="kinds"),
+    )
+
+
+_CANNOT_MERGE = [
+    pytest.param(
+        _arcs(codes=("2",), name=("B",), types=("Organization",)), "DAC codes", id="codes"
+    ),
+    pytest.param(_arcs(name=("B",), types=("DACUnspecifiedParty",)), "kinds", id="kinds"),
+]
+
+
+@pytest.mark.parametrize(("b_arcs", "match"), _CANNOT_MERGE)
+@pytest.mark.parametrize("party", ["A", "B"])
+def test_a_declared_merge_of_two_dac_codes_or_kinds_touching_a_party_refuses(b_arcs, match, party):
+    """A merge that cannot hold refuses the part when either side is a code-index party."""
+    rows = {"A": _arcs(codes=("1",), name=("A",), types=("Organization",)), "B": b_arcs}
+    index = _index(**{party: _party(types=rows[party]["typeOf"], label=party)})
+    with pytest.raises(EntityRefused, match=match):
+        entity_records(index, _Arcs(rows), population=["A", "B"], same_entity={"B": "A"})
+
+
+@pytest.mark.parametrize(("b_arcs", "match"), _CANNOT_MERGE)
+def test_a_declared_merge_of_two_population_nodes_that_cannot_merge_drops_the_source(
+    b_arcs, match, caplog
+):
+    """With no code-index party on either side, the merge's source is dropped and logged, and
+    the target stands."""
+    arcs = _Arcs({"A": _arcs(codes=("1",), name=("A",), types=("Organization",)), "B": b_arcs})
+
+    with caplog.at_level(logging.WARNING, logger="graph_release.entities"):
+        records = entity_records(_index(), arcs, population=["A", "B"], same_entity={"B": "A"})
+
+    assert records == (EntityRecord("A", "A", "organisation", (), "1"),)
+    assert [fields["dcids"] for fields in json_fields(caplog, "dcids")] == [["B"]]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param(None, id="no-node"),
+        pytest.param(_arcs(types=("Organization",)), id="nameless"),
+        pytest.param(_arcs(codes=("12a",), name=("X",), types=("Organization",)), id="code"),
+        pytest.param(_arcs(name=("X",), types=("Country",)), id="other-type"),
     ],
 )
-def test_a_declared_merge_of_two_dac_codes_or_kinds_refuses(b_arcs, match):
-    index = _index(A=_party(types=("Organization",), label="A"))
-    arcs = _Arcs({"A": _arcs(codes=("1",)), "B": b_arcs})
-    with pytest.raises(EntityRefused, match=match):
-        entity_records(index, arcs, population=["B"], same_entity={"B": "A"})
+def test_a_population_node_no_party_uses_is_dropped_and_logged_when_it_cannot_build(bad, caplog):
+    """One bad organisation no dataset publishes leaves the rest of the part standing."""
+    arcs = _Arcs({"X": bad, "UNESCO": _arcs(name=("UNESCO",), types=("Organization",))})
 
+    with caplog.at_level(logging.WARNING, logger="graph_release.entities"):
+        records = entity_records(_index(), arcs, population=["UNESCO", "X"])
 
-def test_a_population_node_of_another_type_refuses():
-    arcs = _Arcs({"X": _arcs(name=("X",), types=("Country",))})
-    with pytest.raises(EntityRefused, match="has none of the types"):
-        entity_records(_index(), arcs, population=["X"])
+    assert records == (EntityRecord("UNESCO", "UNESCO", "organisation"),)
+    assert [fields["dcids"] for fields in json_fields(caplog, "dcids")] == [["X"]]
 
 
 @pytest.mark.parametrize(

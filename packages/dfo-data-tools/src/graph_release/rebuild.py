@@ -20,8 +20,9 @@ with `DATASETS_GRAPH_TOKEN` as its optional token, as the apps read them; a `*.r
 gets a Cloud Run ID token from Application Default Credentials.
 
 It prints the rebuilt release id. It exits `GRAPH_UNAVAILABLE_EXIT` (3) when the graph read
-fails or answers no node for a base party (`GraphReadError`, `GraphCapExceededError`,
-`MissingBaseParties`). Otherwise a release the running code cannot open or rebuild raises:
+fails, answers no node for a base party, or holds an entity population past its ceiling
+(`GraphReadError`, `GraphCapExceededError`, `MissingBaseParties`,
+`EntityPopulationOverCeiling`). Otherwise a release the running code cannot open or rebuild raises:
 `ReleaseFormatError` when `--source` holds no release of `FORMAT` or of a declared
 `UPGRADES_FROM`, and for a release this reader refuses, and `PlatformRefusal` where the
 declarations refuse the release.
@@ -44,6 +45,7 @@ from typing import Final
 
 from dc_graph import GraphClient
 from dc_graph.errors import GraphCapExceededError, GraphReadError
+from graph_release import dfo as dfo_module
 from graph_release import format as format_module
 from graph_release.declarations import DECLARATIONS, Declarations
 from graph_release.dfo import (
@@ -74,7 +76,13 @@ GRAPH_BASE_URL_ENV: Final = "DATASETS_GRAPH_BASE_URL"
 GRAPH_TOKEN_ENV: Final = "DATASETS_GRAPH_TOKEN"
 _GRAPH_TIMEOUT_SECONDS: Final = 120.0
 _USER_AGENT: Final = "dfo-graph-release-rebuild"
-_GRAPH_ERRORS: Final = (GraphReadError, GraphCapExceededError, MissingBaseParties)
+_GRAPH_ERRORS: Final = (
+    GraphReadError,
+    GraphCapExceededError,
+    MissingBaseParties,
+    # Read where it exists: a tree whose code predates it runs this file too.
+    *filter(None, [getattr(dfo_module, "EntityPopulationOverCeiling", None)]),
+)
 
 
 def rebuild_dfo_layer(

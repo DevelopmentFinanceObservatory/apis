@@ -12,7 +12,8 @@ one code per system and every code must resolve. A total that holds a resolver g
 (`PartyRow.totals`) lists only its codes, under its dcid as name: its names resolve to the group,
 and its DAC codes name the total itself. It has no record when it has no DAC code. Two records
 merge only where `SAME_ENTITY` declares their nodes one organisation; records that share a name
-stay apart.
+stay apart. A node that cannot make a record refuses the part only when the code index names it as
+a party; any other such node is left out and logged.
 
 `parse_entities` reads the part back, refusing a malformed one.
 """
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, Protocol
@@ -29,10 +31,13 @@ from code_index.query import CodeIndex
 from code_index.scope_conventions import bilateral_side_total
 from code_index.types import ANY_AXIS, ANY_DATASET, PartyRow
 from dc_graph import label_or_self_name
+from dfo_platform.cloud_logging import log_event
 
 EntityKind = Literal["organisation", "aggregate"]
 
 ENTITIES_PART: Final[str] = "entities"
+
+logger = logging.getLogger(__name__)
 
 _KIND_BY_TYPE: Final[Mapping[str, EntityKind]] = {
     "Organization": "organisation",
@@ -49,8 +54,10 @@ SAME_ENTITY: Final[Mapping[str, str]] = {
     "Africa_Finance_Corporation": "AfricaFinanceCorporation",
 }
 """Reviewed pairs of graph nodes that are one organisation, each mapped to the dcid the data
-names. The graph holds no identity arc between them. `Africa_Finance_Corporation` carries the
-alternate name "AFC"; `AfricaFinanceCorporation` is the node the datasets publish."""
+names. The graph holds no identity arc between them. `AfricaFinanceCorporation` carries the
+alternate name "AFC" and is the creditor the IDS series in the DFO layer name;
+`Africa_Finance_Corporation` is a base-graph node only base debt variables name, by
+`lendingEntity`, and no release series holds."""
 
 
 class EntityRefused(ValueError):
@@ -99,9 +106,14 @@ def entity_records(
 
     A party takes its code-index label as its name, any other entity its graph name. A record
     `same_entity` maps to another record merges into it (`_merge_same`); every other record stands
-    alone, whatever name it shares. Raises `EntityRefused` for an entity with no graph name, an
-    entity `arcs` holds no node for, a `dacCode` that is not numeric, or a merge of two kinds or of
-    two different DAC codes."""
+    alone, whatever name it shares.
+
+    An entity with no graph name, one `arcs` holds no node for, a population node of none of
+    `ENTITY_TYPES`, a `dacCode` that is not numeric, or a merge of two kinds or of two different
+    DAC codes raises `EntityRefused` where it touches one of `index`'s parties. Elsewhere it
+    drops the node, the merge's mapped node for a merge, and logs every dropped node in one
+    `graph_release_entities_dropped` WARNING line, so one bad node no dataset uses leaves the
+    release standing."""
     chosen: dict[str, EntityKind | None] = {}
     for dcid, party in index.parties.items():
         kind = next((_KIND_BY_TYPE[t] for t in party.types if t in _KIND_BY_TYPE), None)
@@ -112,72 +124,104 @@ def entity_records(
 
     dcids = sorted(set(chosen) | set(population))
     found = arcs.node_arcs_many(dcids, properties=_ENTITY_PROPERTIES)
-    records = []
+    records: list[EntityRecord] = []
+    dropped: dict[str, str] = {}
     for dcid in dcids:
-        answer = found.get(dcid)
-        if answer is None:
-            raise EntityRefused(f"the graph holds no node for entity {dcid}")
-        dac_code, other_codes = _split_dac_codes(answer.get("dacCode", ()), dcid=dcid)
-        party = index.parties.get(dcid)
-        if dcid in chosen:
-            kind = chosen[dcid]
-        else:
-            types = answer.get("typeOf", ())
-            kind = next((_KIND_BY_TYPE[t] for t in types if t in _KIND_BY_TYPE), None)
-            if kind is None:
-                raise EntityRefused(f"entity {dcid} has none of the types {sorted(_KIND_BY_TYPE)}")
-        if kind is None:
-            if dac_code is not None:
-                records.append(
-                    EntityRecord(
-                        dcid=dcid,
-                        name=dcid,
-                        kind="aggregate",
-                        aliases=other_codes,
-                        dac_code=dac_code,
-                    )
-                )
+        try:
+            record = _entity_record(dcid, found.get(dcid), index=index, chosen=chosen)
+        except EntityRefused as exc:
+            if dcid in index.parties:
+                raise
+            dropped[dcid] = str(exc)
             continue
-        name = (
-            party.label if party is not None else label_or_self_name(answer.get("name", ()), dcid)
+        if record is not None:
+            records.append(record)
+    merged = _merge_same(records, same_entity=same_entity, parties=index.parties, dropped=dropped)
+    if dropped:
+        log_event(
+            logger,
+            logging.WARNING,
+            "graph_release_entities_dropped",
+            dcids=sorted(dropped),
+            reasons=[dropped[dcid] for dcid in sorted(dropped)],
         )
-        if name is None or not name.strip():
-            raise EntityRefused(f"entity {dcid} has no graph name")
-        aliases = [alias for alias in answer.get("alternateName", ()) if alias]
-        records.append(
-            EntityRecord(
-                dcid=dcid,
-                name=name,
-                kind=kind,
-                aliases=tuple(dict.fromkeys([*aliases, *other_codes])),
-                dac_code=dac_code,
-            )
+    return merged
+
+
+def _entity_record(
+    dcid: str,
+    answer: Mapping[str, Sequence[str]] | None,
+    *,
+    index: CodeIndex,
+    chosen: Mapping[str, EntityKind | None],
+) -> EntityRecord | None:
+    """The record of `dcid`, `None` for a grouped total with no DAC code. Raises `EntityRefused`
+    where the record does not build."""
+    if answer is None:
+        raise EntityRefused(f"the graph holds no node for entity {dcid}")
+    dac_code, other_codes = _split_dac_codes(answer.get("dacCode", ()), dcid=dcid)
+    party = index.parties.get(dcid)
+    if dcid in chosen:
+        kind = chosen[dcid]
+    else:
+        types = answer.get("typeOf", ())
+        kind = next((_KIND_BY_TYPE[t] for t in types if t in _KIND_BY_TYPE), None)
+        if kind is None:
+            raise EntityRefused(f"entity {dcid} has none of the types {sorted(_KIND_BY_TYPE)}")
+    if kind is None:
+        if dac_code is None:
+            return None
+        return EntityRecord(
+            dcid=dcid, name=dcid, kind="aggregate", aliases=other_codes, dac_code=dac_code
         )
-    return _merge_same(records, same_entity=same_entity)
+    name = party.label if party is not None else label_or_self_name(answer.get("name", ()), dcid)
+    if name is None or not name.strip():
+        raise EntityRefused(f"entity {dcid} has no graph name")
+    aliases = [alias for alias in answer.get("alternateName", ()) if alias]
+    return EntityRecord(
+        dcid=dcid,
+        name=name,
+        kind=kind,
+        aliases=tuple(dict.fromkeys([*aliases, *other_codes])),
+        dac_code=dac_code,
+    )
 
 
 def _merge_same(
-    records: Sequence[EntityRecord], *, same_entity: Mapping[str, str]
+    records: Sequence[EntityRecord],
+    *,
+    same_entity: Mapping[str, str],
+    parties: Collection[str],
+    dropped: dict[str, str],
 ) -> tuple[EntityRecord, ...]:
     """`records` with each record `same_entity` maps to another present record merged into that
     record, which gains its name and aliases as aliases and, when it has none, its DAC code. A
-    mapped record whose target is absent stays as it is."""
+    mapped record whose target is absent stays as it is. A pair of two kinds or of two different
+    DAC codes raises `EntityRefused` where either record is one of `parties`, and otherwise
+    drops the mapped record, noting why in `dropped`."""
     merged: dict[str, EntityRecord] = {record.dcid: record for record in records}
     for source_dcid, target_dcid in same_entity.items():
         source, target = merged.get(source_dcid), merged.get(target_dcid)
         if source is None or target is None:
             continue
+        codes = {r.dac_code for r in (source, target) if r.dac_code is not None}
+        refusal = None
         if source.kind != target.kind:
-            raise EntityRefused(
+            refusal = (
                 f"entities {source_dcid} and {target_dcid} merge as one but are of kinds "
                 f"{source.kind} and {target.kind}"
             )
-        codes = {r.dac_code for r in (source, target) if r.dac_code is not None}
-        if len(codes) > 1:
-            raise EntityRefused(
+        elif len(codes) > 1:
+            refusal = (
                 f"entities {source_dcid} and {target_dcid} merge as one but carry the DAC codes "
                 f"{sorted(codes)}"
             )
+        if refusal is not None:
+            if source_dcid in parties or target_dcid in parties:
+                raise EntityRefused(refusal)
+            dropped[source_dcid] = refusal
+            del merged[source_dcid]
+            continue
         names = [source.name] if source.name != target.name else []
         merged[target_dcid] = dataclasses.replace(
             target,
