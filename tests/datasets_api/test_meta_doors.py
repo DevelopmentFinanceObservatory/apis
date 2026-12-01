@@ -355,6 +355,7 @@ def test_an_unfinished_poll_paces_by_the_age_of_the_operation(state: str) -> Non
         settings=DatasetsBuildSettings(),
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
+        code_index=get_index(),
     )
 
     assert resource.operation.retry_after_ms == 5_000
@@ -1283,6 +1284,7 @@ def test_a_poll_that_loses_the_demotion_race_answers_from_the_rows_current_state
             settings=_SITE_SETTINGS,
             enrichment_digest=get_index().enrichment_digest,
             serving_basis=lambda: TEST_BASIS,
+            code_index=get_index(),
         )
 
     if current is None:
@@ -1321,6 +1323,7 @@ def _poll_at(operation_store: LiveOperationStore, operation_id: str, at: datetim
         settings=DatasetsBuildSettings(),
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
+        code_index=get_index(),
     )
 
 
@@ -1605,6 +1608,7 @@ def _poll(
         settings=DatasetsBuildSettings(),
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
+        code_index=get_index(),
     )
 
 

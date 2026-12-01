@@ -1001,6 +1001,7 @@ class TestFinalAttempt:
                 settings=DatasetsBuildSettings(),
                 enrichment_digest="digest",
                 serving_basis=lambda: TEST_BASIS,
+                code_index=get_index(),
             )
             polled.append(resource.operation.status)
             _complete_run(operation=operation, deps=deps, operation_store=operation_store)

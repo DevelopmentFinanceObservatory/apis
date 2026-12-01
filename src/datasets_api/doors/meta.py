@@ -220,6 +220,7 @@ def _load_done_manifest(
     now: Clock,
     settings: DatasetsBuildSettings,
     enrichment_digest: str,
+    code_index: CodeIndex,
     serving_basis: Callable[[], str],
 ) -> Manifest | None:
     """The done operation's manifest, narrowed to the rendering its request posted.
@@ -259,6 +260,7 @@ def _load_done_manifest(
             settings=settings,
             rendering_keys=keys,
             enrichment_digest=enrichment_digest,
+            code_index=code_index,
         )
     except (
         SpecNotFound,
@@ -336,6 +338,7 @@ def _resolve_operation(
     now: Clock,
     settings: DatasetsBuildSettings,
     enrichment_digest: str,
+    code_index: CodeIndex,
     serving_basis: Callable[[], str],
 ) -> OperationResource:
     if operation_store is None:
@@ -379,6 +382,7 @@ def _resolve_operation(
         now=now,
         settings=settings,
         enrichment_digest=enrichment_digest,
+        code_index=code_index,
         serving_basis=serving_basis,
     )
     if manifest is not None:
@@ -483,6 +487,7 @@ def build_meta_door(*, deps: DepsCell, settings: DatasetsBuildSettings) -> DoorC
                     now=current.now,
                     settings=current.settings,
                     enrichment_digest=current.code_index.enrichment_digest,
+                    code_index=current.code_index,
                     serving_basis=functools.partial(family_basis, current),
                 ),
                 refuse=OperationBackpressure,

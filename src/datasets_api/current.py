@@ -478,6 +478,7 @@ def load_stored(
                 snapshot_reader=deps.snapshot_reader,
                 now=deps.now,
                 settings=deps.settings,
+                code_index=deps.code_index,
                 revoked_under=revoked_under,
             )
         return read_snapshot_manifest(
@@ -490,6 +491,7 @@ def load_stored(
             rendering_keys=rendering_keys,
             revoked_under=revoked_under,
             enrichment_digest=deps.code_index.enrichment_digest,
+            code_index=deps.code_index,
         )
 
 

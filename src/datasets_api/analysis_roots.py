@@ -1937,6 +1937,7 @@ class LiveRootSource:
             settings=deps.settings,
             rendering_keys=lambda _: keys,
             enrichment_digest=deps.code_index.enrichment_digest,
+            code_index=deps.code_index,
         )
         artifact = _data_artifact(manifest)
         if artifact is None:
