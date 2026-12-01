@@ -582,7 +582,6 @@ def publish_frame(
     recipe_store: RecipeStore | None = None,
     steps: Sequence[Step] | None = None,
     enrichment: EnrichmentLookup | None = None,
-    file_enrichment: EnrichmentLookup,
     site: PublicSiteSettings,
     prepared_at: datetime,
     reserve_stored_read: StoredReads | None,
@@ -614,8 +613,8 @@ def publish_frame(
     leaves recorded steps as they are. `enrichment` reads the labels the record names; `None`
     reads none.
 
-    `file_enrichment`, `site` and `prepared_at` are what the frame file renders with
-    (`render.render_and_store_frame_file`). None reaches the file's bytes, so the same frame
+    `site` and `prepared_at` are what the frame file renders with
+    (`render.render_and_store_frame_file`). Neither reaches the file's bytes, so the same frame
     stores the same digest whenever and wherever it is published.
 
     `reserve_stored_read` prices the stored frame a pair recording no frame hash is compared
@@ -649,7 +648,6 @@ def publish_frame(
         recipe_store=recipe_store,
         steps=steps,
         enrichment=enrichment,
-        file_enrichment=file_enrichment,
         site=site,
         prepared_at=prepared_at,
         reserve_stored_read=reserve_stored_read,
@@ -671,7 +669,6 @@ def publish_built_frame(
     recipe_store: RecipeStore | None = None,
     steps: Sequence[Step] | None = None,
     enrichment: EnrichmentLookup | None = None,
-    file_enrichment: EnrichmentLookup,
     site: PublicSiteSettings,
     prepared_at: datetime,
     reserve_stored_read: StoredReads | None,
@@ -727,7 +724,6 @@ def publish_built_frame(
         prepared_at=prepared_at,
         site=site,
         artifact_store=artifact_store,
-        enrichment=file_enrichment,
     )
 
     published_frame_sha256 = frame_sha256(frame)
@@ -1428,7 +1424,6 @@ def _publish_reserved(
         recipe_store=deps.recipe_store,
         steps=published.steps,
         enrichment=deps.enrichment,
-        file_enrichment=deps.enrichment,
         site=deps.settings.site,
         prepared_at=deps.now(),
         reserve_stored_read=(

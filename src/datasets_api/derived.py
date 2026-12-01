@@ -84,7 +84,6 @@ from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_fram
 from datasets_api.versions import ArtifactRecord, VersionRecordWriter
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.config import PublicSiteSettings
-from materialise import EnrichmentLookup
 from materialise.bundle import (
     ArtifactEntry,
     BundleContext,
@@ -124,7 +123,6 @@ class DerivedReads:
     version_writer: VersionRecordWriter
     artifact_store: ArtifactStore
     recipe_reader: RecipeReader
-    enrichment: EnrichmentLookup
     now: Clock
     frame1_max_bytes: int
     """`DatasetsBuildSettings.frame1_decode_max_bytes`, the largest frame1 document a read
@@ -451,7 +449,6 @@ def _frame_file(
         prepared_at=frame.stored_on,
         site=site,
         artifact_store=reads.artifact_store,
-        enrichment=reads.enrichment,
     )
     data = reads.artifact_store.get(artifact_digest=rendered.artifact_digest, tier=Tier.working)
     return data, rendered.media_type, rendered

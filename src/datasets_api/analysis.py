@@ -2352,7 +2352,6 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
             recipe_store=stores.recipe_store,
             steps=described_steps(evaluation, roots),
             enrichment=stores.enrichment,
-            file_enrichment=stores.enrichment,
             site=stores.site,
             prepared_at=stores.now(),
             reserve_stored_read=reads,

@@ -71,7 +71,7 @@ from tests.artifact_store.conftest import FakeGCSClient
 
 from ._deps_doubles import fake_deps_cell
 from ._frame_doubles import canonical_frame_digest, partial_frame1_document
-from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from ._render_inputs import PREPARED_AT, SITE
 from ._snapshot_doubles import make_client_for_door
 from ._version_facts import facts_from_body, golden_cases
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -175,7 +175,6 @@ class _Deps:
             snapshot_reader=self.snapshot_reader,
             version_writer=self.version_writer,
             **kwargs,
-            file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
             reserve_stored_read=None,
@@ -806,7 +805,6 @@ def test_verify_phase_catches_a_concurrent_publish_with_different_lineage(deps: 
             artifact_store=deps.artifact_store,
             snapshot_reader=blind_reader,
             version_writer=deps.version_writer,
-            file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
             reserve_stored_read=None,
@@ -839,7 +837,6 @@ def test_verify_phase_derives_created_from_the_insert_not_from_reaching_it(deps:
         artifact_store=deps.artifact_store,
         snapshot_reader=blind_reader,
         version_writer=deps.version_writer,
-        file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
         reserve_stored_read=None,
@@ -870,7 +867,6 @@ def test_verify_phase_answers_the_digest_a_concurrent_publish_linked(deps: _Deps
         artifact_store=deps.artifact_store,
         snapshot_reader=_CheckBlindSnapshotReader(deps.snapshot_reader),
         version_writer=deps.version_writer,
-        file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
         reserve_stored_read=None,
@@ -899,7 +895,6 @@ def test_verify_phase_catches_a_revocation_landing_between_check_and_verify(deps
             artifact_store=deps.artifact_store,
             snapshot_reader=blind_reader,
             version_writer=deps.version_writer,
-            file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
             reserve_stored_read=None,
@@ -925,7 +920,6 @@ def test_publish_composed_with_a_null_version_writer_raises_publish_record_missi
             artifact_store=deps.artifact_store,
             snapshot_reader=deps.snapshot_reader,
             version_writer=NullVersionRecordWriter(),
-            file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
             reserve_stored_read=None,

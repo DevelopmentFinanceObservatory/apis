@@ -30,7 +30,7 @@ from ._analysis_doubles import (
     step,
 )
 from ._frame_doubles import link_frame1_only, spy_on_requests
-from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from ._render_inputs import PREPARED_AT, SITE
 
 _CASES = cases(Path(__file__).parents[1] / "fixtures" / "analysis_golden")
 
@@ -62,7 +62,6 @@ def _stored_quotient(stores: Stores) -> FrameRef:
             artifact_store=stores.artifact_store,
             snapshot_reader=stores.snapshot_reader,
             version_writer=stores.version_writer,
-            file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
             reserve_stored_read=None,

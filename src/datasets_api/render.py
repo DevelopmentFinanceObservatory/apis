@@ -2099,9 +2099,11 @@ class _RenderReads:
     outright: a cited source's label, a summed family's label. Every other value is read
     through `enrichment` by `lookup` against one absolute `deadline`, the render's. After one
     read fails, `lookup` refuses without reading, so a graph outage costs the render at most
-    one read's wait. A party's fields come from `parties`, the code index's party rows."""
+    one read's wait. A party's fields come from `parties`, the code index's party rows.
+    `enrichment` is `None` for a render that reads no graph name (`render_and_store_frame_file`),
+    whose `lookup` raises."""
 
-    enrichment: EnrichmentLookup
+    enrichment: EnrichmentLookup | None
     parties: Mapping[str, PartyRow]
     known: Mapping[str, str]
     deadline: float | None
@@ -2111,7 +2113,7 @@ class _RenderReads:
     def for_render(
         cls,
         *,
-        enrichment: EnrichmentLookup,
+        enrichment: EnrichmentLookup | None,
         parties: Mapping[str, PartyRow],
         citations: Mapping[str, CitationSource],
         family: tuple[str, str] | None,
@@ -2128,7 +2130,10 @@ class _RenderReads:
 
     def lookup(self, nodes: Sequence[str]) -> Mapping[str, Mapping[str, str]]:
         """`enrichment`'s fields of `nodes`. Raises `GraphReadError` when this read fails or
-        an earlier one of the render did."""
+        an earlier one of the render did, and `RuntimeError` for a render given no
+        `enrichment`, which reads no name."""
+        if self.enrichment is None:
+            raise RuntimeError("this render reads no graph name, so it was given no lookup")
         if self.failed:
             raise GraphReadError("an earlier name read of this render failed")
         try:
@@ -3193,7 +3198,7 @@ def render_and_store(
     site: PublicSiteSettings,
     artifact_store: ArtifactStore,
     entity_columns: Sequence[str],
-    enrichment: EnrichmentLookup,
+    enrichment: EnrichmentLookup | None,
     pivot_max_output_cells: int,
     groupby_fold_max_rows: int,
     code_index: CodeIndex | None = None,
@@ -3217,7 +3222,8 @@ def render_and_store(
     is the version's first-mint instant. Its data file is `data/<sources slug>.<format>`, its
     columns are documented and its codes listed from the rows the writer streams, and the codes
     are named by one batched graph read through `enrichment`. Every graph name read of the
-    render shares `deadline`, and a failed read stops the rest (`_RenderReads`). A fresh render of one
+    render shares `deadline`, and a failed read stops the rest (`_RenderReads`). `enrichment`
+    is `None` for a render that reads no name, which raises should it try. A fresh render of one
     version therefore matches the artifact linked for it while the sources' documentation and
     the graph's code names are unchanged. `site` supplies the origin of every link.
 
@@ -4072,7 +4078,6 @@ def render_and_store_frame_file(
     prepared_at: datetime,
     site: PublicSiteSettings,
     artifact_store: ArtifactStore,
-    enrichment: EnrichmentLookup,
 ) -> ArtifactRecord:
     """Store the frame `frame_chunks` holds as a version's file of `FRAME_FILE_OPTIONS`,
     rendered by `render_and_store` as a dataset version's file of those options is, so `unit`
@@ -4080,9 +4085,10 @@ def render_and_store_frame_file(
     record a version links it under.
 
     The frame layout reshapes nothing, reads no names and cuts no totals, so the render takes
-    no code index, and `prepared_at`, `site` and `enrichment` reach no byte, because only a bundle
-    writes the date or a link and the layout reads no name. The same frame stores the same
-    digest whenever it is published."""
+    no code index and no enrichment lookup, and reads no graph while its caller holds the
+    frame's bytes (`pricing`, rule 3). `prepared_at` and `site` reach no byte, because only a
+    bundle writes the date or a link. The same frame stores the same digest whenever it is
+    published."""
     rendered = render_and_store(
         frame_chunks=frame_chunks,
         options=FRAME_FILE_OPTIONS,
@@ -4095,7 +4101,7 @@ def render_and_store_frame_file(
         site=site,
         artifact_store=artifact_store,
         entity_columns=frame_entity_columns(next(frame_chunks()).columns),
-        enrichment=enrichment,
+        enrichment=None,
         # The frame layout refuses a pivot, and `FRAME_FILE_OPTIONS` asks for no groupby, so
         # no fold ceiling is read.
         pivot_max_output_cells=0,

@@ -18,6 +18,7 @@ import rfc8785
 from fastapi.testclient import TestClient
 
 import datasets_api.doors.analysis as analysis_door
+import datasets_api.render as render_module
 from artifact_store import LiveArtifactInventory, Tier
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import DAC2A_BILATERAL
@@ -30,6 +31,7 @@ from datasets_api.ledger import holding
 from datasets_api.render import frame_file_location, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
+from materialise.enrichment import EnrichmentLookup
 from materialise.formats import canonical_frame_document, read_canonical_frame_table
 from materialise.frame_build import build_frame
 from spec_registry import LiveSpecRegistry
@@ -316,11 +318,33 @@ def _refuse_held_inventory_writes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return refused
 
 
+def _held_lookups(monkeypatch: pytest.MonkeyPatch) -> tuple[list[bool], list[bool]]:
+    """Record, at each `render.render_and_store` call and each enrichment lookup, whether the
+    context holds a ledger reservation, and return the two lists."""
+    renders: list[bool] = []
+    lookups: list[bool] = []
+    render_and_store = render_module.render_and_store
+    lookup = EnrichmentLookup.lookup
+
+    def recorded_render(*args: Any, **kwargs: Any) -> Any:
+        renders.append(holding())
+        return render_and_store(*args, **kwargs)
+
+    def recorded_lookup(self: EnrichmentLookup, *args: Any, **kwargs: Any) -> Any:
+        lookups.append(holding())
+        return lookup(self, *args, **kwargs)
+
+    monkeypatch.setattr(render_module, "render_and_store", recorded_render)
+    monkeypatch.setattr(EnrichmentLookup, "lookup", recorded_lookup)
+    return renders, lookups
+
+
 def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With the stored frame file's object deleted, bare Parquet renders again from the
-    canonical frame and gives the bytes the ref's digest names."""
+    canonical frame and gives the bytes the ref's digest names. The render runs while its
+    reservation holds the frame's bytes and reads no graph name there (`pricing`, rule 3)."""
     stores = Stores()
     member = _stored(stores)
     frame_file = frame_file_location(_locations(stores, member), site=SITE)
@@ -333,11 +357,14 @@ def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
             deleted += 1
     assert deleted == 1
     refused = _refuse_held_inventory_writes(monkeypatch)
+    renders, lookups = _held_lookups(monkeypatch)
 
     with _client(stores, monkeypatch) as client:
         response = client.get(_path(member, "/file?format=parquet&bundle=false&layout=frame"))
 
     assert refused == []
+    assert renders == [True]
+    assert True not in lookups
     assert response.status_code == 200, response.text
     assert "sha256:" + hashlib.sha256(response.content).hexdigest() == member["artifact"]["digest"]
 

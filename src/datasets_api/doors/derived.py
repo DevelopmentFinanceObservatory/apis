@@ -209,7 +209,6 @@ def derived_reads(current: Deps) -> DerivedReads:
         snapshot_reader=current.snapshot_reader,
         artifact_store=current.artifact_store,
         recipe_reader=current.recipe_store,
-        enrichment=current.enrichment,
         version_writer=current.version_writer,
         now=current.now,
         frame1_max_bytes=current.settings.frame1_decode_max_bytes,
