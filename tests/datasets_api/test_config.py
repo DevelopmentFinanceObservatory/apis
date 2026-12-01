@@ -261,9 +261,9 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
             rf"(?<!less ){_RESERVE}\b.*{_FLAT}",
             id="studio-reserve-below-a-flat-holder",
         ),
-        pytest.param({_FOLD: "580749"}, None, id="fold-filling-the-outside-cap"),
+        pytest.param({_FOLD: "995570"}, None, id="fold-filling-the-outside-cap"),
         pytest.param(
-            {_FOLD: "580750"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
+            {_FOLD: "995571"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
         ),
         pytest.param(
             {_FOLD: "1600000", _BUDGET: str(3_000 * _MIB)},
@@ -321,11 +321,11 @@ def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
 @pytest.mark.parametrize(
     ("env", "decode_cap", "fold_rows"),
     [
-        pytest.param({}, 40_265_318, 580_749, id="defaults"),
+        pytest.param({}, 40_265_318, 995_570, id="defaults"),
         pytest.param(
             {_FLAT: str(240 * _MIB), _BUDGET: str(960 * _MIB)},
             15_099_494,
-            258_111,
+            442_475,
             id="a-smaller-ledger",
         ),
     ],
@@ -334,8 +334,8 @@ def test_an_unset_decode_cap_and_fold_ceiling_fit_the_ledger(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], decode_cap: int, fold_rows: int
 ) -> None:
     """Unset, the frame1 decode cap is the largest document whose decode fits the flat charge,
-    and the fold ceiling is 700,000 rows or the most a folding render's charge fits in the
-    outside class's cap, so a smaller ledger loads with smaller bounds."""
+    and the fold ceiling is the most rows a render folding them to one group fits in the outside
+    class's cap at the defaults, or in a smaller ledger's, so it loads with smaller bounds."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
 
@@ -366,19 +366,21 @@ def _location(media_type: str) -> StoredArtifactLocation:
 def _render_outcomes(settings: DatasetsBuildSettings, ledger: ByteLedger) -> set[str]:
     """Drive the one reserve site of a render from a stored frame (`located_frame_charge`, then
     `bounded_materialise_slot`) for every class, both stored media types, with and without a
-    fold, at recorded rows up to `async_max_rows`, the most an operation stores. Each render
-    fits its class's cap, refuses `over_ceiling` on its rows before it reserves, or, for a
-    background caller, declines. `AskAboveCap` escapes nothing here."""
+    fold, its groups recorded as one or not at all, at recorded rows up to `async_max_rows`,
+    the most an operation stores. Each render fits its class's cap, refuses `over_ceiling` on
+    its rows before it reserves, or, for a background caller, declines. `AskAboveCap` escapes
+    nothing here."""
     deps = cast("DefinitionDeps", SimpleNamespace(settings=settings, materialise_ledger=ledger))
-    plan = StoredRenderPlan(output_profile=None, frame_sha256=None)
     outcomes: set[str] = set()
     row_counts = {1, settings.groupby_fold_max_rows, settings.async_max_rows}
-    for caller, media_type, groupby, rows in itertools.product(
+    for caller, media_type, groupby, fold_groups, rows in itertools.product(
         CallerClass,
         (CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE),
         (None, {"by": ["recipient"], "op": "sum"}),
+        (None, 1),
         sorted(row_counts),
     ):
+        plan = StoredRenderPlan(output_profile=None, frame_sha256=None, fold_groups=fold_groups)
         options = cast("MintOptions", SimpleNamespace(groupby=groupby))
         case = (caller, media_type, groupby is not None, rows)
         with admitting_as(caller), bound_release(cast("Release", _Served())):
@@ -422,8 +424,8 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
 ) -> None:
     """At the bounds the settings load with, each charge is within the cap of every class that
     asks it: a build and the flat charge for every class, a publish at its class's decoded cap
-    for every class, a render folding `groupby_fold_max_rows` rows for Studio and outside
-    callers, and a frame1 decode at `frame1_decode_max_bytes` within the flat charge. A render
+    for every class, a render folding `groupby_fold_max_rows` rows to one group for Studio and
+    outside callers, and a frame1 decode at `frame1_decode_max_bytes` within the flat charge. A render
     of any recorded rows up to `async_max_rows` fits, refuses or declines before it asks
     (`_render_outcomes`). Raising either render bound past what its cap fits fails here or at
     loading."""
@@ -444,6 +446,7 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
         rows=settings.groupby_fold_max_rows,
         folds=True,
         fold_max_rows=settings.groupby_fold_max_rows,
+        groups=1,
     )
     for caller in (CallerClass.studio, CallerClass.outside):
         assert fold <= ledger.cap(caller), caller

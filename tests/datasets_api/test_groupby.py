@@ -12,11 +12,13 @@ from datasets_api.groupby import (
     collapse_axes,
     contributing_dcids,
     kept_axes,
+    recorded_fold_groups,
     refuse_decode_gaps,
     refuse_stat_var_collision,
     refuse_unknown_by_axes,
     yields_grammar_frame,
 )
+from materialise.profile import ColumnProfile, OutputProfile
 from materialise.reshape import RollupNotSummableError, Table
 from materialise.roles import KNOWN_ROLE_NAMES
 
@@ -397,3 +399,96 @@ class TestContributingDcids:
 
     def test_no_rows_at_all_is_empty(self):
         assert contributing_dcids(_table(())) == frozenset()
+
+
+_HEALTH_GRANT = _statvar(
+    "HealthGrant",
+    constraint_properties={
+        "crsPurpose": _PURPOSE_HEALTH.dcid,
+        "crsTypeOfFinance": _FINANCE_GRANT.dcid,
+    },
+)
+_MALARIA_GRANT = _statvar(
+    "MalariaGrant",
+    constraint_properties={
+        "crsPurpose": _PURPOSE_MALARIA.dcid,
+        "crsTypeOfFinance": _FINANCE_GRANT.dcid,
+    },
+)
+_RESOLVED = ("dcid:HealthGrant", "dcid:MalariaGrant")
+
+
+def _profile(*, stat_vars: int = 2, periods: int | None = 5) -> OutputProfile:
+    """A stored profile of a frame of `stat_vars` StatVars, 3 providers, 4 recipients and
+    `periods` periods."""
+    return OutputProfile(
+        schema_version=1,
+        rows=1_000,
+        columns=(
+            ColumnProfile(name="stat_var", kind="grain", droppable=False, distinct=stat_vars),
+            ColumnProfile(name="financingProvider", kind="role", droppable=False, distinct=3),
+            ColumnProfile(name="financingRecipient", kind="role", droppable=False, distinct=4),
+            ColumnProfile(name="time_period", kind="grain", droppable=False, distinct=periods),
+            ColumnProfile(name="value", kind="value", droppable=False, distinct=None),
+            ColumnProfile(name="unit", kind="unit", droppable=False, distinct=7),
+        ),
+        pivots=(),
+        enrichments=(),
+    )
+
+
+class TestRecordedFoldGroups:
+    """`recorded_fold_groups` bounds a sum's groups by the frame's recorded distinct counts,
+    times the code tuples the kept axes hold, at most the frame's rows."""
+
+    @pytest.mark.parametrize(
+        ("by", "rows", "groups"),
+        [
+            # One finance code kept, or an undecoded StatVar's empty cell: 2 tuples, times 3
+            # providers, 4 recipients and 5 periods. The unit passes through.
+            pytest.param(["crsTypeOfFinance"], 10_000, 120, id="few-groups"),
+            # Two purposes and an empty cell are 3 tuples, held to the frame's 2 StatVars.
+            pytest.param(["crsPurpose"], 10_000, 120, id="tuples-at-most-the-stat-vars"),
+            pytest.param(["crsPurpose"], 50, 50, id="many-groups-at-most-the-rows"),
+        ],
+    )
+    def test_the_recorded_counts_bound_the_groups(self, by, rows, groups):
+        index = _index(statvars=(_HEALTH_GRANT, _MALARIA_GRANT))
+
+        bounded = recorded_fold_groups(
+            by=by,
+            levels=None,
+            rows=rows,
+            profile=_profile(),
+            resolved_stat_var_refs=_RESOLVED,
+            index=index,
+        )
+
+        assert bounded == groups
+
+    @pytest.mark.parametrize(
+        ("by", "profile", "resolved"),
+        [
+            pytest.param(["crsPurpose"], _profile(periods=None), _RESOLVED, id="no-period-count"),
+            pytest.param(
+                ["crsPurpose"], _profile(stat_vars=3), _RESOLVED, id="stat-vars-past-the-trace"
+            ),
+            pytest.param(["stat_var"], _profile(), _RESOLVED, id="by-keeps-stat-var"),
+            pytest.param(
+                ["crsPurpose"], _profile(stat_vars=1), ("dcid:Unindexed",), id="nothing-decoded"
+            ),
+        ],
+    )
+    def test_records_that_bound_no_count_give_the_rows(self, by, profile, resolved):
+        index = _index(statvars=(_HEALTH_GRANT, _MALARIA_GRANT))
+
+        bounded = recorded_fold_groups(
+            by=by,
+            levels=None,
+            rows=10_000,
+            profile=profile,
+            resolved_stat_var_refs=resolved,
+            index=index,
+        )
+
+        assert bounded == 10_000

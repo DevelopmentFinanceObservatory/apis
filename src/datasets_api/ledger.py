@@ -27,9 +27,10 @@ a scope that gives them back when it ends and never waits for them (`Reservation
 publish does for a stored frame it reads beside its own (`doors.publish.publish_built_frame`),
 and it hands back bytes it no longer keeps (`Reservation.shrink_to`). The settings keep every configured charge within each
 class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
-(`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame within the
-outside class's cap (`config.fold_rows_fitting`), and a frame1 document's decode within the flat
-charge (`config.frame1_decode_fitting`). A release swap is the one exclusive hold
+(`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame at the fold
+ceiling to one group within the outside class's cap (`config.fold_rows_fitting`), and a frame1
+document's decode within the flat charge (`config.frame1_decode_fitting`). A fold that keeps more
+groups refuses on its price (`pricing.render`). A release swap is the one exclusive hold
 (`ByteLedger.exclusive`): it is charged to Studio, waits for an empty ledger, holds all of it, and
 blocks every ask behind it.
 

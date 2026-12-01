@@ -374,22 +374,31 @@ def test_a_groupby_head_hit_on_a_frame_past_what_the_outside_cap_holds_refuses_u
 ):
     """A groupby rendered from a stored frame recording 2,000,000 rows, the most an operation
     stores, is priced past the outside class's cap even with its fold priced at the fold
-    ceiling, so it refuses `over_ceiling` on its rows, naming the most rows such a render
-    fits, before any reservation."""
+    ceiling and at the groups its records bound, so it refuses `over_ceiling` on its rows,
+    naming the most rows such a render fits, before any reservation."""
     settings = DatasetsBuildSettings()
     spec_id, sidecar = _spec_id_and_sidecar()
     client, _, _ = _collapse_client(settings)
     _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     _recording_rows(monkeypatch, settings.async_max_rows)
     asks = _spy_on_reservations(monkeypatch)
+    bounded: list[int] = []
+    bound = current_module.recorded_fold_groups
+
+    def recorded(**kwargs):
+        bounded.append(bound(**kwargs))
+        return bounded[-1]
+
+    monkeypatch.setattr(current_module, "recorded_fold_groups", recorded)
 
     got = client.get(f"/api/datasets/{spec_id}?{_GROUPBY_QUERY}")
 
     assert got.status_code == 422, got.text
     body = got.json()
     outside = settings.materialise_budget_bytes - settings.materialise_studio_reserve_bytes
+    [groups] = bounded
     most = stored_render_rows_fitting(
-        outside, folds=True, fold_max_rows=settings.groupby_fold_max_rows
+        outside, folds=True, fold_max_rows=settings.groupby_fold_max_rows, groups=groups
     )
     assert (body["code"], body["ceiling_kind"], body["count"], body["cap"]) == (
         "over_ceiling",
@@ -403,12 +412,16 @@ def test_a_groupby_head_hit_on_a_frame_past_what_the_outside_cap_holds_refuses_u
 def test_a_background_mint_rendering_past_its_own_cap_declines_unreserved(monkeypatch):
     """A background mint whose head-hit groupby render fits the outside class's cap but not the
     background class's declines `mint_background_declined`, retryable by a foreground caller,
-    before any reservation."""
+    before any reservation. Its rows are the most a fold keeping one group a row fits, so the
+    render fits the outside class's cap at any groups its records bound, and passes the
+    background class's at one group."""
     settings = DatasetsBuildSettings()
-    rows = settings.groupby_fold_max_rows
-    charge = stored_render_bytes(rows, folds=True, fold_max_rows=rows)
     outside = settings.materialise_budget_bytes - settings.materialise_studio_reserve_bytes
-    assert settings.materialise_background_cap_bytes < charge <= outside
+    ceiling = settings.groupby_fold_max_rows
+    rows = stored_render_rows_fitting(outside, folds=True, fold_max_rows=ceiling)
+    charge = stored_render_bytes(rows, folds=True, fold_max_rows=ceiling)
+    least = stored_render_bytes(rows, folds=True, fold_max_rows=ceiling, groups=1)
+    assert settings.materialise_background_cap_bytes < least <= charge <= outside
     spec_id, sidecar = _spec_id_and_sidecar()
     client, _, _ = _collapse_client(settings)
     _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})

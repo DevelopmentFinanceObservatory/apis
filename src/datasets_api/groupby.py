@@ -32,8 +32,10 @@ from code_index.types import (
     StatVarRow,
     summable_axes,
 )
+from datasets_api.decode import build_decode_plan
 from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.reshape import RollupNotSummableError, TableLike
+from materialise.profile import OutputProfile
+from materialise.reshape import RollupNotSummableError, Table, TableLike
 from materialise.roles import KNOWN_ROLE_NAMES
 
 _STAT_VAR_COLUMN = "stat_var"
@@ -485,6 +487,67 @@ def roll_up_levels(
                 new_cells[code_system] = ancestor
         rolled[ref] = new_cells
     return rolled
+
+
+def recorded_fold_groups(
+    *,
+    by: Sequence[str],
+    levels: Mapping[str, int] | None,
+    rows: int,
+    profile: OutputProfile,
+    resolved_stat_var_refs: Sequence[str],
+    index: CodeIndex,
+) -> int:
+    """The most groups a groupby keeping `by`, rolled up to `levels`, keeps of a stored frame of
+    `rows` rows, from the records alone: the version's stored output `profile`, the StatVars its
+    trace resolved (`resolved_stat_var_refs`) and the code index, at most `rows`.
+
+    A sum keys its groups by every grain and role column but `stat_var`, which it collapses,
+    and by each decoded code column it does not sum away (`collapse_axes`): the kept summable
+    axes and the axes no declaration lets it sum (`unsummed_axes`). Facets and units pass
+    through, one value a group. So the groups are at most the profile's distinct count of each
+    of those frame columns, multiplied, times the distinct code tuples the kept code columns
+    can hold: one for each resolved StatVar's decoded codes after the roll-up, and one for a
+    StatVar the decode does not read, which reads empty cells, at most the frame's StatVars.
+    The decode is the render's (`decode.build_decode_plan`) over the resolved StatVars alone,
+    so it leaves no composite's component axes out, which only adds tuples.
+
+    The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var`,
+    when the profile counts more StatVars on the frame than the trace resolved, so the frame
+    holds StatVars whose codes the records do not name, when a counted column has no distinct
+    count, and when the resolved StatVars decode no code system."""
+    if _STAT_VAR_COLUMN in by:
+        return rows
+    distinct = {
+        column.name: column.distinct
+        for column in profile.columns
+        if column.kind in ("grain", "role")
+    }
+    stat_vars = distinct.pop(_STAT_VAR_COLUMN, None)
+    if stat_vars is None or stat_vars > len(set(resolved_stat_var_refs)):
+        return rows
+    plan = build_decode_plan(
+        Table(columns=(), rows=()), index=index, extra_refs=resolved_stat_var_refs
+    )
+    if plan is None:
+        return rows
+    decoded = tuple(code_system for _column, code_system in plan.requests)
+    lookup: Mapping[str, Mapping[str, str]] = plan.lookup
+    rolled = levels_in_frame(levels=levels, decoded_code_systems=decoded)
+    if rolled:
+        lookup = roll_up_levels(lookup, index=index, levels=rolled)
+    summed = frozenset(
+        collapse_axes(by=by, decoded_code_systems=decoded, declarations=index.declarations)
+    )
+    kept = tuple(code_system for code_system in decoded if code_system not in summed)
+    tuples = {tuple(cells.get(code_system) for code_system in kept) for cells in lookup.values()}
+    tuples.add((None,) * len(kept))
+    groups = min(len(tuples), stat_vars)
+    for count in distinct.values():
+        if count is None:
+            return rows
+        groups *= count
+    return min(rows, groups)
 
 
 def contributing_dcids(table: TableLike) -> frozenset[str]:

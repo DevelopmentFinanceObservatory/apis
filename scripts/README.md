@@ -169,16 +169,17 @@ By hand, when re-checking the corpus's timing claims against a live deployment.
 
 ## `measure_fold_rss.py`
 
-Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. Prints one JSON line with each fold's grant and peak above idle, the pair's summed grant and joint peak, and the `ARROW_FOLD_BYTES_PER_ROW` each peak implies.
+Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the `ARROW_FOLD_BYTES_PER_ROW` each peak implies beside `ARROW_FOLD_BYTES_PER_GROUP`.
 
 ```bash
 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 488979
 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 700000 --rows 352793
+MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 2000000 --groups 100 --alone
 ```
 
 No live credentials needed. Figures that price the ledger come from Linux in the Dockerfile's base image with its allocator settings; macOS ignores them.
 
-By hand, when `ARROW_FOLD_BYTES_PER_ROW` or the fold path changes. `tests/scripts/test_measure_fold_rss.py` runs it at 20,000 rows to keep it working.
+By hand, when `ARROW_FOLD_BYTES_PER_ROW`, `ARROW_FOLD_BYTES_PER_GROUP` or the fold path changes. `tests/scripts/test_measure_fold_rss.py` runs it at 20,000 rows to keep it working.
 
 ## `measure_writer_rss.py`
 
