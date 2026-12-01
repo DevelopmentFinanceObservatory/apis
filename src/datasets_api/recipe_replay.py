@@ -262,9 +262,10 @@ class StoredRootSource:
                 spec_id=spec_id, content_version=content_version, reason="its bytes are gone"
             ) from None
 
-    def stored_output(self, *, spec_id: str, content_version: str) -> Frame | None:
-        """The stored frame of the derived version, or `None` when it is no longer held, with
-        a frame1 document past `frame1_max_bytes` refused on its recorded size.
+    def locate_output(self, *, spec_id: str, content_version: str) -> StoredArtifactLocation | None:
+        """Where the stored frame of the derived version is held, read from records alone, or
+        `None` when it is no longer held, with a frame1 document past `frame1_max_bytes`
+        refused on its recorded size.
 
         Raises:
             Frame1PastDecodeBound: `bytes`, for a frame1 document past the bound.
@@ -276,6 +277,13 @@ class StoredRootSource:
         if location is None:
             return None
         refuse_frame1_past_decode_bound(location, max_bytes=self.frame1_max_bytes)
+        return location
+
+    def read_output(
+        self, location: StoredArtifactLocation, *, spec_id: str, content_version: str
+    ) -> Frame | None:
+        """The stored frame `locate_output` found at `location`, or `None` when its bytes are
+        gone. It reads the bytes alone, so it may run under a reservation."""
         try:
             data = self._bytes(location, spec_id=spec_id, content_version=content_version)
         except RootExpired:
@@ -447,6 +455,27 @@ def _stored_root_variables(
     return variables
 
 
+@dataclass(frozen=True, kw_only=True)
+class _ComputedFacts:
+    """What a replay keeps of its computed frame, none of it a frame: the frame's `cv_` and
+    output digest, and the `stat_var` values of each stored root (`_stored_root_variables`)."""
+
+    facts: dict[str, str]
+    variables: dict[int, frozenset[str]] | None
+
+
+def _computed_facts(records: Sequence[Mapping[str, Any]], computed: Computed) -> _ComputedFacts:
+    """`compute_analysis`'s `then` for a replay of the recipe whose root records are
+    `records`."""
+    return _ComputedFacts(
+        facts={
+            "frame_content_version": computed.evaluation.summary["frame_content_version"],
+            "output_digest": computed.output_digest,
+        },
+        variables=_stored_root_variables(records, computed),
+    )
+
+
 def replay_recipe(
     *,
     spec_id: str,
@@ -457,17 +486,68 @@ def replay_recipe(
     budget_bytes: int | None = None,
 ) -> Replay:
     """Compute the stored recipe of `{spec_id, content_version}` again and compare. See the
-    module docstring. The stored frame, the roots and the computed frame are read and compared
-    inside one `permit`, of `budget_bytes` when the caller sizes it, which an `over_job_budget`
-    detail names, and live only in `_replayed`, so they are freed before it is given back."""
-    with permit():
-        return _replayed(
-            spec_id=spec_id,
-            content_version=content_version,
-            recipe=recipe,
-            source=source,
-            budget_bytes=budget_bytes,
+    module docstring.
+
+    It holds `permit`, of `budget_bytes` when the caller sizes it, which an `over_job_budget`
+    detail names, twice, and reads and writes no record under either: once while the roots
+    are read and the frame computed (`compute_analysis`), which keeps only its facts
+    (`_ComputedFacts`), and once while the stored frame is read and its facts taken. The
+    stored frame is located from records before either, and the names its facts need are
+    taken from the computed facts between them. An unreadable stored frame answers
+    `frame_unreadable` whatever the computation did, and a refusal for capacity on the stored
+    frame's read answers `over_job_budget`, as when both frames were read under one hold."""
+    family = recipe_family(recipe["tree"])
+    replay = functools.partial(
+        Replay, spec_id=spec_id, content_version=content_version, family=family
+    )
+    try:
+        location = source.locate_output(spec_id=spec_id, content_version=content_version)
+    except CapacityOverCeiling as capacity:
+        return replay(
+            outcome=ReplayOutcome.OVER_JOB_BUDGET,
+            detail=_over_budget(capacity, budget_bytes=budget_bytes),
         )
+    if location is None:
+        return replay(outcome=ReplayOutcome.FRAME_UNREADABLE)
+    computed = _computed(
+        spec_id=spec_id,
+        content_version=content_version,
+        recipe=recipe,
+        source=source,
+        permit=permit,
+        budget_bytes=budget_bytes,
+    )
+    names = (
+        minted_variable_names(recipe["tree"], computed.variables)
+        if isinstance(computed, _ComputedFacts) and computed.variables is not None
+        else None
+    )
+    try:
+        with permit():
+            stored = _stored_facts(
+                source, location, spec_id=spec_id, content_version=content_version, names=names
+            )
+    except CapacityOverCeiling as capacity:
+        return replay(
+            outcome=ReplayOutcome.OVER_JOB_BUDGET,
+            detail=_over_budget(capacity, budget_bytes=budget_bytes),
+        )
+    if stored is None:
+        return replay(outcome=ReplayOutcome.FRAME_UNREADABLE)
+    if not isinstance(computed, _ComputedFacts):
+        outcome, detail = computed
+        return replay(outcome=outcome, stored=stored, detail=detail)
+    if computed.variables is None:
+        return replay(
+            outcome=ReplayOutcome.DIFFERS,
+            stored=stored,
+            detail="the run read roots other than those the recipe records",
+        )
+    return replay(
+        outcome=ReplayOutcome.EQUAL if computed.facts == stored else ReplayOutcome.DIFFERS,
+        stored=stored,
+        computed=computed.facts,
+    )
 
 
 def _over_budget(capacity: CapacityOverCeiling, *, budget_bytes: int | None) -> str:
@@ -477,76 +557,60 @@ def _over_budget(capacity: CapacityOverCeiling, *, budget_bytes: int | None) -> 
     return f"{capacity.ceiling_kind}: {capacity.count} past {capacity.cap}{budget}: {capacity}"
 
 
-def _replayed(
+def _computed(
     *,
     spec_id: str,
     content_version: str,
     recipe: Mapping[str, Any],
     source: StoredRootSource,
+    permit: Callable[[], AbstractContextManager[object]],
     budget_bytes: int | None,
-) -> Replay:
-    """`replay_recipe` under its caller's reservation."""
-    family = recipe_family(recipe["tree"])
-    replay = functools.partial(
-        Replay, spec_id=spec_id, content_version=content_version, family=family
-    )
-    try:
-        stored_frame = source.stored_output(spec_id=spec_id, content_version=content_version)
-    except CapacityOverCeiling as capacity:
-        return replay(
-            outcome=ReplayOutcome.OVER_JOB_BUDGET,
-            detail=_over_budget(capacity, budget_bytes=budget_bytes),
-        )
-    if stored_frame is None:
-        return replay(outcome=ReplayOutcome.FRAME_UNREADABLE)
-    stored = {"frame_content_version": derive_frame_content_version(stored_frame)}
+) -> _ComputedFacts | tuple[ReplayOutcome, str]:
+    """The facts of the recipe computed again under `permit`, or the outcome and detail a
+    computation that failed answers once the stored frame has been read."""
     request = AnalysisRequest(tree=DerivedRoot(spec_id=spec_id, content_version=content_version))
     try:
-        computed = compute_analysis(request, source=source)
+        return compute_analysis(
+            request,
+            source=source,
+            permit=lambda _price: permit(),
+            then=functools.partial(_computed_facts, recipe["roots"]),
+        )
     except FrameUnavailable as unreadable:
-        return replay(outcome=ReplayOutcome.ROOTS_UNREADABLE, stored=stored, detail=str(unreadable))
+        return ReplayOutcome.ROOTS_UNREADABLE, str(unreadable)
     except CapacityOverCeiling as capacity:
-        return replay(
-            outcome=ReplayOutcome.OVER_JOB_BUDGET,
-            stored=stored,
-            detail=_over_budget(capacity, budget_bytes=budget_bytes),
-        )
+        return ReplayOutcome.OVER_JOB_BUDGET, _over_budget(capacity, budget_bytes=budget_bytes)
     except (AnalysisTooLarge, OverCeilingError) as bounded:
-        return replay(
-            outcome=(
-                ReplayOutcome.DIFFERS
-                if bounded.ceiling_kind == "analysis_output_rows"
-                else ReplayOutcome.OVER_CEILING
-            ),
-            stored=stored,
-            detail=f"{bounded.ceiling_kind}: {bounded}",
+        outcome = (
+            ReplayOutcome.DIFFERS
+            if bounded.ceiling_kind == "analysis_output_rows"
+            else ReplayOutcome.OVER_CEILING
         )
+        return outcome, f"{bounded.ceiling_kind}: {bounded}"
     except AnalysisRefused as refused:
-        return replay(
-            outcome=ReplayOutcome.DIFFERS,
-            stored=stored,
-            detail=f"refused {refused.refusal.code.value}: {refused.refusal.message}",
+        return (
+            ReplayOutcome.DIFFERS,
+            f"refused {refused.refusal.code.value}: {refused.refusal.message}",
         )
     except Exception as failed:
-        return replay(
-            outcome=ReplayOutcome.UNAVAILABLE if _unavailable(failed) else ReplayOutcome.DIFFERS,
-            stored=stored,
-            detail="".join(traceback.format_exception_only(failed)).strip(),
-        )
-    variables = _stored_root_variables(recipe["roots"], computed)
-    if variables is None:
-        return replay(
-            outcome=ReplayOutcome.DIFFERS,
-            stored=stored,
-            detail="the run read roots other than those the recipe records",
-        )
-    stored = frame_facts(stored_frame, minted_variable_names(recipe["tree"], variables))
-    facts = {
-        "frame_content_version": computed.evaluation.summary["frame_content_version"],
-        "output_digest": computed.output_digest,
-    }
-    return replay(
-        outcome=ReplayOutcome.EQUAL if facts == stored else ReplayOutcome.DIFFERS,
-        stored=stored,
-        computed=facts,
-    )
+        outcome = ReplayOutcome.UNAVAILABLE if _unavailable(failed) else ReplayOutcome.DIFFERS
+        return outcome, "".join(traceback.format_exception_only(failed)).strip()
+
+
+def _stored_facts(
+    source: StoredRootSource,
+    location: StoredArtifactLocation,
+    *,
+    spec_id: str,
+    content_version: str,
+    names: Mapping[str, str] | None,
+) -> dict[str, str] | None:
+    """The facts of the stored frame at `location`, its variables named by `names`, or its
+    `cv_` alone when the computation gave no names; `None` when its bytes are gone. The frame
+    lives only here, under the caller's reservation."""
+    frame = source.read_output(location, spec_id=spec_id, content_version=content_version)
+    if frame is None:
+        return None
+    if names is None:
+        return {"frame_content_version": derive_frame_content_version(frame)}
+    return frame_facts(frame, names)

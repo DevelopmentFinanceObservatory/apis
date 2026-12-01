@@ -2990,11 +2990,12 @@ def _replay_source(
 
 
 def _frame_permit(budget: int) -> Callable[[], Reservation]:
-    """The reservation a maintenance run holds while it reads and computes one recipe's
-    frames: the whole of a ledger of the task's own that admits one holder, `budget` bytes
-    (`_job_budget_bytes`, `pricing.serial`). The task replays one recipe at a time, so the
-    reservation never waits and bounds no memory: the task holds one recipe's frames at a time
-    because it is serial."""
+    """The reservation a maintenance run holds in each phase of one recipe that holds frames,
+    reading and writing no record under it (`recipe_replay.replay_recipe`,
+    `recipe_golden.record_case`): the whole of a ledger of the task's own that admits one
+    holder, `budget` bytes (`_job_budget_bytes`, `pricing.serial`). The task replays one
+    recipe at a time, so the reservation never waits and bounds no memory: the task holds one
+    recipe's frames at a time because it is serial."""
     ledger = ByteLedger.single(budget)
 
     def permit() -> Reservation:

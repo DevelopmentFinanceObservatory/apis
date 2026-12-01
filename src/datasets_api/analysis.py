@@ -133,7 +133,7 @@ import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
-from typing import Annotated, Any, Literal, Protocol, Self
+from typing import Annotated, Any, Literal, Protocol, Self, overload
 
 import rfc8785
 from dfo_descriptions import MAX_STEPS_BYTES, StepsError, check_steps, steps_bytes
@@ -2955,6 +2955,29 @@ def _with_summed_read(
     )
 
 
+@overload
+def compute_analysis(
+    request: AnalysisRequest,
+    *,
+    source: RootSource,
+    bounds: AnalysisBounds = ...,
+    permit: Permit = ...,
+    trace_id: str | None = ...,
+) -> Computed: ...
+
+
+@overload
+def compute_analysis[T](
+    request: AnalysisRequest,
+    *,
+    source: RootSource,
+    bounds: AnalysisBounds = ...,
+    permit: Permit = ...,
+    trace_id: str | None = ...,
+    then: Callable[[Computed], T],
+) -> T: ...
+
+
 def compute_analysis(
     request: AnalysisRequest,
     *,
@@ -2962,10 +2985,16 @@ def compute_analysis(
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
     permit: Permit = nullcontext,
     trace_id: str | None = None,
-) -> Computed:
+    then: Callable[[Computed], object] | None = None,
+) -> object:
     """Compute `request`'s tree as `run_analysis` does, storing nothing, under `permit` of its
-    price, which no class cap bounds (`run_price`). `maintenance diff-recipes` compares what
+    price, which no class cap bounds (`run_price`). Planning, resolving and locating the roots
+    read records and run before `permit` is entered. `maintenance diff-recipes` compares what
     this computes with a stored frame.
+
+    `then`, when given, runs on the `Computed` inside `permit` and its value is returned, so a
+    caller that keeps only facts of the frame returns no frame past its reservation. Without
+    `then` the `Computed` itself is returned.
 
     Raises:
         As `run_analysis`.
@@ -2975,9 +3004,15 @@ def compute_analysis(
     working, resolved = merged_roots(working, resolved, roots)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
     with permit(run_price(working, located, bounds=bounds, ledger=None)):
-        return _evaluated(
+        computed = _evaluated(
             working, located, source=source, bounds=bounds, latest=request.latest is True
         )
+        if then is None:
+            return computed
+        facts = then(computed)
+        # Freed before `permit` is given back, which a `return` inside it would not do.
+        del computed
+    return facts
 
 
 # The format of a stored answer's body (`AnalysisResult.body`), part of every request key, so
