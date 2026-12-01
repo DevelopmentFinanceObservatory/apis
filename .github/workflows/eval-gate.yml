@@ -357,12 +357,14 @@ jobs:
           while IFS="=" read -r name uri; do export "$name=$uri"; done <<< "$staged"
 
           # One database per tree, migrated by that tree's own migrations. The
-          # service container has neither database nor the runtime and worker
-          # roles, which migrations 0001 and 0012 grant to.
+          # service container has neither database nor the runtime, worker and
+          # `reference_gate_reader` roles, which migrations 0001, 0012 and 0053
+          # grant to.
           pg() { PGPASSWORD=ci-throwaway psql -h localhost -U dataset_store_migrator \
             -d postgres -v ON_ERROR_STOP=1 -q -c "$1"; }
           pg "CREATE ROLE \"$DATASET_STORE_RUNTIME_DB_USER\" LOGIN PASSWORD '$DATASET_STORE_RUNTIME_DB_PASSWORD';"
           pg "CREATE ROLE \"worker-placeholder@ci.dev\" LOGIN;"
+          pg "CREATE ROLE reference_gate_reader NOLOGIN;"
           pg "CREATE DATABASE datasets_head;"
           pg "CREATE DATABASE datasets_base;"
           migrate() {
