@@ -64,9 +64,9 @@ _UNDECLARED = "provenance/Undeclared"
 _PUBLISHER = "source/LedgerPublisher"
 
 
-def _index() -> CodeIndex:
-    """An index declaring the Ledger, whose members are North and South, and the plain
-    table."""
+def _index(members: tuple[str, ...] = (_NORTH, _SOUTH)) -> CodeIndex:
+    """An index declaring the Ledger, whose members are `members`, North and South by
+    default, and the plain table."""
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
@@ -92,19 +92,23 @@ def _index() -> CodeIndex:
                 ((_LEDGER, "Ledger Register"), (_PLAIN, "Plain Table"))
             )
         ),
-        dataset_members={_LEDGER: (_NORTH, _SOUTH)},
+        dataset_members={_LEDGER: members},
     )
 
 
-@pytest.fixture
-def index(monkeypatch: pytest.MonkeyPatch) -> CodeIndex:
-    """Serve `_index()` wherever a loaded module reads the bound index."""
-    index = _index()
+def _serve(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> CodeIndex:
+    """Serve `index` wherever a loaded module reads the bound index."""
     packaged = shared_module.get_index
     for module in list(sys.modules.values()):
         if vars(module).get("get_index") is packaged:
             monkeypatch.setattr(module, "get_index", lambda: index)
     return index
+
+
+@pytest.fixture
+def index(monkeypatch: pytest.MonkeyPatch) -> CodeIndex:
+    """Serve `_index()` wherever a loaded module reads the bound index."""
+    return _serve(monkeypatch, _index())
 
 
 def _row(provenance: str, name: str, *, dataset: DatasetRef | None) -> ProvenanceRow:
@@ -224,13 +228,77 @@ def test_an_exclusion_leaving_no_member_refuses(index: CodeIndex) -> None:
 def test_an_answer_pins_the_members_its_scope_admits(
     index: CodeIndex, scope: set[str] | None, refs: tuple[str, ...]
 ) -> None:
-    """The identity names a dataset by its id when the read admits every member, so a set
-    of every member hashes as the dataset does, and by the admitted members otherwise, so a
-    read of one member never shares an answer with the dataset."""
+    """Under a part that names no member, the identity names a dataset by its id when the
+    read admits every member, and by the admitted members otherwise, so a read of one member
+    never shares an answer with the dataset."""
     catalogue = _CATALOGUE if scope is None else _CATALOGUE.scoped(frozenset(scope))
+    named = SourceScope(allowed=frozenset({_LEDGER, _PLAIN}), named=True)
 
     with bound_catalogue(catalogue):
-        assert admitted_refs([_LEDGER, _PLAIN], code_index=index) == refs
+        assert admitted_refs([_LEDGER, _PLAIN], scope=named, code_index=index) == refs
+
+
+_EAST = "provenance/LedgerEast"
+
+
+@pytest.mark.parametrize(
+    ("mentions", "at_mint", "pinned"),
+    [
+        pytest.param(
+            [SourceMention(text="Ledger North"), SourceMention(ref=_SOUTH)],
+            (_NORTH, _SOUTH),
+            (_NORTH, _SOUTH),
+            id="every-member-by-name",
+        ),
+        pytest.param(
+            [SourceMention(text="Ledger North")], (_NORTH,), (_NORTH,), id="the-one-member"
+        ),
+        pytest.param(
+            [SourceMention(text="Ledger Register")], (_NORTH, _SOUTH), (_LEDGER,), id="the-dataset"
+        ),
+        pytest.param(
+            [SourceMention(text="Ledger Register"), SourceMention(ref=_NORTH)],
+            (_NORTH, _SOUTH),
+            (_LEDGER,),
+            id="the-dataset-and-a-member",
+        ),
+    ],
+)
+def test_named_members_stay_pinned_when_the_dataset_grows(
+    monkeypatch: pytest.MonkeyPatch,
+    mentions: list[SourceMention],
+    at_mint: tuple[str, ...],
+    pinned: tuple[str, ...],
+) -> None:
+    """Members a part names are its identity even when they are every member the dataset
+    has at mint, so a resubmit after a third member joins reads the named members alone. A
+    dataset named as itself pins its id and reads every member it has when resubmitted."""
+    index = _serve(monkeypatch, _index(at_mint))
+    catalogue = replace(
+        _CATALOGUE,
+        provenances={
+            ref: row
+            for ref, row in _CATALOGUE.provenances.items()
+            if row.dataset is None or ref in at_mint
+        },
+    )
+    scope = compile_sources(mentions, catalogue=catalogue, pointers=["/"] * len(mentions))
+    assert isinstance(scope, SourceScope)
+
+    with bound_catalogue(catalogue.scoped(scope.provenances)):
+        refs = admitted_refs([_LEDGER], scope=scope, code_index=index)
+    assert refs == pinned
+
+    grown = _index((*at_mint, _EAST))
+    binding = (
+        IdentityBindingValue(ref=refs[0]) if len(refs) == 1 else IdentityBindingSet(refs=list(refs))
+    )
+    with (
+        bound_catalogue(_CATALOGUE),
+        pinned_provenance_scope({"provenance": binding}, code_index=grown),
+    ):
+        read = current_source_scope()
+    assert read == (set(grown.provenances_of(_LEDGER)) if refs == (_LEDGER,) else set(pinned))
 
 
 # ---------------------------------------------------------------------------

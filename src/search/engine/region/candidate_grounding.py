@@ -859,7 +859,7 @@ def _candidate_identity(
         facets=groundwork.facets,
         resolved_sources=groundwork.source_refs,
         plan=groundwork.plan,
-        pin_served_provenance=state.pin_served_provenance,
+        pin_scope=state.pin_scope,
         named_groups=request_named_groups(state, cand.place.roles),
     )
     return identity, facet_bindings
@@ -987,7 +987,7 @@ def _finish_candidate(
         entities=groundwork.entities,
         coverage=groundwork.coverage,
         plan=groundwork.plan,
-        pin_served_provenance=state.pin_served_provenance,
+        pin_scope=state.pin_scope,
         headline=groundwork.headline,
         coverage_index=state.coverage.index,
         coverage_stamp=cand_mat.coverage_stamp,

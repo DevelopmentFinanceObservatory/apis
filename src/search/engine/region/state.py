@@ -1352,9 +1352,10 @@ class ResolveState:
     # pass waited for it, which `pipeline._fill_gap` warns on. `None` when the pass left the
     # leg to the UN pass.
     un_pool: UnPool | None = None
-    # Whether the part posted source mentions, so each answer's identity binds the
-    # provenances that served it (`spec_build.build_spec`'s `pin_served_provenance`).
-    pin_served_provenance: bool = False
+    # The part's source scope when it posted source mentions, so each answer's identity
+    # binds the provenances that served it as the scope admits them
+    # (`spec_build.build_spec`'s `pin_scope`).
+    pin_scope: SourceScope | None = None
     # Ambiguous qualifier matches across variable, single-variable query text, dropped
     # phrases and the sidecar, one list per vocabulary as `query_qualifier_matches`. Bind
     # narrows them to one value or alternatives.

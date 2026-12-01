@@ -399,7 +399,7 @@ async def resolve_variable(
             scope=scope,
             request_catalogue=request_catalogue,
             source_code=source_code,
-            pin_served_provenance=scope is not None,
+            pin_scope=scope,
             materialise_graph=materialise_graph,
             materialise_sdmx=_options.materialise_sdmx,
             rate_cache=_options.rate_cache,
