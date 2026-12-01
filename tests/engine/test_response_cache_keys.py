@@ -45,6 +45,7 @@ def _scope(
     binder: str = "gemini",
     model: str = "model-a",
     engine_model: str = "model-a",
+    move_decision_model: str = "decision-a",
     seed: int | None = 1,
     today: str = "2026-09-20",
     graph_generation: str = "gen-a",
@@ -64,6 +65,7 @@ def _scope(
         binder=binder,
         model=model,
         engine_model=engine_model,
+        move_decision_model=move_decision_model,
         seed=seed,
         today=today,
         graph_generation=graph_generation,
@@ -907,11 +909,13 @@ def test_two_binders_never_share_a_key() -> None:
     assert _layer2_key(scope=gemini) != _layer2_key(scope=other)
 
 
-def test_the_engine_model_keys_a_jev_answer() -> None:
-    """Extraction runs on the engine's Gemini model whichever binder answers, so a change
-    of it changes the key under a Jev-named binder whose own model stays the same."""
-    a = _scope(binder="jev", model="jev-1.13.0", engine_model="gemini-a")
-    b = _scope(binder="jev", model="jev-1.13.0", engine_model="gemini-b")
+@pytest.mark.parametrize("field", ["engine_model", "move_decision_model"])
+def test_a_model_beside_the_binder_s_keys_the_answer(field: str) -> None:
+    """Extraction runs on the engine's Gemini model whichever binder answers, and the
+    decision model answers the house move's questions on the Gemini route, so a change of
+    either changes the key under a binder whose own model stays the same."""
+    a = _scope(binder="jev", model="jev-1.13.0", **{field: "model-x"})
+    b = _scope(binder="jev", model="jev-1.13.0", **{field: "model-y"})
     assert layer1_key(query="gdp kenya", scope=a) != layer1_key(query="gdp kenya", scope=b)
     assert _layer2_key(scope=a) != _layer2_key(scope=b)
 
@@ -975,6 +979,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         binder="gemini",
         model="model-a",
         engine_model="model-a",
+        move_decision_model="decision-a",
         seed=1,
         today="2026-09-20",
         graph_generation="gen-a",
@@ -989,6 +994,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         binder="gemini",
         model="model-a",
         engine_model="model-a",
+        move_decision_model="decision-a",
         build_commit="commit-a",
         seam_default=True,
         qualifier_coverage="log",

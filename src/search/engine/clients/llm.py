@@ -64,7 +64,8 @@ UNCOUNTED_CALLS = "uncounted_calls"
 def sum_usage(a: dict | None, b: dict | None) -> dict | None:
     """Sum two LLM usage dicts key by key, over every key either holds, in the order they
     first appear: the Gemini counts, ``jev_input_tokens`` and ``jev_output_tokens`` from a
-    Jev call, and ``uncounted_calls``. Return `None` when both are `None`."""
+    Jev call, ``decision_input_tokens`` and ``decision_output_tokens`` from a decision
+    model call, and ``uncounted_calls``. Return `None` when both are `None`."""
     if a is None:
         return b
     if b is None:

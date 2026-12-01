@@ -209,6 +209,7 @@ from series_coverage.schema import FacetMetadata, RoleNames
 from statvar_members import FiveTuple, MemberEnumerator, member_digest
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
+from tests.engine._binders import as_bound
 from tests.engine._builders import place_sets, settled_place_roles
 from tests.engine._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.engine._harness import offline_resolve
@@ -1110,7 +1111,7 @@ def _worded_resolve(
     state.scope = scope
     state.query_qualifier_matches = {shape_vocabulary(shape): admitted}
     state.admitted_qualifiers = admitted
-    result = asyncio.run(_phase_settle(state))
+    result = asyncio.run(_phase_settle(as_bound(state)))
     if result is not None:
         return result
     return _minted(state.shape_draft, list(state.bind_result.bindings), roles)
@@ -1275,7 +1276,7 @@ def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_min
     state.capped_shapes = [pinned, shared]
     state.bind_result.also_plausible = [1]
     state.scope = scope
-    assert asyncio.run(_phase_settle(state)) is None
+    assert asyncio.run(_phase_settle(as_bound(state))) is None
     alternate = state.capped_shapes[1]
     roles = bind_place_roles(state, alternate)
     assert isinstance(roles, PlaceAssignment)
@@ -1487,7 +1488,7 @@ def test_a_named_part_refuses_a_code_only_another_table_holds_once_bound(
         )
         if record.evidence == "unavailable"
     ]
-    vetted = asyncio.run(_phase_settle(state))
+    vetted = asyncio.run(_phase_settle(as_bound(state)))
 
     assert unavailable == ([[sector]] if refused else [])
     if refused:
@@ -3438,7 +3439,7 @@ def _settle(monkeypatch: pytest.MonkeyPatch, state: ResolveState) -> RegionResul
     )
     monkeypatch.setattr(phase_election_module, "_query_records", lambda _state: [])
     monkeypatch.setattr(phase_election_module, "_resolve_query_qualifiers", lambda _state: [])
-    return asyncio.run(_phase_settle(state))
+    return asyncio.run(_phase_settle(as_bound(state)))
 
 
 def _refused_names(result: RegionResult | None) -> list[list[str]]:
@@ -3871,7 +3872,7 @@ def test_an_excluded_table_does_not_serve_after_a_slot_default(monkeypatch):
         *state.bind_result.bindings,
     ]
 
-    assert asyncio.run(_phase_settle(state)) is None
+    assert asyncio.run(_phase_settle(as_bound(state))) is None
     assert state.scope is not None
     assert _DETAIL not in state.scope.allowed
     assert state.shape_draft.datasets == (_BROAD,)

@@ -665,6 +665,7 @@ def _assemble_skills(
             statvar_count=statvar_count,
             statvar_count_truncated=statvar_truncated,
             files=files,
+            frontmatter_end=skill_text.front_matter.end,
         )
 
         provenance_dcids = {
