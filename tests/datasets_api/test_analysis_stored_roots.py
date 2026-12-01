@@ -1093,6 +1093,31 @@ def test_a_record_that_no_longer_stands_is_recomputed_and_rewritten(
     assert link["move_facts"]["facts"] == stated
 
 
+@pytest.mark.parametrize("weaker", ["null", "unchecked"])
+def test_a_weaker_record_from_equal_reads_is_replaced(
+    monkeypatch: pytest.MonkeyPatch, weaker: str
+) -> None:
+    """A record whose run read the same root facts as a run computing now, but states none or
+    unchecked ones, keeps nothing over that run's checked facts: the link holds the new
+    record."""
+    rig = _Rig(monkeypatch)
+    first = _post(rig)
+    facts = _states_one_record(rig, first)
+    assert facts is not None and facts.get("checked", True) is True
+    member = first.json()["ref"]["members"][0]
+    link = _pair_link(rig, member)
+    record = link["move_facts"]
+    planted = None if weaker == "null" else {**record["facts"], "checked": False}
+    _store_link(rig, link, {**record, "facts": planted})
+    with rig.store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.analysis_answer", ())
+
+    again = _post(rig)
+
+    assert _states_one_record(rig, again) == facts
+    assert _pair_link(rig, member)["move_facts"] == record
+
+
 def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

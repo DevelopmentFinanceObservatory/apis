@@ -125,7 +125,6 @@ from datasets_api.move_facts import facts_stamp, served_partial_years
 from datasets_api.operation_store import NullOperationStore, OperationStore
 from datasets_api.operations.move_facts_refill import queue_move_facts_refill
 from datasets_api.operations.task_client import NullTaskClient, TaskClient
-from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
 from datasets_api.origin import (
     OriginGap,
     catalogue_build_id,
@@ -311,10 +310,6 @@ class ServeDeps:
     # (`operations.move_facts_refill`). The defaults queue nothing.
     operation_store: OperationStore = field(default_factory=NullOperationStore)
     task_client: TaskClient = field(default_factory=NullTaskClient)
-    # Where a render that linked a file with its move facts hands the refresh queue of the
-    # derived frames computed from the version (`operations.derived_facts_refresh`), off the
-    # request. The default runs it in the caller's thread.
-    task_creates: TaskCreates = field(default_factory=InlineTaskCreates)
 
 
 def _persisted_state(

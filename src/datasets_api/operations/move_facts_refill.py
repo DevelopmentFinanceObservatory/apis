@@ -52,15 +52,15 @@ root read that lists the file unread queues it again; no other serve of the file
 
 A write that leaves a link storing a read that states any of the three a root carries
 (additivity, dimensionlessness, `complete_through`) changes what roots of the version carry. The
-refill that stores one, and the render that links one (`queue_move_facts_refill`), then queue the
-recompute of each derived frame whose computing run read the version
-(`derived_facts_refresh.queue_refreshes_after_read`), so the records of those frames catch up
-without another analysis request.
+refill that stores one, and the render that links one (`queue_move_facts_refill`), then queue one
+worker operation that brings the record of each derived frame read from the version up to what
+its roots' links hold (`derived_facts_reconcile.queue_reconcile_readers`), so the records of
+those frames catch up without another analysis request.
 
 A derived version's links (an `ops_` subject) are never refilled: the record its frame file's
 link holds was written by the run that computed the frame, from facts its roots carried, which
 no read of the file can state. Every queue and the worker leave such a link as it is; its
-record moves only through a run of the pair (`derived_facts_refresh`).
+record moves only through a run of the pair (`derived_facts_reconcile`).
 """
 
 from __future__ import annotations
@@ -125,7 +125,6 @@ if TYPE_CHECKING:
     from code_index.query import CodeIndex
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
     from datasets_api.current import DefinitionDeps
-    from datasets_api.operations.task_create_pool import TaskCreates
 
 logger = logging.getLogger(__name__)
 
@@ -251,9 +250,6 @@ class RefillQueueDeps(Protocol):
     def code_index(self) -> CodeIndex: ...
 
     @property
-    def task_creates(self) -> TaskCreates: ...
-
-    @property
     def operation_store(self) -> OperationStore: ...
 
     @property
@@ -279,10 +275,9 @@ def queue_move_facts_refill(
     link, unless a live row for the link, the file and the stamp is on record. A link that kept
     other bytes, or kept a stored read over the deferred one
     (`version_store._keeps_stored_facts`), queues nothing. When `artifact` holds a read that
-    states facts a root carries, the refresh of the derived frames computed from the version,
-    off the request, once the link stores it
-    (`derived_facts_refresh.offer_refreshes_after_read`). See the module docstring. Every
-    failure is logged and swallowed."""
+    states facts a root carries, the reconcile of the derived frames read from the version,
+    one operation for the version (`derived_facts_reconcile.queue_reconcile_readers`). See the
+    module docstring. Every failure is logged and swallowed."""
     stored = artifact.move_facts
     stamp = stored.get("stamp") if stored is not None else None
     if (
@@ -292,11 +287,14 @@ def queue_move_facts_refill(
     ):
         return
     if move_facts_read(stored, artifact_digest=artifact.artifact_digest, stamp=stamp):
-        # The import is deferred: the refresh queues its operations through this module.
-        from datasets_api.operations.derived_facts_refresh import offer_refreshes_after_read
+        # The import is deferred: the reconcile queues its operations through this module.
+        from datasets_api.operations.derived_facts_reconcile import queue_reconcile_readers
 
-        offer_refreshes_after_read(
-            deps, spec_id=subject_id, content_version=content_version, read=stored
+        queue_reconcile_readers(
+            deps,
+            spec_id=subject_id,
+            content_version=content_version,
+            facts=stored.get("facts") if stored is not None else None,
         )
         return
     if move_facts_deferral(stored, artifact_digest=artifact.artifact_digest, stamp=stamp) is None:
@@ -644,10 +642,10 @@ def refill_move_facts(
             envelope_facts=None if read.facts is None else read.facts.model_dump(mode="json"),
         )
         if outcome is RefillOutcome.STORED and read.facts is not None:
-            # The import is deferred: the refresh queues its operations through this module.
-            from datasets_api.operations.derived_facts_refresh import queue_refreshes_after_read
+            # The import is deferred: the reconcile queues its operations through this module.
+            from datasets_api.operations.derived_facts_reconcile import queue_reconcile_readers
 
-            queue_refreshes_after_read(
+            queue_reconcile_readers(
                 deps,
                 spec_id=subject_id,
                 content_version=content_version,

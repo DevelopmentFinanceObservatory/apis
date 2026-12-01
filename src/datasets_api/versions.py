@@ -387,10 +387,11 @@ class VersionRecordWriter(Protocol):
         with the version's link of `artifact_digest`, its frame file, in place of whatever the
         link stores, a record of none included, and record that the version was computed from
         `roots`, each the `(spec_id, content_version)` of a root version the run read
-        (`datasets.derived_root_read`). A link storing a record whose run read every root fact
-        this call's run read (`manifest_models.record_reads_cover`) is left as it is, and the
-        call logs `superseded`. Return what the link stores after the
-        call, `None` when the version links no such file or the link stores nothing."""
+        (`datasets.derived_root_read`). A link storing a record at least as strong, whose run
+        read every root fact this call's run read (`manifest_models.record_reads_cover`), is
+        left as it is, and the call logs `superseded`; the roots are recorded either way. Return
+        what the link stores after the call, `None` when the version links no such file or the
+        link stores nothing."""
         ...
 
     def derived_readers(

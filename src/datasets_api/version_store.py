@@ -866,22 +866,17 @@ class LiveVersionRecordWriter:
                         "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
                         (dict(move_facts), *key),
                     )
-                    for root_subject_id, root_content_version in dict.fromkeys(roots):
-                        tx.execute(
-                            "INSERT INTO datasets.derived_root_read (root_subject_id, "
-                            "root_content_version, subject_id, content_version, recorded_at) "
-                            "VALUES (%s, %s, %s, %s, %s) "
-                            "ON CONFLICT (root_subject_id, root_content_version, subject_id, "
-                            "content_version) DO UPDATE SET recorded_at = EXCLUDED.recorded_at",
-                            (
-                                root_subject_id,
-                                root_content_version,
-                                subject_id,
-                                content_version,
-                                now,
-                            ),
-                        )
                     held = tx.fetch_one(_DERIVED_RECORD_SQL, key)
+                # A superseded run read its roots too, so the pair stays among their newest.
+                for root_subject_id, root_content_version in dict.fromkeys(roots):
+                    tx.execute(
+                        "INSERT INTO datasets.derived_root_read (root_subject_id, "
+                        "root_content_version, subject_id, content_version, recorded_at) "
+                        "VALUES (%s, %s, %s, %s, %s) "
+                        "ON CONFLICT (root_subject_id, root_content_version, subject_id, "
+                        "content_version) DO UPDATE SET recorded_at = EXCLUDED.recorded_at",
+                        (root_subject_id, root_content_version, subject_id, content_version, now),
+                    )
                 stored = None if held is None else held["move_facts"]
         except Exception as exc:
             failure = (

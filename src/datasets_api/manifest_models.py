@@ -1010,6 +1010,11 @@ ROOTS_READ = "roots_read"
 facts (`analysis.roots_read`), by which `VersionRecordWriter.store_derived_facts` keeps a record
 read from facts no older than the writing run's (`record_reads_cover`)."""
 
+ROOTS_HELD = "roots_held"
+"""The member of a derived frame's record a worker's reconcile writes, holding what its roots'
+links held before the run read them (`derived_facts_reconcile.roots_held`), by which a later
+reconcile finds the record behind when they moved."""
+
 
 def derived_frame_facts(
     stored: Mapping[str, object] | None,
@@ -1041,22 +1046,29 @@ def record_reads_cover(
     held: object, incoming: Mapping[str, object], *, subject_id: str, artifact_digest: str
 ) -> bool:
     """Whether `held`, the record a derived frame's link of `artifact_digest` stores, is one
-    this build reads under `incoming`'s stamp (`derived_frame_facts`) whose run read every root
-    fact `incoming`'s run read (`ROOTS_READ`): the same roots in the same order, and each fact
-    `incoming`'s run read stated the same in `held`'s. A root's facts under one stamp move only
-    from unknown to known, so such a record was read from facts no older than `incoming`'s, and
-    states what a run of `incoming`'s reads computes, or a run that read more."""
+    this build reads under `incoming`'s stamp (`derived_frame_facts`), at least as strong as
+    `incoming` and read from facts no older. At least as strong: it states facts where
+    `incoming` does, and checked ones where `incoming`'s are checked. No older: its run read
+    every root fact `incoming`'s run read (`ROOTS_READ`), the same roots in the same order and
+    each fact `incoming`'s run read stated the same in `held`'s. A root's facts under one stamp
+    move only from unknown to known, so such a record states what a run of `incoming`'s reads
+    computes, or what a run that read more does."""
     stamp = incoming.get("stamp")
-    if (
-        not isinstance(held, Mapping)
-        or not isinstance(stamp, str)
-        or derived_frame_facts(
-            cast("Mapping[str, object]", held),
-            subject_id=subject_id,
-            artifact_digest=artifact_digest,
-            stamp=stamp,
+    if not isinstance(held, Mapping) or not isinstance(stamp, str):
+        return False
+    read = derived_frame_facts(
+        cast("Mapping[str, object]", held),
+        subject_id=subject_id,
+        artifact_digest=artifact_digest,
+        stamp=stamp,
+    )
+    facts = incoming.get("facts")
+    if read is None or (
+        isinstance(facts, Mapping)
+        and (
+            read.facts is None
+            or (read.facts.get("checked", True) is False and facts.get("checked", True) is True)
         )
-        is None
     ):
         return False
     held_reads = held.get(ROOTS_READ)

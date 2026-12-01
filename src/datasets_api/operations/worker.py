@@ -48,10 +48,10 @@ read of a working-tier file near the end of its retention queues (`operations.re
 that file and completes naming the version that links it. A move facts refill, which a render
 that deferred a file's move facts queues (`operations.move_facts_refill`), reads and stores
 those facts with no render and completes naming the version that links the file. A derived
-facts refresh, which a refill or a render that gives a version's link facts queues for each
-derived frame computed from that version (`operations.derived_facts_refresh`), computes the frame
-again under a background reservation, writes the record of its move facts, and completes naming
-the derived version.
+facts reconcile, which a refill or a render that gives a version's link facts queues for that
+version (`operations.derived_facts_reconcile`), queues one for each derived frame read from it
+whose record is behind, which computes the frame again under a background reservation and
+writes the record of its move facts; each completes naming its version.
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ from datasets_api.admission import (
     refuse_async_over_ceiling,
     sync_estimate,
 )
-from datasets_api.analysis import AnalysisPending
+from datasets_api.analysis import AnalysisPending, HeadsUnsettled
 from datasets_api.current import DefinitionDeps, serve_current, trace_confirmed_at
 from datasets_api.default_enrichment import resolve_enrichment
 from datasets_api.doors.definition import _resolve_spec_requests, classify_definition_exception
@@ -77,12 +77,15 @@ from datasets_api.doors.snapshot import rendering_servable
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import Operation, OperationStore
-from datasets_api.operations.derived_facts_refresh import (
-    REFRESH_MARKER,
-    RefreshOutcome,
-    refresh_derived_facts,
-    refresh_target,
-    waits_behind,
+from datasets_api.operations.derived_facts_reconcile import (
+    PAIR_MARKER,
+    READERS_MARKER,
+    PairOutcome,
+    RootsHeld,
+    reconcile_pair,
+    reconcile_readers,
+    reconcile_target,
+    requeue_if_moved,
 )
 from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.move_facts_refill import (
@@ -245,12 +248,13 @@ def run_operation(
             is_final_attempt=is_final_attempt,
         )
         return
-    if (stamp := refresh_target(operation.request_identity)) is not None:
+    if (reconcile := reconcile_target(operation.request_identity)) is not None:
         if deadline is not None:
             deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
-        _run_derived_refresh(
+        _run_derived_reconcile(
             operation,
-            stamp=stamp,
+            marker=reconcile[0],
+            stamp=reconcile[1],
             deps=deps,
             store=operation_store,
             is_final_attempt=is_final_attempt,
@@ -597,46 +601,53 @@ def _run_move_facts_refill(
     )
 
 
-def _run_derived_refresh(
+def _run_derived_reconcile(
     operation: Operation,
     *,
+    marker: str,
     stamp: str,
     deps: DefinitionDeps,
     store: OperationStore,
     is_final_attempt: bool,
 ) -> None:
-    """Run a derived frame's refresh a read of a root queued
-    (`operations.derived_facts_refresh`): compute the frame again and write the record of its
-    move facts, then complete the row naming the derived version, with no family. Before the
-    last delivery, a run whose pair's other slot is running hands the row back
-    (`derived_facts_refresh.waits_behind`), and so do a reservation the ledger declined and a
-    failure a later delivery may clear: a store failure, a root still building
-    (`AnalysisPending`) or a full ledger (`MintBackpressure`). Each goes back to Cloud Tasks,
-    which delivers it again after its backoff. On the last delivery the run computes whatever
-    the other slot does, a decline completes the row, leaving the record for the pair's next
-    analysis request, and any failure fails it retryable, which a later read of a root the pair
-    read resets."""
+    """Run a derived facts reconcile (`operations.derived_facts_reconcile`): a root version's,
+    which queues the reconcile of each derived frame read from it whose record is behind, or a
+    pair's, which brings that record up to what its roots' links hold. It completes the row
+    naming the version, with no family, and then queues it again when the links it read have
+    moved since (`derived_facts_reconcile.requeue_if_moved`). Before the last delivery a
+    reservation the ledger declined, and a failure a later delivery may clear, hand the row
+    back to Cloud Tasks, which delivers it again after its backoff: a store failure, a root
+    still building (`AnalysisPending`), a head to settle (`HeadsUnsettled`) or a full ledger
+    (`MintBackpressure`). On the last delivery a decline completes the row, leaving the record
+    for the pair's next analysis request, and any failure fails it retryable, which a later
+    write to a root the pair read resets."""
     identity = operation.request_identity
     subject_id = request_identity_subject_id(identity)
     content_version = str(identity["content_version"])
-    if not is_final_attempt and waits_behind(operation, operation_store=store, now=deps.now()):
-        _release_for_retry(
-            operation, store=store, exc=RuntimeError("the pair's other refresh is running")
-        )
+    held: RootsHeld | None
     try:
-        outcome = refresh_derived_facts(
-            subject_id=subject_id, content_version=content_version, stamp=stamp, deps=deps
-        )
+        if marker == READERS_MARKER:
+            _, held = reconcile_readers(
+                spec_id=subject_id, content_version=content_version, stamp=stamp, deps=deps
+            )
+            declined = False
+        else:
+            outcome, held = reconcile_pair(
+                subject_id=subject_id, content_version=content_version, stamp=stamp, deps=deps
+            )
+            declined = outcome is PairOutcome.DECLINED
         basis = family_basis(deps)
     except Exception as exc:
         logger.warning(
-            "Datasets operation %r (subject_id=%r): refreshing derived move facts failed",
+            "Datasets operation %r (subject_id=%r): reconciling derived move facts failed",
             operation.id,
             subject_id,
             exc_info=True,
         )
         if (
-            isinstance(exc, (DatasetsStoreUnavailable, AnalysisPending, MintBackpressure))
+            isinstance(
+                exc, (DatasetsStoreUnavailable, AnalysisPending, HeadsUnsettled, MintBackpressure)
+            )
             and not is_final_attempt
         ):
             _release_for_retry(operation, store=store, exc=exc)
@@ -647,9 +658,9 @@ def _run_derived_refresh(
             retryable=True,
         )
         return
-    if outcome is RefreshOutcome.DECLINED and not is_final_attempt:
+    if declined and not is_final_attempt:
         _release_for_retry(
-            operation, store=store, exc=RuntimeError("the ledger declined the refresh")
+            operation, store=store, exc=RuntimeError("the ledger declined the reconcile")
         )
     store.complete(
         operation.id,
@@ -660,6 +671,7 @@ def _run_derived_refresh(
         family=UNKNOWN_FAMILY,
         basis=basis,
     )
+    requeue_if_moved(deps, identity=identity, held=held)
 
 
 def _run_render_ahead(
@@ -751,9 +763,9 @@ def _release_for_retry(operation: Operation, *, store: OperationStore, exc: Exce
 
 
 def operation_kind(operation: Operation) -> str:
-    """`renewal`, `render_ahead`, `move_facts_refill`, `derived_facts_refresh`, or `definition`
-    for every other operation (mints, exports and head checks), read from the request
-    identity's marker without parsing it, for log lines."""
+    """`renewal`, `render_ahead`, `move_facts_refill`, `reconcile_readers`, `reconcile_pair`, or
+    `definition` for every other operation (mints, exports and head checks), read from the
+    request identity's marker without parsing it, for log lines."""
     identity = operation.request_identity
     if RENEW_MARKER in identity:
         return "renewal"
@@ -761,8 +773,10 @@ def operation_kind(operation: Operation) -> str:
         return "render_ahead"
     if REFILL_MARKER in identity:
         return "move_facts_refill"
-    if REFRESH_MARKER in identity:
-        return "derived_facts_refresh"
+    if READERS_MARKER in identity:
+        return "reconcile_readers"
+    if PAIR_MARKER in identity:
+        return "reconcile_pair"
     return "definition"
 
 

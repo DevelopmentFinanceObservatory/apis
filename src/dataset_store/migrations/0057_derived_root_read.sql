@@ -4,16 +4,17 @@
 -- read the root version `(root_subject_id, root_content_version)`: the version listing the file
 -- the root read, the one whose links its move facts came from. The run writes it beside its
 -- record of the derived frame's move facts on the frame file's link
--- (`datasets_api.version_store.LiveVersionRecordWriter.store_derived_facts`), and a later run of
--- the same pair moves `recorded_at` to its own write.
+-- (`datasets_api.version_store.LiveVersionRecordWriter.store_derived_facts`).
 --
 -- When a write leaves a link of a root version storing facts that change what its roots carry,
--- a refill's or a render's (`datasets_api.operations.derived_facts_refresh`), the queue reads the
--- derived versions that read that root here (`LiveVersionRecordWriter.derived_readers`), newest
--- first and one past its cap, and queues a recompute of each up to the cap, so the derived
--- manifest states facts under the root's read without another analysis request. The index on
--- the root version and `recorded_at` serves that read in order, so it reads one row past the cap
--- however many derived versions read the root.
+-- a refill's or a render's, the worker's reconcile of that root version
+-- (`datasets_api.operations.derived_facts_reconcile`) reads the derived versions that read it here
+-- (`LiveVersionRecordWriter.derived_readers`), newest first and one past its cap, and brings the
+-- record of each whose record is behind its roots' links up to them, so the derived manifest
+-- states facts under the root's read without another analysis request. The index on the root
+-- version and `recorded_at` serves that read in order, so it reads one row past the cap however
+-- many derived versions read the root. Every run of a pair moves `recorded_at` to its own write,
+-- a run whose record the link did not keep included.
 --
 -- A derived version computed before this table has no row, and nothing backfills it: its next
 -- analysis run writes one. Rows are never updated past `recorded_at` and never deleted.

@@ -323,7 +323,7 @@ class DefinitionDeps:
     # its inline work (`analysis_roots.settle_heads`).
     inline_rebuilds: bool = True
     # Reads a derived frame's recipe for a worker run that computes the frame again
-    # (`operations.derived_facts_refresh`). `None` reads none, so such a run computes nothing.
+    # (`operations.derived_facts_reconcile`). `None` reads none, so such a run computes nothing.
     recipe_reader: RecipeReader | None = None
 
 
@@ -355,7 +355,6 @@ def serve_deps(deps: DefinitionDeps) -> ServeDeps:
         settings=deps.settings,
         operation_store=deps.operation_store,
         task_client=deps.task_client,
-        task_creates=deps.task_creates,
     )
 
 

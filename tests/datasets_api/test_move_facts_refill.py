@@ -17,10 +17,14 @@ import pytest
 
 from artifact_store import Tier
 from datasets_api import analysis, current, render, serve
+from datasets_api.analysis import derived_facts_stamp
 from datasets_api.manifest_models import deferred_move_facts
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
-from datasets_api.operations import derived_facts_refresh, move_facts_refill
-from datasets_api.operations.derived_facts_refresh import REFRESH_MARKER
+from datasets_api.operations import derived_facts_reconcile, move_facts_refill
+from datasets_api.operations.derived_facts_reconcile import (
+    PAIR_MARKER,
+    reconcile_target,
+)
 from datasets_api.operations.move_facts_refill import (
     MAX_REFILL_ATTEMPTS,
     REFILL_MARKER,
@@ -127,13 +131,36 @@ def _counting_renders(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     return renders
 
 
+def _drain_reconciles(
+    operations: LiveOperationStore, tasks: FakeTaskClient, deps: Any
+) -> list[dict[str, Any]]:
+    """Run each reconcile operation queued, and each it queues, until none is pending; return
+    the request identity of each run."""
+    ran: list[dict[str, Any]] = []
+    while queued := [
+        (operation, submission)
+        for operation_id, submission in tasks.enqueued
+        if (operation := operations.get(operation_id)) is not None
+        and operation.state == "pending"
+        and reconcile_target(operation.request_identity) is not None
+    ]:
+        operation, submission = queued[0]
+        claimed = operations.claim(
+            operation.id, submission_count=submission, lease_seconds=60, final_delivery=False
+        )
+        assert claimed is not None
+        run_operation(operation=claimed, deps=deps, operation_store=operations)
+        ran.append(dict(claimed.request_identity))
+    return ran
+
+
 def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The deferred read queues one refill. The worker stores the facts with the link from the
-    stored frame and the file, rendering nothing, and queues the refresh of the frame the
-    analysis computed from the root, which the worker runs, so the next analysis over the root
-    states the facts its root now carries from the refreshed record, computing nothing."""
+    stored frame and the file, rendering nothing, and queues the reconcile of the frames read
+    from the root, which brings the analysis's record up to them, so the next analysis over the
+    root states the facts its root now carries from the record, computing nothing."""
     client, store, tree, first, deps, operations, tasks = _deferred_rig(monkeypatch)
     deps = dataclasses.replace(deps, recipe_reader=LiveRecipeStore(store=store))
     assert [envelope.get("deferred") for envelope in _stored_envelopes(store)] == [
@@ -151,27 +178,17 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     assert envelope["facts"] is not None
     done = operations.get(claimed.id)
     assert done is not None and done.state == "done"
-    queued = [
-        (operations.get(operation_id), submission) for operation_id, submission in tasks.enqueued
-    ]
-    (refresh,) = [
-        (operation.id, submission)
-        for operation, submission in queued
-        if operation is not None and REFRESH_MARKER in operation.request_identity
-    ]
     pair = first["ref"]["members"][0]
-    refreshing = operations.claim(
-        refresh[0], submission_count=refresh[1], lease_seconds=60, final_delivery=False
-    )
-    assert refreshing is not None
-    assert refreshing.request_identity["content_version"] == pair["content_version"]
-    run_operation(operation=refreshing, deps=deps, operation_store=operations)
-    refreshed = operations.get(refreshing.id)
-    assert refreshed is not None and refreshed.state == "done"
+    ran = _drain_reconciles(operations, tasks, deps)
+    assert {
+        "subject_id": pair["spec"]["spec_id"],
+        "content_version": pair["content_version"],
+        PAIR_MARKER: derived_facts_stamp(deps.code_index),
+    } in ran
     evaluations = _counting_evaluations(monkeypatch)
     again = _post(client, tree)
     assert again.status_code == 200, again.text
-    # The refreshed record stands against the facts the root carries now, so the stored
+    # The reconciled record stands against the facts the root carries now, so the stored
     # answer answers, computing nothing, with those facts.
     assert evaluations == []
     assert again.json()["ref"] == first["ref"]
@@ -184,14 +201,16 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     assert again.json() == recomputed.json()
 
 
-def _refresh_queues(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """Each root version a write queues the refresh of its derived readers for, from here on."""
+def _reconcile_queues(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Each root version a write queues the reconcile of its readers for, with a read stating
+    facts a root carries, from here on."""
     queued: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        derived_facts_refresh,
-        "queue_derived_refreshes",
-        lambda _deps, *, spec_id, content_version: queued.append((spec_id, content_version)),
-    )
+
+    def recorded(_deps: Any, *, spec_id: str, content_version: str, facts: object) -> None:
+        if derived_facts_reconcile.states_carried(facts):
+            queued.append((spec_id, content_version))
+
+    monkeypatch.setattr(derived_facts_reconcile, "queue_reconcile_readers", recorded)
     return queued
 
 
@@ -215,18 +234,18 @@ def _reads_stating_carried_facts(store: FakeVersionRecordDatasetStore) -> set[tu
     return {
         (row["subject_id"], row["content_version"])
         for row in rows
-        if derived_facts_refresh.states_carried(row["move_facts"].get("facts"))
+        if derived_facts_reconcile.states_carried(row["move_facts"].get("facts"))
     }
 
 
 @pytest.mark.parametrize("path", ["mint", "head_hit", "head_hit_derived"])
-def test_each_render_that_links_a_read_of_facts_queues_the_refresh_of_its_version(
+def test_each_render_that_links_a_read_of_facts_queues_the_reconcile_of_its_version(
     monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     """A mint's render (`serve`), a head hit's render of a rendering of the version itself, and
-    a head hit's render of a version derived from it (`current`) each queue the refresh of the
-    derived frames computed from the version whose link now stores the read, once per write."""
-    queued = _refresh_queues(monkeypatch)
+    a head hit's render of a version derived from it (`current`) each queue the reconcile of
+    the readers of the version whose link now stores the read, once per write."""
+    queued = _reconcile_queues(monkeypatch)
     client, store, root = _queueing_rig()
     spec_id = root["spec_id"]
     if path == "mint":
@@ -255,47 +274,6 @@ def test_each_render_that_links_a_read_of_facts_queues_the_refresh_of_its_versio
         assert subject_id == spec_id
         assert content_version != root["content_version"]
     assert set(queued) <= _reads_stating_carried_facts(store)
-
-
-def test_a_render_whose_read_the_link_did_not_keep_queues_no_refresh(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A link that kept its servable bytes stores none of a write of other bytes, so that write
-    queues no refresh; once the bytes age out, the same write replaces them and queues one."""
-    _client, store, _tree, _first, deps, _operations, _tasks = _deferred_rig(monkeypatch)
-    queued = _refresh_queues(monkeypatch)
-    ((subject_id, content_version), *_) = sorted(_reads_stating_carried_facts(store))
-    (location,) = [
-        location
-        for location in deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
-        if location.rendering.get("layout") == "frame"
-    ]
-    digest = deps.artifact_store.put(b"other bytes", tier=Tier.working).digest
-    link = ArtifactRecord(
-        artifact_digest=digest,
-        rendering=location.rendering,
-        media_type=location.media_type,
-        enrichment_digest=deps.code_index.enrichment_digest,
-        move_facts={**location.move_facts, "artifact_digest": digest},
-    )
-
-    def write() -> None:
-        deps.version_writer.record_artifact(
-            subject_id=subject_id, content_version=content_version, artifact=link
-        )
-        queue_move_facts_refill(
-            deps, subject_id=subject_id, content_version=content_version, artifact=link
-        )
-
-    write()
-    assert queued == []
-    with store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest = %s",
-            ("2000-01-01T00:00:00+00:00", location.artifact_digest),
-        )
-    write()
-    assert queued == [(subject_id, content_version)]
 
 
 def test_the_refill_reads_the_facts_the_render_would_have_read(

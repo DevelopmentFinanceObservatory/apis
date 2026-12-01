@@ -3322,7 +3322,7 @@ def compute_analysis(
     """Compute `request`'s tree as `run_analysis` does, storing nothing. `maintenance
     diff-recipes` compares what this computes with a stored frame. `stores_answer` expands
     derived roots under the gates of a run that stores its answer (`plan_roots`), as the
-    refresh of a derived frame's record does (`operations.derived_facts_refresh`).
+    reconcile of a derived frame's record does (`operations.derived_facts_reconcile`).
 
     Raises:
         As `run_analysis`.
