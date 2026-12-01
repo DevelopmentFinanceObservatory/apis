@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -53,25 +54,45 @@ def _files(root: Path) -> dict[str, bytes]:
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
+def _rebuilds(calls: list[tuple[str, Path, Path]]):
+    """A ``rebuild`` that records each call and names the release by its tree."""
+
+    def rebuild(checkout: Path, source: Path, dest: Path) -> str:
+        calls.append((checkout.name, source, dest))
+        return f"{checkout.name}-release"
+
+    return rebuild
+
+
 def test_stages_the_current_build_of_every_root_the_checkouts_read(catalogue, release, tmp_path):
     release_uri, release_id = release
     dest = tmp_path / "staged"
 
+    calls: list[tuple[str, Path, Path]] = []
+
     env = m.stage(
-        [Path("head"), Path("base")],
+        head=Path("head"),
+        base=Path("base"),
         release_uri=release_uri,
         catalogue_uri=catalogue,
         dest=dest,
         root_of=lambda _checkout: "format-1",
         format_of=lambda _checkout: FORMAT,
+        rebuild=_rebuilds(calls),
     )
 
+    # Each tree rebuilds the staged release into its own root, which its app reads.
+    assert calls == [
+        ("head", dest / "graph-release", dest / "graph-release-head"),
+        ("base", dest / "graph-release", dest / "graph-release-base"),
+    ]
     assert env == {
-        "GRAPH_RELEASE_URI": (dest / "graph-release").resolve().as_uri(),
+        "GRAPH_RELEASE_URI": (dest / "graph-release-head").resolve().as_uri(),
+        "BASE_GRAPH_RELEASE_URI": (dest / "graph-release-base").resolve().as_uri(),
         "ORIGIN_CATALOGUE_URI": (dest / "origin-catalogue").resolve().as_uri(),
     }
     # The staged release opens as the deployed one does.
-    staged = open_release(env["GRAPH_RELEASE_URI"], local_dir=tmp_path / "local")
+    staged = open_release((dest / "graph-release").as_uri(), local_dir=tmp_path / "local")
     assert staged.manifest.release_id == release_id
     # Only the pointed-at build is copied, and the pointer stays as published.
     assert _files(dest / "origin-catalogue") == {
@@ -95,12 +116,14 @@ def test_stages_the_release_pointer_of_every_format_the_checkouts_read(
     formats = {"head": FORMAT, "base": older}
 
     m.stage(
-        [Path("head"), Path("base")],
+        head=Path("head"),
+        base=Path("base"),
         release_uri=release_uri,
         catalogue_uri=catalogue,
         dest=dest,
         root_of=lambda _checkout: "format-1",
         format_of=lambda checkout: formats[checkout.name],
+        rebuild=_rebuilds([]),
     )
 
     staged = _files(dest / "graph-release")
@@ -149,7 +172,9 @@ def test_a_root_or_release_without_a_build_exits_3(
 
     code = m.main(
         [
-            "--checkout",
+            "--head",
+            ".",
+            "--base",
             ".",
             "--dest",
             str(tmp_path / "staged"),
@@ -162,6 +187,68 @@ def test_a_root_or_release_without_a_build_exits_3(
 
     assert code == 3
     assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("failing", "exit_code"), [("head", 4), ("base", 3)])
+def test_a_tree_that_cannot_rebuild_fails_the_staging(
+    catalogue, release, tmp_path, monkeypatch, capsys, failing, exit_code
+):
+    def rebuild(checkout: Path, source: Path, dest: Path, *, runner: Path) -> str:
+        if checkout.name == failing:
+            raise subprocess.CalledProcessError(1, ["python", "-m", "graph_release.rebuild"])
+        return "rebuilt"
+
+    monkeypatch.setattr(m, "checkout_catalogue_root", lambda _checkout: "format-1")
+    monkeypatch.setattr(m, "checkout_release_format", lambda _checkout: FORMAT)
+    monkeypatch.setattr(m, "checkout_rebuild", rebuild)
+
+    code = m.main(
+        [
+            "--head",
+            str(tmp_path / "head"),
+            "--base",
+            str(tmp_path / "base"),
+            "--dest",
+            str(tmp_path / "staged"),
+            "--release-uri",
+            release[0],
+            "--catalogue-uri",
+            catalogue,
+        ]
+    )
+
+    assert code == exit_code
+    # No environment is printed, so no app can read the deployed DFO layer in its place.
+    assert capsys.readouterr().out == ""
+
+
+def test_checkout_rebuild_runs_the_head_runner_in_the_checkout(tmp_path):
+    # A base checkout may predate `graph_release.rebuild`, so the runner is a copy of head's
+    # file outside the checkout, run as a script from the checkout's own environment.
+    runner = m.copy_rebuild_runner(tmp_path / "runner")
+    assert runner.read_bytes() == Path(m.rebuild_module.__file__).read_bytes()
+    probe = tmp_path / "probe" / m.RUNNER_FILE
+    probe.parent.mkdir()
+    probe.write_text("import os, sys\nprint(os.getcwd(), sys.prefix, *sys.argv[1:])\n")
+
+    cwd, prefix, *args = m.checkout_rebuild(
+        REPO, tmp_path / "release", tmp_path / "rebuilt", runner=probe
+    ).split()
+
+    assert Path(cwd) == REPO
+    assert Path(prefix) == REPO / ".venv"
+    assert args == [
+        "--source",
+        str((tmp_path / "release").resolve()),
+        "--dest",
+        str((tmp_path / "rebuilt").resolve()),
+    ]
+
+
+def test_checkout_rebuild_fails_loudly_in_the_checkout_environment(tmp_path):
+    runner = m.copy_rebuild_runner(tmp_path / "runner")
+    with pytest.raises(subprocess.CalledProcessError):
+        m.checkout_rebuild(REPO, tmp_path / "no-release", tmp_path / "rebuilt", runner=runner)
 
 
 def test_checkout_catalogue_root_reads_the_checkout_environment():

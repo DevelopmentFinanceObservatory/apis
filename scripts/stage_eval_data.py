@@ -1,22 +1,34 @@
 #!/usr/bin/env python3
-"""Download the deployed graph release and origin catalogue build for the paired eval.
+"""Stage the deployed graph release and origin catalogue build for the paired eval, and rebuild
+the release's DFO layer in each tree.
 
-Each ``--checkout`` names a dfo-apis tree with a synced environment. The script asks every
-checkout, through its own environment, for ``origin_catalogue.schema.FORMAT_ROOT`` and
+``--head`` and ``--base`` name dfo-apis trees with synced environments. The script asks each
+tree, through its own environment, for ``origin_catalogue.schema.FORMAT_ROOT`` and
 ``graph_release.format.FORMAT``, so a base and a head on different artifact formats each get
 the root and release format they read. For every distinct root it reads the deployed
 ``current.json``, copies the one build that pointer names, and writes the pointer beside it.
 For every distinct release format it copies the release ``format-<FORMAT>/current.json``
 names, with its manifest and parts, and writes that pointer beside them; a part two formats
-name is copied once. Both apps and the runner then read the same bytes from ``--dest``.
+name is copied once.
 
-It prints ``GRAPH_RELEASE_URI=file://...`` and ``ORIGIN_CATALOGUE_URI=file://...``, ready to
-append to ``$GITHUB_ENV``. The sources default to those two variables, so a shell that already
-points at the deployed buckets stages them with no flags. It exits 3 when a root or a release
-format has no pointer, or a pointer names a build with no objects.
+Each tree then rebuilds the staged release's DFO layer, writing ``graph-release-head`` and
+``graph-release-base`` beside it: the deployed platform parts, hard-linked, and the DFO parts
+(declarations, code index, base parties) that tree's declarations and code-index export build.
+The rebuild runs head's ``graph_release/rebuild.py``, copied to ``<dest>/rebuild-runner`` and
+run as a script in each tree's own environment, so only the orchestration is head's and a base
+that predates ``graph_release.rebuild`` still rebuilds with its own DFO code. Each app so serves
+the code index its own tree builds.
+
+It prints ``GRAPH_RELEASE_URI=file://...`` (head's rebuilt release, for the head app and the
+driver), ``BASE_GRAPH_RELEASE_URI=file://...`` (base's) and ``ORIGIN_CATALOGUE_URI=file://...``,
+ready to append to ``$GITHUB_ENV``. The sources default to ``GRAPH_RELEASE_URI`` and
+``ORIGIN_CATALOGUE_URI``, so a shell that already points at the deployed buckets stages them
+with no flags. It exits 3 when a root or a release format has no pointer, when a pointer names
+a build with no objects, or when the base tree cannot rebuild the DFO layer, and 4 when the
+head tree cannot. A tree that cannot rebuild never falls back to the deployed DFO layer.
 
 Usage:
-    uv run python scripts/stage_eval_data.py --checkout . --checkout ../base --dest staged
+    uv run python scripts/stage_eval_data.py --head . --base ../base --dest staged
 """
 
 from __future__ import annotations
@@ -24,9 +36,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 
 from artifact_publication import POINTER_FILE, VERSIONS_PREFIX
@@ -36,6 +50,7 @@ from artifact_publication.uri import (
     list_uri_object_times,
     read_uri_bytes,
 )
+from graph_release import rebuild as rebuild_module
 from graph_release.context import URI_ENV_VAR as RELEASE_ENV
 from graph_release.format import (
     MANIFESTS_DIR,
@@ -47,6 +62,7 @@ from graph_release.format import (
 )
 
 CATALOGUE_ENV = "ORIGIN_CATALOGUE_URI"
+BASE_RELEASE_ENV = f"BASE_{RELEASE_ENV}"
 
 _ROOT_PROGRAM = "from origin_catalogue.schema import FORMAT_ROOT\nprint(FORMAT_ROOT)\n"
 _FORMAT_PROGRAM = "from graph_release.format import FORMAT\nprint(FORMAT)\n"
@@ -55,6 +71,14 @@ _FORMAT_PROGRAM = "from graph_release.format import FORMAT\nprint(FORMAT)\n"
 class MissingRootError(Exception):
     """A deployed root or the release has no pointer, or a pointer names a build with no
     objects."""
+
+
+class RebuildFailedError(Exception):
+    """A tree's ``python -m graph_release.rebuild`` failed. ``tree`` is ``head`` or ``base``."""
+
+    def __init__(self, tree: str, message: str) -> None:
+        super().__init__(message)
+        self.tree = tree
 
 
 def checkout_catalogue_root(checkout: Path) -> str:
@@ -87,6 +111,50 @@ def checkout_release_format(checkout: Path) -> int:
             text=True,
         ).stdout.strip()
     )
+
+
+RUNNER_FILE = "graph_release_rebuild.py"
+
+
+def copy_rebuild_runner(directory: Path) -> Path:
+    """Copy this tree's ``graph_release/rebuild.py`` into ``directory``, outside every checkout,
+    as ``RUNNER_FILE``, and return its path. Run as a script, it imports the DFO layer
+    (``graph_release.dfo``, the declarations and the code-index export) from whichever
+    environment runs it, so a tree whose code predates ``graph_release.rebuild`` still
+    rebuilds with its own DFO code."""
+    directory.mkdir(parents=True, exist_ok=True)
+    runner = directory / RUNNER_FILE
+    shutil.copyfile(rebuild_module.__file__, runner)
+    return runner
+
+
+def checkout_rebuild(checkout: Path, source: Path, dest: Path, *, runner: Path) -> str:
+    """Rebuild the DFO layer of the release under ``source`` into ``dest`` by running
+    ``runner`` (``copy_rebuild_runner``) in ``checkout``'s own environment, so the DFO code is
+    the checkout's own, and return the rebuilt release id. Its log reaches this process's
+    stderr.
+
+    Raises:
+        subprocess.CalledProcessError: the checkout cannot rebuild the release, as when its
+            DFO functions do not fit the runner.
+    """
+    return subprocess.run(
+        [
+            "uv",
+            "run",
+            "--no-sync",
+            "python",
+            str(runner.resolve()),
+            "--source",
+            str(source.resolve()),
+            "--dest",
+            str(dest.resolve()),
+        ],
+        cwd=checkout,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    ).stdout.strip()
 
 
 def stage_root(source_uri: str, root: str, dest: Path) -> str:
@@ -166,43 +234,59 @@ def stage_release(source_uri: str, dest: Path, *, format_version: int) -> str:
 
 
 def stage(
-    checkouts: Sequence[Path],
     *,
+    head: Path,
+    base: Path,
     release_uri: str,
     catalogue_uri: str,
     dest: Path,
     root_of: Callable[[Path], str],
     format_of: Callable[[Path], int],
+    rebuild: Callable[[Path, Path, Path], str],
 ) -> dict[str, str]:
-    """Stage the graph release of every format and every catalogue root the checkouts read,
-    and return the environment that reads them.
+    """Stage the graph release of every format and every catalogue root the trees read,
+    rebuild the release's DFO layer in each tree, and return the environment that reads them.
 
-    The releases stage under ``dest/graph-release`` and the catalogue under
-    ``dest/origin-catalogue``. A format or root two checkouts share is copied once.
+    The deployed releases stage under ``dest/graph-release``, each tree's rebuild under
+    ``dest/graph-release-<tree>``, and the catalogue under ``dest/origin-catalogue``. A
+    format or root two trees share is copied once.
 
     Raises:
         MissingRootError: see ``stage_root`` and ``stage_release``.
+        RebuildFailedError: a tree's ``rebuild`` failed.
     """
-    roots = sorted({root_of(checkout) for checkout in checkouts})
+    trees = {"head": head, "base": base}
     release_dir = dest / "graph-release"
-    for format_version in sorted({format_of(checkout) for checkout in checkouts}):
+    for format_version in sorted({format_of(checkout) for checkout in trees.values()}):
         release_id = stage_release(release_uri, release_dir, format_version=format_version)
         print(f"staged {release_uri} format {format_version} release {release_id}", file=sys.stderr)
-    env = {RELEASE_ENV: release_dir.resolve().as_uri()}
 
     catalogue_dir = dest / "origin-catalogue"
-    for root in roots:
+    for root in sorted({root_of(checkout) for checkout in trees.values()}):
         build_id = stage_root(catalogue_uri, root, catalogue_dir)
         print(f"staged {join_uri(catalogue_uri, root)} build {build_id}", file=sys.stderr)
+
+    env: dict[str, str] = {}
+    for tree, checkout in trees.items():
+        rebuilt_dir = dest / f"graph-release-{tree}"
+        try:
+            release_id = rebuild(checkout, release_dir, rebuilt_dir)
+        except subprocess.CalledProcessError as exc:
+            raise RebuildFailedError(
+                tree,
+                f"the {tree} tree at {checkout} could not rebuild the DFO layer of the staged "
+                f"release (exit {exc.returncode}); see its log above",
+            ) from exc
+        print(f"rebuilt the DFO layer with {tree}'s code: release {release_id}", file=sys.stderr)
+        env[RELEASE_ENV if tree == "head" else BASE_RELEASE_ENV] = rebuilt_dir.resolve().as_uri()
     env[CATALOGUE_ENV] = catalogue_dir.resolve().as_uri()
     return env
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "--checkout", type=Path, action="append", required=True, help="a tree to stage for"
-    )
+    parser.add_argument("--head", type=Path, required=True, help="the head tree")
+    parser.add_argument("--base", type=Path, required=True, help="the base tree")
     parser.add_argument("--dest", type=Path, required=True, help="the local directory to fill")
     parser.add_argument(
         "--release-uri",
@@ -219,16 +303,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"set --release-uri and --catalogue-uri, or {RELEASE_ENV} and {CATALOGUE_ENV}")
     try:
         env = stage(
-            args.checkout,
+            head=args.head,
+            base=args.base,
             release_uri=args.release_uri,
             catalogue_uri=args.catalogue_uri,
             dest=args.dest,
             root_of=checkout_catalogue_root,
             format_of=checkout_release_format,
+            rebuild=partial(
+                checkout_rebuild, runner=copy_rebuild_runner(args.dest / "rebuild-runner")
+            ),
         )
     except MissingRootError as exc:
         print(f"stage_eval_data: {exc}", file=sys.stderr)
         return 3
+    except RebuildFailedError as exc:
+        print(f"stage_eval_data: {exc}", file=sys.stderr)
+        return 4 if exc.tree == "head" else 3
     for name, uri in env.items():
         print(f"{name}={uri}")
     return 0
