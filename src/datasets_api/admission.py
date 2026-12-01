@@ -28,8 +28,8 @@ refused with `MintBackgroundDeclined`.
 A reservation covers a frame for as long as its work runs. An error's traceback can keep the
 frame until the door has answered the error, after the bytes are given back.
 
-`RebuildFlights` lets concurrent callers share one rebuild of a subject. A Studio caller
-that waits on a rebuild an outside caller leads moves the leader's reservation to the Studio
+`RebuildFlights` lets concurrent callers share one rebuild of a subject. While a Studio caller
+waits on a rebuild an outside caller leads, the leader's ask for bytes is charged to the Studio
 class, so the Studio reserve builds it. `sync_estimate`
 models dispatch from one coverage snapshot: it groups by request-batch key and window years,
 then applies the same lane and StatVar chunk rules as materialisation.
@@ -56,17 +56,25 @@ rows, columns and cell lengths after fetch.
 
 from __future__ import annotations
 
+import functools
 import threading
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from code_index.types import CompositeDeclaration, PartyRow
 from datasets_api.background_admission import admission_headroom
 from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
-from datasets_api.ledger import ByteLedger, CallerClass, Charge, caller_class, rss_bytes
+from datasets_api.ledger import (
+    ByteLedger,
+    CallerClass,
+    Charge,
+    caller_class,
+    held_reservation,
+    rss_bytes,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.timings import count, label, phase
@@ -170,11 +178,13 @@ def bounded_materialise_slot(
     without an attempt, since a foreground caller may run what the background class cannot
     hold.
 
-    An outside caller leading a shared rebuild (`RebuildFlights.turn`) that a Studio caller has
-    joined reserves as Studio, and one still waiting when a Studio caller joins moves to the
-    Studio class in its place in the queue within one `STALE_CHECK_SECONDS` slice
-    (`ByteLedger.reserve`'s `lift`), so the Studio caller's wait on the rebuild is a wait on
-    the Studio reserve.
+    An outside caller leading a shared rebuild (`RebuildFlights.turn`) reserves as Studio
+    while a Studio caller waits on that rebuild (`ByteLedger.reserve`'s `lift`): it asks as
+    Studio when one waits as it asks, moves to the Studio class in its place in the queue
+    within one `STALE_CHECK_SECONDS` slice of one starting to wait, and moves back to its own
+    class within one slice of the last one leaving. The class the ledger grants it holds
+    until the slot ends. So the Studio caller's wait on the rebuild is a wait on the Studio
+    reserve, and a rebuild no Studio caller waits on any longer asks no Studio bytes.
 
     The reservation covers a frame for as long as the work inside the slot runs. The function
     that enters the slot binds no frame in its own locals, so a slot that ends without an error
@@ -187,12 +197,7 @@ def bounded_materialise_slot(
     served = bound_release_served()
     caller = caller_class()
     flight = _leading.get()
-    lift: Callable[[], bool] | None = None
-    if flight is not None and caller is CallerClass.outside:
-        if flight.lifted:
-            caller = CallerClass.studio
-        else:
-            lift = flight.is_lifted
+    lift = flight.is_lifted if flight is not None and caller is CallerClass.outside else None
     ask = ledger.bytes_for(charge)
     background = caller is CallerClass.background
     _wait_seconds = 0.0 if _no_wait.get() else float(wait_seconds)
@@ -228,6 +233,44 @@ def bounded_materialise_slot(
             _label_rss("rss_release_bytes")
 
 
+def reserve_beside_held(ledger: ByteLedger, extra: int) -> None:
+    """Add `extra` bytes to the reservation the context holds on `ledger`, for a stored frame
+    read while the frame that reservation covers is still held, without waiting
+    (`ByteLedger.try_extend`). Neither caller knows which stored frame it reads, nor whether it
+    reads one, until its own frame is built: the publish door's subject is in the body it
+    decodes, and an analysis run's pair is named by the frame it computes. A holder that waited
+    for more bytes could wait on bytes another waiter needs it to give back, so the read
+    refuses instead.
+
+    Raises:
+        OverCeilingError: `bytes`, when the reservation with `extra` passes its class's cap, so
+            the stored frame cannot be read beside the held one on this instance.
+        MintBackpressure: The bytes are not free now, or another ask is queued.
+        RuntimeError: The context holds no reservation on `ledger`.
+    """
+    reservation = held_reservation()
+    if reservation is None or reservation.ledger is not ledger:
+        raise RuntimeError("a stored frame read beside a held frame runs inside its reservation")
+    cap = ledger.cap(reservation.caller)
+    total = reservation.ask + extra
+    if total > cap:
+        detail = (
+            "reading the stored frame of this pair, which records no frame hash, beside the "
+            f"frame held takes {total} bytes, more than the {cap} this caller may hold on this "
+            "instance"
+        )
+        raise OverCeilingError(detail, detail=detail, ceiling_kind="bytes", count=total, cap=cap)
+    if not ledger.try_extend(reservation, extra):
+        raise MintBackpressure()
+
+
+def stored_read_reserver(ledger: ByteLedger | None) -> Callable[[int], None] | None:
+    """What prices a stored frame read beside a held frame on `ledger`
+    (`reserve_beside_held`), as `render.linked_stored_frame`'s `reserve` takes it: `None` where
+    no ledger bounds the process."""
+    return None if ledger is None else functools.partial(reserve_beside_held, ledger)
+
+
 def _label_grant(ledger: ByteLedger) -> None:
     """Label the request's timings line with what each class holds and the resident bytes."""
     for caller, held in ledger.held_by_class().items():
@@ -248,14 +291,27 @@ def _label_rss(name: str) -> None:
 
 @dataclass(eq=False)
 class _Flight:
-    """One running rebuild of a subject: `finished` is set when it ends, and `lifted` once a
-    Studio caller waits on it, after which its ledger reservation is charged to Studio."""
+    """One running rebuild of a subject: `finished` is set when it ends, and it is lifted while
+    a Studio caller waits on it, when its leader's ledger ask is charged to Studio."""
 
     finished: threading.Event = field(default_factory=threading.Event)
-    lifted: bool = False
+    _studio_waiters: int = 0
+    _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def is_lifted(self) -> bool:
-        return self.lifted
+        """Whether a Studio caller waits on the rebuild now."""
+        return self._studio_waiters > 0
+
+    @contextmanager
+    def studio_waiting(self) -> Iterator[None]:
+        """Count a Studio caller waiting on the rebuild for the block."""
+        with self._lock:
+            self._studio_waiters += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._studio_waiters -= 1
 
 
 # The rebuild the request in context leads, bound for the body of its `RebuildFlights.turn`.
@@ -317,10 +373,12 @@ class RebuildFlights:
         while a rebuild of the subject runs raises `MintBackgroundDeclined` at once, since that
         rebuild already warms the subject.
 
-        A Studio caller (`ledger.caller_class`) that waits lifts the rebuild it waits on, so an
-        outside caller leading it reserves its ledger bytes as Studio (`bounded_materialise_slot`)
-        and the Studio caller never waits on the outside class's cap. The leader binds its rebuild
-        to its context for the body of its turn.
+        A Studio caller (`ledger.caller_class`) lifts the rebuild it waits on for as long as it
+        waits, so an outside caller leading it asks its ledger bytes as Studio
+        (`bounded_materialise_slot`) and the Studio caller never waits on the outside class's
+        cap. A Studio caller whose deadline has passed refuses without lifting it, and the lift
+        lapses when the last Studio caller stops waiting. The leader binds its rebuild to its
+        context for the body of its turn.
         """
         served = bound_release_served()
         flight = _Flight()
@@ -329,12 +387,15 @@ class RebuildFlights:
         if running is not None and admission_headroom():
             raise MintBackgroundDeclined()
         if running is not None:
-            if caller_class() is CallerClass.studio:
-                running.lifted = True
             ends = time.monotonic() + (
                 float(wait_seconds) if deadline is None else max(0.0, deadline - time.monotonic())
             )
-            with phase("rebuild_wait"):
+            lifting = (
+                running.studio_waiting()
+                if caller_class() is CallerClass.studio and ends > time.monotonic()
+                else nullcontext()
+            )
+            with lifting, phase("rebuild_wait"):
                 ended = _sliced_wait(running.finished.wait, ends=ends, keep_waiting=served)
             if not ended:
                 raise MintBackpressure()

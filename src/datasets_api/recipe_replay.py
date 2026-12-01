@@ -44,7 +44,8 @@ from __future__ import annotations
 
 import functools
 import traceback
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, cast
@@ -413,10 +414,27 @@ def _stored_root_variables(
 
 
 def replay_recipe(
-    *, spec_id: str, content_version: str, recipe: Mapping[str, Any], source: StoredRootSource
+    *,
+    spec_id: str,
+    content_version: str,
+    recipe: Mapping[str, Any],
+    source: StoredRootSource,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> Replay:
     """Compute the stored recipe of `{spec_id, content_version}` again and compare. See the
-    module docstring."""
+    module docstring. The stored frame, the roots and the computed frame are read and compared
+    inside one `permit`, and live only in `_replayed`, so they are freed before it is given
+    back."""
+    with permit():
+        return _replayed(
+            spec_id=spec_id, content_version=content_version, recipe=recipe, source=source
+        )
+
+
+def _replayed(
+    *, spec_id: str, content_version: str, recipe: Mapping[str, Any], source: StoredRootSource
+) -> Replay:
+    """`replay_recipe` under its caller's reservation."""
     family = recipe_family(recipe["tree"])
     replay = functools.partial(
         Replay, spec_id=spec_id, content_version=content_version, family=family
