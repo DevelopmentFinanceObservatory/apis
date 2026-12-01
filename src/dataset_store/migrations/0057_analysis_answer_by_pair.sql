@@ -7,7 +7,11 @@
 -- `LiveRecipeStore.write_answer` writes both, and `LiveRecipeStore.read_answer_facts` reads
 -- only rows that hold the serving build's, the rows a request key of that build reaches, so
 -- `GET /api/datasets/derived/{ops_id}/{ocv}` states no facts an older format or engine stated.
--- Both are NULL on a row written before them, which that read never reaches.
+-- Both are NULL on a row written before them, which that read skips until a stored hit stamps
+-- them (`LiveRecipeStore.stamp_answer_build`, called by `analysis.stored_answer`): the hit's
+-- request key folds both, so the row was computed under the serving build's. The stored body
+-- holds neither the answer format nor the canonical identity string, so this migration cannot
+-- fill them itself.
 --
 -- `analysis_answer_by_pair` serves that read: the newest row of one pair under one format and
 -- identity, `request_key` breaking a tie on `recorded_at`, so the scan starts at that row and

@@ -144,7 +144,8 @@ class AnswerRecord:
     (`AnswerFacts.move_facts`), whether or not the body read holds its summary; a write leaves
     both unset. A write stores `answer_format` and `execution_identity`, the answer format and
     the canonical execution identity its request key folds (`datasets_api.analysis.request_key`),
-    which `read_answer_facts` matches; a read leaves them unset."""
+    which `read_answer_facts` matches; `read_answer` reads them back, `None` on a row written
+    before the columns."""
 
     request_key: str
     spec_id: str
@@ -161,11 +162,13 @@ class AnswerRecord:
 class AnswerFacts:
     """The move facts a stored analysis answer states, as stored: its `summary.move_facts`, or
     the facts its basis keeps for a summary served as its minimal envelope
-    (`datasets_api.analysis.answer_basis`), `None` when it states none; and its facts basis
-    (`datasets_api.analysis.facts_basis`), which they are read again under."""
+    (`datasets_api.analysis.answer_basis`), `None` when it states none; its facts basis
+    (`datasets_api.analysis.facts_basis`), which they are read again under; and `recipe`, the
+    `normal_form_hash` and `replay_key` its ref names, whose root order the basis indexes."""
 
     move_facts: Mapping[str, object] | None
     facts_basis: Mapping[str, object] | None
+    recipe: Mapping[str, object] | None = None
 
 
 class RecipeRefusal(Refusal):
@@ -362,6 +365,15 @@ class RecipeStore(RecipeReader, AnswerFactsReader, Protocol):
 
     def write_answer(self, record: AnswerRecord) -> None:
         """Store `record` under its request key, replacing the key's row."""
+        ...
+
+    def stamp_answer_build(
+        self, *, request_key: str, answer_format: str, execution_identity: str
+    ) -> None:
+        """Write `answer_format` and `execution_identity` on the answer stored under
+        `request_key` when it holds neither, as a row written before the columns does. A
+        request key folds both, so a row a key of this build reaches was computed under
+        them."""
         ...
 
 
@@ -992,6 +1004,7 @@ class LiveRecipeStore:
         )
         row = self._fetch_one(
             f"SELECT subject_id, content_version, {body}, facts_basis, {_STATED_FACTS}, "
+            "answer_format, execution_identity, "
             f"{held.format(column='normal_form_hash')}, {held.format(column='replay_key')} "
             "FROM datasets.analysis_answer AS answer WHERE request_key = %s",
             (request_key,),
@@ -1006,6 +1019,8 @@ class LiveRecipeStore:
             body=cast(Mapping[str, object], row["body"]),
             facts_basis=cast("Mapping[str, object] | None", row.get("facts_basis")),
             move_facts=_stated_facts(row["move_facts"], row=f"request_key={request_key}"),
+            answer_format=cast("str | None", row["answer_format"]),
+            execution_identity=cast("str | None", row["execution_identity"]),
             recipe=None
             if row["recipe_normal_form_hash"] is None
             else {
@@ -1020,7 +1035,9 @@ class LiveRecipeStore:
         # Only the facts and basis leave the database: a summary runs to megabytes
         # (`analysis_answer_by_pair` serves the filter and the order).
         row = self._fetch_one(
-            f"SELECT {_STATED_FACTS}, facts_basis FROM datasets.analysis_answer "
+            f"SELECT {_STATED_FACTS}, facts_basis, "
+            "body -> 'ref' -> 'members' -> 0 -> 'spec' -> 'recipe' AS recipe "
+            "FROM datasets.analysis_answer "
             "WHERE subject_id = %s AND content_version = %s "
             "AND answer_format = %s AND execution_identity = %s "
             "ORDER BY recorded_at DESC, request_key DESC LIMIT 1",
@@ -1035,7 +1052,28 @@ class LiveRecipeStore:
                 row=f"spec_id={spec_id} content_version={content_version}",
             ),
             facts_basis=_mapping(row["facts_basis"]),
+            recipe=_mapping(row["recipe"]),
         )
+
+    def stamp_answer_build(
+        self, *, request_key: str, answer_format: str, execution_identity: str
+    ) -> None:
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                tx.execute(
+                    "UPDATE datasets.analysis_answer "
+                    "SET answer_format = %s, execution_identity = %s "
+                    "WHERE request_key = %s "
+                    "AND answer_format IS NULL AND execution_identity IS NULL",
+                    (answer_format, execution_identity, request_key),
+                )
+        except Exception as exc:
+            failure = f"stamping analysis answer {request_key!r} failed: {safe_diagnostics(exc)}"
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
     def write_answer(self, record: AnswerRecord) -> None:
         failure: str | None = None

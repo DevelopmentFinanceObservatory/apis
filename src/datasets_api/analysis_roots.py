@@ -770,7 +770,15 @@ class LiveRootSource:
     `reserved` says the caller holds the ledger reservation every frame this source reads is
     charged to (`analysis.verify_analysis`): the read of a stored frame for its StatVars then
     takes none of its own. An in-memory rendering (`current.render_unstored`) takes none in
-    any case, so a source that is not `reserved` refuses to make one."""
+    any case, so a source that is not `reserved` refuses to make one.
+
+    `records_only` serves a reader that needs only what a root carries, as the derived
+    manifest's restated move facts (`analysis.recipe_root_facts`): with `render` false it
+    writes nothing, and with `defer_renders` it renders and reads no frame, yet a rendering of
+    a version the records name resolves through `_deferred`, with the facts its link stores
+    (`_linked_facts`), as keying resolves it, in place of the verification's `RenderNeeded`.
+    A pinned root reads the newest recorded rendering of its version whether or not its file
+    is served, as a `"stored"` root does."""
 
     def __init__(
         self,
@@ -781,11 +789,15 @@ class LiveRootSource:
         defer_renders: bool = False,
         reserved: bool = False,
         settled: Mapping[str, str] | None = None,
+        records_only: bool = False,
     ) -> None:
         self._deps = deps
         self._reserved = reserved
         self._recipes = recipes
         self._render = render
+        # A verification renders in memory what a run would render and store.
+        self._verifies = not render and not records_only
+        self._records_only = records_only
         self._defer_renders = defer_renders
         # The stored head each dataset's first root under `latest: "stored"` resolved to, by
         # its served id, or the refusal or pending answer it met, so every root of a dataset
@@ -949,7 +961,11 @@ class LiveRootSource:
                 codes=codes,
                 revoked_under=(root.spec_id,),
             )
-        return self._at_version(root, path_words=path_words, codes=codes)
+        # A records-only read takes the newest recorded rendering of a pinned version, served
+        # or not, as a `"stored"` root does, so its facts come from that rendering's link.
+        return self._at_version(
+            root, path_words=path_words, codes=codes, unserved=self._records_only
+        )
 
     def _stored_head(self, root: SpecRoot | DatasetRoot, *, trace_id: str | None) -> StoredHead:
         """The head of `root`'s dataset under `latest: "stored"`
@@ -1117,13 +1133,16 @@ class LiveRootSource:
             )
             self._mark_read(spec_id, content_version, recorded)
         if recorded is None:
-            if mint.groupby is not None or mint.without_party_totals:
+            minting = mint.groupby is not None or mint.without_party_totals
+            if minting and not self._records_only:
                 return replace(resolution, render="new_version")
             keys = resolved_rendering_keys(
                 mint,
                 site=self._deps.settings.site,
                 enrichment_digest=self._deps.code_index.enrichment_digest,
             )(stored)
+            if minting and not self._links_rendering(spec_id, content_version, keys):
+                return replace(resolution, render="new_version")
             return replace(
                 resolution,
                 render="same_version",
@@ -1166,9 +1185,9 @@ class LiveRootSource:
                     spec_id=spec_id,
                     content_version=content_version,
                     # Only a verification bounds by the rows (`analysis._bounded`).
-                    rows=stored.coverage.rows if self._render else self._fewest_rows(resolution),
+                    rows=self._fewest_rows(resolution) if self._verifies else stored.coverage.rows,
                     options=resolution.options,
-                    charge=0 if self._render else self._most_render_charge(spec_id, stored),
+                    charge=self._most_render_charge(spec_id, stored) if self._verifies else 0,
                 )
             self._stat_vars[(spec_id, content_version)] = self._stored_stat_vars(
                 spec_id, content_version, stored.trace
@@ -1188,7 +1207,7 @@ class LiveRootSource:
                     stat_vars=resolution.stat_vars,
                 ),
             )
-        if not self._render:
+        if self._verifies:
             if defer:
                 charge = self._refuse_unstored(
                     spec_id, content_version, MintOptions.model_validate(resolution.options), stored
@@ -1759,6 +1778,20 @@ class LiveRootSource:
                 spec_id,
                 content_version,
             )
+
+    def _links_rendering(
+        self, spec_id: str, content_version: str, rendering_keys: Sequence[str]
+    ) -> bool:
+        """Whether `{spec_id, content_version}` links a file of `rendering_keys`, served or
+        aged out, as the version a cut or sum minted links its own rendering. A records-only
+        read (`records_only`) then resolves the rendering at that version, whose link states
+        its facts, where a run would make it anew."""
+        return any(
+            location.rendering_key in rendering_keys
+            for location in self._deps.snapshot_reader.read_artifact_locations(
+                spec_id, content_version
+            )
+        )
 
     def _linked_facts(
         self,

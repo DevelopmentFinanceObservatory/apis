@@ -23,10 +23,14 @@ stored under an `ops_` id and an `ocv_` content version.
   newest answer it stored naming the pair under the serving answer format and execution
   identity (`recipe_store.AnswerFactsReader`), stated again under the facts the pair's recipe
   roots carry now (`analysis.restated_answer_facts`), as a repeat of that analysis states them.
-  Both are read from records with no frame read (`DerivedReads.root_facts`). Null for a frame
-  no such answer names, as one a client published or one only an earlier format or engine
-  computed, for one whose answer states none, and when the roots' facts move the frame's
-  `complete_through`, or cannot be read from records, so only a recompute states them.
+  Both are read from records with no frame read (`DerivedReads.root_facts`). Null when:
+  no such answer names the pair, as for a frame a client published or one only an earlier
+  format or engine computed; that answer states no facts; the roots' facts now move the
+  frame's `complete_through`, or flip `dimensionless` under a stated growth or additivity under
+  a stated rank (`calls.restated_facts`), which only a recompute states; a root cannot be
+  resolved from records; the stored facts have a shape this build does not read or lack a
+  member (`manifest_models.stored_move_facts`); or the pair's recipe was rewritten after the
+  answer was stored, so its basis indexes other roots.
 
 A version with no record refuses `snapshot_not_found`, a revoked one `snapshot_revoked`, and a
 frame past retention `artifact_expired`.
@@ -283,13 +287,15 @@ class DerivedManifestFacts:
 
 
 def _stated_facts(
-    reads: DerivedReads, *, spec_id: str, content_version: str, recipe: Mapping[str, Any] | None
+    reads: DerivedReads, *, spec_id: str, content_version: str, record: RecipeRecord | None
 ) -> MoveFactsModel | None:
     """The move facts the newest analysis answer stored naming the pair under the serving
-    answer format and execution identity states under the facts the roots of `recipe`, the
-    pair's stored recipe body, carry now (`analysis.restated_answer_facts`), `None` when it
-    states none, when the roots' facts move them, and when the records cannot say what those
-    facts are. Facts of a shape this build does not read are none, logged with the pair."""
+    answer format and execution identity states under the facts the roots of `record`, the
+    pair's stored recipe, carry now (`analysis.restated_answer_facts`). `None` when it states
+    none, when the roots' facts move them, when the records cannot say what those facts are,
+    and when the answer's ref names recipe hashes `record` no longer holds, as after a
+    rewrite, whose roots its basis does not index, as `analysis.stored_answer` refuses it.
+    Facts of a shape this build does not read are none, logged with the pair."""
     stored = reads.answer_reader.read_answer_facts(
         spec_id=spec_id,
         content_version=content_version,
@@ -298,14 +304,15 @@ def _stated_facts(
     )
     if stored is None or stored.move_facts is None:
         return None
+    if record is None or dict(stored.recipe or {}) != {
+        "normal_form_hash": record.normal_form_hash,
+        "replay_key": record.replay_key,
+    }:
+        return None
     roots: Sequence[CarriedFacts] | None = ()
     if stored.facts_basis is not None:
-        roots = (
-            None
-            if recipe is None
-            else reads.root_facts(
-                DerivedRoot(spec_id=spec_id, content_version=content_version), recipe
-            )
+        roots = reads.root_facts(
+            DerivedRoot(spec_id=spec_id, content_version=content_version), record.body
         )
     if roots is None:
         return None
@@ -361,7 +368,7 @@ def read_derived_manifest(
             reads,
             spec_id=spec_id,
             content_version=content_version,
-            recipe=None if record is None else record.body,
+            record=record,
         )
         if read_facts
         else None,

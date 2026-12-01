@@ -434,7 +434,7 @@ _EARLIER_BUILDS = {
 def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> None:
     """Leave the pair's stored answers as `answer` names: as the run stored them, cut to the
     minimal envelope whose basis keeps the facts, stating facts of an earlier shape or lacking
-    a member, written
+    a member, its recipe rewritten since, written
     by an earlier build (`_EARLIER_BUILDS`), or gone."""
     pair = (member["spec"]["spec_id"], member["content_version"])
     with stores.store.transaction() as tx:
@@ -446,6 +446,14 @@ def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> Non
             )
             return
         if answer == "stated":
+            return
+        if answer == "rewritten-recipe":
+            # A rewrite moved the pair's recipe hashes after the answer was stored.
+            tx.execute(
+                "UPDATE datasets.frame_recipe SET normal_form_hash = %s "
+                "WHERE subject_id = %s AND content_version = %s",
+                ("f" * 64, *pair),
+            )
             return
         if answer in _EARLIER_BUILDS:
             tx.execute(
@@ -484,6 +492,7 @@ def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> Non
         ("minimal", True),
         ("earlier-shape", False),
         ("truncated", False),
+        ("rewritten-recipe", False),
         ("gone", False),
         ("earlier-format", False),
         ("earlier-engine", False),
@@ -565,11 +574,36 @@ def test_the_manifest_states_the_facts_a_repeat_analysis_states_after_a_refill(
     assert response.status_code == 200, response.text
     assert refilled.reads == 0
     stated = response.json()["move_facts"]
-    if repeat is None:
+    if carried.complete_through is not None:
+        assert repeat is None
         assert stated is None
     else:
-        assert stated == repeat["summary"]["move_facts"] != stored_facts
-        assert stated["additive_across_entities"] is True
+        assert repeat is not None
+        assert stated == {**stored_facts, "additive_across_entities": True}
+
+
+def test_a_stored_hit_stamps_the_build_on_an_answer_written_before_the_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An answer written before the build columns states no facts on the derived manifest
+    until a stored hit, whose request key folds the answer format and execution identity,
+    stamps them on it."""
+    stores = Stores()
+    request = AnalysisRequest.model_validate({"tree": _CHAIN})
+    result = run_analysis(request, source=_roots(stores), stores=stores.analysis())
+    member = result.ref()["members"][0]
+    _rewrite_answers(stores, member, "unrecorded")
+
+    with _client(stores, monkeypatch) as client:
+        before = client.get(_path(member)).json()["move_facts"]
+        hit = stored_answer(
+            prepare_analysis(request, source=_roots(stores)), stores=stores.analysis()
+        )
+        after = client.get(_path(member)).json()["move_facts"]
+
+    assert before is None
+    assert hit is not None
+    assert after == result.body()["summary"]["move_facts"]
 
 
 def test_answers_of_one_pair_recorded_at_one_instant_are_read_by_request_key(

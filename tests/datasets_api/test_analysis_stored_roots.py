@@ -721,3 +721,30 @@ def test_a_stored_hit_reads_each_record_once(
     assert body["manifest"]["content_version"] == body["ref"]["members"][0]["content_version"]
     assert (len(rig.tasks.enqueued), rig.store.total_changes) == (queued, changes)
     assert _db_transactions(hit) == transactions
+
+
+@pytest.mark.parametrize("aged", [False, True], ids=["file-served", "file-aged-out"])
+def test_the_derived_manifest_states_the_facts_a_stored_hit_states_from_records(
+    monkeypatch: pytest.MonkeyPatch, aged: bool
+) -> None:
+    """The derived manifest resolves its recipe's root through the real
+    `doors.derived.recipe_root_source`, from records alone, so a root whose frame-layout file
+    has aged out still carries the facts its link stores, and the manifest states the facts a
+    stored hit of the analysis states, rendering nothing."""
+    rig = _Rig(monkeypatch)
+    assert rig.pinned(_UNSUMMED).status_code == 200
+    if aged:
+        rig.age_rendered_files()
+    hit = rig.stored(_UNSUMMED)
+    member = hit.json()["ref"]["members"][0]
+    renders = rig.renders
+
+    manifest = rig.client.get(
+        f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
+    )
+
+    assert hit.status_code == manifest.status_code == 200, manifest.text
+    assert rig.renders == renders
+    facts = hit.json()["summary"]["move_facts"]
+    assert facts["dimensionless"] is False
+    assert manifest.json()["move_facts"] == facts

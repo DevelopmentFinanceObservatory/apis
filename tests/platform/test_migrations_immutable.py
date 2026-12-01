@@ -144,7 +144,7 @@ _DATASET_STORE = {
         "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
     ),
     "0057_analysis_answer_by_pair.sql": (
-        "ab5dacec381c9958598b10181cbd66f63225c5a117b2322dcc14cdbff68cc8f3"
+        "c74beb571e8c58fda4cdaeda1d86e0417b207a3ef685d0b314310a65b7728211"
     ),
 }
 

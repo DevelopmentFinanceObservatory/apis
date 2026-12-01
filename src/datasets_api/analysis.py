@@ -3525,6 +3525,14 @@ def stored_answer(
             assert stated is not None
             body["summary"] = wire_summary(stated)
             body |= served_exclusions(body["summary"], body["exclusions"])
+        if stored.answer_format is None and stored.execution_identity is None:
+            # A row written before the build columns, reached by a key of this build, which
+            # folds both, so the derived manifest reads it from now on.
+            stores.recipe_store.stamp_answer_build(
+                request_key=prepared.key,
+                answer_format=ANSWER_FORMAT,
+                execution_identity=current_execution_identity().canonical_string(),
+            )
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
         if on_facts is not None:

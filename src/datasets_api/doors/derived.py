@@ -223,21 +223,27 @@ class DerivedManifest(BaseModel):
         "states them: the `summary.move_facts` of the newest answer stored naming this pair "
         "under the serving answer format and engine, stated again under the facts its roots "
         "carry now, all read from records with no frame read. Null when no such answer names "
-        "the pair, as for a frame a client published, when that answer states none, and when "
-        "the roots' facts move the frame's `complete_through`, which only a recompute states"
+        "the pair (as for a frame a client published, or one only an earlier answer format or "
+        "engine computed), when that answer states no facts, when the roots' facts now move "
+        "the frame's `complete_through` or flip `dimensionless` under a stated growth or "
+        "additivity under a stated rank, which only a recompute states, when a root cannot be "
+        "resolved from records, when the stored facts have a shape this build does not read or "
+        "lack a member, and when the pair's recipe was rewritten after the answer was stored"
     )
 
 
 def recipe_root_source(current: Deps) -> RootSource:
     """The source a derived read resolves its recipe's roots through to learn the facts they
     carry: from records alone, rendering nothing, reading no frame, settling no head and
-    writing nothing (`LiveRootSource` with `render` false and `defer_renders`)."""
+    writing nothing, a rendering the records name resolved with the facts its link stores, as
+    keying resolves it (`LiveRootSource` `records_only`)."""
     return LiveRootSource(
         deps=request_definition_deps(current),
         recipes=current.recipe_store,
         render=False,
         defer_renders=True,
         settled={},
+        records_only=True,
     )
 
 
