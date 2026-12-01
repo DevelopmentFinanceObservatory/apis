@@ -18,8 +18,10 @@ in its place (`ByteLedger.reserve`'s `lift`), as a shared rebuild a Studio calle
 outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since
 any later grant would take from the bytes it waits on. An ask above its class's cap raises
 `AskAboveCap`: no holder may hold more than its class may, so a caller prices its work within the
-cap or refuses it before it asks. The settings keep every configured charge within each class cap
-(`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
+cap or refuses it before it asks. A holder may add bytes to its reservation, never waiting for
+them (`ByteLedger.try_extend`), as a publish does for a stored frame it reads beside its own
+(`doors.publish.publish_built_frame`). The settings keep every configured charge within each
+class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
 (`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame within the
 outside class's cap (`config.fold_rows_fitting`), and a frame1 document's decode within the flat
 charge (`config.frame1_decode_fitting`), and a render from a stored frame whose charge passes
@@ -119,6 +121,11 @@ class AskAboveCap(ValueError):
     admits, a fault in the caller."""
 
 
+def held_reservation() -> Reservation | None:
+    """The reservation the context holds, `None` when it holds none."""
+    return _held.get()
+
+
 class NestedReservation(RuntimeError):
     """A context that holds a reservation asked for another. The ledger keeps no owner per
     thread, so the second ask could wait forever on the first one's bytes. It fails at once."""
@@ -146,6 +153,11 @@ class Reservation:
     exclusive: bool
     _released: bool = field(default=False, init=False)
     _token: Token[Reservation | None] | None = field(default=None, init=False)
+
+    @property
+    def released(self) -> bool:
+        """Whether the bytes were given back."""
+        return self._released
 
     def release(self) -> None:
         """Give the bytes back. A second call raises `ValueError`."""
@@ -252,20 +264,27 @@ class ByteLedger:
         """Whether `waiter` can be granted now. Called holding `_cond`."""
         if self._exclusive_held or self._holders >= self.most_holders:
             return False
-        held = sum(self._held.values())
         if waiter.exclusive:
             return self._holders == 0
-        if self.budget - held < waiter.ask:
+        if (
+            waiter.caller is not CallerClass.studio
+            and self._non_studio_holders >= self._non_studio_holder_cap
+        ):
             return False
-        if waiter.caller is CallerClass.studio:
+        return self._bytes_fit(waiter.ask, waiter.caller)
+
+    def _bytes_fit(self, ask: int, caller: CallerClass) -> bool:
+        """Whether `ask` more bytes for `caller` fit the budget and the class caps now. Called
+        holding `_cond`."""
+        if self.budget - sum(self._held.values()) < ask:
+            return False
+        if caller is CallerClass.studio:
             return True
-        if self._non_studio_holders >= self._non_studio_holder_cap:
-            return False
         non_studio = self._held[CallerClass.outside] + self._held[CallerClass.background]
-        if non_studio + waiter.ask > self._caps[CallerClass.outside]:
+        if non_studio + ask > self._caps[CallerClass.outside]:
             return False
-        return waiter.caller is CallerClass.outside or (
-            self._held[CallerClass.background] + waiter.ask <= self._caps[CallerClass.background]
+        return caller is CallerClass.outside or (
+            self._held[CallerClass.background] + ask <= self._caps[CallerClass.background]
         )
 
     def _take(self, waiter: _Waiter) -> None:
@@ -343,6 +362,38 @@ class ByteLedger:
                 return None
             self._take(waiter)
         return self._reservation(waiter)
+
+    def try_extend(self, reservation: Reservation, extra: int) -> bool:
+        """Add `extra` bytes to `reservation`, which this ledger granted and its holder still
+        holds, without waiting, and return whether it did: only while no ask is queued and the
+        bytes fit beside what is held as an ask of its class would. It stays one holder. It
+        never waits, since a holder waiting on more bytes could wait on bytes another waiter
+        needs it to give back (`NestedReservation`).
+
+        Raises:
+            AskAboveCap: `reservation` with `extra` more bytes is above its class's cap.
+            ValueError: `reservation` is another ledger's, exclusive or released, or `extra`
+                is negative.
+        """
+        if (
+            reservation.ledger is not self
+            or reservation.exclusive
+            or reservation.released
+            or extra < 0
+        ):
+            raise ValueError("only a held, shared reservation of this ledger can be extended")
+        caller = reservation.caller
+        if reservation.ask + extra > self._caps[caller]:
+            raise AskAboveCap(
+                f"an ask of {reservation.ask + extra} bytes is above the {caller} class's cap "
+                f"of {self._caps[caller]} bytes"
+            )
+        with self._cond:
+            if self._queue or not self._bytes_fit(extra, caller):
+                return False
+            self._held[caller] += extra
+            reservation.ask += extra
+        return True
 
     def reserve(
         self,

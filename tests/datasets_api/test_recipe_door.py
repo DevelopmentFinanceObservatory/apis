@@ -227,6 +227,7 @@ def test_publish_with_a_recipe_and_no_recipe_store_refuses_before_any_write(deps
             file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
+            reserve_stored_read=None,
         )
 
     assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None

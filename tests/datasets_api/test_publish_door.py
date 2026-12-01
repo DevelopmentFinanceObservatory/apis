@@ -178,6 +178,7 @@ class _Deps:
             file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
+            reserve_stored_read=None,
         )
 
 
@@ -808,6 +809,7 @@ def test_verify_phase_catches_a_concurrent_publish_with_different_lineage(deps: 
             file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
+            reserve_stored_read=None,
         )
 
     assert excinfo.value.spec_id == _SPEC_ID
@@ -840,6 +842,7 @@ def test_verify_phase_derives_created_from_the_insert_not_from_reaching_it(deps:
         file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
+        reserve_stored_read=None,
     )
 
     assert result.created is False
@@ -870,6 +873,7 @@ def test_verify_phase_answers_the_digest_a_concurrent_publish_linked(deps: _Deps
         file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
+        reserve_stored_read=None,
     )
 
     assert result.created is False
@@ -898,6 +902,7 @@ def test_verify_phase_catches_a_revocation_landing_between_check_and_verify(deps
             file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
+            reserve_stored_read=None,
         )
 
     assert excinfo.value.id == _SPEC_ID
@@ -923,6 +928,7 @@ def test_publish_composed_with_a_null_version_writer_raises_publish_record_missi
             file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
+            reserve_stored_read=None,
         )
 
     assert excinfo.value.spec_id == _SPEC_ID

@@ -56,6 +56,7 @@ rows, columns and cell lengths after fetch.
 
 from __future__ import annotations
 
+import functools
 import threading
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -66,7 +67,14 @@ from dataclasses import dataclass, field
 from code_index.types import CompositeDeclaration, PartyRow
 from datasets_api.background_admission import admission_headroom
 from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
-from datasets_api.ledger import ByteLedger, CallerClass, Charge, caller_class, rss_bytes
+from datasets_api.ledger import (
+    ByteLedger,
+    CallerClass,
+    Charge,
+    caller_class,
+    held_reservation,
+    rss_bytes,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.timings import count, label, phase
@@ -226,6 +234,44 @@ def bounded_materialise_slot(
             yield
         finally:
             _label_rss("rss_release_bytes")
+
+
+def reserve_beside_held(ledger: ByteLedger, extra: int) -> None:
+    """Add `extra` bytes to the reservation the context holds on `ledger`, for a stored frame
+    read while the frame that reservation covers is still held, without waiting
+    (`ByteLedger.try_extend`). Neither caller knows which stored frame it reads, nor whether it
+    reads one, until its own frame is built: the publish door's subject is in the body it
+    decodes, and an analysis run's pair is named by the frame it computes. A holder that waited
+    for more bytes could wait on bytes another waiter needs it to give back, so the read
+    refuses instead.
+
+    Raises:
+        OverCeilingError: `bytes`, when the reservation with `extra` passes its class's cap, so
+            the stored frame cannot be read beside the held one on this instance.
+        MintBackpressure: The bytes are not free now, or another ask is queued.
+        RuntimeError: The context holds no reservation on `ledger`.
+    """
+    reservation = held_reservation()
+    if reservation is None or reservation.ledger is not ledger:
+        raise RuntimeError("a stored frame read beside a held frame runs inside its reservation")
+    cap = ledger.cap(reservation.caller)
+    total = reservation.ask + extra
+    if total > cap:
+        detail = (
+            "reading the stored frame of this pair, which records no frame hash, beside the "
+            f"frame held takes {total} bytes, more than the {cap} this caller may hold on this "
+            "instance"
+        )
+        raise OverCeilingError(detail, detail=detail, ceiling_kind="bytes", count=total, cap=cap)
+    if not ledger.try_extend(reservation, extra):
+        raise MintBackpressure()
+
+
+def stored_read_reserver(ledger: ByteLedger | None) -> Callable[[int], None] | None:
+    """What prices a stored frame read beside a held frame on `ledger`
+    (`reserve_beside_held`), as `render.linked_stored_frame`'s `reserve` takes it: `None` where
+    no ledger bounds the process."""
+    return None if ledger is None else functools.partial(reserve_beside_held, ledger)
 
 
 def _label_grant(ledger: ByteLedger) -> None:

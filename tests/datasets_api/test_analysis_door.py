@@ -9,6 +9,7 @@ The door's roots come from a double source (`_analysis_doubles.FakeRootSource`) 
 from __future__ import annotations
 
 import contextvars
+import dataclasses
 import hashlib
 import logging
 import threading
@@ -2059,18 +2060,19 @@ def test_a_callers_shares_free_after_answers_refusals_faults_and_timeouts(
 ) -> None:
     """Shares of one at both stages: after stored answers, an engine refusal, a server fault, a
     refusal over the share and a run that times out while it computes, the caller's next run
-    still computes, so no outcome keeps a count. The timeout is a second, so the test waits
-    that long."""
+    still computes, so no outcome keeps a count. Only the run meant to time out is given a
+    one-second deadline, which the door reads as the request starts, and the test waits that
+    long; every other request keeps the default, so a slow runner times none of them out."""
     stores = Stores()
     roots = _SwitchingSource(source(stores))
+    cell = DepsCell()
     with _client(
         stores,
         roots,
         monkeypatch,
+        shared=(cell, RunningAnalyses()),
         analysis_key_max_per_caller=1,
         analysis_max_per_caller=1,
-        analysis_timeout_seconds=1.0,
-        definition_timeout_seconds=1.0,
     ) as client:
         answered = [client.post(_PATH, json={"tree": _TREE}).status_code for _ in range(5)]
         refused = client.post(
@@ -2081,8 +2083,18 @@ def test_a_callers_shares_free_after_answers_refusals_faults_and_timeouts(
         faulted = client.post(_PATH, json={"tree": _OTHER_TREE})
         roots.mode = "hold"
         timing_out: list[Any] = []
+        unhurried = cell.get()
+        cell.set(
+            dataclasses.replace(
+                unhurried,
+                settings=unhurried.settings.model_copy(
+                    update={"analysis_timeout_seconds": 1.0, "definition_timeout_seconds": 1.0}
+                ),
+            )
+        )
         held = _posting(client, _UNSTORED_TREE, timing_out)
         assert roots.entered.acquire(timeout=5)
+        cell.set(unhurried)
         over = client.post(_PATH, json={"tree": _OTHER_TREE})
         held.join(5)
         roots.release.set()

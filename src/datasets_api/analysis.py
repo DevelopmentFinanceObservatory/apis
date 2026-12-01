@@ -169,12 +169,14 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     read_servable_version,
 )
+from datasets_api.admission import stored_read_reserver
 from datasets_api.description_record import MAX_SUMMED_NAMED
 from datasets_api.doors.publish import (
     PUBLISH_MAX_ROWS,
     publish_built_frame,
     write_frame_recipe,
 )
+from datasets_api.ledger import ByteLedger
 from datasets_api.mint_models import (
     PARTY_TOTALS,
     GroupbyOptions,
@@ -840,6 +842,10 @@ class AnalysisStores:
     enrichment: EnrichmentLookup
     site: PublicSiteSettings
     now: Clock
+    # The ledger a run's reservation is held on, which prices a stored frame read beside the
+    # frame the run computed (`admission.stored_read_reserver`); `None` where none bounds the
+    # process.
+    ledger: ByteLedger | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2104,14 +2110,15 @@ def _frame_content_version(
     ref: FrameRef,
     held: _HeldFile,
     *,
+    reserve: Callable[[int], None] | None,
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> str | None:
     """The frame-grammar `cv_` of the frame hash of the pair `ref` (`render.stored_frame_sha256`)
-    over every link it holds (`render.linked_stored_frame`), as the publish door names it, or
-    `None` when it has no hash to name its frame by. The links are read only when its record
-    holds no hash, and then inside `permit`, which a caller holding no ledger reservation
-    passes so the frame is read and hashed under one. A frame1 copy past the decode cap is
-    never requested.
+    over every link it holds (`render.linked_stored_frame`, whose read `reserve` prices), as
+    the publish door names it, or `None` when it has no hash to name its frame by. The links
+    are read only when its record holds no hash, and then inside `permit`, which a caller
+    holding no ledger reservation passes so the frame is read and hashed under one. A frame1
+    copy past the decode cap is never requested.
 
     Raises:
         OverCeilingError: `bytes`, the pair's only readable copy is a frame1 document past
@@ -2123,7 +2130,7 @@ def _frame_content_version(
         with permit():
             recorded = stored_frame_sha256(
                 lambda: linked_stored_frame(
-                    links, artifact_store=stores.artifact_store, now=stores.now()
+                    links, artifact_store=stores.artifact_store, now=stores.now(), reserve=reserve
                 ),
                 recorded=None,
                 locations=links,
@@ -2166,10 +2173,14 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     recipe = _recipe(evaluation, roots)
     ref = evaluation.ref
     frame_content_version = str(evaluation.summary["frame_content_version"])
+    # Every stored frame read here runs beside the evaluated frame, inside the run's
+    # reservation, and adds what it holds to it.
+    reserve = stored_read_reserver(stores.ledger)
     held = _held_file(stores, ref)
     if (
         held is not None
-        and (stored_cv := _frame_content_version(stores, ref, held)) != frame_content_version
+        and (stored_cv := _frame_content_version(stores, ref, held, reserve=reserve))
+        != frame_content_version
     ):
         logger.error(
             "an analysis run computes another frame than the one stored under its pair "
@@ -2182,7 +2193,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
         )
         raise AnalysisStoreDiverges(spec_id=ref.spec_id, content_version=ref.content_version)
     artifact_digest = None if held is None else held.artifact_digest
-    if held is None and (replayed := _replayed(computed, recipe, stores)) is not None:
+    if held is None and (replayed := _replayed(computed, recipe, stores, reserve)) is not None:
         ref, artifact_digest, frame_content_version = replayed
     try:
         if artifact_digest is not None:
@@ -2216,6 +2227,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
             file_enrichment=stores.enrichment,
             site=stores.site,
             prepared_at=stores.now(),
+            reserve_stored_read=reserve,
         )
     except Refusal as refused:
         if refused.code != _CONFLICT:
@@ -2264,7 +2276,10 @@ def _log_divergence(
 
 
 def _replayed(
-    computed: Computed, recipe: Recipe, stores: AnalysisStores
+    computed: Computed,
+    recipe: Recipe,
+    stores: AnalysisStores,
+    reserve: Callable[[int], None] | None,
 ) -> tuple[FrameRef, str, str] | None:
     """The pair a recipe of `recipe`'s replay key is stored under, its servable frame file's
     digest and its frame's `cv_`, for a run whose own pair holds no frame file. The replay key
@@ -2279,7 +2294,8 @@ def _replayed(
     up the key (`RecipeStore.supersede_replay`) and answers `None`, so the run publishes at its
     own pair, whose recipe then takes the key. The output digest compares the frames, since
     their bytes differ where a minting step's rows name its own pair. A pair whose only copy is
-    a frame1 document past the decode cap cannot be named either, and gives up the key alike.
+    a frame1 document past the decode cap cannot be named either, and gives up the key alike,
+    as does one whose read `reserve` prices past the caller's class cap.
 
     Raises:
         SnapshotRevoked: The replayed pair is taken down.
@@ -2294,8 +2310,11 @@ def _replayed(
     try:
         if (
             held is not None
-            and (frame_content_version := _frame_content_version(stores, ref, held))
-            and _stored_output_digest(stores, ref, computed) == computed.output_digest
+            and (
+                frame_content_version := _frame_content_version(stores, ref, held, reserve=reserve)
+            )
+            and _stored_output_digest(stores, ref, computed, reserve=reserve)
+            == computed.output_digest
         ):
             return ref, held.artifact_digest, frame_content_version
     except OverCeilingError:
@@ -3076,11 +3095,18 @@ def _matched_root_variables(
     return variables
 
 
-def _stored_output_digest(stores: AnalysisStores, ref: FrameRef, computed: Computed) -> str | None:
+def _stored_output_digest(
+    stores: AnalysisStores,
+    ref: FrameRef,
+    computed: Computed,
+    *,
+    reserve: Callable[[int], None] | None,
+) -> str | None:
     """The output digest of the frame stored under the pair `ref`, its minted variables named
     by its stored recipe's tree over the variables of the roots `computed` read
     (`output_digest.minted_variable_names`), or `None` when the pair holds no recipe, a recipe
-    root matches no root read, or no copy of its frame is held. Reads only.
+    root matches no root read, or no copy of its frame is held. Reads only, the frame's read
+    priced by `reserve` (`render.linked_stored_frame`).
 
     Raises:
         StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
@@ -3100,6 +3126,7 @@ def _stored_output_digest(stores: AnalysisStores, ref: FrameRef, computed: Compu
         stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version),
         artifact_store=stores.artifact_store,
         now=stores.now(),
+        reserve=reserve,
     )
     if frame is None:
         return None
@@ -3110,11 +3137,12 @@ def _stored_frame(
     stores: AnalysisStores,
     ref: FrameRef,
     *,
+    reserve: Callable[[int], None] | None,
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> tuple[str | None, str | None]:
     """The `cv_` of the frame whose file the pair `ref` serves, and the execution identity its
     recipe records, each `None` when it has none. Reads only, a frame read to name it inside
-    `permit` (`_frame_content_version`).
+    `permit` and priced by `reserve` (`_frame_content_version`).
 
     Raises:
         SnapshotRevoked: The pair is taken down.
@@ -3122,7 +3150,9 @@ def _stored_frame(
     """
     held = _held_file(stores, ref)
     frame_content_version = (
-        None if held is None else _frame_content_version(stores, ref, held, permit=permit)
+        None
+        if held is None
+        else _frame_content_version(stores, ref, held, reserve=reserve, permit=permit)
     )
     recipe = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
@@ -3160,7 +3190,10 @@ def verify_analysis(
     are within `bounds.max_root_rows`, else the read of a stored frame recording no hash. It
     covers the roots, the computation and the read of the stored frame it is compared with.
     The roots are dropped before the stored frame is read, so the reservation holds the roots,
-    or the computed frame and the stored one. A verification that reads nothing, as one whose
+    or the computed frame and the stored one. A stored frame read beside the computed frame
+    adds what it holds to the reservation without waiting (`admission.stored_read_reserver`),
+    and one read with no computed frame held is priced by the reservation's own charge. A
+    verification that reads nothing, as one whose
     recorded roots pass the bound and need no rendering, takes no reservation. A `permit` that
     cannot be taken raises as it does, so a verification answers no outcome without the
     reservation its reads need.
@@ -3203,7 +3236,9 @@ def verify_analysis(
     except AnalysisRefused as refused:
         refusal = _refusal_of(refused)
         stored_cv, stored_identity = (
-            (None, None) if named is None else _stored_frame(stores, named, permit=permit)
+            (None, None)
+            if named is None
+            else _stored_frame(stores, named, reserve=None, permit=permit)
         )
     else:
         with ExitStack() as stack:
@@ -3228,7 +3263,7 @@ def verify_analysis(
                 stored_cv, stored_identity = (
                     (None, None)
                     if named is None
-                    else _stored_frame(stores, named, permit=reservation.held)
+                    else _stored_frame(stores, named, reserve=None, permit=reservation.held)
                 )
             finally:
                 _verification_reservation.reset(token)
@@ -3347,25 +3382,30 @@ def _compared(
     computation names, else the pair a recipe of its replay key is stored under
     (`verify_analysis`). The caller holds the ledger reservation the computed frame is held
     under, and the stored frame read to compare it (`_stored_frame`, `_stored_output_digest`)
-    is read under it too.
+    is read under it too, adding what it holds to it (`admission.stored_read_reserver`).
 
     Raises:
         SnapshotRevoked: The pair compared with is taken down.
         StoredFrameUnreadable: As `_stored_output_digest` says.
+        OverCeilingError, MintBackpressure: The stored frame's read cannot be added to the
+            reservation (`admission.reserve_beside_held`).
     """
     evaluation = computed.evaluation
     compared = named if named is not None else evaluation.ref
-    stored_cv, stored_identity = _stored_frame(stores, compared)
+    # Every stored frame read here runs beside the computed frame, inside the verification's
+    # reservation, and adds what it holds to it.
+    reserve = stored_read_reserver(stores.ledger)
+    stored_cv, stored_identity = _stored_frame(stores, compared, reserve=reserve)
     if named is None and stored_cv is None:
         replayed = stores.recipe_store.read_replay(
             replay_key=_recipe_hashes(evaluation, computed.roots)["replay_key"]
         )
         if replayed is not None:
             compared = FrameRef(spec_id=replayed.spec_id, content_version=replayed.content_version)
-            stored_cv, stored_identity = _stored_frame(stores, compared)
+            stored_cv, stored_identity = _stored_frame(stores, compared, reserve=reserve)
     frame_content_version = str(evaluation.summary["frame_content_version"])
     stored_digest = (
-        _stored_output_digest(stores, compared, computed)
+        _stored_output_digest(stores, compared, computed, reserve=reserve)
         if stored_cv is not None and stored_cv != frame_content_version
         else None
     )
