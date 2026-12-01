@@ -109,7 +109,7 @@
     definite:
       measure:
         family: iati.disbursement_gross
-        bound: {iatiTransactionType: IATITransactionType3}
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
       provenance: {bound: true}
       entities: [{dcid: ForeignCommonwealthAndDevelopmentOffice, role: origin}, {dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2024, end: 2024}
@@ -123,7 +123,7 @@
     definite:
       measure:
         family: iati.disbursement_gross
-        bound: {iatiTransactionType: IATITransactionType3}
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
       provenance: {bound: true}
       entities: [{dcid: SwedishInternationalDevelopmentCooperationAgency, role: origin}, {dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2023, end: 2023}
