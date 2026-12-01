@@ -19,7 +19,7 @@ from artifact_store import Tier
 from datasets_api import analysis, current, render, serve
 from datasets_api.manifest_models import deferred_move_facts
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
-from datasets_api.operations import move_facts_refill
+from datasets_api.operations import derived_facts_refresh, move_facts_refill
 from datasets_api.operations.derived_facts_refresh import REFRESH_MARKER
 from datasets_api.operations.move_facts_refill import (
     MAX_REFILL_ATTEMPTS,
@@ -182,6 +182,120 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     assert recomputed.status_code == 200, recomputed.text
     assert len(evaluations) == 1
     assert again.json() == recomputed.json()
+
+
+def _refresh_queues(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Each root version a write queues the refresh of its derived readers for, from here on."""
+    queued: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        derived_facts_refresh,
+        "queue_derived_refreshes",
+        lambda _deps, *, spec_id, content_version: queued.append((spec_id, content_version)),
+    )
+    return queued
+
+
+def _queueing_rig() -> tuple[Any, ...]:
+    """A summed root's client, version store and root, whose writes queue operations."""
+    return _rig(
+        operation_store=lambda store: LiveOperationStore(store=store, backlog_max=20),
+        task_client=FakeTaskClient(),
+        task_creates=InlineTaskCreates(),
+    )
+
+
+def _reads_stating_carried_facts(store: FakeVersionRecordDatasetStore) -> set[tuple[str, str]]:
+    """Each version a link of which stores a read stating facts a root carries."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, move_facts FROM datasets.version_artifact "
+            "WHERE move_facts IS NOT NULL",
+            (),
+        )
+    return {
+        (row["subject_id"], row["content_version"])
+        for row in rows
+        if derived_facts_refresh.states_carried(row["move_facts"].get("facts"))
+    }
+
+
+@pytest.mark.parametrize("path", ["mint", "head_hit", "head_hit_derived"])
+def test_each_render_that_links_a_read_of_facts_queues_the_refresh_of_its_version(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """A mint's render (`serve`), a head hit's render of a rendering of the version itself, and
+    a head hit's render of a version derived from it (`current`) each queue the refresh of the
+    derived frames computed from the version whose link now stores the read, once per write."""
+    queued = _refresh_queues(monkeypatch)
+    client, store, root = _queueing_rig()
+    spec_id = root["spec_id"]
+    if path == "mint":
+        assert queued == [(spec_id, root["content_version"])]
+    elif path == "head_hit":
+        queued.clear()
+        with store.transaction() as tx:
+            (minted,) = [
+                row
+                for row in tx.fetch_all(
+                    "SELECT artifact_digest, rendering FROM datasets.version_artifact", ()
+                )
+                if row["rendering"].get("layout") == "frame"
+            ]
+            tx.execute(
+                "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest = %s",
+                ("2000-01-01T00:00:00+00:00", minted["artifact_digest"]),
+            )
+        served = client.get(f"/api/datasets/{spec_id}?format=parquet&bundle=false&layout=frame")
+        assert served.status_code == 200, served.text
+        assert queued == [(spec_id, root["content_version"])]
+    else:
+        queued.clear()
+        assert _post(client, _aggregate(root, group_by=[])).status_code == 200
+        ((subject_id, content_version),) = queued
+        assert subject_id == spec_id
+        assert content_version != root["content_version"]
+    assert set(queued) <= _reads_stating_carried_facts(store)
+
+
+def test_a_render_whose_read_the_link_did_not_keep_queues_no_refresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A link that kept its servable bytes stores none of a write of other bytes, so that write
+    queues no refresh; once the bytes age out, the same write replaces them and queues one."""
+    _client, store, _tree, _first, deps, _operations, _tasks = _deferred_rig(monkeypatch)
+    queued = _refresh_queues(monkeypatch)
+    ((subject_id, content_version), *_) = sorted(_reads_stating_carried_facts(store))
+    (location,) = [
+        location
+        for location in deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
+        if location.rendering.get("layout") == "frame"
+    ]
+    digest = deps.artifact_store.put(b"other bytes", tier=Tier.working).digest
+    link = ArtifactRecord(
+        artifact_digest=digest,
+        rendering=location.rendering,
+        media_type=location.media_type,
+        enrichment_digest=deps.code_index.enrichment_digest,
+        move_facts={**location.move_facts, "artifact_digest": digest},
+    )
+
+    def write() -> None:
+        deps.version_writer.record_artifact(
+            subject_id=subject_id, content_version=content_version, artifact=link
+        )
+        queue_move_facts_refill(
+            deps, subject_id=subject_id, content_version=content_version, artifact=link
+        )
+
+    write()
+    assert queued == []
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest = %s",
+            ("2000-01-01T00:00:00+00:00", location.artifact_digest),
+        )
+    write()
+    assert queued == [(subject_id, content_version)]
 
 
 def test_the_refill_reads_the_facts_the_render_would_have_read(

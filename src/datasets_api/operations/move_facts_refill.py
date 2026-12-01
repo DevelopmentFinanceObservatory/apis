@@ -50,11 +50,12 @@ left as it is. A worker serving another code index than the one whose stamp the 
 names, as during a deploy, reads nothing and fails the row retryable, so the next analysis
 root read that lists the file unread queues it again; no other serve of the file does.
 
-A refill that stores facts stating any of the three a root carries (additivity,
-dimensionlessness, `complete_through`) changes what roots of the version carry, since under one
-stamp they move only from unknown to known. It then queues the recompute of each derived frame
-whose computing run read the version (`derived_facts_refresh.queue_derived_refreshes`), so the
-records of those frames catch up without another analysis request.
+A write that leaves a link storing a read that states any of the three a root carries
+(additivity, dimensionlessness, `complete_through`) changes what roots of the version carry. The
+refill that stores one, and the render that links one (`queue_move_facts_refill`), then queue the
+recompute of each derived frame whose computing run read the version
+(`derived_facts_refresh.queue_refreshes_after_read`), so the records of those frames catch up
+without another analysis request.
 
 A derived version's links (an `ops_` subject) are never refilled: the record its frame file's
 link holds was written by the run that computed the frame, from facts its roots carried, which
@@ -121,8 +122,10 @@ from series_coverage.index import Estimate
 if TYPE_CHECKING:
     from dfo_frame_grammar import Frame
 
+    from code_index.query import CodeIndex
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
     from datasets_api.current import DefinitionDeps
+    from datasets_api.operations.task_create_pool import TaskCreates
 
 logger = logging.getLogger(__name__)
 
@@ -245,6 +248,12 @@ class RefillQueueDeps(Protocol):
     def settings(self) -> DatasetsBuildSettings: ...
 
     @property
+    def code_index(self) -> CodeIndex: ...
+
+    @property
+    def task_creates(self) -> TaskCreates: ...
+
+    @property
     def operation_store(self) -> OperationStore: ...
 
     @property
@@ -264,21 +273,33 @@ def queue_move_facts_refill(
     content_version: str,
     artifact: ArtifactRecord,
 ) -> None:
-    """Queue the refill of `artifact`'s link under `{subject_id, content_version}`, once it is
-    recorded, when the link as written stores `artifact`'s deferred read
-    (`manifest_models.deferred_move_facts`), unless a live row for the link, the file and the
-    stamp is on record. A link that kept other bytes, or kept a stored read over the deferred
-    one (`version_store._keeps_stored_facts`), queues nothing. See the module docstring.
-    Every failure is logged and swallowed."""
+    """Queue what `artifact`'s link under `{subject_id, content_version}` leaves due, once it
+    is recorded. A render's caller runs it after every link it writes. When the link as written
+    stores `artifact`'s deferred read (`manifest_models.deferred_move_facts`), the refill of the
+    link, unless a live row for the link, the file and the stamp is on record. A link that kept
+    other bytes, or kept a stored read over the deferred one
+    (`version_store._keeps_stored_facts`), queues nothing. When `artifact` holds a read that
+    states facts a root carries, the refresh of the derived frames computed from the version,
+    off the request, once the link stores it
+    (`derived_facts_refresh.offer_refreshes_after_read`). See the module docstring. Every
+    failure is logged and swallowed."""
     stored = artifact.move_facts
     stamp = stored.get("stamp") if stored is not None else None
     if (
         subject_id.startswith(_DERIVED_SUBJECT_PREFIX)
         or not _queues(deps)
         or not isinstance(stamp, str)
-        or move_facts_deferral(stored, artifact_digest=artifact.artifact_digest, stamp=stamp)
-        is None
     ):
+        return
+    if move_facts_read(stored, artifact_digest=artifact.artifact_digest, stamp=stamp):
+        # The import is deferred: the refresh queues its operations through this module.
+        from datasets_api.operations.derived_facts_refresh import offer_refreshes_after_read
+
+        offer_refreshes_after_read(
+            deps, spec_id=subject_id, content_version=content_version, read=stored
+        )
+        return
+    if move_facts_deferral(stored, artifact_digest=artifact.artifact_digest, stamp=stamp) is None:
         return
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
     with _logged_failure(subject_id):
@@ -623,18 +644,15 @@ def refill_move_facts(
             envelope_facts=None if read.facts is None else read.facts.model_dump(mode="json"),
         )
         if outcome is RefillOutcome.STORED and read.facts is not None:
-            carried = read.facts
-            if (
-                carried.additive_across_entities is not None
-                or carried.dimensionless is not None
-                or carried.periods.complete_through is not None
-            ):
-                # The import is deferred: the refresh queues its operations through this module.
-                from datasets_api.operations.derived_facts_refresh import (
-                    queue_derived_refreshes,
-                )
+            # The import is deferred: the refresh queues its operations through this module.
+            from datasets_api.operations.derived_facts_refresh import queue_refreshes_after_read
 
-                queue_derived_refreshes(deps, spec_id=subject_id, content_version=content_version)
+            queue_refreshes_after_read(
+                deps,
+                spec_id=subject_id,
+                content_version=content_version,
+                facts=read.facts.model_dump(mode="json"),
+            )
         return outcome
     if final or link.attempts + 1 >= MAX_REFILL_ATTEMPTS:
         return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)

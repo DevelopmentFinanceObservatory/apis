@@ -1053,7 +1053,7 @@ def test_version_revocation_fk_rejects_an_unknown_version(live_store):
 def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_store):
     """`store_derived_facts` replaces what the frame file's link stores, a record of none
     included, returns what the link holds after the write, and records each root version the
-    run read, which `derived_readers` lists newest first under Postgres."""
+    run read, which `derived_readers` lists newest first under Postgres, up to its limit."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-derived-record-{suffix}"
     pairs = [(f"ops_{suffix}_{n}", "ocv1") for n in range(2)]
@@ -1101,8 +1101,9 @@ def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_sto
     ]
 
     assert held == [record, record]
-    assert writer.derived_readers(spec_id=root[0], content_version=root[1]) == pairs[::-1]
-    assert writer.derived_readers(spec_id=root[0], content_version="cv0") == []
+    assert writer.derived_readers(spec_id=root[0], content_version=root[1], limit=3) == pairs[::-1]
+    assert writer.derived_readers(spec_id=root[0], content_version=root[1], limit=1) == pairs[1:]
+    assert writer.derived_readers(spec_id=root[0], content_version="cv0", limit=3) == []
 
 
 def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version(live_store):

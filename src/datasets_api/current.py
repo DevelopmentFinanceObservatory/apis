@@ -355,6 +355,7 @@ def serve_deps(deps: DefinitionDeps) -> ServeDeps:
         settings=deps.settings,
         operation_store=deps.operation_store,
         task_client=deps.task_client,
+        task_creates=deps.task_creates,
     )
 
 

@@ -7,12 +7,13 @@
 -- (`datasets_api.version_store.LiveVersionRecordWriter.store_derived_facts`), and a later run of
 -- the same pair moves `recorded_at` to its own write.
 --
--- When the refill of a root version's link stores facts that change what its roots carry
--- (`datasets_api.operations.move_facts_refill`), the refill reads the derived versions that read
--- that root here (`LiveVersionRecordWriter.derived_readers`), newest first, and queues a
--- recompute of each, up to its cap (`datasets_api.operations.derived_facts_refresh`), so the
--- derived manifest states facts under the refilled root without another analysis request. The
--- primary key leads with the root version, so that read scans the root's own rows alone.
+-- When a write leaves a link of a root version storing facts that change what its roots carry,
+-- a refill's or a render's (`datasets_api.operations.derived_facts_refresh`), the queue reads the
+-- derived versions that read that root here (`LiveVersionRecordWriter.derived_readers`), newest
+-- first and one past its cap, and queues a recompute of each up to the cap, so the derived
+-- manifest states facts under the root's read without another analysis request. The index on
+-- the root version and `recorded_at` serves that read in order, so it reads one row past the cap
+-- however many derived versions read the root.
 --
 -- A derived version computed before this table has no row, and nothing backfills it: its next
 -- analysis run writes one. Rows are never updated past `recorded_at` and never deleted.
@@ -36,3 +37,6 @@ CREATE TABLE IF NOT EXISTS datasets.derived_root_read (
     FOREIGN KEY (subject_id, content_version)
         REFERENCES datasets.version_record (subject_id, content_version)
 );
+
+CREATE INDEX IF NOT EXISTS derived_root_read_newest
+    ON datasets.derived_root_read (root_subject_id, root_content_version, recorded_at DESC);

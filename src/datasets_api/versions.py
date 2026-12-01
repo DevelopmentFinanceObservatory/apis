@@ -391,10 +391,12 @@ class VersionRecordWriter(Protocol):
         the version links no such file or the link stores nothing."""
         ...
 
-    def derived_readers(self, *, spec_id: str, content_version: str) -> list[tuple[str, str]]:
+    def derived_readers(
+        self, *, spec_id: str, content_version: str, limit: int
+    ) -> list[tuple[str, str]]:
         """The derived versions, each `(subject_id, content_version)`, whose computing run read
         the root version `{spec_id, content_version}` (`store_derived_facts`), the most
-        recently computed first."""
+        recently computed first, at most `limit` of them."""
         ...
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
@@ -449,7 +451,9 @@ class NullVersionRecordWriter:
         # Nothing is linked, so no link stores the record.
         return None
 
-    def derived_readers(self, *, spec_id: str, content_version: str) -> list[tuple[str, str]]:
+    def derived_readers(
+        self, *, spec_id: str, content_version: str, limit: int
+    ) -> list[tuple[str, str]]:
         return []
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:

@@ -870,9 +870,12 @@ class LiveVersionRecordWriter:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         return cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None
 
-    def derived_readers(self, *, spec_id: str, content_version: str) -> list[tuple[str, str]]:
-        """See `VersionRecordWriter.derived_readers`. The primary key leads with the root
-        version, so the read scans that root's rows alone."""
+    def derived_readers(
+        self, *, spec_id: str, content_version: str, limit: int
+    ) -> list[tuple[str, str]]:
+        """See `VersionRecordWriter.derived_readers`. The index on the root version and
+        `recorded_at` (`derived_root_read_newest`) serves the rows in order, so the read takes
+        `limit` rows however many derived versions read the root."""
         failure: str | None = None
         sqlstate: str | None = None
         rows: list[Mapping[str, object]] = []
@@ -882,8 +885,8 @@ class LiveVersionRecordWriter:
                     tx.fetch_all(
                         "SELECT subject_id, content_version FROM datasets.derived_root_read "
                         "WHERE root_subject_id = %s AND root_content_version = %s "
-                        "ORDER BY recorded_at DESC, subject_id, content_version",
-                        (spec_id, content_version),
+                        "ORDER BY recorded_at DESC LIMIT %s",
+                        (spec_id, content_version, limit),
                     )
                 )
         except Exception as exc:

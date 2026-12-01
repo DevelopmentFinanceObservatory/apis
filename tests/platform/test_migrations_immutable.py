@@ -144,7 +144,7 @@ _DATASET_STORE = {
         "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
     ),
     "0057_derived_root_read.sql": (
-        "5727ee5e51f569cdf30cf562f08979b707fcd0d4fd958223302b3ea06767e261"
+        "d1021fe4d7045996254d874e2ee0b79c865295ca97e6f76340ed07748ead4c9c"
     ),
 }
 

@@ -268,6 +268,7 @@ from datasets_api.replay_verdict import (
     replay_verdict,
 )
 from datasets_api.root_options import READ_OPTIONS, ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
+from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
@@ -3304,14 +3305,17 @@ def compute_analysis(
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
     trace_id: str | None = None,
+    stores_answer: bool = False,
 ) -> Computed:
     """Compute `request`'s tree as `run_analysis` does, storing nothing. `maintenance
-    diff-recipes` compares what this computes with a stored frame.
+    diff-recipes` compares what this computes with a stored frame. `stores_answer` expands
+    derived roots under the gates of a run that stores its answer (`plan_roots`), as the
+    refresh of a derived frame's record does (`operations.derived_facts_refresh`).
 
     Raises:
         As `run_analysis`.
     """
-    working, roots = plan_roots(request, source=source, bounds=bounds)
+    working, roots = plan_roots(request, source=source, bounds=bounds, stores_answer=stores_answer)
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
     working, resolved = merged_roots(working, resolved, roots)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
@@ -3653,23 +3657,31 @@ def _recorded_facts(
     link holds, a read of none for a result stating none, and record the root versions the run
     read (`VersionRecordWriter.store_derived_facts`); return the record as the link holds it
     after the write (`manifest_models.derived_frame_facts`), `None` when it holds none this
-    build reads.
-
-    Raises:
-        DatasetsStoreUnavailable: The write failed.
+    build reads. A failed write is logged and returns `None`: the frame stands, the answer
+    states no move facts, and the next request of the answer misses on the record it reads
+    unread (`_record_stands`), so its run writes the record again.
     """
     ref = stored.ref
-    held = stores.version_writer.store_derived_facts(
-        subject_id=ref.spec_id,
-        content_version=ref.content_version,
-        artifact_digest=stored.artifact_digest,
-        move_facts={
-            "artifact_digest": stored.artifact_digest,
-            "stamp": stores.facts_stamp,
-            "facts": computed.evaluation.summary.get("move_facts"),
-        },
-        roots=[(root.dataset.spec_id, root.dataset.content_version) for root in computed.roots],
-    )
+    try:
+        held = stores.version_writer.store_derived_facts(
+            subject_id=ref.spec_id,
+            content_version=ref.content_version,
+            artifact_digest=stored.artifact_digest,
+            move_facts={
+                "artifact_digest": stored.artifact_digest,
+                "stamp": stores.facts_stamp,
+                "facts": computed.evaluation.summary.get("move_facts"),
+            },
+            roots=[(root.dataset.spec_id, root.dataset.content_version) for root in computed.roots],
+        )
+    except DatasetsStoreUnavailable:
+        logger.warning(
+            "datasets_analysis_facts_record_failed spec_id=%s content_version=%s",
+            ref.spec_id,
+            ref.content_version,
+            exc_info=True,
+        )
+        return None
     return derived_frame_facts(
         held,
         subject_id=ref.spec_id,

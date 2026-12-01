@@ -48,9 +48,10 @@ read of a working-tier file near the end of its retention queues (`operations.re
 that file and completes naming the version that links it. A move facts refill, which a render
 that deferred a file's move facts queues (`operations.move_facts_refill`), reads and stores
 those facts with no render and completes naming the version that links the file. A derived
-facts refresh, which such a refill queues for each derived frame computed from the refilled
-version (`operations.derived_facts_refresh`), computes the frame again under a background
-reservation, writes the record of its move facts, and completes naming the derived version.
+facts refresh, which a refill or a render that gives a version's link facts queues for each
+derived frame computed from that version (`operations.derived_facts_refresh`), computes the frame
+again under a background reservation, writes the record of its move facts, and completes naming
+the derived version.
 """
 
 from __future__ import annotations
@@ -67,6 +68,7 @@ from datasets_api.admission import (
     refuse_async_over_ceiling,
     sync_estimate,
 )
+from datasets_api.analysis import AnalysisPending
 from datasets_api.current import DefinitionDeps, serve_current, trace_confirmed_at
 from datasets_api.default_enrichment import resolve_enrichment
 from datasets_api.doors.definition import _resolve_spec_requests, classify_definition_exception
@@ -80,6 +82,7 @@ from datasets_api.operations.derived_facts_refresh import (
     RefreshOutcome,
     refresh_derived_facts,
     refresh_target,
+    waits_behind,
 )
 from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.move_facts_refill import (
@@ -602,16 +605,24 @@ def _run_derived_refresh(
     store: OperationStore,
     is_final_attempt: bool,
 ) -> None:
-    """Run a derived frame's refresh a refill queued (`operations.derived_facts_refresh`):
-    compute the frame again and write the record of its move facts, then complete the row
-    naming the derived version, with no family. A reservation the ledger declined, or a store
-    failure, before the last delivery releases the row for Cloud Tasks to deliver again after
-    its backoff; on the last delivery a decline completes the row, leaving the record for the
-    pair's next analysis request, and any failure fails it retryable, which a later refill of a
-    root the pair read resets."""
+    """Run a derived frame's refresh a read of a root queued
+    (`operations.derived_facts_refresh`): compute the frame again and write the record of its
+    move facts, then complete the row naming the derived version, with no family. Before the
+    last delivery, a run whose pair's other slot is running hands the row back
+    (`derived_facts_refresh.waits_behind`), and so do a reservation the ledger declined and a
+    failure a later delivery may clear: a store failure, a root still building
+    (`AnalysisPending`) or a full ledger (`MintBackpressure`). Each goes back to Cloud Tasks,
+    which delivers it again after its backoff. On the last delivery the run computes whatever
+    the other slot does, a decline completes the row, leaving the record for the pair's next
+    analysis request, and any failure fails it retryable, which a later read of a root the pair
+    read resets."""
     identity = operation.request_identity
     subject_id = request_identity_subject_id(identity)
     content_version = str(identity["content_version"])
+    if not is_final_attempt and waits_behind(operation, operation_store=store, now=deps.now()):
+        _release_for_retry(
+            operation, store=store, exc=RuntimeError("the pair's other refresh is running")
+        )
     try:
         outcome = refresh_derived_facts(
             subject_id=subject_id, content_version=content_version, stamp=stamp, deps=deps
@@ -624,7 +635,10 @@ def _run_derived_refresh(
             subject_id,
             exc_info=True,
         )
-        if isinstance(exc, DatasetsStoreUnavailable) and not is_final_attempt:
+        if (
+            isinstance(exc, (DatasetsStoreUnavailable, AnalysisPending, MintBackpressure))
+            and not is_final_attempt
+        ):
             _release_for_retry(operation, store=store, exc=exc)
         store.fail(
             operation.id,

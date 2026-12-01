@@ -43,6 +43,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import TaskCreatePool
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import stored_artifact_entry
+from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.calls import CarriedFacts
@@ -1090,6 +1091,35 @@ def test_a_record_that_no_longer_stands_is_recomputed_and_rewritten(
     assert stated is not None and stated["additive_across_entities"] is True
     link = _pair_link(rig, first.json()["ref"]["members"][0])
     assert link["move_facts"]["facts"] == stated
+
+
+def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A store failure writing the record after the frame is stored leaves the answer standing:
+    the POST answers 200 stating no move facts, as the GET does. The repeat finds no record
+    and computes again, writing the record the GET then states."""
+    rig = _Rig(monkeypatch)
+    store_derived_facts = LiveVersionRecordWriter.store_derived_facts
+    failures = iter([DatasetsStoreUnavailable("the store is down")])
+
+    def failing_once(self: LiveVersionRecordWriter, **kwargs: Any) -> Any:
+        if (failure := next(failures, None)) is not None:
+            raise failure
+        return store_derived_facts(self, **kwargs)
+
+    monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", failing_once)
+
+    first = _post(rig)
+
+    assert _states_one_record(rig, first) is None
+    assert "move_facts" not in first.json()["summary"]
+    evaluations = _evaluations(monkeypatch)
+    again = _post(rig)
+    assert len(evaluations) == 1
+    stated = _states_one_record(rig, again)
+    assert stated is not None
+    assert _pair_link(rig, first.json()["ref"]["members"][0])["move_facts"]["facts"] == stated
 
 
 @pytest.mark.parametrize(
