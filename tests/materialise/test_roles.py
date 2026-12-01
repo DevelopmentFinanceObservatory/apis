@@ -63,6 +63,7 @@ def test_known_role_names_covers_every_placed_role_and_the_subject_role() -> Non
         "creditor",
         "source",
         "financingProvider",
+        "financingExtender",
         "recipient",
         "debtor",
         "target",

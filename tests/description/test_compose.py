@@ -373,6 +373,16 @@ def test_coverage_gap_sentence_is_the_kit_vectors() -> None:
     assert served["text"] == _kit_caveat_text("description-computed-quotient")
 
 
+def test_reporters_summed_sentence_is_the_kit_vectors() -> None:
+    caveat = CaveatFact(kind="reporters_summed", step="s3")
+    record = _quotient_record().model_copy(update={"caveats": [caveat]})
+    kit = _kit_vector("description-caveat-reporters-summed")["caveats"]
+
+    (served,) = _describe_version(record)["caveats"]
+
+    assert served == {"kind": "reporters_summed", "step": "s3", "text": kit[-1]["text"]}
+
+
 def test_coverage_gap_reads_its_steps_single_reason() -> None:
     (served,) = _describe_version(_growth_record())["caveats"]
 
