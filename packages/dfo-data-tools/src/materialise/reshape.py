@@ -14,7 +14,7 @@ import itertools
 import math
 from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Protocol, TypeGuard
 
 from code_index.types import PartyRow
 from dfo_platform.codes import CodeCatalogue
@@ -467,17 +467,94 @@ class ExpectedPopulation:
 def _estimated_total(column: str, values: Set[object]) -> str | None:
     """The `measurementMethod` a total carries when the rows it sums hold a series' method
     and the estimated method continuing it (`facets.continuation`): the estimated one
-    (`method_status.method_status_classes`), since a total containing an estimate is an
-    estimate. `None` for another column, or for any other mix, such as no estimated method,
-    two, or two other methods beside one, which stays refused (`facet_homogeneity`)."""
+    (`is_estimated_method`), since a total containing an estimate is an estimate. `None` for
+    another column, or for any other mix, such as no estimated method, two, or two other
+    methods beside one, which stays refused (`facet_homogeneity`)."""
     if column != _MEASUREMENT_METHOD_COLUMN or len(values) != 2:
         return None
-    classes = method_status_classes()
-    estimated = {v for v in values if isinstance(v, str) and classes.get(v) == "estimated"}
+    estimated = {v for v in values if is_estimated_method(v)}
     return next(iter(estimated)) if len(estimated) == 1 else None
 
 
-SUM_FOLD_VERSION = 2
+def is_estimated_method(method: object) -> TypeGuard[str]:
+    """Whether `method`, a `measurementMethod` cell, is a method
+    `method_status.method_status_classes` classes as estimated."""
+    return isinstance(method, str) and method_status_classes().get(method) == "estimated"
+
+
+def unique_grain_violation(*, axis: str, value_column: str) -> RollupNotSummableError:
+    """`unique_input_grain`: two rows share every cell but `value_column`."""
+    return RollupNotSummableError(
+        f"groupby axis {axis!r} refused: input rows are not uniquely keyed by "
+        f"their full grain (excluding {value_column!r})",
+        axis=axis,
+        precondition="unique_input_grain",
+    )
+
+
+def facet_homogeneity_violation(
+    *, axis: str, column: str, values: Set[object]
+) -> RollupNotSummableError:
+    """`facet_homogeneity`: the rows one group sums hold `values` in `column`."""
+    return RollupNotSummableError(
+        f"groupby axis {axis!r} refused: column {column!r} is not "
+        "homogeneous across the rows this axis would collapse together "
+        f"(values {sorted(values, key=_cell_sort_key)!r})",
+        axis=axis,
+        precondition="facet_homogeneity",
+    )
+
+
+def undescribed_group_error(*, columns: Sequence[str], values: Sequence[object]) -> ValueError:
+    """A group whose `values` in the expected population's kept `columns` match no member."""
+    group_key = tuple(zip(columns, values, strict=True))
+    return ValueError(
+        f"expected_population has no member for group {group_key!r} on its kept "
+        f"columns {tuple(columns)!r} -- every row group in this table "
+        "must be described by the expected population"
+    )
+
+
+def null_member_violation(*, axis: str) -> RollupNotSummableError:
+    """`missing_members`: a null `axis` cell where missing members do not read as zero."""
+    return RollupNotSummableError(
+        f"groupby axis {axis!r} refused: a null/suppressed member is present "
+        "and the source has not declared missing members as zero",
+        axis=axis,
+        precondition="missing_members",
+    )
+
+
+def absent_members_violation(
+    *, axis: str, absent: Set[object], columns: Sequence[str], values: Sequence[object]
+) -> RollupNotSummableError:
+    """`missing_members`: the group whose `values` in the population's kept `columns` lacks
+    the expected `absent` members. Names the first `_MAX_NAMED_DUPLICATE_KEYS` of them."""
+    named = sorted(absent, key=_cell_sort_key)
+    truncated = len(named) > _MAX_NAMED_DUPLICATE_KEYS
+    named = named[:_MAX_NAMED_DUPLICATE_KEYS]
+    group_key = tuple(zip(columns, values, strict=True))
+    return RollupNotSummableError(
+        f"groupby axis {axis!r} refused: expected member(s) {tuple(named)!r} "
+        f"never appear in this slice for group {group_key!r}"
+        f"{' (truncated)' if truncated else ''}, and "
+        "the source has not declared missing members as zero",
+        axis=axis,
+        precondition="missing_members",
+    )
+
+
+def non_finite_violation(*, axis: str, total: float) -> RollupNotSummableError:
+    """`finite_total`: a group's sum is infinite or not a number."""
+    return RollupNotSummableError(
+        f"groupby axis {axis!r} refused: the summed total for this slice is not a "
+        f"finite number ({total!r})",
+        axis=axis,
+        precondition="finite_total",
+    )
+
+
+SUM_FOLD_VERSION = 1
 """The version of the rules by which a groupby sum refuses `rollup_not_summable`: `groupby_sum`
 and its fold here, and the checks `datasets_api.groupby` and `datasets_api.render` make around
 them. A record of a refused sum keys on it (`datasets.version_sum_refusal.fold_version`), so
@@ -545,12 +622,7 @@ def groupby_sum(
     for row in table.rows:
         key = tuple(row[i] for i in full_grain_positions)
         if key in seen_full_grain:
-            raise RollupNotSummableError(
-                f"groupby axis {axis!r} refused: input rows are not uniquely keyed by "
-                f"their full grain (excluding {value_column!r})",
-                axis=axis,
-                precondition="unique_input_grain",
-            )
+            raise unique_grain_violation(axis=axis, value_column=value_column)
         seen_full_grain.add(key)
 
     passthrough_positions = [
@@ -612,13 +684,7 @@ def groupby_sum(
             if len(values) > 1 and (method := _estimated_total(columns[pos], values)) is not None:
                 estimated_totals.setdefault(key, {})[pos] = method
             elif len(values) > 1:
-                raise RollupNotSummableError(
-                    f"groupby axis {axis!r} refused: column {columns[pos]!r} is not "
-                    "homogeneous across the rows this axis would collapse together "
-                    f"(values {sorted(values, key=_cell_sort_key)!r})",
-                    axis=axis,
-                    precondition="facet_homogeneity",
-                )
+                raise facet_homogeneity_violation(axis=axis, column=columns[pos], values=values)
         if hierarchy:
             # Built ONCE per group and reused across every value's walk below
             # -- `_first_ancestor_in` excludes `start` from a match inline,
@@ -646,22 +712,14 @@ def groupby_sum(
         for key in group_order:
             group_key_values = tuple(key[i] for i in population_other_key_positions)
             if group_key_values not in population_index:
-                group_key = tuple(zip(other_population_columns, group_key_values, strict=True))
-                raise ValueError(
-                    f"expected_population has no member for group {group_key!r} on its kept "
-                    f"columns {other_population_columns!r} -- every row group in this table "
-                    "must be described by the expected population"
+                raise undescribed_group_error(
+                    columns=other_population_columns, values=group_key_values
                 )
 
     if not missing_declared_as_zero:
         for row in table.rows:
             if row[axis_pos] is None:
-                raise RollupNotSummableError(
-                    f"groupby axis {axis!r} refused: a null/suppressed member is present "
-                    "and the source has not declared missing members as zero",
-                    axis=axis,
-                    precondition="missing_members",
-                )
+                raise null_member_violation(axis=axis)
         if expected_population is not None:
             for key in group_order:
                 group_key_values = tuple(key[i] for i in population_other_key_positions)
@@ -669,17 +727,11 @@ def groupby_sum(
                 observed = {row[axis_pos] for row in groups[key] if row[axis_pos] is not None}
                 absent = expected - observed
                 if absent:
-                    named = sorted(absent, key=_cell_sort_key)
-                    truncated = len(named) > _MAX_NAMED_DUPLICATE_KEYS
-                    named = named[:_MAX_NAMED_DUPLICATE_KEYS]
-                    group_key = tuple(zip(other_population_columns, group_key_values, strict=True))
-                    raise RollupNotSummableError(
-                        f"groupby axis {axis!r} refused: expected member(s) {tuple(named)!r} "
-                        f"never appear in this slice for group {group_key!r}"
-                        f"{' (truncated)' if truncated else ''}, and "
-                        "the source has not declared missing members as zero",
+                    raise absent_members_violation(
                         axis=axis,
-                        precondition="missing_members",
+                        absent=absent,
+                        columns=other_population_columns,
+                        values=group_key_values,
                     )
 
     remaining_positions = [i for i in range(len(columns)) if i != axis_pos]
@@ -691,12 +743,7 @@ def groupby_sum(
         rows_in_group = groups[key]
         total = sum(row[value_pos] for row in rows_in_group)
         if not math.isfinite(total):
-            raise RollupNotSummableError(
-                f"groupby axis {axis!r} refused: the summed total for this slice is not a "
-                f"finite number ({total!r})",
-                axis=axis,
-                precondition="finite_total",
-            )
+            raise non_finite_violation(axis=axis, total=total)
         representative = [rows_in_group[0][i] for i in remaining_positions]
         representative[value_pos_in_remaining] = total
         for pos, method in estimated_totals.get(key, {}).items():

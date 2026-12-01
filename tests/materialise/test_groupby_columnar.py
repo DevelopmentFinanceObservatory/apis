@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import random
 from collections.abc import Callable
+from functools import partial
 
 import pyarrow as pa
 import pytest
@@ -25,6 +27,7 @@ from materialise.reshape import (
     classify_columns,
     decode_columns,
     fold_groupby_sum_chunks,
+    groupby_sum,
 )
 
 _LOOKUP = {
@@ -188,8 +191,8 @@ def _outcome(call: Callable[[], object]) -> tuple:
 
 @pytest.mark.parametrize(("rows", "rearrange", "options"), _CASES)
 def test_the_arrow_fold_gives_the_row_fold_s_outcome(monkeypatch, rows, rearrange, options):
-    """The Arrow fold gives the row fold's outcome; when it hands the rows to the row fold,
-    it builds them one slice at a time."""
+    """The Arrow fold gives the row fold's outcome, and converts to Python no row, only the
+    distinct cells of the one column a refusal names."""
     table = _table(rows)
     if rearrange is not None:
         table = rearrange(table)
@@ -199,30 +202,158 @@ def test_the_arrow_fold_gives_the_row_fold_s_outcome(monkeypatch, rows, rearrang
         "summable_axes": _SUMMABLE,
         **options,
     }
-    monkeypatch.setattr(groupby_columnar, "_FALLBACK_SLICE_ROWS", 4)
-    built: list[int] = []
+    converted: list[pa.Table] = []
     real_rows = groupby_columnar.canonical_frame_rows
     monkeypatch.setattr(
         groupby_columnar,
         "canonical_frame_rows",
-        lambda arrow_table: built.append(arrow_table.num_rows) or real_rows(arrow_table),
+        lambda arrow_table: converted.append(arrow_table) or real_rows(arrow_table),
     )
-
-    built_by_arrow: list[int] = []
 
     def arrow_fold():
         try:
             return fold_groupby_sum_table(table, **arguments)
         finally:
-            built_by_arrow.extend(built)
+            monkeypatch.undo()
 
     arrow = _outcome(arrow_fold)
     rows_fold = _outcome(lambda: fold_groupby_sum_chunks(iter((rows_table(table),)), **arguments))
 
     assert arrow == rows_fold
-    assert all(rows <= 4 for rows in built_by_arrow)
+    assert all(len(cells.column_names) == 1 for cells in converted)
     if rearrange is _reversed:
         assert arrow[1] is MaterialisationUsageError
+
+
+# The cells a generated frame draws from: each row holds the frame's own method, unit and
+# provenance, and one row in `mix` draws another. `Estimated` and `Modelled` are the estimated
+# methods (`method_status.method_status_classes`); a group holding one beside one other method
+# sums to a total carrying it, and any other mix refuses.
+_METHODS = ("Reported", None, "Estimated", "Modelled", "Survey")
+_UNITS = (_USD, {**_USD, "base_year": 2023})
+_PROVENANCES = ("OECD_DAC2A", "OECD_CRS")
+_RECIPIENTS = ("country/KEN", "country/TZA", "country/UGA", "country/RWA")
+_YEARS = ("2015", "2016", "2017")
+_POPULATIONS = (
+    {},
+    {},
+    {},
+    {"expected_population": _FULL_POPULATION},
+    {"expected_population": _POPULATION_WITH_ABSENT},
+    {"expected_population": _POPULATION_WITH_ABSENT, "missing_declared_as_zero": True},
+    {"expected_population": _population([("dcid:SV_A", "health"), ("dcid:SV_B", "health")])},
+)
+
+
+def _drawn(rng: random.Random, cells: tuple, *, mix: float) -> object:
+    """`cells[0]`, or with chance `mix` any of `cells`."""
+    return rng.choice(cells) if rng.random() < mix else cells[0]
+
+
+def _swap_two(table: pa.Table, rng: random.Random) -> pa.Table:
+    """`table` with one pair of neighbouring rows swapped, out of grain order."""
+    first = rng.randrange(table.num_rows - 1)
+    order = list(range(table.num_rows))
+    order[first], order[first + 1] = order[first + 1], order[first]
+    return table.take(pa.array(order))
+
+
+def _generated_frame(seed: int) -> tuple[pa.Table, dict]:
+    """A decoded frame of up to 48 rows over `_LOOKUP`'s StatVars, its facet cells drawn from
+    `_METHODS`, `_UNITS` and `_PROVENANCES` (`_drawn`), and the fold's options. Values are quarters, so
+    every order of summing a group gives the same total. One frame in four holds a group
+    whose total overflows, one in ten repeats a row and one in ten swaps two rows."""
+    rng = random.Random(seed)
+    base = rng.choice(_METHODS[:2])
+    methods = (base, base, "Estimated", "Estimated", "Modelled", "Survey", *_METHODS[:2])
+    mix = rng.choice((0.0, 0.05, 0.2))
+    rows = [
+        _row(
+            stat_var,
+            recipient,
+            year,
+            rng.randint(-400, 400) / 4,
+            measurementMethod=_drawn(rng, methods, mix=mix),
+            unit=_drawn(rng, _UNITS, mix=mix / 8),
+            provenance=_drawn(rng, _PROVENANCES, mix=mix / 8),
+        )
+        for stat_var in _LOOKUP
+        for recipient in _RECIPIENTS
+        for year in _YEARS
+        if rng.random() < 0.7
+    ]
+    if rng.random() < 1 / 4:
+        recipient, year = rng.choice(_RECIPIENTS), rng.choice(_YEARS)
+        rows = [
+            {**row, "value": 1.7e308}
+            if (row["recipient"], row["time_period"]) == (recipient, year)
+            else row
+            for row in rows
+        ]
+    table = _table(rows)
+    draw = rng.random()
+    if draw < 0.1:
+        table = _twice(table)
+    elif draw < 0.2 and table.num_rows > 1:
+        table = _swap_two(table, rng)
+    return table, rng.choice(_POPULATIONS)
+
+
+def _summed_or_refused(call: Callable[[], object]) -> tuple:
+    """`_outcome` with a raised refusal and a returned violation alike."""
+    outcome = _outcome(call)
+    return ("refused", *outcome[1:]) if outcome[0] in ("raised", "violation") else outcome
+
+
+def test_the_arrow_fold_gives_the_row_fold_s_outcome_on_generated_frames():
+    """Over 300 generated frames whose groups mix methods, units and provenances, the Arrow
+    fold gives the row fold's outcome, and both give `groupby_sum`'s on frames in grain order.
+    The frames cover every outcome the facets decide."""
+    seen: set[str] = set()
+    for seed in range(300):
+        table, options = _generated_frame(seed)
+        arguments = {
+            "axis": "stat_var",
+            "classification": classify_columns(tuple(table.column_names)),
+            "summable_axes": _SUMMABLE,
+            **options,
+        }
+
+        arrow = _summed_or_refused(partial(fold_groupby_sum_table, table, **arguments))
+        rows_fold = _summed_or_refused(
+            partial(fold_groupby_sum_chunks, iter((rows_table(table),)), **arguments)
+        )
+        whole = _summed_or_refused(partial(groupby_sum, rows_table(table), **arguments))
+
+        assert arrow == rows_fold, seed
+        if arrow[1] is MaterialisationUsageError:
+            seen.add("out of order")
+            continue
+        assert arrow == whole, seed
+        if arrow[0] == "refused":
+            seen.add(arrow[2] or arrow[1].__name__)
+        else:
+            seen.add("estimated total" if _mixes_methods(table) else "summed")
+
+    assert seen >= {
+        "summed",
+        "estimated total",
+        "facet_homogeneity",
+        "missing_members",
+        "unique_input_grain",
+        "finite_total",
+        "out of order",
+        "ValueError",
+    }
+
+
+def _mixes_methods(table: pa.Table) -> bool:
+    """Whether a group the fold over `stat_var` sums holds two `measurementMethod`s."""
+    methods: dict[tuple, set[object]] = {}
+    for row in table.to_pylist():
+        key = (row["recipient"], row["time_period"], row["stat_var_sector"])
+        methods.setdefault(key, set()).add(row["measurementMethod"])
+    return any(len(cells) > 1 for cells in methods.values())
 
 
 @pytest.mark.parametrize(("rows", "rearrange", "options"), _CASES)
@@ -324,36 +455,6 @@ def test_decode_table_gives_decode_columns_cells_and_warnings():
     assert [warning["code"] for warning in warnings] == ["enrichment_unavailable"]
 
 
-def test_the_row_fold_folds_each_slice_before_building_the_next(monkeypatch):
-    """The fallback folds a slice's rows before it builds the next slice's, so it holds one
-    slice of rows at a time."""
-    table = _twice(_table(_plain_rows()))
-    events: list[str] = []
-    monkeypatch.setattr(groupby_columnar, "_FALLBACK_SLICE_ROWS", 2)
-    real_rows = groupby_columnar.canonical_frame_rows
-    monkeypatch.setattr(
-        groupby_columnar,
-        "canonical_frame_rows",
-        lambda arrow_table: events.append("build") or real_rows(arrow_table),
-    )
-    real_fold = reshape._GroupbySumFold.process_row
-    monkeypatch.setattr(
-        reshape._GroupbySumFold,
-        "process_row",
-        lambda fold, row: events.append("fold") or real_fold(fold, row),
-    )
-
-    fold_groupby_sum_table(
-        table,
-        axis="stat_var",
-        classification=classify_columns(tuple(table.column_names)),
-        summable_axes=_SUMMABLE,
-    )
-
-    assert events.count("build") > 1
-    assert events.index("fold") < events.index("build", 1)
-
-
 @pytest.mark.parametrize(
     ("cells", "one_each"),
     [
@@ -375,13 +476,21 @@ def test_one_cell_per_group_counts_a_null_as_one_value(cells, one_each):
     groups = groupby_columnar._codes(pa.table({"g": ["x", "x", "y"]}), ["g"])
     table = pa.table({"same": pa.array(["s", "s", "t"]), "cells": cells})
 
-    assert groupby_columnar._one_cell_per_group(table, [1], groups) is one_each
-    assert groupby_columnar._one_cell_per_group(table, [0, 1], groups) is one_each
-    assert groupby_columnar._one_cell_per_group(table, [0], groups) is True
+    assert _one_cell_per_group(table, [1], groups) is one_each
+    assert _one_cell_per_group(table, [0, 1], groups) is one_each
+    assert _one_cell_per_group(table, [0], groups) is True
+
+
+def _one_cell_per_group(table: pa.Table, positions: list[int], groups: UnitCodes) -> bool:
+    """Whether `_distinct_per_group` counts one cell in every group of every column."""
+    return all(
+        max(count.to_pylist()) <= 1
+        for count in groupby_columnar._distinct_per_group(table, positions, groups)
+    )
 
 
 def _pair_count_check(table: pa.Table, positions: list[int], groups: UnitCodes) -> bool:
-    """The check `_one_cell_per_group` replaced: per column, more distinct (group, cell) pairs
+    """The check `_distinct_per_group` replaced: per column, more distinct (group, cell) pairs
     than groups means some group holds two cells."""
     for position in positions:
         cell_codes = unit_codes(table.column(position)).codes
@@ -417,6 +526,6 @@ def test_one_cell_per_group_answers_as_the_pair_count_did(cells):
     table = pa.table({"cells": cells, "same": ["s", "s", "t", "t"]})
 
     for positions in ([0], [0, 1]):
-        assert groupby_columnar._one_cell_per_group(table, positions, groups) is _pair_count_check(
+        assert _one_cell_per_group(table, positions, groups) is _pair_count_check(
             table, positions, groups
         )

@@ -169,18 +169,18 @@ By hand, when re-checking the corpus's timing claims against a live deployment.
 
 ## `measure_fold_rss.py`
 
-Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. `--path arrow`, the default, measures the Arrow fold, and `--path python` measures the row fold it falls back to, with `--fallback facet` (the default), `absent`, `order` or `nulls` naming the cause the frame carries; a fold that takes another path stops the run. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the fold's share a row each peak implies: `ARROW_FOLD_BYTES_PER_ROW` beside `ARROW_FOLD_BYTES_PER_GROUP` on the Arrow path, `ROW_FOLD_BYTES_PER_ROW` on the row fold's.
+Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. `--variant facet` folds a frame with one group summed to an estimated total, `--variant absent` one whose fold refuses a missing member, and `--variant order` one whose rows leave grain order; a fold that ends otherwise stops the run. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the fold's share a row each peak implies, beside `ARROW_FOLD_BYTES_PER_ROW` and `ARROW_FOLD_BYTES_PER_GROUP`.
 
 ```bash
 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 488979
 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 700000 --rows 352793
 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 2000000 --groups 100 --alone
-MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --path python --fallback facet --rows 300000 --alone
+MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --variant facet --rows 300000 --alone
 ```
 
 No live credentials needed. Figures that price the ledger come from Linux in the Dockerfile's base image with its allocator settings; macOS ignores them.
 
-By hand, when `ARROW_FOLD_BYTES_PER_ROW`, `ARROW_FOLD_BYTES_PER_GROUP`, `ROW_FOLD_BYTES_PER_ROW` or either fold changes. `tests/scripts/test_measure_fold_rss.py` runs it at 20,000 rows to keep it working, and checks each path's frame takes its fold.
+By hand, when `ARROW_FOLD_BYTES_PER_ROW`, `ARROW_FOLD_BYTES_PER_GROUP` or the fold changes. `tests/scripts/test_measure_fold_rss.py` runs it at 20,000 rows to keep it working, and checks each variant's frame ends as its variant names.
 
 ## `measure_writer_rss.py`
 

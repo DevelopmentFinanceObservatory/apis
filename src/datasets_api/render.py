@@ -557,12 +557,11 @@ def _stream_first_axis_collapse(
     Collects distinct StatVars of every row for the caller's collision check. `_reshape` checks collisions before raising fold violations, matching
     whole-table error order.
 
-    The fold holds the whole decoded frame at once, and the outcome's table is Arrow when the
-    sums need no row fold, so memory grows with the frame and with the groups the last sum
-    keeps. A head-hit render folding 488,979 rows to one group a row, as spec_09ff's first axis
-    does, peaked 743 MiB above the idle process on the production image, 417 MiB of it in
-    Arrow's pool (`scripts/measure_fold_rss.py`), and the same rows folded to 101 groups
-    peaked at 438 MiB. The render prices the fold at the larger of the Arrow fold's share and
+    The fold holds the whole decoded frame at once, and the outcome's table is Arrow, so
+    memory grows with the frame and with the groups the last sum keeps. A head-hit render
+    folding 488,979 rows to one group a row, as spec_09ff's first axis does, peaked 743 MiB
+    above the idle process on the production image, 417 MiB of it in Arrow's pool
+    (`scripts/measure_fold_rss.py`), and the same rows folded to 101 groups peaked at 438 MiB. The render prices the fold at the larger of the Arrow fold's share and
     the row fold's it falls back to (`config.fold_bytes`)."""
     return _fold_frame_slices(
         [cast(_FrameSlice, chunk) for chunk in frame_chunks],
@@ -1041,10 +1040,10 @@ def collapse_frame(
 ) -> Frame:
     """The grammar frame of a collapse's output `collapsed`: every column but `left_out`, with
     `stat_var_ref` in `stat_var` on every row, keyed by `role_columns`. An Arrow table, which
-    the streamed fold gives when its sums need no row fold, is built column by column
-    (`build_frame_from_arrow`). A table of tuple rows is built row by row (`Frame.build`), with
-    each `UnitRequest` cell unwrapped to the JSON `Frame.build` accepts. Both builders normalise
-    and sort each cell alike, so the frames, their bytes and their hashes are equal
+    the streamed fold gives, is built column by column (`build_frame_from_arrow`). A table of
+    tuple rows is built row by row (`Frame.build`), with each `UnitRequest` cell unwrapped to
+    the JSON `Frame.build` accepts. Both builders normalise and sort each cell alike, so the
+    frames, their bytes and their hashes are equal
     (`tests/datasets_api/test_render_collapse_frame_columnar.py`)."""
     if isinstance(collapsed, pa.Table):
         table = collapsed.select(

@@ -1,6 +1,6 @@
 """`scripts/measure_fold_rss.py` measures two folds alone and together and prints one JSON line,
 each fold's grant beside its peak and the pair's summed grant beside their joint peak, and each
-frame of `--path python` sends the fold to the row fold by the cause its `--fallback` names."""
+`--variant` frame's fold ends as its variant names."""
 
 from __future__ import annotations
 
@@ -27,15 +27,15 @@ def _script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return module
 
 
-@pytest.mark.parametrize("fallback", [None, "facet", "absent", "order", "nulls"])
-def test_each_measured_frame_takes_the_fold_its_path_names(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fallback: str | None
+@pytest.mark.parametrize("variant", [None, "facet", "absent", "order"])
+def test_each_measured_frame_ends_as_its_variant_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str | None
 ) -> None:
-    """A frame of the Arrow path folds without the row fold, and each fallback's frame sends
-    its fold to the row fold and ends as that cause does: the measurement refuses a frame
-    whose fold takes another path (`_fold`), so a figure always stands for its path."""
+    """Each variant's frame folds to its groups or raises what its variant names: the
+    measurement refuses a fold that ends otherwise (`_fold`), so a figure always stands for
+    its variant."""
     script = _script(monkeypatch)
-    shape = script.frame_shape(400, groups=None, fallback=fallback)
+    shape = script.frame_shape(400, groups=None, variant=variant)
     path = tmp_path / "frame.parquet"
     path.write_bytes(script.build_frame_bytes(shape))
     warm_up = script.frame_shape(200, groups=None)
