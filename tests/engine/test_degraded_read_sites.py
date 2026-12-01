@@ -765,7 +765,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch, recorder: _NearestRealRecorde
         operations=(),
         request_catalogue=None,
         unsettled_place=None,
-        pin_served_provenance=False,
+        pin_scope=None,
         include_observations=True,
         stream_observations=False,
         rate_cache=None,

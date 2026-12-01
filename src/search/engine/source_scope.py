@@ -23,7 +23,10 @@ The part's scope admits the members of its included expansions, or every member 
 admitted provenance's dataset when it includes none, less the members of its excluded
 expansions. It allows the datasets of the members it admits, and a read under it admits
 exactly those members (`SourceScope.provenances`), so "Ledger North" reads North's series
-alone and excluding Ledger South keeps North. `named` records whether it includes any. An
+alone and excluding Ledger South keeps North. A dataset the part reaches only through
+mentions of its members is pinned by those members even when they are every member it has
+(`SourceScope.member_named`), so its identity keeps the selection when a member joins.
+`named` records whether it includes any. An
 excluded mention whose words match nothing removes nothing: it stays in the scope's
 mentions with no reference and an empty expansion, so the part warns that the exclusion
 was not applied. Included words that match nothing refuse.
@@ -81,7 +84,9 @@ class SourceScope:
 
     `omitted` holds the member provenances of `allowed` datasets the part leaves out: a
     dataset reached through a mention of one of its members, or one of whose members an
-    exclusion removes, admits only its other members.
+    exclusion removes, admits only its other members. `member_named` holds the `allowed`
+    datasets the part includes only through mentions of their members, which an answer's
+    identity pins by member however many members the dataset has (`admitted_refs`).
 
     `named` is true when the part includes a source, so election may serve an opt-in
     product the scope allows. `mentions` are the part's mentions in posted order, each
@@ -101,6 +106,7 @@ class SourceScope:
     expansions: tuple[frozenset[str], ...] = ()
     idle: frozenset[int] = frozenset()
     omitted: frozenset[str] = frozenset()
+    member_named: frozenset[str] = frozenset()
 
     @property
     def provenances(self) -> frozenset[str]:
@@ -118,18 +124,26 @@ def read_provenances(refs: Iterable[str], *, code_index: CodeIndex) -> frozenset
     return frozenset(provenance for ref in refs for provenance in code_index.provenances_of(ref))
 
 
-def admitted_refs(datasets: Iterable[str], *, code_index: CodeIndex) -> tuple[str, ...]:
-    """`datasets`, ids on the provenance axis an answer serves, as its identity pins them
-    under the bound catalogue's source scope (`origin_catalogue.current_source_scope`): a
-    dataset whose every member the scope admits, or that no scope narrows, by its id, and
-    any other by the members the scope admits, sorted. `read_provenances` reads the refs
-    back to the same members, so a resubmit reads what the answer read, and a set naming
-    every member hashes as the dataset's id does."""
-    scope = current_source_scope()
+def admitted_refs(
+    datasets: Iterable[str], *, scope: SourceScope, code_index: CodeIndex
+) -> tuple[str, ...]:
+    """`datasets`, ids on the provenance axis an answer under `scope` serves, as its
+    identity pins them. A dataset `scope` names only by members (`SourceScope.member_named`)
+    is pinned by the members `scope` admits, all of them included, so the identity keeps
+    the selection when the dataset gains a member. Any other is pinned under the bound
+    catalogue's source scope (`origin_catalogue.current_source_scope`): by its id when
+    that scope admits every member or none narrows it, so its membership evolves with the
+    index, else by the members it admits. Members come in index order. `read_provenances`
+    reads the refs back to the same members."""
+    bound = current_source_scope()
+    pinned = read_provenances(scope.member_named, code_index=code_index) - scope.omitted
     refs: list[str] = []
     for dataset in datasets:
         members = code_index.provenances_of(dataset)
-        admitted = members if scope is None else tuple(m for m in members if m in scope)
+        if dataset in scope.member_named:
+            refs.extend(tuple(m for m in members if m in pinned) or (dataset,))
+            continue
+        admitted = members if bound is None else tuple(m for m in members if m in bound)
         refs.extend(admitted if admitted and len(admitted) < len(members) else (dataset,))
     return tuple(dict.fromkeys(refs))
 
@@ -360,6 +374,21 @@ def _expand(dictionary: SourceDictionary, named: NamedSource, *, include: bool) 
     return default or datasets
 
 
+def _included_datasets(
+    dictionary: SourceDictionary, named: NamedSource, *, by_member: bool
+) -> frozenset[str]:
+    """The datasets an included `named` reaches through its provenance references when
+    `by_member`, else through its Dataset and Source references (`_expand`). A collection
+    takes the union of its members'."""
+    if isinstance(named, SourceCollection):
+        return frozenset().union(
+            *(_included_datasets(dictionary, m, by_member=by_member) for m in named.members)
+        )
+    if (named.kind == "provenance") != by_member:
+        return frozenset()
+    return _expand(dictionary, named, include=True)
+
+
 def _members(dictionary: SourceDictionary, named: NamedSource, *, include: bool) -> frozenset[str]:
     """The member provenances `named` admits or removes: a provenance reference its own id,
     and a Dataset or Source every member (`read_provenances`) of each dataset it expands to
@@ -499,11 +528,12 @@ def compile_sources(
         for mention, reference in zip(mentions, references, strict=True)
     )
     index = get_index()
-    included = [
-        _members(dictionary, reference, include=True)
+    includes = [
+        reference
         for mention, reference in zip(mentions, references, strict=True)
         if mention.polarity == "include" and reference is not None
     ]
+    included = [_members(dictionary, reference, include=True) for reference in includes]
     named = bool(included)
     admitted = (
         frozenset().union(*included)
@@ -521,6 +551,9 @@ def compile_sources(
                 pointer=pointer,
             )
     allowed = frozenset(map(index.dataset_of, admitted))
+    member_named = frozenset().union(
+        *(_included_datasets(dictionary, r, by_member=True) for r in includes)
+    ) - frozenset().union(*(_included_datasets(dictionary, r, by_member=False) for r in includes))
     return SourceScope(
         allowed=allowed,
         named=named,
@@ -528,6 +561,7 @@ def compile_sources(
         references=references,
         expansions=expansions,
         omitted=read_provenances(allowed, code_index=index) - admitted,
+        member_named=allowed & member_named,
     )
 
 
