@@ -8,7 +8,7 @@ import math
 import pytest
 
 import dc_graph.client as graph_module
-from dc_graph import NAME_ARC, GraphClient, GraphReadError
+from dc_graph import GraphClient, GraphReadError
 from graph_generation.stamp import UNKNOWN_KEY
 
 _CAP_ROWS = 500
@@ -20,26 +20,15 @@ def _arcs_with_rows(n: int, *, key: str) -> dict:
 
 
 def _capped_fake_post(
-    row_counts: dict[str, int],
-    calls: list[list[str]],
-    *,
-    default_rows: int,
-    key: str,
-    name_reads: list[list[str]] | None = None,
+    row_counts: dict[str, int], calls: list[list[str]], *, default_rows: int, key: str
 ):
-    """Build a fake POST with a 500-row cap and a repeated continuation token, recording each
-    `->*` read's dcids in `calls` and each `NAME_ARC` read's in `name_reads`.
+    """Build a fake POST with a 500-row cap and a repeated continuation token.
 
     Rows follow request order; the cap can split one dcid's arcs and omit later dcids.
     """
 
     def fake_post(self, path, payload, *, deadline=None):
         dcids = list(payload["nodes"])
-        if payload["property"] == NAME_ARC:
-            # The name read of a nameless node a `->*` read named alone; it holds none.
-            if name_reads is not None:
-                name_reads.append(dcids)
-            return {"data": {dcid: {} for dcid in dcids}}
         calls.append(dcids)
         rows_per_dcid = [(dcid, row_counts.get(dcid, default_rows)) for dcid in dcids]
         total = sum(n for _, n in rows_per_dcid)
@@ -66,11 +55,8 @@ def test_node_arcs_batch_2778_dcids_all_full_no_suspect_retry(monkeypatch) -> No
     dcids = [f"member/{i}" for i in range(2778)]
     row_counts = {dcid: (40 if i % 10 == 0 else 20) for i, dcid in enumerate(dcids)}
     calls: list[list[str]] = []
-    name_reads: list[list[str]] = []
     monkeypatch.setattr(
-        GraphClient,
-        "post",
-        _capped_fake_post(row_counts, calls, default_rows=20, key="p", name_reads=name_reads),
+        GraphClient, "post", _capped_fake_post(row_counts, calls, default_rows=20, key="p")
     )
     client = GraphClient(base_url="http://fake/core/api", arcs_cache_size=10000)
 
@@ -86,7 +72,6 @@ def test_node_arcs_batch_2778_dcids_all_full_no_suspect_retry(monkeypatch) -> No
         "every chunk must answer in full on its first POST -- an extra call "
         "would mean the suspect retry fired even though nothing was truncated"
     )
-    assert name_reads == [], "a nameless node read in a batch gets no name read"
 
 
 def test_node_arcs_batch_straddled_node_returned_and_cached_in_full(monkeypatch) -> None:
@@ -98,11 +83,8 @@ def test_node_arcs_batch_straddled_node_returned_and_cached_in_full(monkeypatch)
     dcids = [*fillers, "straddle/node", "tail/node"]
     row_counts = {**dict.fromkeys(fillers, 21), "straddle/node": 300, "tail/node": 20}
     calls: list[list[str]] = []
-    name_reads: list[list[str]] = []
     monkeypatch.setattr(
-        GraphClient,
-        "post",
-        _capped_fake_post(row_counts, calls, default_rows=21, key="p", name_reads=name_reads),
+        GraphClient, "post", _capped_fake_post(row_counts, calls, default_rows=21, key="p")
     )
     client = GraphClient(base_url="http://fake/core/api", arcs_cache_size=10000)
 
@@ -119,8 +101,6 @@ def test_node_arcs_batch_straddled_node_returned_and_cached_in_full(monkeypatch)
         "290 rows the truncated first page carried"
     )
     assert len(client._arcs_cache[(UNKNOWN_KEY, "tail/node")]["p"]["nodes"]) == 20
-    assert all(len(nodes) > 1 for nodes in calls)
-    assert name_reads == [], "no node is read alone, so none gets a name read"
 
 
 def test_node_arcs_batch_lone_dcid_over_cap_raises(monkeypatch) -> None:
@@ -168,17 +148,10 @@ def test_node_observation_properties_batch_over_cap_returns_every_node(monkeypat
     dcids = [f"sv/{i}" for i in range(12)]
     row_counts = dict.fromkeys(dcids, 50)  # 12 x 50 = 600, over the 500-row cap
     calls: list[list[str]] = []
-    name_reads: list[list[str]] = []
     monkeypatch.setattr(
         GraphClient,
         "post",
-        _capped_fake_post(
-            row_counts,
-            calls,
-            default_rows=50,
-            key="observationProperties",
-            name_reads=name_reads,
-        ),
+        _capped_fake_post(row_counts, calls, default_rows=50, key="observationProperties"),
     )
     client = GraphClient(base_url="http://fake/core/api")
 
@@ -186,4 +159,3 @@ def test_node_observation_properties_batch_over_cap_returns_every_node(monkeypat
 
     assert set(result.keys()) == set(dcids)
     assert all(len(result[d]) == 50 for d in dcids)
-    assert name_reads == [], "an observationProperties read takes no name read"

@@ -2,19 +2,19 @@
 
 The dev mixer answers a `->name` read naming one dcid with an empty entry for some named nodes
 (`country/JPN`, `country/UKR`, `country/SWE` among them), and a `->*` read naming one of them
-alone leaves its `name` arc out, while reads naming several dcids and a `->[name]` read name
-them. `lone_name_mixer` serves `names` with that fault.
+leaves its `name` arc out. A read naming several dcids names them, and so does a read naming the
+one dcid twice, which the mixer answers under that dcid once. `lone_name_mixer` serves `names`
+with that fault.
 """
 
 from __future__ import annotations
 
 import json
-import threading
 from collections.abc import Collection, Mapping
 
 import httpx
 
-from dc_graph import NAME_ARC, GraphClient
+from dc_graph import GraphClient
 
 
 def _requested(spec: str) -> tuple[str, ...]:
@@ -30,16 +30,12 @@ def lone_name_mixer(
     requests: list[dict] | None = None,
     *,
     unnamed: Collection[str] = (),
-    name_status: int | None = None,
-    every_delay: float = 0.0,
 ) -> httpx.MockTransport:
     """`/v2/node` holding each node of `names` with that one name and a `typeOf` arc to
-    `Place`, and each of `unnamed` with the `typeOf` arc alone. A `->name` read naming one dcid
-    answers it with an empty entry, and a `->*` read naming one dcid answers its `typeOf` arc
-    alone; every other read naming `name` or `->*` names it. Every node read answers each
-    requested dcid, so an unknown dcid gets an empty entry. With `name_status`, a `NAME_ARC`
-    read answers that HTTP status; a `->*` read waits `every_delay` seconds before it answers.
-    Each request body is appended to `requests` when given."""
+    `Place`, and each of `unnamed` with the `typeOf` arc alone. A `->name` or `->*` read whose
+    `nodes` list holds one entry answers without the `name` arc; every other read naming `name`
+    or `->*` names the node. Each distinct requested dcid is answered once, an unknown one with
+    an empty entry. Each request body is appended to `requests` when given."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
@@ -47,15 +43,11 @@ def lone_name_mixer(
             requests.append(payload)
         nodes = payload["nodes"]
         spec = payload["property"]
-        if name_status is not None and spec == NAME_ARC:
-            return httpx.Response(name_status, content=b"refused")
-        if every_delay and spec == "->*":
-            threading.Event().wait(every_delay)
-        alone = len(nodes) == 1
         every = spec == "->*"
-        named = not (alone and spec in ("->name", "->*")) and (every or "name" in _requested(spec))
+        lone = len(nodes) == 1 and spec in ("->name", "->*")
+        named = not lone and (every or "name" in _requested(spec))
         data: dict[str, dict] = {}
-        for dcid in nodes:
+        for dcid in dict.fromkeys(nodes):
             if dcid not in names and dcid not in unnamed:
                 data[dcid] = {}
                 continue
@@ -75,20 +67,14 @@ def lone_name_client(
     requests: list[dict] | None = None,
     *,
     unnamed: Collection[str] = (),
-    name_status: int | None = None,
-    every_delay: float = 0.0,
     **kwargs,
 ) -> GraphClient:
-    """A `GraphClient` with label, type and arcs caches and one attempt per read over
-    `lone_name_mixer`."""
+    """A `GraphClient` with label, type and arcs caches over `lone_name_mixer`."""
     return GraphClient(
         base_url="http://fake/core/api",
-        transport=lone_name_mixer(
-            names, requests, unnamed=unnamed, name_status=name_status, every_delay=every_delay
-        ),
+        transport=lone_name_mixer(names, requests, unnamed=unnamed),
         label_cache_size=100,
         type_cache_size=100,
         arcs_cache_size=100,
-        max_attempts=1,
         **kwargs,
     )

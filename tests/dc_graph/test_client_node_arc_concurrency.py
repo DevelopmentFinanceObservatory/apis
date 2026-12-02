@@ -9,7 +9,7 @@ import time
 import pytest
 
 import dc_graph.client as graph_module
-from dc_graph import NAME_ARC, GraphClient
+from dc_graph import GraphClient
 
 _CHUNK_SIZE = graph_module._DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 
@@ -17,8 +17,7 @@ _CHUNK_SIZE = graph_module._DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 def _fake_post_body(dcids: list[str]) -> dict:
     """One non-empty arcs row per dcid -- an empty arcs map would read as
     suspicious and trigger node_arcs_batch's own retry POST, which would
-    confound the in-flight count this module measures. The nodes hold no name, so a node
-    read alone also takes a `NAME_ARC` read."""
+    confound the in-flight count this module measures."""
     return {"data": {d: {"arcs": {"p": {"nodes": [{"dcid": f"v/{d}"}]}}} for d in dcids}}
 
 
@@ -32,12 +31,9 @@ def test_node_arcs_batch_per_call_concurrency_bounded_and_saturated(monkeypatch)
     in_flight = 0
     max_in_flight = 0
     started = 0
-    name_reads: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
         nonlocal in_flight, max_in_flight, started
-        if payload["property"] == NAME_ARC:
-            name_reads.append(list(payload["nodes"]))
         with lock:
             in_flight += 1
             max_in_flight = max(max_in_flight, in_flight)
@@ -59,7 +55,6 @@ def test_node_arcs_batch_per_call_concurrency_bounded_and_saturated(monkeypatch)
 
     assert set(result.keys()) == set(dcids)
     assert max_in_flight <= cap
-    assert name_reads == [], "nameless nodes read in batches take no name read"
 
 
 def test_node_arcs_batch_total_concurrency_is_process_wide_bounded(monkeypatch) -> None:
@@ -69,12 +64,9 @@ def test_node_arcs_batch_total_concurrency_is_process_wide_bounded(monkeypatch) 
     lock = threading.Lock()
     in_flight = 0
     max_in_flight = 0
-    name_reads: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
         nonlocal in_flight, max_in_flight
-        if payload["property"] == NAME_ARC:
-            name_reads.append(list(payload["nodes"]))
         with lock:
             in_flight += 1
             max_in_flight = max(max_in_flight, in_flight)
@@ -106,48 +98,6 @@ def test_node_arcs_batch_total_concurrency_is_process_wide_bounded(monkeypatch) 
         expected = {f"thread{call_index}/dcid/{i}" for i in range(5 * _CHUNK_SIZE)}
         assert set(result.keys()) == expected
     assert max_in_flight <= total_cap
-    assert name_reads == [], "nameless nodes read in batches take no name read"
-
-
-def test_name_reads_of_nodes_read_alone_stay_within_the_total_bound(monkeypatch) -> None:
-    """Nameless nodes read alone each take a `NAME_ARC` read naming that node, after their
-    `->*` read releases its slot; the shared semaphore bounds both kinds of POST together."""
-    total_cap = 2
-    dcids = [f"dcid/{i}" for i in range(8)]
-    lock = threading.Lock()
-    in_flight = 0
-    max_in_flight = 0
-    name_reads: list[list[str]] = []
-
-    def fake_post(self, path, payload, *, deadline=None):
-        nonlocal in_flight, max_in_flight
-        with lock:
-            in_flight += 1
-            max_in_flight = max(max_in_flight, in_flight)
-            if payload["property"] == NAME_ARC:
-                name_reads.append(list(payload["nodes"]))
-        time.sleep(0.02)
-        nodes = list(payload["nodes"])
-        body = (
-            {"data": {d: {} for d in nodes}}
-            if payload["property"] == NAME_ARC
-            else _fake_post_body(nodes)
-        )
-        with lock:
-            in_flight -= 1
-        return body
-
-    monkeypatch.setattr(GraphClient, "post", fake_post)
-    client = GraphClient(
-        base_url="http://fake/core/api", node_arc_batch_chunk_size=1, node_arc_call_concurrency=4
-    )
-    client._node_arc_semaphore = threading.BoundedSemaphore(total_cap)
-
-    result = client.node_arcs_batch(dcids)
-
-    assert set(result) == set(dcids)
-    assert sorted(name_reads) == sorted([dcid] for dcid in dcids)
-    assert 1 < max_in_flight <= total_cap
 
 
 def test_one_chunk_calls_serialize_at_total_concurrency_1(monkeypatch) -> None:

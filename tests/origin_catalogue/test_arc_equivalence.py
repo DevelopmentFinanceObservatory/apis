@@ -66,7 +66,8 @@ class _Mixer:
         spec = payload["property"].removeprefix("->")
         wanted = None if spec == "*" else spec.strip("[]").split(",")
         data: dict = {}
-        for dcid in payload["nodes"]:
+        # A read naming one dcid names it twice; answer and count it once.
+        for dcid in dict.fromkeys(payload["nodes"]):
             self.sent.append(dcid)
             arcs = self.answers.get(dcid, {})
             if wanted is not None:

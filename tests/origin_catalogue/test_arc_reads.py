@@ -7,12 +7,11 @@ import random
 import re
 import weakref
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 
-from dc_graph import NAME_ARC, FrontDoorRefused, GraphReadError
+from dc_graph import NAME_ARC, GraphReadError
 from origin_catalogue.arc_reads import (
     EMPTY_RESOLVER_INDEX,
     SUBJECT_ROLE_PROPERTY,
@@ -30,13 +29,7 @@ from origin_catalogue.arc_tables import ArcTablesBuilder
 from origin_catalogue.artifact import _encode_arc_tables
 from origin_catalogue.families import family_tables
 from origin_catalogue.graph import _table_arcs, arcs_mirrored
-from origin_catalogue.node_reads import (
-    NodeReadFault,
-    NodeRun,
-    iter_node_arcs,
-    iter_node_labels,
-    read_arcs,
-)
+from origin_catalogue.node_reads import iter_node_arcs, iter_node_labels
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, wire_arcs
 from tests.artifact_publication.support import FakeBigQuery
 from tests.dc_graph.lone_name_mixer import lone_name_client
@@ -312,58 +305,18 @@ def test_each_node_an_arc_names_takes_the_label_node_label_gives_it(hazard: str)
     assert reads == [["Alcohol", "Years0"], ["Alcohol"], ["Years0"]]
 
 
-def test_a_node_our_mixer_names_only_in_a_batch_is_labelled_when_read_alone() -> None:
-    """Our mixer answers a `->name` read naming one dcid empty for some named nodes;
-    `iter_node_labels` reads names in the shape that names them."""
-    graph = lone_name_client({"country/JPN": "Japan"})
-
-    assert dict(iter_node_labels(graph, ["country/JPN"])) == {"country/JPN": "Japan"}
-
-
-def test_a_lone_every_arc_read_keeps_the_name_our_mixer_leaves_out() -> None:
-    """Our mixer leaves the `name` arc of some named nodes out of a `->*` read naming one
-    dcid; `iter_node_arcs` reads it alone and stores it, and reads no name for a batch."""
+def test_a_node_our_mixer_names_only_in_a_batch_is_named_when_read_alone() -> None:
+    """Our mixer leaves the name of some named nodes out of a read naming one dcid;
+    `iter_node_labels` and `iter_node_arcs` read one node in one request that names it."""
     requests: list[dict] = []
-    graph = lone_name_client({"country/JPN": "Japan", "country/KEN": "Kenya"}, requests)
+    graph = lone_name_client({"country/JPN": "Japan"}, requests)
 
-    alone = dict(iter_node_arcs(graph, ["country/JPN"]))
-    batched = dict(iter_node_arcs(graph, ["country/JPN", "country/KEN"]))
+    labels = dict(iter_node_labels(graph, ["country/JPN"]))
+    arcs = dict(iter_node_arcs(graph, ["country/JPN"]))
 
-    assert [entry["value"] for entry in alone["country/JPN"]["name"]["nodes"]] == ["Japan"]
-    assert [entry["value"] for entry in batched["country/KEN"]["name"]["nodes"]] == ["Kenya"]
-    assert [request["property"] for request in requests] == ["->*", NAME_ARC, "->*"]
-
-
-class _NameReadHazard:
-    """Our mixer holding `country/JPN` with a `typeOf` arc that a lone `->*` read leaves
-    nameless, whose `NAME_ARC` read the front door refuses (`refused`) or answers with a
-    continuation."""
-
-    def __init__(self, *, refused: bool) -> None:
-        self.refused = refused
-
-    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
-        node = payload["nodes"][0]
-        if payload["property"] != NAME_ARC:
-            return {"data": {node: {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}}}
-        if self.refused:
-            raise GraphReadError(
-                "graph returned HTTP 403 for '/v2/node'", upstream_status=403
-            ) from FrontDoorRefused(path)
-        return {"data": {node: {}}, "nextToken": "tok1"}
-
-
-@pytest.mark.parametrize("refused", [True, False], ids=["refused", "paged"])
-def test_a_name_read_that_cannot_be_answered_whole_is_a_name_read_fault(refused: bool) -> None:
-    """A catalogue build fails on a node whose name it cannot read, naming the name read and
-    the node; the `->*` read before it answered whole."""
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        run = NodeRun(graph=_NameReadHazard(refused=refused), pool=pool, deadline=None)
-        with pytest.raises(NodeReadFault) as raised:
-            read_arcs(run, ["country/JPN"])
-
-    assert (raised.value.kind, raised.value.subject) == ("un_name_read_refused", "country/JPN")
-    assert NAME_ARC in raised.value.detail
+    assert labels == {"country/JPN": "Japan"}
+    assert [entry["value"] for entry in arcs["country/JPN"]["name"]["nodes"]] == ["Japan"]
+    assert [request["nodes"] for request in requests] == [["country/JPN", "country/JPN"]] * 2
 
 
 def test_a_node_a_name_read_naming_it_alone_leaves_out_fails_the_read() -> None:

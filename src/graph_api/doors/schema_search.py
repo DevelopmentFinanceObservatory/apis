@@ -315,7 +315,7 @@ def _held_facts(
     the `name` and `typeOf` read answers with neither is read again for every outgoing arc
     (`->*`), capped at the node view's `CENTRE_MAX_BYTES`, and held when an arc other than an
     unresolved target is left (`schema_document.resolved_entry`), as the node view finds its
-    centre. Such a node has no label, types or `declared_by`, and its `->*` read reads no name.
+    centre. Such a node has no label, types or `declared_by`.
 
     Raises:
         GraphCapExceededError: the `->*` read passed its cap, where the node view refuses too.
@@ -323,9 +323,7 @@ def _held_facts(
     found = _read_facts(reader, [dcid], catalogue=catalogue, deadline=deadline).get(dcid)
     if found is not None:
         return found
-    arcs = reader.node_all_arc_targets_many(
-        [dcid], max_bytes=CENTRE_MAX_BYTES, deadline=deadline, name_known_absent=True
-    )
+    arcs = reader.node_all_arc_targets_many([dcid], max_bytes=CENTRE_MAX_BYTES, deadline=deadline)
     if resolved_entry(arcs.get(dcid)) is None:
         return None
     return _Facts(label=None, types=[], declared_by=None)

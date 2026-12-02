@@ -75,12 +75,6 @@ def _node_arcs_body(dcid: str, prop: str, values: Sequence[str]) -> dict:
     return {"data": {dcid: {"arcs": {prop: {"nodes": [{"dcid": v} for v in values]}}}}}
 
 
-def _named(body: dict, dcid: str) -> dict:
-    """`body` with a `name` arc on `dcid`, so a `->*` read of it needs no name read."""
-    body["data"][dcid]["arcs"]["name"] = {"nodes": [{"value": dcid}]}
-    return body
-
-
 def _resolve_body(name: str, values: Sequence[str]) -> dict:
     return {"entities": [{"node": name, "candidates": [{"dcid": v} for v in values]}]}
 
@@ -240,7 +234,7 @@ _ARC_VALUE_CASES: list[Case] = [
         lambda values: tuple(
             _client_with_queue(
                 [
-                    _named(_node_arcs_body("prop1", "rangeIncludes", ["ClassA"]), "prop1"),
+                    _node_arcs_body("prop1", "rangeIncludes", ["ClassA"]),
                     _node_arcs_body("ClassA", "typeOf", values),
                 ]
             ).enum_members("prop1")

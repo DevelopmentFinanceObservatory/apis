@@ -36,7 +36,6 @@ from dc_graph.client import (
     parse_arcs,
     reject_unsafe_filter_token,
     reject_unsafe_property_token,
-    with_lone_name,
 )
 from dc_graph.errors import (
     CapErrorFactory,
@@ -97,5 +96,4 @@ __all__ = [
     "reject_unsafe_filter_token",
     "reject_unsafe_property_token",
     "visible_mask",
-    "with_lone_name",
 ]

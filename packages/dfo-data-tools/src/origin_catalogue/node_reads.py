@@ -13,9 +13,6 @@ answers it with no arcs, depending on which others share it. Only a read
 naming one node and answering it with no arcs says the node has none, so a
 node a read naming several leaves out or answers empty is read again alone,
 and a node left out of a read naming it alone is an `un_node_omitted` fault.
-A `->*` read naming one node can leave its `name` arc out, so that node's name
-is read alone (`dc_graph.with_lone_name`); a name read that cannot be answered
-whole is an `un_name_read_refused` fault.
 A caller that knows from elsewhere that the empty answers are right reads
 with `reread_empty=False`, and only the left-out nodes are read again alone.
 
@@ -40,13 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
-from dc_graph import (
-    NAME_ARC,
-    FrontDoorRefused,
-    GraphReadError,
-    label_or_self_name,
-    with_lone_name,
-)
+from dc_graph import NAME_ARC, FrontDoorRefused, GraphReadError, label_or_self_name
 
 READ_CONCURRENCY: Final[int] = 4
 """The most requests `iter_node_arcs` and `iter_node_labels` keep in flight."""
@@ -78,9 +69,7 @@ _RATE_LIMIT_WAITS_SECONDS: Final[tuple[float, ...]] = (10.0, 30.0, 60.0)
 answered with HTTP 429. It rate-limits a client that has sent it tens of
 thousands of requests within the hour."""
 
-type NodeReadFaultKind = Literal[
-    "un_enumeration_stalled", "un_name_read_refused", "un_node_omitted", "un_read_refused"
-]
+type NodeReadFaultKind = Literal["un_enumeration_stalled", "un_node_omitted", "un_read_refused"]
 
 
 class NodeGraph(Protocol):
@@ -333,56 +322,21 @@ def _arcs_read(
     body = run.post({"nodes": list(nodes), "property": arc})
     if body.get("nextToken") is not None:
         if len(nodes) == 1:
-            return {
-                nodes[0]: _named_alone(run, nodes[0], _arc_pages(run, nodes[0], body, arc), arc)
-            }
+            return {nodes[0]: _arc_pages(run, nodes[0], body, arc)}
         middle = len(nodes) // 2
         return {
             **read_arcs(run, nodes[:middle], arc, reread_empty=reread_empty),
             **read_arcs(run, nodes[middle:], arc, reread_empty=reread_empty),
         }
     data = body.get("data") or {}
-    if len(nodes) == 1:
-        if nodes[0] not in data:
-            raise _omitted(nodes[0], arc)
-        return {nodes[0]: _named_alone(run, nodes[0], _answered_arcs(data[nodes[0]]), arc)}
+    if len(nodes) == 1 and nodes[0] not in data:
+        raise _omitted(nodes[0], arc)
     found = {node: _answered_arcs(data.get(node)) for node in nodes}
-    for node in nodes:
-        if node not in data or (reread_empty and not found[node]):
-            found.update(read_arcs(run, [node], arc))
+    if len(nodes) > 1:
+        for node in nodes:
+            if node not in data or (reread_empty and not found[node]):
+                found.update(read_arcs(run, [node], arc))
     return found
-
-
-def _named_alone(
-    run: NodeRun, node: str, arcs: dict[str, list[dict]], arc: str
-) -> dict[str, list[dict]]:
-    """`arcs`, `node`'s answer to an `arc` read naming it alone, with a `->*` answer given the
-    name `dc_graph.with_lone_name` adds from a `NAME_ARC` read naming `node` alone. A build
-    fails on a node whose name it cannot read, as on any read it cannot answer whole: a name
-    read the front door refuses or that answers a continuation is an `un_name_read_refused`
-    fault naming `node`."""
-    if arc != "->*":
-        return arcs
-
-    def read_name() -> dict | None:
-        try:
-            body = run.post({"nodes": [node], "property": NAME_ARC})
-        except _Refused:
-            raise NodeReadFault(
-                "un_name_read_refused",
-                node,
-                f"the front door refused the {_NODE_PATH} read of {NAME_ARC} of {node} alone",
-            ) from None
-        if body.get("nextToken") is not None:
-            raise NodeReadFault(
-                "un_name_read_refused",
-                node,
-                f"the {_NODE_PATH} read of {NAME_ARC} of {node} alone answered a continuation",
-            )
-        return (body.get("data") or {}).get(node)
-
-    answer = {"arcs": {property: {"nodes": targets} for property, targets in arcs.items()}}
-    return _answered_arcs(with_lone_name(answer, read_name))
 
 
 def _answered_arcs(answer: Mapping | None) -> dict[str, list[dict]]:
@@ -424,8 +378,7 @@ def iter_node_arcs(
     that carries a `nextToken` or that the front door refuses split in half,
     a node a read naming several leaves out read again alone, as is one it
     answers empty unless `reread_empty` is false, and a single node's pages
-    followed. A `->*` answer for a node read alone takes the name
-    `dc_graph.with_lone_name` adds. Nodes come read by read, in the order given, and a read's
+    followed. Nodes come read by read, in the order given, and a read's
     answers are let go once yielded. Raises `GraphReadError` when a read
     fails, `deadline` passes, the front door refuses a node alone, a read
     naming a node alone leaves it out, or a node's pages stop advancing."""

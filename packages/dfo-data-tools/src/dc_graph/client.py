@@ -63,16 +63,7 @@ _SENT_AT = "dfo_sent_at"
 NODE_PATH: Final[str] = "/v2/node"
 
 NAME_ARC: Final[str] = "->[name]"
-"""The read of a node's names. The mixer answers `->name` naming one dcid with an empty entry for
-some named nodes (`country/JPN`, `country/SWE`), and a `->*` read naming one dcid leaves their
-`name` arc out (`with_lone_name`); this form names them, alone or in a batch."""
-
-_NAME_UNREAD: Final[str] = "\x00name-unread"
-"""Marks the answer of a `->*` read of one dcid whose name read failed, so no cache keeps it."""
-
-_RATE_LIMITED: Final[int] = 429
-"""The status of a rate-limited read, which a caller waits on and sends again."""
-
+"""The read of a node's names, alone or beside other properties' (`_arc_spec`)."""
 _OBSERVATION_PATH = "/v2/observation"
 _RESOLVE_PATH = "/v2/resolve"
 _DEADLINE_EXCEEDED_DETAIL = "the graph read exceeded its absolute caller deadline"
@@ -781,7 +772,7 @@ class GraphClient:
                 deadline_bound_attempt = remaining <= self._timeout
             try:
                 send = (
-                    partial(self._client.post, path, json=payload)
+                    partial(self._client.post, path, json=_sent_payload(path, payload))
                     if method == "POST"
                     else partial(self._client.get, path, params=params)
                 )
@@ -856,7 +847,7 @@ class GraphClient:
             request_timeout = min(self._timeout, remaining)
         try:
             open_stream = (
-                partial(self._client.stream, "POST", path, json=payload)
+                partial(self._client.stream, "POST", path, json=_sent_payload(path, payload))
                 if method == "POST"
                 else partial(self._client.stream, "GET", path, params=params)
             )
@@ -962,9 +953,6 @@ class GraphClient:
         pick: Callable[[list[str], str], T | None],
         stamp: GenerationStamp,
     ) -> T | None:
-        """`dcid`'s `arc_name` values from one `arc_property` read naming it alone, as `pick`
-        reduces them. The answer caches under the stamp, `None` for a dcid answered without a
-        value; a dcid the response omits caches nothing."""
         cache_key = (stamp.key, dcid)
         if cache is not None:
             with self._cache_lock:
@@ -1090,7 +1078,6 @@ class GraphClient:
         semaphore: threading.BoundedSemaphore | None,
         deadline: float | None = None,
         max_bytes: int | None = None,
-        read_dropped_name: bool = True,
     ) -> dict:
         """Read one `/v2/node` page. This mixer repeats continuation tokens for this request shape,
         so discard the whole response and halve the dcid chunk into fresh requests. A front-door
@@ -1102,8 +1089,7 @@ class GraphClient:
         bounds the wait and raises `_ChunkDeadlineExpired` when time expires. A bound request
         deadline (`dfo_platform.request_deadline`) also bounds the wait and raises the configured
         deadline error when it is the one that expires. `max_bytes` caps each decoded response
-        (`_post_node`). A `->*` answer for one dcid takes the name `_named_alone` reads unless
-        `read_dropped_name` is false.
+        (`_post_node`).
         """
         body, read = self._post_node_in_slot(
             {"nodes": dcids, "property": property_arc},
@@ -1120,20 +1106,10 @@ class GraphClient:
                     semaphore=semaphore,
                     deadline=deadline,
                     max_bytes=max_bytes,
-                    read_dropped_name=read_dropped_name,
                 ),
             )
         data = self._checked_node_page(body, dcids)
         if body.get("nextToken") is None:
-            if len(dcids) == 1 and read_dropped_name:
-                return self._named_alone(
-                    dcids[0],
-                    data,
-                    property_arc=property_arc,
-                    semaphore=semaphore,
-                    deadline=deadline,
-                    max_bytes=max_bytes,
-                )
             return data
         if len(dcids) == 1:
             if max_bytes is None:
@@ -1141,21 +1117,11 @@ class GraphClient:
                     f"graph /v2/node reported a continuation reading {property_arc} for "
                     f"{dcids[0]!r} alone; refusing to return a short mapping"
                 )
-            paged = self._page_single_arc(
+            return self._page_single_arc(
                 dcids[0],
                 property_arc=property_arc,
                 first=body,
                 first_bytes=read,
-                semaphore=semaphore,
-                deadline=deadline,
-                max_bytes=max_bytes,
-            )
-            if not read_dropped_name:
-                return paged
-            return self._named_alone(
-                dcids[0],
-                paged,
-                property_arc=property_arc,
                 semaphore=semaphore,
                 deadline=deadline,
                 max_bytes=max_bytes,
@@ -1167,7 +1133,6 @@ class GraphClient:
             semaphore=semaphore,
             deadline=deadline,
             max_bytes=max_bytes,
-            read_dropped_name=read_dropped_name,
         )
         right = self._fetch_single_arc_chunk(
             dcids[mid:],
@@ -1175,54 +1140,8 @@ class GraphClient:
             semaphore=semaphore,
             deadline=deadline,
             max_bytes=max_bytes,
-            read_dropped_name=read_dropped_name,
         )
         return {**left, **right}
-
-    def _named_alone(
-        self,
-        dcid: str,
-        data: dict,
-        *,
-        property_arc: str,
-        semaphore: threading.BoundedSemaphore | None,
-        deadline: float | None,
-        max_bytes: int | None,
-    ) -> dict:
-        """`data`, the answer of a `property_arc` read naming `dcid` alone, with a `->*` answer
-        given the name `with_lone_name` adds. The name read holds a `semaphore` slot of its own
-        once the `->*` read has released its slot. A deadline that passes and a 429 raise, so
-        the caller's deadline handling and its wait-and-retry see them. Any other failure of the
-        name read leaves the answer without a name, marked `_NAME_UNREAD` so `node_arcs_batch`
-        does not cache it, and logs one warning."""
-        if property_arc != "->*" or dcid not in data:
-            return data
-
-        def read_name() -> dict | None:
-            names = self._fetch_single_arc_chunk(
-                [dcid],
-                property_arc=NAME_ARC,
-                semaphore=semaphore,
-                deadline=deadline,
-                max_bytes=max_bytes,
-            )
-            return names.get(dcid)
-
-        try:
-            answer = with_lone_name(data[dcid], read_name)
-        except GraphDeadlineExceededError:
-            raise
-        except (GraphReadError, GraphCapExceededError) as exc:
-            if isinstance(exc, GraphReadError) and exc.upstream_status == _RATE_LIMITED:
-                raise
-            logger.warning(
-                "graph name read of %r alone failed; its ->* arcs are returned without a name "
-                "and left uncached: %s",
-                dcid,
-                exc,
-            )
-            return {**data, dcid: {**data[dcid], _NAME_UNREAD: True}}
-        return {**data, dcid: answer}
 
     def _checked_node_page(self, body: dict, dcids: Sequence[str]) -> dict:
         """The `data` mapping of a `/v2/node` arc page naming `dcids`, after checking that it,
@@ -1349,13 +1268,11 @@ class GraphClient:
         semaphore: threading.BoundedSemaphore | None,
         deadline: float | None = None,
         max_bytes: int | None = None,
-        read_dropped_name: bool = True,
     ) -> dict:
         """Fetch `property_arc` in chunks of at most `chunk_size`. Multiple chunks run in a
         per-call pool sized by `node_arc_call_concurrency`, each holding a `semaphore` slot for
         its POST when one is given. A failure cancels pending futures. One absolute `deadline`
         bounds every chunk's semaphore wait and request, and `max_bytes` caps each response.
-        `read_dropped_name` is `_fetch_single_arc_chunk`'s.
         """
         chunks = list(_chunked(dcids, chunk_size))
         if len(chunks) <= 1:
@@ -1365,7 +1282,6 @@ class GraphClient:
                 semaphore=semaphore,
                 deadline=deadline,
                 max_bytes=max_bytes,
-                read_dropped_name=read_dropped_name,
             )
 
         def _read_chunk(chunk: list[str]) -> dict:
@@ -1375,7 +1291,6 @@ class GraphClient:
                 semaphore=semaphore,
                 deadline=deadline,
                 max_bytes=max_bytes,
-                read_dropped_name=read_dropped_name,
             )
 
         merged: dict = {}
@@ -1392,18 +1307,14 @@ class GraphClient:
                 raise
         return merged
 
-    def node_arcs(self, dcid: str, *, name_known_absent: bool = False) -> dict | None:
+    def node_arcs(self, dcid: str) -> dict | None:
         """Return the full `->*` arcs dict, or `None` for an absent node. Delegates to
         `node_arcs_batch`, so both entry points share one code path and cache.
         """
-        return self.node_arcs_batch([dcid], name_known_absent=name_known_absent).get(dcid)
+        return self.node_arcs_batch([dcid]).get(dcid)
 
     def node_arcs_batch(
-        self,
-        dcids: list[str],
-        *,
-        deadline: float | None = None,
-        name_known_absent: bool = False,
+        self, dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, dict | None]:
         """Fetch each dcid's `->*` arcs in chunks of `node_arc_batch_chunk_size`. This mixer repeats
         continuation tokens for this shape, so chunks halve on continuation. An absent or empty
@@ -1412,12 +1323,10 @@ class GraphClient:
         (a single-dcid request or a single-suspect retry) caches as `None` under the stamp; an empty
         answer from a multi-dcid group retry is returned uncached, because a `->*` batch can empty
         an entry depending on which other dcids share it. A dcid the response omitted caches
-        nothing, nor does one read alone whose name read failed (`_named_alone`). Results are
-        deduplicated in
+        nothing. Results are deduplicated in
         first-occurrence order. They share the optional cache with `node_arcs`. One absolute
         `deadline` bounds every request and semaphore wait; past it the configured deadline error
-        raises. A dcid read alone takes the name its `->*` answer leaves out (`_named_alone`),
-        unless `name_known_absent` says a name read already found the dcids nameless.
+        raises.
         """
         if not dcids:
             return {}
@@ -1442,10 +1351,7 @@ class GraphClient:
         if not misses:
             return result
 
-        read_dropped_name = not name_known_absent
-        data = self._post_node_arcs_batch(
-            misses, deadline=deadline, read_dropped_name=read_dropped_name
-        )
+        data = self._post_node_arcs_batch(misses, deadline=deadline)
         suspects: list[str] = []
         single_batch = len(misses) == 1
         for dcid in misses:
@@ -1455,13 +1361,10 @@ class GraphClient:
                 suspects.append(dcid)
                 continue
             result[dcid] = arcs or None
-            if not data[dcid].get(_NAME_UNREAD):
-                self._remember_arcs(stamp, dcid, result[dcid])
+            self._remember_arcs(stamp, dcid, result[dcid])
 
         if suspects:
-            retry_data = self._post_node_arcs_batch(
-                suspects, deadline=deadline, read_dropped_name=read_dropped_name
-            )
+            retry_data = self._post_node_arcs_batch(suspects, deadline=deadline)
             unanswered = [dcid for dcid in suspects if dcid not in retry_data]
             if unanswered:
                 omitted = GraphOmittedDcidsError(
@@ -1480,7 +1383,7 @@ class GraphClient:
                 result[dcid] = arcs or None
                 # A group retry can empty several suspects together for the same composition
                 # reason as the first batch, so only a dcid read alone is trusted empty.
-                if (arcs or read_alone) and not (retry_data[dcid] or {}).get(_NAME_UNREAD):
+                if arcs or read_alone:
                     self._remember_arcs(stamp, dcid, result[dcid])
 
         return result
@@ -1492,12 +1395,7 @@ class GraphClient:
                 self._arcs_cache[(stamp.key, dcid)] = arcs
 
     def _post_node_arcs_batch(
-        self,
-        dcids: list[str],
-        *,
-        deadline: float | None,
-        max_bytes: int | None = None,
-        read_dropped_name: bool = True,
+        self, dcids: list[str], *, deadline: float | None, max_bytes: int | None = None
     ) -> dict:
         try:
             return self._fetch_arc_chunks(
@@ -1507,7 +1405,6 @@ class GraphClient:
                 semaphore=self._node_arc_semaphore,
                 deadline=deadline,
                 max_bytes=max_bytes,
-                read_dropped_name=read_dropped_name,
             )
         except _ChunkDeadlineExpired as exc:
             raise self._deadline_error_cls(f"{_DEADLINE_EXCEEDED_DETAIL}: {exc}") from exc
@@ -1519,15 +1416,14 @@ class GraphClient:
 
     def exists_batch(self, dcids: list[str]) -> set[str]:
         """Return dcids with arc evidence. Batch-fetch labels first, then probe unlabeled nodes with
-        `->*` before classifying them as absent. The label batch found those nodes nameless, so
-        the probes read no name.
+        `->*` before classifying them as absent.
         """
         unique_dcids = list(dict.fromkeys(dcids))
         if not unique_dcids:
             return set()
         known = set(self.node_labels_batch(unique_dcids))
         for dcid in unique_dcids:
-            if dcid not in known and self.node_arcs(dcid, name_known_absent=True) is not None:
+            if dcid not in known and self.node_arcs(dcid) is not None:
                 known.add(dcid)
         return known
 
@@ -1648,7 +1544,6 @@ class GraphClient:
         *,
         max_bytes: int | None = None,
         deadline: float | None = None,
-        name_known_absent: bool = False,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """Each distinct dcid's every outgoing property (`->*`) with its targets
         (`parse_arc_targets`, an unresolvable target marked `UNRESOLVED_NODE`), or `None` for a
@@ -1657,20 +1552,13 @@ class GraphClient:
         is confirmed as `node_arc_targets_many` confirms it with `individual_probe_budget=None`:
         read again alone, so `None` for a dcid is the graph's answer for that dcid read alone.
         A property every entry of which `dfo_visible` hides is left out. Uncached. One absolute
-        `deadline` bounds every request, and `max_bytes` caps each decoded response. A dcid read
-        alone takes the name its `->*` answer leaves out (`_named_alone`), unless
-        `name_known_absent` says a name read already found the dcids nameless."""
+        `deadline` bounds every request, and `max_bytes` caps each decoded response."""
         if not dcids:
             return {}
         unique = list(dict.fromkeys(dcids))
 
         def read_part(part: Sequence[str]) -> dict:
-            return self._post_node_arcs_batch(
-                list(part),
-                deadline=deadline,
-                max_bytes=max_bytes,
-                read_dropped_name=not name_known_absent,
-            )
+            return self._post_node_arcs_batch(list(part), deadline=deadline, max_bytes=max_bytes)
 
         read = self._confirmed_arcs(
             unique,
@@ -3494,21 +3382,6 @@ def _entry_provenances(entries: Iterable[dict]) -> tuple[str, ...]:
     return tuple(sorted({sys.intern(p) for entry in entries if (p := entry.get("provenanceId"))}))
 
 
-def with_lone_name(answer: dict | None, read_name: Callable[[], dict | None]) -> dict | None:
-    """`answer`, a node's `/v2/node` entry from a `->*` read naming it alone, with the `name` arc
-    of `read_name()`, that node's entry from a `NAME_ARC` read naming it alone. The mixer leaves
-    the `name` arc of some named nodes out of a lone `->*` read and keeps it in a read naming
-    several, so only a lone answer with arcs but no `name` arc is read again; a node answered
-    with no arcs is not. Errors from `read_name` propagate."""
-    arcs = (answer or {}).get("arcs") or {}
-    if not arcs or "name" in arcs:
-        return answer
-    name = ((read_name() or {}).get("arcs") or {}).get("name")
-    if not name:
-        return answer
-    return {**(answer or {}), "arcs": {**arcs, "name": name}}
-
-
 def display_name(names: Iterable[str], dcid: str) -> str | None:
     """The one display name of node `dcid` among its `name` values: the greatest by code point,
     `None` where it has none. The graph keys arcs on provenance, so a node can carry several names
@@ -3525,6 +3398,20 @@ def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
     dcid. `node_label` answers this, and `exists_batch` reads the self-name as evidence the
     node exists."""
     return display_name(names, dcid) or (dcid if dcid in names else None)
+
+
+def _sent_payload(path: str, payload: dict | None) -> dict | None:
+    """`payload` as sent to `path`: a `/v2/node` read naming one dcid names it twice. The mixer
+    answers a read naming one dcid with some of its arcs left out (the `name` of `country/JPN`,
+    `country/UKR` and `country/SSD`, and all but `typeOf` of `country/JPN` from `->*`), and
+    answers a read naming it twice whole, under that dcid once, so every caller reading one
+    dcid alone gets the answer a batch gives."""
+    if path != NODE_PATH or payload is None:
+        return payload
+    nodes = payload.get("nodes")
+    if not isinstance(nodes, list) or len(nodes) != 1:
+        return payload
+    return {**payload, "nodes": [nodes[0], nodes[0]]}
 
 
 def _arc_spec(properties: Sequence[str]) -> str:

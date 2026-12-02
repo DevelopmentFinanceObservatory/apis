@@ -62,7 +62,6 @@ class _Reader(FakeGraphNodeReader):
         super().__init__(arc_targets=arc_targets)
         self._failing = failing
         self.batches: list[tuple[str, ...]] = []
-        self.arc_reads: list[tuple[tuple[str, ...], bool]] = []
 
     def node_arc_targets_many(self, dcids, **kwargs):
         self.batches.append(tuple(dcids))
@@ -74,10 +73,7 @@ class _Reader(FakeGraphNodeReader):
             for dcid, entry in entries.items()
         }
 
-    def node_all_arc_targets_many(
-        self, dcids, *, max_bytes=None, deadline=None, name_known_absent=False
-    ):
-        self.arc_reads.append((tuple(dcids), name_known_absent))
+    def node_all_arc_targets_many(self, dcids, *, max_bytes=None, deadline=None):
         return super().node_all_arc_targets_many(dcids, deadline=deadline)
 
 
@@ -569,16 +565,3 @@ def test_a_blank_or_long_query_is_refused(serve_catalogue, shared_resolver, para
     assert response.status_code == 400, response.text
     assert response.json()["code"] == "request_invalid"
     assert indicators.calls == []
-
-
-def test_a_node_the_facts_read_finds_nameless_is_read_for_its_arcs_with_no_name_read():
-    """The `name` and `typeOf` read already found the node nameless, so its `->*` read tells
-    the reader to read no name."""
-    reader = _Reader({})
-
-    held = schema_search._held_facts(
-        reader, "thing/A", catalogue=FakeCatalogue(), deadline=time.monotonic() + 5
-    )
-
-    assert held is None
-    assert reader.arc_reads == [(("thing/A",), True)]

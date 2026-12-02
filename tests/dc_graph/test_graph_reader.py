@@ -13,6 +13,7 @@ import pytest
 
 import dc_graph.client as graph_module
 from dc_graph import (
+    NAME_ARC,
     UNRESOLVED_NODE,
     ArcSubject,
     ArcSubjectPage,
@@ -108,7 +109,7 @@ def test_node_label_request_shape():
     assert request.method == "POST"
     assert request.url.path == "/core/api/v2/node"
     payload = json.loads(request.content)
-    assert payload == {"nodes": ["country/KEN"], "property": "->[name]"}
+    assert payload == {"nodes": ["country/KEN", "country/KEN"], "property": NAME_ARC}
 
 
 def test_node_label_absent_node_returns_none_not_raises():
@@ -614,7 +615,7 @@ def test_node_arcs_many_parses_held_absent_and_missing_property():
 
     assert len(requests) == 2
     second_payload = json.loads(requests[1].content)
-    assert second_payload["nodes"] == ["country/ZZZ"]
+    assert second_payload["nodes"] == ["country/ZZZ", "country/ZZZ"]
     assert result == {
         "country/KEN": {"typeOf": ("Country",), "name": ("Kenya",), "description": ()},
         "country/ZZZ": None,
@@ -650,7 +651,7 @@ def test_node_arcs_many_single_dcid_missing_key_still_retries():
 
     assert len(requests) == 2
     second_payload = json.loads(requests[1].content)
-    assert second_payload["nodes"] == ["country/ZZZ"]
+    assert second_payload["nodes"] == ["country/ZZZ", "country/ZZZ"]
     assert result == {"country/ZZZ": None}
 
 
@@ -713,17 +714,8 @@ def test_node_arcs_many_probes_every_empty_answer_alone_with_no_group_retry():
     }
 
 
-_TYPED = {
-    "typeOf": {"nodes": [{"dcid": "Country", "provenanceId": "dc/base/Schema"}]},
-    "name": {"nodes": [{"value": "Kenya", "provenanceId": "dc/base/Place"}]},
-}
-"""A node's `typeOf` and `name` arcs, so a `->*` read of it needs no name read."""
+_TYPED = {"typeOf": {"nodes": [{"dcid": "Country", "provenanceId": "dc/base/Schema"}]}}
 _COUNTRY = {"typeOf": (ArcTarget(value="Country", provenances=("dc/base/Schema",)),)}
-_NAMED_COUNTRY = {
-    **_COUNTRY,
-    "name": (ArcTarget(value="Kenya", provenances=("dc/base/Place",), literal=True),),
-}
-"""`_TYPED` as a `->*` read parses it."""
 _EMPTY_TWICE = [
     {"data": {"country/KEN": {"arcs": _TYPED}, "country/ZZZ": {}, "country/YYY": {}}},
     {"data": {"country/ZZZ": {}, "country/YYY": {}}},
@@ -757,8 +749,13 @@ def _sequenced(bodies: list[dict], *, slow: int | None = None, delay: float = 0.
     return httpx.MockTransport(handler), requests
 
 
+def _named(request: httpx.Request) -> list[str]:
+    """The distinct dcids a `/v2/node` request names. The client names a lone dcid twice."""
+    return list(dict.fromkeys(json.loads(request.content)["nodes"]))
+
+
 def _nodes_sent(requests: list[httpx.Request]) -> list[list[str]]:
-    return [json.loads(request.content)["nodes"] for request in requests]
+    return [_named(request) for request in requests]
 
 
 def _keyed(
@@ -775,7 +772,7 @@ def _keyed(
     lock = threading.Lock()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nodes = tuple(json.loads(request.content)["nodes"])
+        nodes = tuple(_named(request))
         with lock:
             requests.append(request)
         if nodes == slow:
@@ -820,11 +817,7 @@ def test_node_all_arc_targets_many_reads_every_property_and_confirms_an_empty_an
     nodes = _nodes_sent(requests)
     assert nodes[0] == _DCIDS
     assert sorted(nodes[1:]) == [["country/YYY"], ["country/ZZZ"]]
-    assert result == {
-        "country/KEN": _NAMED_COUNTRY,
-        "country/ZZZ": _NAMED_COUNTRY,
-        "country/YYY": None,
-    }
+    assert result == {"country/KEN": _COUNTRY, "country/ZZZ": _COUNTRY, "country/YYY": None}
 
 
 def test_node_all_arc_targets_many_halves_a_chunk_the_mixer_continues():
@@ -846,7 +839,7 @@ def test_node_all_arc_targets_many_halves_a_chunk_the_mixer_continues():
         ["country/ZZZ"],
     ]
     assert all("nextToken" not in json.loads(request.content) for request in requests)
-    assert result == {"country/KEN": _NAMED_COUNTRY, "country/ZZZ": _NAMED_COUNTRY}
+    assert result == {"country/KEN": _COUNTRY, "country/ZZZ": _COUNTRY}
 
 
 _KENYA_PAGES = [
@@ -963,7 +956,7 @@ def test_a_single_dcid_continuation_finishing_on_the_last_page_is_read(
     )
 
     assert _sent_tokens(requests) == [None, "tok1"]
-    assert result["country/KEN"] == _NAMED_COUNTRY
+    assert result["country/KEN"] == _COUNTRY
 
 
 _WITH_UNRESOLVED = {
@@ -994,10 +987,7 @@ def test_parse_arc_targets_marks_an_unresolved_entry_only_when_asked(
 
 
 def test_node_all_arc_targets_many_marks_an_unresolved_target():
-    # The second answer is the name read of CHF, which its `->*` answer names none.
-    transport, _ = _sequenced(
-        [{"data": {"CHF": {"arcs": _WITH_UNRESOLVED}}}, {"data": {"CHF": {}}}]
-    )
+    transport, _ = _sequenced([{"data": {"CHF": {"arcs": _WITH_UNRESOLVED}}}])
 
     result = _reader(transport).node_all_arc_targets_many(["CHF"])
 
@@ -1020,8 +1010,7 @@ def test_node_all_arc_targets_many_tells_a_literal_from_a_node():
         },
         "sameAs": {"nodes": []},
     }
-    # The second answer is the name read of KES, which its `->*` answer names none.
-    transport, _ = _sequenced([{"data": {"KES": {"arcs": arcs}}}, {"data": {"KES": {}}}])
+    transport, _ = _sequenced([{"data": {"KES": {"arcs": arcs}}}])
 
     result = _reader(transport).node_all_arc_targets_many(["KES"])
 
@@ -1141,7 +1130,7 @@ def _absent_handler(*, hold: float, failing: str | None = None):
     idle.set()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nodes = json.loads(request.content)["nodes"]
+        nodes = _named(request)
         if len(nodes) > 1:
             return httpx.Response(200, json={"data": {dcid: {} for dcid in nodes}})
         with lock:
@@ -1234,7 +1223,7 @@ def test_probes_end_at_the_callers_deadline(queued):
     held_in_flight = threading.Semaphore(0)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nodes = json.loads(request.content)["nodes"]
+        nodes = _named(request)
         if len(nodes) > 1:
             return httpx.Response(200, json={"data": {dcid: {} for dcid in nodes}})
         if nodes[0].startswith("held/"):
@@ -1396,7 +1385,10 @@ def test_node_names_many_requests_both_arcs_and_merges_in_order():
     assert result == {"country/KEN": ("Kenya", "Republic of Kenya")}
     assert len(requests) == 1
     payload = json.loads(requests[0].content)
-    assert payload == {"nodes": ["country/KEN"], "property": "->[name,alternateName]"}
+    assert payload == {
+        "nodes": ["country/KEN", "country/KEN"],
+        "property": "->[name,alternateName]",
+    }
 
 
 def test_node_names_many_collapses_a_value_declared_by_a_doubled_provenance():
@@ -1695,7 +1687,7 @@ def test_node_arcs_many_retries_only_dropped_dcids_once():
 
     assert len(requests) == 2
     second_payload = json.loads(requests[1].content)
-    assert second_payload["nodes"] == ["country/TGO"]
+    assert second_payload["nodes"] == ["country/TGO", "country/TGO"]
     assert result == {
         "country/KEN": {"typeOf": ("Country",)},
         "country/TGO": {"typeOf": ("Country",)},
@@ -1737,7 +1729,10 @@ def test_node_subjects_bare_request_shape():
     assert page == SubjectPage(dcids=("dc/statvar1", "dc/statvar2"), truncated=False)
     assert len(requests) == 1
     payload = json.loads(requests[0].content)
-    assert payload == {"nodes": ["lifeExpectancy"], "property": "<-measuredProperty"}
+    assert payload == {
+        "nodes": ["lifeExpectancy", "lifeExpectancy"],
+        "property": "<-measuredProperty",
+    }
 
 
 def test_node_subjects_filtered_request_shape_sorts_keys():
@@ -1781,7 +1776,7 @@ def test_node_subjects_pages_via_next_token_until_exhausted():
     assert len(requests) == 2
     second_payload = json.loads(requests[1].content)
     assert second_payload == {
-        "nodes": ["lifeExpectancy"],
+        "nodes": ["lifeExpectancy", "lifeExpectancy"],
         "property": "<-measuredProperty",
         "nextToken": "tok1",
     }
@@ -2436,9 +2431,12 @@ def test_child_places_batch_issues_one_request_per_parent():
         assert request.method == "POST"
         assert request.url.path == "/core/api/v2/node"
     payloads = [json.loads(r.content) for r in requests]
-    assert payloads[0] == {"nodes": ["africa"], "property": "<-containedInPlace+{typeOf:Country}"}
+    assert payloads[0] == {
+        "nodes": ["africa", "africa"],
+        "property": "<-containedInPlace+{typeOf:Country}",
+    }
     assert payloads[1] == {
-        "nodes": ["SubSaharanAfrica"],
+        "nodes": ["SubSaharanAfrica", "SubSaharanAfrica"],
         "property": "<-containedInPlace+{typeOf:Country}",
     }
     assert result == {
@@ -2523,16 +2521,16 @@ def test_child_places_batch_pages_each_parent_independently():
 
     assert len(requests) == 3
     assert json.loads(requests[0].content) == {
-        "nodes": ["a"],
+        "nodes": ["a", "a"],
         "property": "<-containedInPlace+{typeOf:Country}",
     }
     assert json.loads(requests[1].content) == {
-        "nodes": ["a"],
+        "nodes": ["a", "a"],
         "property": "<-containedInPlace+{typeOf:Country}",
         "nextToken": "tok1",
     }
     assert json.loads(requests[2].content) == {
-        "nodes": ["b"],
+        "nodes": ["b", "b"],
         "property": "<-containedInPlace+{typeOf:Country}",
     }
     assert result == {"a": ["child/1", "child/2"], "b": ["child/3"]}
