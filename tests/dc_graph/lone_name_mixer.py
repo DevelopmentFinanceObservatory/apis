@@ -30,7 +30,7 @@ def wire_nodes(payload: dict) -> list[str]:
     exact pair `[d, d]` and reads as `[d]`; every other `nodes` list reads as sent and must hold
     no repeat, so a fake built on this sees any other doubling."""
     nodes = payload["nodes"]
-    if payload["property"].startswith("->") and len(nodes) == 2 and nodes[0] == nodes[1]:
+    if payload.get("property", "").startswith("->") and len(nodes) == 2 and nodes[0] == nodes[1]:
         return [nodes[0]]
     assert len(set(nodes)) == len(nodes), f"a /v2/node read repeats a dcid: {nodes!r}"
     return list(nodes)
@@ -53,13 +53,13 @@ def lone_name_mixer(
         payload = json.loads(request.content)
         if requests is not None:
             requests.append(payload)
-        nodes = payload["nodes"]
+        nodes = wire_nodes(payload)
         spec = payload["property"]
         every = spec == "->*"
-        lone = len(nodes) == 1
+        lone = len(payload["nodes"]) == 1
         named = not lone and (every or "name" in _requested(spec))
         data: dict[str, dict] = {}
-        for dcid in dict.fromkeys(nodes):
+        for dcid in nodes:
             if dcid not in names and dcid not in unnamed:
                 data[dcid] = {}
                 continue

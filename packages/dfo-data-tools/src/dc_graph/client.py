@@ -757,10 +757,8 @@ class GraphClient:
         """Send one request with `post`'s retry and deadline rules. With `front_door_refusals`,
         the front door's refusal raises `FrontDoorRefused`; without it, the read error it raises
         has a `FrontDoorRefused` cause (`_post_node`). A bound request deadline narrows
-        `deadline` (`dfo_platform.request_deadline`). A refused read `_sent_payload` changed goes
-        out once more as given."""
+        `deadline` (`dfo_platform.request_deadline`)."""
         deadline = bounded_deadline(deadline)
-        sent = _sent_payload(path, payload)
         attempt = 0
         while True:
             attempt += 1
@@ -774,7 +772,7 @@ class GraphClient:
                 deadline_bound_attempt = remaining <= self._timeout
             try:
                 send = (
-                    partial(self._client.post, path, json=sent)
+                    partial(self._client.post, path, json=_sent_payload(path, payload))
                     if method == "POST"
                     else partial(self._client.get, path, params=params)
                 )
@@ -805,9 +803,6 @@ class GraphClient:
                     content_type=response.headers.get("content-type"),
                     body=response.text,
                 )
-                if refused and sent is not payload:
-                    sent = payload
-                    continue
                 if refused and front_door_refusals:
                     raise FrontDoorRefused(path)
                 error = self._read_error_cls(
@@ -838,14 +833,11 @@ class GraphClient:
         already_read: int = 0,
         deadline: float | None = None,
         front_door_refusals: bool = False,
-        as_given: bool = False,
     ) -> tuple[dict, int]:
         """Send one streamed request and return its body with its byte count. The cap error fires
         once `already_read` plus this body's bytes exceed `max_bytes`, so split reads share one cap.
-        `front_door_refusals`, the bound request deadline and the one resend as given of a
-        refused read `_sent_payload` changed follow `_request`; `as_given` marks that resend.
+        `front_door_refusals` and the bound request deadline follow `_request`.
         """
-        sent = payload if as_given else _sent_payload(path, payload)
         deadline = bounded_deadline(deadline)
         request_timeout = self._timeout
         if deadline is not None:
@@ -855,7 +847,7 @@ class GraphClient:
             request_timeout = min(self._timeout, remaining)
         try:
             open_stream = (
-                partial(self._client.stream, "POST", path, json=sent)
+                partial(self._client.stream, "POST", path, json=_sent_payload(path, payload))
                 if method == "POST"
                 else partial(self._client.stream, "GET", path, params=params)
             )
@@ -866,14 +858,11 @@ class GraphClient:
                         snippet.extend(chunk)
                         if len(snippet) >= _ERROR_BODY_SNIPPET_BYTES:
                             break
-                    refused = resp.status_code == 403 and is_front_door_refusal(
+                    if front_door_refusals and is_front_door_refusal(
                         status=resp.status_code,
                         content_type=resp.headers.get("content-type"),
                         body=bytes(snippet).decode("utf-8", errors="replace"),
-                    )
-                    if refused and sent is not payload:
-                        raise _ResendAsGiven
-                    if refused and front_door_refusals:
+                    ):
                         raise FrontDoorRefused(path)
                     raise self._read_error_cls(
                         f"graph returned HTTP {resp.status_code} for {path!r}: "
@@ -894,18 +883,6 @@ class GraphClient:
                             observed=already_read + total,
                         )
                     chunks.append(chunk)
-        except _ResendAsGiven:
-            return self._request_capped(
-                method,
-                path,
-                payload=payload,
-                params=params,
-                max_bytes=max_bytes,
-                already_read=already_read,
-                deadline=deadline,
-                front_door_refusals=front_door_refusals,
-                as_given=True,
-            )
         except httpx.TimeoutException as exc:
             raise self._deadline_error_cls(
                 f"{_DEADLINE_EXCEEDED_DETAIL} calling {path!r}: {exc}"
@@ -3423,29 +3400,32 @@ def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
     return display_name(names, dcid) or (dcid if dcid in names else None)
 
 
-class _ResendAsGiven(Exception):
-    """A front door refused a read `_sent_payload` changed; `_request_capped` sends it as given."""
-
-
 def _sent_payload(path: str, payload: dict | None) -> dict | None:
-    """`payload` as sent to `path`: an outgoing `/v2/node` read naming one dcid names it twice.
-    The mixer answers an outgoing read naming one dcid with some of its arcs left out (the
+    """`payload` as sent to `path`: an outgoing plain-arc `/v2/node` read naming one dcid (a
+    property of `->*`, `->p` or `->[p1,p2,...]`) names it twice, and every other body goes as
+    given. The mixer answers such a read naming one dcid with some of its arcs left out (the
     `name` of `country/JPN`, `country/UKR` and `country/SSD`, and all but `typeOf` of
-    `country/JPN` from `->*`), and answers a read naming it twice whole, under that dcid once.
+    `country/JPN` from `->*`), and answers it naming the dcid twice whole, under that dcid once.
 
     The rule reads only the property and the `nodes` list, which every page of a walk resends,
-    so a `nextToken` goes out with the list of the request that issued it. Reverse reads go as
-    given: the mixer answers them whole alone, and pages a doubled one differently (a doubled
-    `StatisticalVariable` `<-typeOf` walk repeats some subjects and drops others)."""
+    so a `nextToken` goes out with the list of the request that issued it. Reverse,
+    transitive (`->p+`) and filtered (`{...}`) reads go as given: a doubled reverse walk pages
+    differently (a doubled `StatisticalVariable` `<-typeOf` walk repeats some subjects and
+    drops others), and the others were never measured doubled."""
     if path != NODE_PATH or payload is None:
         return payload
     nodes = payload.get("nodes")
     prop = payload.get("property")
     if not isinstance(nodes, list) or len(nodes) != 1:
         return payload
-    if not isinstance(prop, str) or not prop.startswith("->"):
+    if not isinstance(prop, str) or not _PLAIN_OUT_ARC.fullmatch(prop):
         return payload
     return {**payload, "nodes": [nodes[0], nodes[0]]}
+
+
+_PLAIN_OUT_ARC: Final = re.compile(r"->(\*|[^\[\]{}+*,]+|\[[^\[\]{}+*]+\])")
+"""An outgoing arc spec with no transitive `+` and no `{...}` filter: `->*`, `->p` or
+`->[p1,p2,...]` (`_sent_payload`)."""
 
 
 def _arc_spec(properties: Sequence[str]) -> str:

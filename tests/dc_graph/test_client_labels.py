@@ -387,3 +387,35 @@ def test_a_batched_walk_sends_its_token_with_the_list_it_was_issued_for() -> Non
         (["a", "b"], "tok1"),
         (["lead"], None),
     ]
+
+
+@pytest.mark.parametrize(
+    ("spec", "doubled"),
+    [
+        ("->*", True),
+        ("->name", True),
+        ("->typeOf", True),
+        ("->[name]", True),
+        ("->[name,alternateName]", True),
+        ("->containedInPlace+", False),
+        ("->[containedInPlace]+", False),
+        ("->typeOf{name:Country}", False),
+        ("<-typeOf", False),
+        ("<-containedInPlace+{typeOf:Country}", False),
+    ],
+)
+def test_only_a_plain_outgoing_read_of_one_dcid_names_it_twice(spec: str, doubled: bool) -> None:
+    """A lone read with a plain outgoing spec goes out naming the dcid twice; a transitive,
+    filtered or reverse spec, and any read naming two dcids, go out as given."""
+    sent: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["nodes"])
+        return httpx.Response(200, json={"data": {}})
+
+    client = GraphClient(base_url="http://fake/core/api", transport=httpx.MockTransport(handler))
+
+    client.post("/v2/node", {"nodes": ["a"], "property": spec})
+    client.post("/v2/node", {"nodes": ["a", "b"], "property": spec})
+
+    assert sent == [["a", "a"] if doubled else ["a"], ["a", "b"]]
