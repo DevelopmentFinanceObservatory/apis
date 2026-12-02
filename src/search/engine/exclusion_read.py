@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import Token, word_tokens
+from origin_catalogue import current_catalogue
 from search.engine.clients.llm import (
     LLM,
     AnyAgreement,
@@ -40,6 +41,8 @@ from search.engine.extraction_store import extraction_key
 from search.engine.function_words import NEGATION_CUE
 from search.engine.qualifier_match import label_runs
 from search.engine.response_cache_keys import normalise_query
+from search.engine.source_scan import names_only_data, source_after
+from search.engine.source_scope import source_dictionary
 from search.engine.stated_scope import part_scope_intakes, scope_phrase_spans
 from search.scope.state import ScopeIntake
 
@@ -354,6 +357,21 @@ def _left_out_words(left_out: list[str], shown: str, *, whole: bool) -> list[str
     ]
 
 
+def _source_of_the_data(text: str, found: tuple[int, int]) -> tuple[int, int] | None:
+    """The span of the source whose numbers the phrase found at `found` in `text` leaves
+    out, when the phrase's words after its negation cue name only the numbers
+    (`source_scan.names_only_data`) and the text goes on to name their source
+    (`source_scan.source_after`): "the CRS" after "excluding data" in "ODA to Nigeria
+    excluding data from the CRS". The read may end the phrase on its data word, and the
+    source left after the blank would then read as one the query asks for."""
+    phrase = text[slice(*found)]
+    cues = list(NEGATION_CUE.finditer(phrase))
+    words = word_tokens(phrase[cues[-1].end() :] if cues else phrase)[0 if cues else 1 :]
+    if not names_only_data([token.text for token in words]):
+        return None
+    return source_after(text, found[1], source_dictionary(current_catalogue()))
+
+
 def admit_exclusions(query: str, read: ExclusionRead) -> QueryReading:
     """`query` with each stretch of `read` that passes admission blanked with ";", every
     occurrence of it. Each phrase is found in the query as layer 1 keys it
@@ -371,6 +389,10 @@ def admit_exclusions(query: str, read: ExclusionRead) -> QueryReading:
        reader takes the text: "not including multilateral flows" is that scope alone. Only
        what outlives them is blanked, so "not including multilateral or humanitarian aid"
        leaves "not including multilateral ;", which still states the bilateral scope.
+
+    A phrase whose words after its cue name only the numbers runs on through the source the
+    query names next (`_source_of_the_data`): "excluding data" in "ODA excluding data from
+    the CRS" is admitted as "excluding data from the CRS", leaving out the CRS.
 
     The phrase splits into one stretch per negation cue (`_pieces`), each leaving out the
     read's items its own words hold. A stretch the query does not write as read, even so
@@ -392,14 +414,19 @@ def admit_exclusions(query: str, read: ExclusionRead) -> QueryReading:
         if not phrase or len(phrase) >= len(normal):
             continue
         found = _occurrences(phrase, normal)
+        left = [base.fold(thing) for thing in exclusion.left_out]
         if found:
             # The stretch is quoted in the query's own words, whatever case the read used.
             phrase = normal[slice(*found[0])]
+            source = _source_of_the_data(normal, found[0])
+            if source is not None and source[1] - found[0][0] < len(normal):
+                phrase = normal[found[0][0] : source[1]]
+                left = [*left, normal[slice(*source)]]
+                found = _occurrences(phrase, normal)
             if labels is None:
                 labels = label_runs(normal, get_index(), get_measure_index())
             if any(lo <= s and e <= hi for s, e in found for lo, hi in labels):
                 continue
-        left = [base.fold(thing) for thing in exclusion.left_out]
         left_words = frozenset(
             token.text.casefold() for thing in left for token in word_tokens(thing)
         )

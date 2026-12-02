@@ -4,12 +4,13 @@ A part's source mentions compile into a `SourceScope` before the pipeline runs
 (`search.engine.source_scope`). This module holds what the pipeline reads from it. That is
 the unbound-qualifier records that name the scope's sources in a refusal (`scope_records`),
 the mark and warning of an excluding mention that removes nothing (`with_idle_exclusions`,
-`idle_exclusion_warnings`) and of an including mention that serves nothing of the answer
-(`with_idle_inclusions`, `idle_inclusion_warnings`), and whether the scope allows a
-provenance of the UN System Data Commons (`allows_un_system`). It also decides, before a
-part's pass, whether the part reads each organisation its query names as its source or as a
-party to the flow (`read_organisations`, `choose_readings`), and how the answer discloses
-each reading (`read_as_source`, `read_as_party`).
+`idle_exclusion_warnings`), the warning of one that leaves the answer as it is without it
+(`unchanged_exclusion_warnings`), the mark and warning of an including mention that serves
+nothing of the answer (`with_idle_inclusions`, `idle_inclusion_warnings`), and whether the
+scope allows a provenance of the UN System Data Commons (`allows_un_system`). It also
+decides, before a part's pass, whether the part reads each organisation its query names as
+its source or as a party to the flow (`read_organisations`, `choose_readings`), and how the
+answer discloses each reading (`read_as_source`, `read_as_party`).
 """
 
 from __future__ import annotations
@@ -140,6 +141,30 @@ def idle_exclusion_warnings(scope: SourceScope | None) -> list[Warning]:
             "reads comes from it."
         )
         for words in _idle_words(scope, "exclude")
+    ]
+
+
+def unchanged_exclusion_warnings(scope: SourceScope, lead: ShapeDraft) -> list[Warning]:
+    """One `query_qualifier_dropped` warning per excluding mention of `scope` not marked
+    idle (`with_idle_exclusions`) whose provenances (`SourceScope.expansions`) may not
+    publish `lead` (`_may_publish`), the reading the part's menu seats first without its
+    exclusion (`ResolveState.unexcluded_lead`). Such a mention removed only readings ranked
+    below the one the part would answer from anyway, so the answer is the one the question
+    gets without it: "ODA to Nigeria excluding the World Bank" answers from DAC2a, as it
+    does without the exclusion, though the World Bank publishes series recall returned."""
+    index = get_index()
+    catalogue = current_catalogue()
+    return [
+        _dropped_warning(
+            f'The requested exclusion "{_mention_words(mention, named)}" left this answer '
+            "unchanged: the data it reads does not come from it."
+        )
+        for position, (mention, named, expansion) in enumerate(
+            zip(scope.mentions, scope.references, scope.expansions, strict=True)
+        )
+        if mention.polarity == "exclude"
+        and position not in scope.idle
+        and not _may_publish(lead, expansion, index, catalogue)
     ]
 
 

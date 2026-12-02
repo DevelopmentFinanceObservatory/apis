@@ -57,8 +57,9 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         ("deflator_missing_omitted", "dataset_resubmit"),
         # region.source_choice.idle_exclusion_warnings emits query_qualifier_dropped for an excluded
         # source that removes nothing, from the posted sources and the recalled shapes'
-        # publishers. A case lists it only for that emission, since bind can also drop a
-        # qualifier on the parsed door.
+        # publishers, and unchanged_exclusion_warnings for one that may not publish the
+        # reading the unscoped ranking leads with. A case lists it only for those emissions,
+        # since bind can also drop a qualifier on the parsed door.
         ("query_qualifier_dropped", "parsed"),
     }
 )

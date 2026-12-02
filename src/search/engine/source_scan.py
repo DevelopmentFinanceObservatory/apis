@@ -287,6 +287,33 @@ def _key_runs(
     return runs
 
 
+def names_only_data(words: Sequence[str]) -> bool:
+    """Whether `words` name the numbers alone and no source or thing of their own: each is an
+    article or a data word (`_DATA_WORDS`), and one is a data word. "data" and "the figures"
+    do, "debt data" does not."""
+    folded = [word for text in words for word in _folded(text)]
+    return any(word in _DATA_WORDS for word in folded) and all(
+        word in _DATA_WORDS or word in _ARTICLES for word in folded
+    )
+
+
+def source_after(text: str, at: int, dictionary: SourceDictionary) -> tuple[int, int] | None:
+    """The span of the source `text` names just after its character `at`, introduced by
+    "from" and any articles and written as a dictionary key over whole words, as the scan
+    reads one: "the CRS" in " from the CRS in 2022" after "excluding data". `None` when the
+    text after `at` starts any other way."""
+    words = [word for word in _words(text) if word.start >= at]
+    if not words or words[0].folded != "from" or text[at : words[0].start].strip():
+        return None
+    first = 1
+    while first < len(words) and words[first].folded in _ARTICLES:
+        first += 1
+    runs = _key_runs(words[first:], dictionary)
+    if not runs or runs[0][0] != 0:
+        return None
+    return words[1].start, words[first + len(runs[0][1]) - 1].end
+
+
 def find_source_hits(
     query: str,
     *,

@@ -2111,6 +2111,31 @@ _STRETCHES = [
         [[_out("CRS"), _out("DAC2a")]],
         False,
     ),
+    # A stretch the read ends on its data word takes the source the query goes on to name.
+    (
+        "ODA to Nigeria in 2022 excluding data from the CRS",
+        "excluding data",
+        ["ODA"],
+        ["Nigeria"],
+        [[_out("CRS")]],
+        True,
+    ),
+    (
+        "ODA to Nigeria excluding the figures from the World Bank in 2022",
+        "excluding the figures",
+        ["ODA"],
+        ["Nigeria"],
+        [[_out("World Bank")]],
+        True,
+    ),
+    (
+        "ODA to Nigeria excluding data from 2020",
+        "excluding data",
+        ["ODA"],
+        ["Nigeria"],
+        [[]],
+        False,
+    ),
     # A source word inside a longer thing left out is no source.
     (
         "external debt of Kenya without IMF credit",
@@ -2135,9 +2160,17 @@ _STRETCHES = [
 
 @pytest.mark.parametrize(("query", "stretch", "measures", "spans", "mentions", "alone"), _STRETCHES)
 def test_a_stretch_is_read_for_the_sources_it_leaves_out(
-    dictionary: SourceDictionary, query, stretch, measures, spans, mentions, alone
+    catalogue: CatalogueSnapshot,
+    dictionary: SourceDictionary,
+    query,
+    stretch,
+    measures,
+    spans,
+    mentions,
+    alone,
 ):
-    reading = _left_out(query, stretch)
+    with bound_catalogue(catalogue):
+        reading = _left_out(query, stretch)
     scan = scan_sources(
         reading.text,
         dictionary=dictionary,
@@ -2147,7 +2180,7 @@ def test_a_stretch_is_read_for_the_sources_it_leaves_out(
         left_out=reading.left_out,
     )
     assert [list(part) for part in scan.per_measure] == mentions
-    assert (stretch in scan.source_stretches) is alone
+    assert all((s.phrase in scan.source_stretches) is alone for s in reading.left_out)
 
 
 # Each row: a query, its extraction's variable, entity and dropped phrase, and whether a

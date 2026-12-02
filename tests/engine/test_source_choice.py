@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import Literal, cast
 
@@ -1196,6 +1196,55 @@ def test_an_exclusion_ranks_on_the_evidence_the_unscoped_question_reaches(
         assert result.source_scope == scope
         (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("gap_fill ")]
         assert "un_pass=skipped:source_scope " in line
+
+
+@dataclasses.dataclass(frozen=True)
+class _PublishersCatalogue(FakeCatalogue):
+    """A fake catalogue that knows which provenances hold each variable."""
+
+    held_by: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
+
+    def variable_provenances(self, variable: str) -> tuple[ProvenanceRow, ...]:
+        return tuple(_row(p) for p in self.held_by.get(variable, ()))
+
+
+@pytest.mark.parametrize(
+    ("nominal_publishers", "excluded", "served", "warns"),
+    [
+        ((_WEO,), _WDI, [(_NOMINAL_GDP, _WEO)], True),
+        ((_WEO, _CENSUS), _WEO, [(_NOMINAL_GDP, _CENSUS)], False),
+    ],
+    ids=["publishes-only-a-lower-reading", "publishes-the-lead"],
+)
+def test_an_exclusion_that_leaves_the_lead_reading_warns_that_the_answer_is_unchanged(
+    bind_catalogue, nominal_publishers, excluded, served, warns
+):
+    """ "GDP of Kenya" ranks nominal GDP first and real GDP, which the WDI alone publishes,
+    second. Excluding the WDI removes a recalled reading, so it is no idle exclusion, but
+    the part answers nominal GDP from the WEO as it does without the exclusion, and warns
+    `query_qualifier_dropped` that the exclusion left the answer unchanged. Excluding one
+    of nominal GDP's two publishers takes the reading the part leads with, and the part
+    answers from the other without that warning."""
+    publishers = {_NOMINAL_GDP: nominal_publishers, _REAL_GDP: (_WDI,)}
+    rows = {p: _row(p) for p in (_WEO, _WDI, _CENSUS)}
+    catalogue = _PublishersCatalogue(provenances=rows, held_by=publishers)
+    bind_catalogue(catalogue)
+    scope = compile_sources(
+        [SourceMention(ref=excluded, polarity="exclude")],
+        catalogue=catalogue,
+        pointers=["/sources/0"],
+    )
+    assert isinstance(scope, SourceScope)
+
+    result = _resolve_gdp(_gdp_graph(nominal_publishers, scores=(0.9, 0.85)), scope)
+
+    assert [
+        (member.ref.ref, spec.resolved.facets["provenance"].ref)
+        for spec in result.specs
+        for member in spec.resolved.members
+    ] == served
+    dropped = [w for w in result.warnings if w.code == "query_qualifier_dropped"]
+    assert len(dropped) == warns
 
 
 def test_an_exclusion_whose_prunes_leave_no_reading_refuses_the_variable(bind_catalogue):
