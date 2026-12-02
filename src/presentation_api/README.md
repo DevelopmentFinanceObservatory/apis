@@ -157,7 +157,7 @@ Content-Type: application/json
 
 `frame_ref` is a placeholder above. A live `spec_id`/`content_version` pair comes from the Datasets API, pinned to the frame the component is about to bind against.
 
-The reply carries the new component's id, its fact summary, its resolved payload, an affordance naming the routes that revise or read it back, and the component's `write_token`. A create with `composition_id: "new"` also carries `composition_write_token`. The example below omits `resolved_payload`, which [Read Reply](#read-reply-get) shows in full:
+The reply carries the new component's id, its fact summary, its resolved payload, its `period_mode`, an affordance naming the routes that revise or read it back, and the component's `write_token`. A create with `composition_id: "new"` also carries `composition_write_token`. The example below omits `resolved_payload`, which [Read Reply](#read-reply-get) shows in full:
 
 ```json
 {
@@ -186,6 +186,7 @@ The reply carries the new component's id, its fact summary, its resolved payload
     "source_refs": null,
     "defaults": []
   },
+  "period_mode": "fixed",
   "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01ARYZ6S41YYYYYYYYYYYYYYYY, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01ARYZ6S41YYYYYYYYYYYYYYYY.",
   "write_token": "cmw_Zm9vYmFyYmF6cXV4cXV1eA"
 }
@@ -292,11 +293,12 @@ Responses to `POST` (201 Created) and `PATCH` (200 OK) return a structured write
     "change": null,
     "source_refs": null,
     "defaults": []
-  }
+  },
+  "period_mode": "fixed"
 }
 ```
 
-A revise response omits the `affordance` key. A create response carries the same shape with `changed` empty (`[]`), `revision` `1`, and an `affordance` string naming the routes that revise or read the component back. The Quickstart above shows one. In `changed`, scalar value transitions record explicit `prior` and `new` keys, while replaced or cleared objects and arrays record only `field`.
+A revise response omits the `affordance` key. A create response carries the same shape with `changed` empty (`[]`), `revision` `1`, and an `affordance` string naming the routes that revise or read the component back. The Quickstart above shows one. In `changed`, scalar value transitions record explicit `prior` and `new` keys, while replaced or cleared objects and arrays record only `field`. Every write reply carries the `period_mode` a read of its revision states ([Read Reply](#read-reply-get)).
 
 `fact_summary` always carries nine keys: `changed`, `series`, `series_cut`, `window`, `unit`, `change`, `source_refs`, `order`, and `defaults`. `series_cut` counts series dropped for exceeding the per-summary series cap of 12, plus any further series dropped once the summary crosses its token budget. `window` and `unit` are null for a member the grammar defines neither for. A component's `unit` takes one of four forms, and `fact_summary.unit` carries the same value. A unit the frame gives as a dcid is a string holding the unit's graph name, or the dcid when the graph has no name, cut to 200 characters. A converted unit is the frame's `{currency, prices, base_year, deflation_basis}` object as stored, `base_year` and `deflation_basis` present at constant prices only. A composed unit is `{numerator, denominator}`, where each side is a string unit, a converted unit, or `{stat_var, label}` for a side that counts a StatVar and declares no unit; `label` holds the StatVar's graph name, or its ref without `dcid:` when the graph has no name, cut to 200 characters. A series whose rows declare no unit has a null `unit`. `change` carries a stat_card's derived comparison and is null for every other member. `source_refs` carries a source_card's provenance list and is null for every other member. `order` is `{direction, period, detail}`, the order the intent's `order` drew the series in and the period that ranked them, and is null when the intent has no `order` or the component drew fewer than two series. `detail` is null when the draw ranked as the intent asked, and otherwise one sentence saying what it did instead: it ranked at the fallback period because no drawn series holds the stated one, naming both periods, or it drew the series unranked in select order, with `period` null, because the table's series are in more than one unit or hold no value. `defaults` lists each choice the component made where its intent left one open, as `{pointer, detail}`, and is empty when it made none. A create's `fact_summary` equals the `fact_summary` a later `GET` of the same revision returns.
 

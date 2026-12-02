@@ -135,6 +135,47 @@ def test_a_one_sided_window_runs_to_the_edge_of_the_frames_coverage(
     assert resp.json()["fact_summary"]["window"] == expected
 
 
+_LAST_FIVE = {
+    "start": {"anchor": "latest", "offset": -4},
+    "end": {"anchor": "latest", "offset": 0},
+}
+_STATED = {"start": "2015", "end": "2024"}
+
+
+@pytest.mark.parametrize(
+    ("created_window", "revised_window", "created_mode", "revised_mode"),
+    [
+        (_LAST_FIVE, _STATED, "rolling", "fixed"),
+        (_STATED, _LAST_FIVE, "fixed", "rolling"),
+    ],
+    ids=["rolling-then-fixed", "fixed-then-rolling"],
+)
+def test_create_and_revise_replies_state_the_period_mode_a_read_states(
+    client: TestClient,
+    created_window: dict[str, object],
+    revised_window: dict[str, object],
+    created_mode: str,
+    revised_mode: str,
+):
+    created = _create(client, intent={**_LINE_CHART_INTENT, "window": created_window}).json()
+    component_id = created["component_id"]
+    first_read = client.get(
+        f"/api/presentation/components/{component_id}", params={"revision": 1}
+    ).json()
+
+    revised = client.patch(
+        f"/api/presentation/components/{component_id}",
+        json={"intent": {"window": revised_window}},
+        headers={"x-dfo-write-token": created["write_token"]},
+    ).json()
+    second_read = client.get(
+        f"/api/presentation/components/{component_id}", params={"revision": 2}
+    ).json()
+
+    assert (created["period_mode"], first_read["period_mode"]) == (created_mode, created_mode)
+    assert (revised["period_mode"], second_read["period_mode"]) == (revised_mode, revised_mode)
+
+
 def test_create_in_a_new_composition(client: TestClient):
     intent = dict(_LINE_CHART_INTENT)
     resp = client.post(

@@ -31,6 +31,7 @@ def serialize_write_reply(reply: WriteReply) -> dict[str, object]:
         ],
         "fact_summary": reply.fact_summary,
         "resolved_payload": reply.resolved_payload,
+        "period_mode": reply.period_mode,
     }
 
 
