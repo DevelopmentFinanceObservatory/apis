@@ -43,6 +43,7 @@ from materialise.columnar import row_positions
 from materialise.content_version import stream_frame_sha256
 from materialise.continued_series import ContinuedSeries
 from materialise.convert import ConversionRecord, merged_record
+from materialise.enrichment import period_year
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -3122,6 +3123,9 @@ class _GroupRowStreamer:
         # The year the family elected, recorded for every member even when no member holds
         # a row of it and the group serves the newest period of the read instead.
         self._elected_year = family_year
+        # The one period a group that elected no year, or whose year no member holds, serves,
+        # once `stream_rows` has found it: a read then keeps each member's rows at it alone.
+        self._served_period: str | None = None
         self._reporting_organisation = reporting_organisation
         self._dcid_plans = dcid_plans
         self._chunks = chunks
@@ -3214,8 +3218,13 @@ class _GroupRowStreamer:
                     else None
                 ),
             )
-            if family_year is not None and request.window.kind == "latest":
+            latest = request.window.kind == "latest"
+            if family_year is not None and latest:
                 table = columnar.family_rows(table, year=family_year)
+            if self._served_period is not None and latest:
+                table = table.filter(
+                    pc.equal(table["TIME_PERIOD"], pa.scalar(self._served_period, pa.string()))
+                )
             _check_servable_ceiling(
                 request,
                 table,
@@ -3225,7 +3234,7 @@ class _GroupRowStreamer:
             )
             # With no family year the period is settled across every chunk, and only the
             # rows at it are converted (`_settled`).
-            deferred = family_year is None and request.window.kind == "latest"
+            deferred = family_year is None and latest and self._served_period is None
             conversion_record: ConversionRecord | None = None
             series_conversions: dict[SeriesKey, SeriesConversion] = {}
             if not deferred:
@@ -3406,6 +3415,24 @@ class _GroupRowStreamer:
         finally:
             pool.shutdown(wait=True, cancel_futures=True)
 
+    def _serve_period(
+        self,
+        period: str,
+        chunks: Sequence[_ShapeChunk],
+        add: Callable[[int, _ConvertedMember], Frame | None],
+    ) -> Iterator[Frame]:
+        """Reads `chunks` again keeping each member's rows at `period` alone, the one period
+        the group serves, and adds each member, yielding every row chunk that closes. The
+        read names the period's year (`enrichment.period_year`), or each series' newest
+        period for a period lying in no one year, under a raw-row budget of its own; a member's
+        rows at `period` convert as the family-year path converts them."""
+        self._served_period = period
+        self._family_year = period_year(period)
+        self._raw_budget = _RawRowBudget(self._ceiling)
+        for index, member in self._members_in_order(chunks):
+            if (closed := add(index, member)) is not None:
+                yield closed
+
     def stream_rows(self) -> Iterator[Frame]:
         """Dispatches `self._chunks` (already `dcid:`-sorted) on a pool kept
         full: at most `member_concurrency` chunks' own fetches in flight,
@@ -3449,12 +3476,13 @@ class _GroupRowStreamer:
         holds, for a one-batch group, the members above, and up to every
         member of the consumed chunks for a multi-batch group. The third
         part is the one row chunk being assembled. A `latest` group that elected no year,
-        or one whose year no member holds a row of, holds every `latest` member's reduced
-        rows unconverted, one row per series at most, until the last chunk lands, then
-        converts the rows at the period it serves (`_settled`). A group that elected a year
-        holds its members until the first one holding a row of it, and when none does reads
-        the chunks holding `latest` members again at `LATEST`, under a raw-row budget of
-        their own.
+        or one whose year no member holds a row of, first reads to find the newest period
+        across the read, keeping of each `latest` member the periods it holds and an empty
+        table, then reads the chunks holding `latest` members again keeping each member's
+        rows at that period alone (`_serve_period`), so it holds no row of another period.
+        Each of those reads runs under a raw-row budget of its own. A group that elected a
+        year holds its members until the first one holding a row of it, and when none does
+        finds the period with a `LATEST` read of the chunks holding `latest` members.
 
         `finally: pool.shutdown(wait=True, cancel_futures=True)` blocks for
         every already-submitted chunk's own fetch to finish, past whichever
@@ -3487,42 +3515,53 @@ class _GroupRowStreamer:
             return self._dcid_requests[index][1].window.kind == "latest"
 
         # A group that elected a year holds its `latest` members, unrecorded, until one holds
-        # a row of that year. When none does, it reads them again at each series' newest
-        # period, as a group that elected no year reads them, and holds them in `held` until
-        # the last chunk lands, since the period it serves is the newest any of them holds.
+        # a row of that year. A group that elected none, or whose year no member holds a row
+        # of, serves the newest period across the read: it first reads to find that period,
+        # keeping of each `latest` member the periods it holds and an empty shell, then reads
+        # the period alone (`_serve_period`), so it never holds a row of another period.
         waiting: list[tuple[int, _ConvertedMember]] | None = (
             [] if self._family_year is not None else None
         )
-        held: list[tuple[int, _ConvertedMember]] = []
+        undecided = self._family_year is None
+        periods: set[str | None] = set()
+        shells: list[tuple[int, _ConvertedMember]] = []
+
+        def found(index: int, member: _ConvertedMember) -> None:
+            periods.update(pc.unique(member.table["TIME_PERIOD"]).to_pylist())
+            shells.append((index, replace(member, table=member.table.schema.empty_table())))
+
         for index, member in self._members_in_order():
-            if not latest(index) or (waiting is None and self._family_year is not None):
+            if not latest(index) or (waiting is None and not undecided):
                 if (closed := add(index, member)) is not None:
                     yield closed
-            elif waiting is None:
-                held.append((index, member))
+            elif undecided:
+                found(index, member)
             else:
+                assert waiting is not None
                 waiting.append((index, member))
                 if member.table.num_rows:
                     for waiting_index, waiting_member in waiting:
                         if (closed := add(waiting_index, waiting_member)) is not None:
                             yield closed
                     waiting = None
+        chunks = [c for c in self._chunks if any(latest(i) for i in c.member_indices)]
         if waiting:
-            # The second pass reads the chunks holding `latest` members alone, under a raw-row
-            # budget of its own, since the first pass's rows are dropped.
+            # No member holds the elected year, so a read of each series' newest period finds
+            # the one the group serves, under a raw-row budget of its own.
+            waiting = None
             self._family_year = None
             self._raw_budget = _RawRowBudget(self._ceiling)
-            chunks = [c for c in self._chunks if any(latest(i) for i in c.member_indices)]
-            held = list(self._members_in_order(chunks))
-        if held:
-            period = latest_period(
-                period
-                for _, member in held
-                for period in pc.unique(member.table["TIME_PERIOD"]).to_pylist()
-            )
-            for index, member in held:
-                served = self._settled(index, member, period=period)
-                if (closed := add(index, served)) is not None:
+            for index, member in self._members_in_order(chunks):
+                found(index, member)
+        if shells:
+            period = latest_period(periods)
+            if period is None:
+                # No member holds a row: each serves its empty shell.
+                for index, shell in shells:
+                    if (closed := add(index, self._settled(index, shell, period=None))) is not None:
+                        yield closed
+            else:
+                for closed in self._serve_period(period, chunks, add):
                     yield closed
         if accumulator:
             yield self._close_row_chunk(accumulator)

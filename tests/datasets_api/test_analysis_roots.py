@@ -1534,7 +1534,11 @@ def _latest_spanning_versions() -> tuple[
         pytest.param("summed_csv", {"columns": []}, True, id="summed-version-minted-as-csv"),
         pytest.param("kept", {"columns": []}, True, id="a-sum-keeping-stat-var"),
         pytest.param("raw", {"columns": []}, False, id="raw-unsummed"),
-        pytest.param("unknown", {"columns": []}, False, id="a-version-not-known-to-be-summed"),
+        pytest.param("unknown", {"columns": []}, True, id="a-sum-recording-no-frame-flag"),
+        pytest.param("unknown_cut", {"columns": []}, False, id="a-cut-recording-no-frame-flag"),
+        pytest.param(
+            "unknown_ambiguous", {"columns": []}, True, id="a-cut-or-sum-recording-no-frame-flag"
+        ),
     ],
 )
 def test_a_recorded_sum_of_a_latest_frame_spanning_several_years_is_refused(
@@ -1546,15 +1550,52 @@ def test_a_recorded_sum_of_a_latest_frame_spanning_several_years_is_refused(
     the recorded version is served, as a render of the sum refuses
     (`render._reshape_groupby_collapse`). A groupby keeping `stat_var` still adds the family's members
     the frame's StatVars decode to: here it records the very version the StatVar sum does.
-    The dataset version unsummed serves, and so does the summed version whose record does not
-    say its frame is summed (`frame_summed` null)."""
+    The dataset version unsummed serves.
+
+    A derived version recorded before versions stated whether their frame is summed
+    (`frame_summed` null) is told apart by the files linked under it: one linking only
+    groupby files is a sum and refuses; one linking its party-totals cut's own file is a cut
+    and serves; one linking only files of a groupby over a cut, which a cut version and a
+    sum of a cut both link, cannot be told apart and refuses."""
     client, spec_id, versions, store = _latest_spanning_versions()
-    if named == "unknown":
+    if named.startswith("unknown"):
+        summed = versions["summed"]
         with store.transaction() as tx:
             tx.execute(
                 "UPDATE datasets.version_record SET frame_summed = NULL WHERE content_version = %s",
-                (versions["summed"],),
+                (summed,),
             )
+            linked, *others = tx.fetch_all(
+                "SELECT * FROM datasets.version_artifact WHERE content_version = %s "
+                "AND rendering LIKE %s",
+                (summed, "%groupby%"),
+            )
+            if named == "unknown_cut":
+                cut = {"format": "parquet", "bundle": False, "layout": "frame"}
+                tx.execute(
+                    "INSERT INTO datasets.version_artifact (subject_id, content_version, "
+                    "artifact_digest, rendering_key, rendering, media_type) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
+                    (
+                        linked["subject_id"],
+                        summed,
+                        linked["artifact_digest"],
+                        "cut-file",
+                        {**cut, "without_party_totals": True},
+                        linked["media_type"],
+                    ),
+                )
+            if named == "unknown_ambiguous":
+                for link in (linked, *others):
+                    tx.execute(
+                        "UPDATE datasets.version_artifact SET rendering = %s "
+                        "WHERE content_version = %s AND rendering_key = %s",
+                        (
+                            {**link["rendering"], "without_party_totals": True},
+                            summed,
+                            link["rendering_key"],
+                        ),
+                    )
         named = "summed"
     tree = {
         "verb": "aggregate",

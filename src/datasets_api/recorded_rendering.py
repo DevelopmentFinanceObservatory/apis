@@ -165,25 +165,37 @@ def refuse_summed_version(
     applied_window: Mapping[str, object] | None,
     renderings: Iterable[Mapping[str, object]],
 ) -> None:
-    """Refuse a read of `version`, a derived version whose frame holds a groupby's summed rows
-    (`frame_summed` true), when a rendering linked under it, of `renderings`, records a
-    groupby and its stored applied window `applied_window`, its base's, is `latest` and spans
-    several years (`groupby.refuse_mixed_latest_sum`), as a render of that groupby refuses
-    (`groupby.refuse_stored_mixed_latest_sum`). A version recording `frame_summed` as unknown
-    (`None`) and a party-totals cut pass.
+    """Refuse a read of `version`, a derived version that may hold a groupby's summed rows,
+    when its stored applied window `applied_window`, its base's, is `latest` and spans several
+    years (`groupby.refuse_mixed_latest_sum`), as a render of that groupby refuses
+    (`groupby.refuse_stored_mixed_latest_sum`).
+
+    A version recording `frame_summed` false is a party-totals cut and passes. One recording
+    no groupby file among the files linked under it, `renderings`, holds no sum and passes.
+    Otherwise a version recording `frame_summed` true holds a sum and refuses. One recorded
+    before versions stated it (`frame_summed` null) is told apart by its files: linking its
+    cut's own file, a cut with no groupby, names it the cut, which passes. Otherwise its
+    groupby files cannot say whether its frame is a sum or a cut whose files a later groupby
+    rendered, and it refuses.
 
     Raises:
-        RollupNotSummableError: `version` sums the StatVars of such a frame.
+        RollupNotSummableError: `version` may sum the StatVars of such a frame.
     """
     if (
         version is None
         or version.base_content_version is None
-        or version.frame_summed is not True
+        or version.frame_summed is False
         or not latest_window_spans_years(applied_window)
     ):
         return
-    if any(minting.groupby is not None for minting in recorded_mintings(renderings)):
-        refuse_mixed_latest_sum(applied_window)
+    mintings = recorded_mintings(renderings)
+    if not any(minting.groupby is not None for minting in mintings):
+        return
+    if version.frame_summed is None and any(
+        minting.groupby is None and minting.without_party_totals for minting in mintings
+    ):
+        return
+    refuse_mixed_latest_sum(applied_window)
 
 
 def records_plain_file(renderings: Iterable[Mapping[str, object]]) -> bool:
