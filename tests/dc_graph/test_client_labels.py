@@ -7,7 +7,7 @@ import pytest
 
 from dc_graph import GraphClient, GraphReadError
 from graph_generation.stamp import UNKNOWN_KEY
-from tests.dc_graph.lone_name_mixer import lone_name_client
+from tests.dc_graph.lone_name_mixer import lone_name_client, paging_mixer
 
 
 def test_node_labels_batch_cache_hit_skips_post(monkeypatch) -> None:
@@ -400,22 +400,110 @@ def test_a_batched_walk_sends_its_token_with_the_list_it_was_issued_for() -> Non
         ("->containedInPlace+", False),
         ("->[containedInPlace]+", False),
         ("->typeOf{name:Country}", False),
+        ("->specializationOf->name", False),
+        ("->[specializationOf]->[name]", False),
+        ("->specializationOf<-typeOf", False),
         ("<-typeOf", False),
         ("<-containedInPlace+{typeOf:Country}", False),
     ],
 )
-def test_only_a_plain_outgoing_read_of_one_dcid_names_it_twice(spec: str, doubled: bool) -> None:
-    """A lone read with a plain outgoing spec goes out naming the dcid twice; a transitive,
-    filtered or reverse spec, and any read naming two dcids, go out as given."""
+def test_only_a_plain_one_hop_outgoing_read_of_one_dcid_names_it_twice(
+    spec: str, doubled: bool
+) -> None:
+    """With `duplicate_lone_node_reads`, a lone read with a one-hop outgoing spec and no `limit`
+    or `nextToken` goes out naming the dcid twice. A transitive, filtered, chained or reverse
+    spec, a paged or limited read, a read naming two dcids, and any read of a client without
+    the setting go out as given."""
     sent: list[list[str]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         sent.append(json.loads(request.content)["nodes"])
         return httpx.Response(200, json={"data": {}})
 
-    client = GraphClient(base_url="http://fake/core/api", transport=httpx.MockTransport(handler))
+    def client(duplicate: bool) -> GraphClient:
+        return GraphClient(
+            base_url="http://fake/core/api",
+            transport=httpx.MockTransport(handler),
+            duplicate_lone_node_reads=duplicate,
+        )
 
-    client.post("/v2/node", {"nodes": ["a"], "property": spec})
-    client.post("/v2/node", {"nodes": ["a", "b"], "property": spec})
+    on, off = client(True), client(False)
+    on.post("/v2/node", {"nodes": ["a"], "property": spec})
+    on.post("/v2/node", {"nodes": ["a", "b"], "property": spec})
+    on.post("/v2/node", {"nodes": ["a"], "property": spec, "limit": 5})
+    on.post("/v2/node", {"nodes": ["a"], "property": spec, "nextToken": "tok"})
+    off.post("/v2/node", {"nodes": ["a"], "property": spec})
 
-    assert sent == [["a", "a"] if doubled else ["a"], ["a", "b"]]
+    assert sent == [["a", "a"] if doubled else ["a"], ["a", "b"], ["a"], ["a"], ["a"]]
+
+
+_EDGES = {"a": [(f"p{i}", f"t{i}") for i in range(5)]}
+
+
+def _walk(client: GraphClient, payload: dict) -> list[str]:
+    """Every target dcid a paged `post` read of `payload` returns, page after page."""
+    targets: list[str] = []
+    token = None
+    for _ in range(20):
+        body = client.post("/v2/node", payload | ({"nextToken": token} if token else {}))
+        for entry in body["data"].values():
+            for arc in entry.get("arcs", {}).values():
+                targets += [node["dcid"] for node in arc["nodes"]]
+        token = body.get("nextToken")
+        if not token:
+            return targets
+    raise AssertionError("the walk did not end")
+
+
+@pytest.mark.parametrize(("edges", "limit"), [(1, 1), (2, 3), (5, 3)])
+def test_a_paged_read_of_one_dcid_returns_every_edge(edges: int, limit: int) -> None:
+    """A mixer that counts a doubled dcid's edges twice drops an edge from a paged doubled
+    read; a read carrying `limit` or `nextToken` goes as given, so the walk returns each edge
+    once."""
+    client = GraphClient(
+        base_url="http://fake/core/api",
+        transport=paging_mixer({"a": _EDGES["a"][:edges]}, page_size=limit),
+        duplicate_lone_node_reads=True,
+    )
+
+    assert _walk(client, {"nodes": ["a"], "property": "->*", "limit": limit}) == [
+        target for _, target in _EDGES["a"][:edges]
+    ]
+
+
+@pytest.mark.parametrize("capped", [False, True], ids=["buffered", "streamed"])
+def test_a_doubled_read_answered_with_a_token_is_read_again_as_given(capped: bool) -> None:
+    """A doubled lone read whose answer names a further page is discarded and read again
+    naming the dcid once, and the walk pages that read, returning each edge once."""
+    requests: list[dict] = []
+    client = GraphClient(
+        base_url="http://fake/core/api",
+        transport=paging_mixer(_EDGES, page_size=3, requests=requests),
+        duplicate_lone_node_reads=True,
+    )
+
+    if capped:
+        arcs = client.node_all_arc_targets_many(["a"], max_bytes=1_000_000)["a"]
+        assert arcs is not None
+        targets = [target.value for prop in sorted(arcs) for target in arcs[prop]]
+    else:
+        targets = _walk(client, {"nodes": ["a"], "property": "->*"})
+
+    assert targets == [target for _, target in _EDGES["a"]]
+    assert [(request["nodes"], request.get("nextToken")) for request in requests] == [
+        (["a", "a"], None),
+        (["a"], None),
+        (["a"], "3"),
+    ]
+
+
+def test_a_doubled_read_complete_in_one_page_is_kept() -> None:
+    requests: list[dict] = []
+    client = GraphClient(
+        base_url="http://fake/core/api",
+        transport=paging_mixer({"a": _EDGES["a"][:2]}, page_size=10, requests=requests),
+        duplicate_lone_node_reads=True,
+    )
+
+    assert _walk(client, {"nodes": ["a"], "property": "->*"}) == ["t0", "t1"]
+    assert [request["nodes"] for request in requests] == [["a", "a"]]

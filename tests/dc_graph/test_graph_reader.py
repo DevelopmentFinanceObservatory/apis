@@ -109,7 +109,7 @@ def test_node_label_request_shape():
     assert request.method == "POST"
     assert request.url.path == "/core/api/v2/node"
     payload = json.loads(request.content)
-    assert payload == {"nodes": ["country/KEN", "country/KEN"], "property": "->[name]"}
+    assert payload == {"nodes": ["country/KEN"], "property": "->[name]"}
 
 
 def test_node_label_absent_node_returns_none_not_raises():
@@ -615,7 +615,7 @@ def test_node_arcs_many_parses_held_absent_and_missing_property():
 
     assert len(requests) == 2
     second_payload = json.loads(requests[1].content)
-    assert second_payload["nodes"] == ["country/ZZZ", "country/ZZZ"]
+    assert second_payload["nodes"] == ["country/ZZZ"]
     assert result == {
         "country/KEN": {"typeOf": ("Country",), "name": ("Kenya",), "description": ()},
         "country/ZZZ": None,
@@ -651,7 +651,7 @@ def test_node_arcs_many_single_dcid_missing_key_still_retries():
 
     assert len(requests) == 2
     second_payload = json.loads(requests[1].content)
-    assert second_payload["nodes"] == ["country/ZZZ", "country/ZZZ"]
+    assert second_payload["nodes"] == ["country/ZZZ"]
     assert result == {"country/ZZZ": None}
 
 
@@ -872,10 +872,7 @@ def test_node_all_arc_targets_many_pages_a_capped_node_the_mixer_continues_alone
     )
 
     assert _sent_tokens(requests) == [None, "tok1", "tok2"]
-    # Each page goes out with the nodes list of the first, which names the dcid twice.
-    assert [json.loads(request.content)["nodes"] for request in requests] == [
-        ["country/KEN", "country/KEN"]
-    ] * 3
+    assert [json.loads(request.content)["nodes"] for request in requests] == [["country/KEN"]] * 3
     targets = result["country/KEN"]
     assert targets is not None
     assert [target.value for target in targets["name"]] == ["Kenya"]
@@ -1389,10 +1386,7 @@ def test_node_names_many_requests_both_arcs_and_merges_in_order():
     assert result == {"country/KEN": ("Kenya", "Republic of Kenya")}
     assert len(requests) == 1
     payload = json.loads(requests[0].content)
-    assert payload == {
-        "nodes": ["country/KEN", "country/KEN"],
-        "property": "->[name,alternateName]",
-    }
+    assert payload == {"nodes": ["country/KEN"], "property": "->[name,alternateName]"}
 
 
 def test_node_names_many_collapses_a_value_declared_by_a_doubled_provenance():
@@ -1691,7 +1685,7 @@ def test_node_arcs_many_retries_only_dropped_dcids_once():
 
     assert len(requests) == 2
     second_payload = json.loads(requests[1].content)
-    assert second_payload["nodes"] == ["country/TGO", "country/TGO"]
+    assert second_payload["nodes"] == ["country/TGO"]
     assert result == {
         "country/KEN": {"typeOf": ("Country",)},
         "country/TGO": {"typeOf": ("Country",)},
@@ -1733,10 +1727,7 @@ def test_node_subjects_bare_request_shape():
     assert page == SubjectPage(dcids=("dc/statvar1", "dc/statvar2"), truncated=False)
     assert len(requests) == 1
     payload = json.loads(requests[0].content)
-    assert payload == {
-        "nodes": ["lifeExpectancy"],
-        "property": "<-measuredProperty",
-    }
+    assert payload == {"nodes": ["lifeExpectancy"], "property": "<-measuredProperty"}
 
 
 def test_node_subjects_filtered_request_shape_sorts_keys():
@@ -2435,10 +2426,7 @@ def test_child_places_batch_issues_one_request_per_parent():
         assert request.method == "POST"
         assert request.url.path == "/core/api/v2/node"
     payloads = [json.loads(r.content) for r in requests]
-    assert payloads[0] == {
-        "nodes": ["africa"],
-        "property": "<-containedInPlace+{typeOf:Country}",
-    }
+    assert payloads[0] == {"nodes": ["africa"], "property": "<-containedInPlace+{typeOf:Country}"}
     assert payloads[1] == {
         "nodes": ["SubSaharanAfrica"],
         "property": "<-containedInPlace+{typeOf:Country}",
