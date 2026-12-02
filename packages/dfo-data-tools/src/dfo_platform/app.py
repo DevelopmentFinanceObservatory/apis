@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import gc
 import logging
 import threading
 import time
@@ -793,6 +794,20 @@ def _reject_default_executor_override(_new_executor: object) -> None:
     )
 
 
+def _freeze_startup_heap() -> None:
+    """Move the objects the surface lifespans loaded out of the collector's generations.
+
+    A full generation-2 collection walks every tracked object, about 1.6 million after the
+    startup loads, and stalls the event loop for 250 to 320 ms on whichever request crosses
+    the threshold. The loaded catalogues live as long as the process, so a collection
+    gains nothing from walking them. `gc.collect()` runs first so startup garbage is not
+    frozen with them. The collector stays enabled during the loads: `gc.freeze` needs no
+    pairing with `gc.disable`, which the Python docs advise for a process that forks.
+    """
+    gc.collect()
+    gc.freeze()
+
+
 @asynccontextmanager
 async def _lifespan(
     _app: FastAPI, *, surfaces: Sequence[Surface], executor_max_workers: int | None
@@ -836,8 +851,11 @@ async def _lifespan(
                     if surface.lifespan is not None:
                         await stack.enter_async_context(surface.lifespan(_app))
                 await _assert_default_executor_is_ours(loop, platform_executor=executor)
+                _freeze_startup_heap()
                 yield
         finally:
+            # Let the collector reclaim the frozen startup objects once the surfaces are gone.
+            gc.unfreeze()
             # Probe after surface teardown so the check cannot delay resource cleanup.
             await _log_default_executor_ownership_at_shutdown(loop, platform_executor=executor)
     finally:

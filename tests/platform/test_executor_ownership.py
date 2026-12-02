@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import threading
 from collections.abc import AsyncIterator
@@ -501,3 +502,35 @@ class TestOuterFinallyGuardsAgainstAttributeError:
             "could not fully restore" in r.message and r.levelname == "WARNING"
             for r in caplog.records
         )
+
+
+class TestStartupHeapFreeze:
+    """The app freezes the startup heap after the surface lifespans load, and releases it."""
+
+    def test_objects_loaded_by_a_surface_lifespan_are_frozen_while_the_app_runs(self):
+        loaded: dict[str, object] = {}
+
+        @asynccontextmanager
+        async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+            # A reference cycle of tracked containers, as a startup load builds.
+            loaded["catalogue"] = [[{"key": i}] for i in range(1000)]
+            yield
+
+        surface = Surface(
+            name="probe",
+            prefix="/api/probe",
+            router=APIRouter(),
+            capability_version="v1",
+            codes={},
+            lifespan=lifespan,
+        )
+        gc.unfreeze()
+        assert gc.get_freeze_count() == 0
+        app = create_app([surface])
+
+        async def scenario() -> None:
+            async with app.router.lifespan_context(app):
+                assert gc.get_freeze_count() > 0
+            assert gc.get_freeze_count() == 0
+
+        asyncio.run(scenario())

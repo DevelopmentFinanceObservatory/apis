@@ -9,6 +9,7 @@ from origin_catalogue.families import (
     FamilyTables,
     ReleaseFamilies,
     family_tables,
+    merge_summaries,
     summarise,
     summarise_table,
 )
@@ -215,3 +216,42 @@ def test_a_family_only_the_un_tables_hold_is_theirs_and_absent_with_the_origin_o
     )
     assert tables.family(_DEBT, un_system_enabled=False, release=ReleaseFamilies({}, {})) is None
     assert family_tables(dfo={}, base={}, un=EMPTY_UN_MIRROR) == FamilyTables()
+
+
+def _merge_summaries_oracle(first: FamilySummary, second: FamilySummary) -> FamilySummary:
+    """The list-scanning merge `merge_summaries` replaced."""
+    values = {prop: list(found) for prop, found in first.values.items()}
+    for prop, found in second.values.items():
+        seen = values.setdefault(prop, [])
+        seen.extend(value for value in found if value not in seen)
+    return FamilySummary(
+        members=first.members + second.members,
+        values={prop: tuple(found) for prop, found in values.items()},
+        shared={
+            prop: value for prop, value in first.shared.items() if second.shared.get(prop) == value
+        },
+        total=first.total if first.total is not None else second.total,
+        total_name=first.total_name if first.total is not None else second.total_name,
+        un_only=first.un_only and second.un_only,
+    )
+
+
+def test_merge_summaries_matches_the_scanning_merge_over_hundreds_of_values() -> None:
+    def summary(offset: int, step: int) -> FamilySummary:
+        return FamilySummary(
+            members=tuple(f"m{offset + i}" for i in range(50)),
+            values={
+                f"p{prop}": tuple(f"v{(offset + i * step) % 400}" for i in range(300))
+                for prop in range(3)
+            },
+            shared={"p0": "v1", "p1": "v2"},
+            total=None,
+            total_name=None,
+            un_only=True,
+        )
+
+    first, second = summary(0, 7), summary(100, 13)
+    merged = merge_summaries(first, second)
+    assert merged == _merge_summaries_oracle(first, second)
+    assert list(merged.values) == list(_merge_summaries_oracle(first, second).values)
+    assert merged.members == first.members + second.members
