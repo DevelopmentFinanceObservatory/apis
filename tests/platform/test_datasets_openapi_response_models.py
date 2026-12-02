@@ -86,6 +86,7 @@ def test_every_datasets_path_is_present(app: FastAPI):
         "/api/datasets/frames/refresh",
         "/api/datasets/analysis",
         "/api/datasets/analysis/anchor",
+        "/api/datasets/analysis/recipe-check",
         "/api/datasets/derived/{id}/{content_version}",
         "/api/datasets/derived/{id}/{content_version}/file",
         "/api/datasets/derived/{id}/{content_version}/files/{digest}",

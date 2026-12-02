@@ -224,6 +224,11 @@ class PairedResult:
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    # The reporter cell of the row of the other side each row of `frame` read, which `frame`'s
+    # own cells leave out (`agreed_cells` carries the first side's reads alone).
+    counterpart_cells: pa.Array | None = field(
+        default=None, repr=False, metadata={NOT_A_FACT: True}
+    )
 
     @property
     def left_dropped_key_count(self) -> int:
@@ -570,4 +575,5 @@ def _run_paired(
         summed_reporters=summed_sets_of(members),
         reporters_summed=reporters_of(members),
         reporter_cells=reporter_cells,
+        counterpart_cells=row_cells(right.taken(kept)),
     )

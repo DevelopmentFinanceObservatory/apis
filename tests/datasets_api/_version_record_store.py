@@ -58,6 +58,7 @@ CREATE TABLE datasets.version_record (
     labels_incomplete TEXT,
     frame_sha256 TEXT,
     frame_summed INTEGER,
+    reporter_policy_key TEXT,
     PRIMARY KEY (subject_id, content_version)
 );
 CREATE TABLE datasets.version_artifact (

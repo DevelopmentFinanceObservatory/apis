@@ -652,6 +652,9 @@ class _Outcome:
     sides: Mapping[str, str] | None = None
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets)
+    # For a verb setting two sides against each other, the reporter cell of the other side's
+    # row each result row read, which the result's own cells leave out.
+    counterpart_cells: pa.Array | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -694,8 +697,9 @@ class VerbCall:
     member `frame` shows (`engine.columnar.reported`); None when no cell names any beside it.
     A next call reads them in place of the column (`as_input`), so a sum over an earlier sum
     counts the reporters that earlier sum read. `framed_reporters` are the overlapping
-    reporters the result counts (`framed_reporters`): its rows' and, for a two-sided verb or a
-    result with no reporter column, every input row's."""
+    reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
+    matched row of the other side behind each, and, for a result with no reporter column, every
+    input row's."""
 
     ref: FrameRef
     frame: Frame
@@ -824,35 +828,27 @@ def call_verb(
 
 
 def framed_reporters(
-    op_spec: OpSpecVariant,
     frame: Frame,
     *,
     cells: pa.Array | None,
+    counterpart: pa.Array | None,
     inputs: Sequence[Input],
     overlapping: frozenset[str],
 ) -> frozenset[str]:
-    """The members of `overlapping` a call's result `frame` counts: those its rows' reporter
-    cells name, `cells` or else its `reporting_organisation` column
-    (`engine.columnar.named_reporters`). A verb setting two sides against each other
-    (`_TWO_SIDED`) adds those every row of every input names, whether or not a result row
-    reads that row, since its rows' cells name only the first side's; it can count a reporter
-    no result value reads. A join's rows are both sides' own. A result holding no
-    `reporting_organisation` column counts those every row of every input names."""
-    if REPORTING_ORGANISATION_COLUMN not in frame.columns or isinstance(op_spec, _TWO_SIDED):
-        read = frozenset().union(*(_input_reporters(each, overlapping) for each in inputs))
-    else:
-        read = frozenset()
+    """The members of `overlapping` a call's result `frame` counts, from the rows its values
+    read (`engine.columnar.named_reporters`): those its rows' reporter cells name, `cells` or
+    else its `reporting_organisation` column, and, for a verb setting two sides against each
+    other, those the matched row of the other side behind each result row names
+    (`counterpart`), which the result's cells leave out. A row of either side that no result
+    row matched, as a period of one side the other lacks, counts nothing. A join's rows are
+    both sides' own. A result holding no `reporting_organisation` column counts those every row
+    of every input names."""
     if REPORTING_ORGANISATION_COLUMN not in frame.columns:
-        return read
-    return read | named_reporters(
+        return frozenset().union(*(_input_reporters(each, overlapping) for each in inputs))
+    return named_reporters(
         cells if cells is not None else frame.table.column(REPORTING_ORGANISATION_COLUMN),
         overlapping,
-    )
-
-
-_TWO_SIDED = (CompareOpSpec, SumOfOpSpec, ShareOfOpSpec, QuotientOfOpSpec)
-"""The verbs whose value reads a row of each of two sides while its reporter cell names the
-first side's (`engine.columnar.agreed_cells`)."""
+    ) | named_reporters(counterpart, overlapping)
 
 
 def _input_reporters(read: Input, overlapping: frozenset[str]) -> frozenset[str]:
@@ -952,9 +948,9 @@ def _finished(
         summed_reporters=outcome.summed_reporters,
         reporter_cells=outcome.result.reporter_cells,
         framed_reporters=framed_reporters(
-            op_spec,
             frame,
             cells=outcome.result.reporter_cells,
+            counterpart=outcome.counterpart_cells,
             inputs=inputs,
             overlapping=overlapping,
         ),
@@ -1880,6 +1876,7 @@ def _slice_pair(
         summed_reporters=result.summed_reporters
         if isinstance(result, SumOfResult | PairedResult)
         else no_sets(),
+        counterpart_cells=None if isinstance(result, SumOfResult) else result.counterpart_cells,
     )
 
 
@@ -1943,6 +1940,7 @@ def _share_of(
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
+        counterpart_cells=result.counterpart_cells,
     )
 
 
@@ -1997,6 +1995,7 @@ def _quotient_of(
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
+        counterpart_cells=result.counterpart_cells,
     )
 
 

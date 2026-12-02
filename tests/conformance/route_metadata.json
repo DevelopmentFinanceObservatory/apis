@@ -27,6 +27,15 @@
     "surface": "datasets"
   },
   {
+    "has_description": true,
+    "method": "POST",
+    "name": "post_analysis_recipe_check",
+    "operation_id": "datasets_post_analysis_recipe_check",
+    "path": "/api/datasets/analysis/recipe-check",
+    "summary": "Post Analysis Recipe Check",
+    "surface": "datasets"
+  },
+  {
     "has_description": false,
     "method": "GET",
     "name": "get_capabilities",

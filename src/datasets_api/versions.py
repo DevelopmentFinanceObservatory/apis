@@ -235,6 +235,10 @@ class VersionRecord:
     # under (`rendering_stamp`), which each link records beside the head it names
     # (`datasets.version_artifact_head.code_index_stamp`). `None` records none.
     code_index_stamp: str | None = None
+    # The key of the overlap policy the version's reporter verdict was counted under
+    # (`reporter_counts.policy_key_of`), stored beside it
+    # (`datasets.version_record.reporter_policy_key`). `None` records none.
+    reporter_policy_key: str | None = None
     # Builds and settles the version's description record in the transaction that writes the
     # version row. `None` writes no record.
     describer: VersionDescriber | None = field(default=None, compare=False)

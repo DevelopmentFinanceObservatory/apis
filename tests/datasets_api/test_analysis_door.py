@@ -47,6 +47,7 @@ from datasets_api.pricing import Price, PriceKind
 from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine import calls as engine_calls
+from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.execution_identity import ENGINE_VERSION
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
@@ -308,6 +309,91 @@ def test_a_rolling_step_over_a_two_sided_verb_stores_its_slots_and_replays_on_la
     ]
     assert replayed.status_code == 200, replayed.text
     assert replayed.json()["ref"] == first.json()["ref"]
+
+
+_GROWTH = step(
+    "growth",
+    dataset(AID, AID_V1),
+    entity_by=["financingRecipient"],
+    window_start="2021",
+    window_end="2022",
+)
+_SHARE = step("share_of", dataset(AID, AID_V1), numerator_by=["financingRecipient"])
+
+
+def _at_least(data: object, value: float) -> dict:
+    return step(
+        "filter",
+        data,
+        predicates=[{"kind": "ordered_threshold", "column": "value", "op": "gte", "value": value}],
+    )
+
+
+def _checked(
+    tree: dict, monkeypatch: pytest.MonkeyPatch, *, recorded_before_output_versions: bool
+) -> Any:
+    """The recipe check's answer for the stored recipe of `tree`'s frame, computed while every
+    verb was at output version 0 when `recorded_before_output_versions`, else at head."""
+    stores = Stores()
+    with _client(stores, source(stores), monkeypatch) as client:
+        with monkeypatch.context() as before:
+            if recorded_before_output_versions:
+                before.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {})
+            computed = client.post(_PATH, json={"tree": tree})
+        assert computed.status_code == 200, computed.text
+        member = computed.json()["ref"]["members"][0]
+        stored = stores.recipe_store.read_recipe(
+            spec_id=member["spec"]["spec_id"], content_version=member["content_version"]
+        )
+        assert stored is not None
+        recipe = {key: stored.body[key] for key in ("tree", "execution_identity")}
+        return client.post(f"{_PATH}/recipe-check", json=recipe)
+
+
+def test_the_recipe_check_refuses_a_threshold_saved_over_a_fraction_scaled_growth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`value >= 0.30` saved over a growth recorded as a fraction would keep every row the
+    per-cent growth writes now, so the check refuses as expanding it as a derived root does."""
+    response = _checked(_at_least(_GROWTH, 0.30), monkeypatch, recorded_before_output_versions=True)
+
+    assert response.status_code == 422, response.text
+    problem = response.json()
+    assert problem["code"] == "recipe_outdated"
+    assert problem["retry_mode"] == "correct_and_retry"
+    assert problem["fix"] == {"verbs": ["growth"]}
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("tree", "recorded_before_output_versions"),
+    [
+        pytest.param(_GROWTH, True, id="growth-alone"),
+        pytest.param(_SHARE, True, id="share-of"),
+        pytest.param(_at_least(_SHARE, 30), True, id="threshold-over-a-share"),
+        pytest.param(_at_least(_GROWTH, 30), False, id="growth-threshold-saved-at-head"),
+    ],
+)
+def test_the_recipe_check_admits_a_recipe_whose_saved_parameters_still_apply(
+    tree: dict, recorded_before_output_versions: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    response = _checked(
+        tree, monkeypatch, recorded_before_output_versions=recorded_before_output_versions
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"applies": True}
+
+
+def test_the_recipe_check_refuses_a_body_that_is_no_recipe_400(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stores = Stores()
+    with _client(stores, source(stores), monkeypatch) as client:
+        response = client.post(f"{_PATH}/recipe-check", json={"tree": {}})
+
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == "request_invalid"
 
 
 def test_the_anchor_route_refuses_roots_past_the_root_row_bound(
@@ -1082,7 +1168,7 @@ def test_a_root_whose_party_totals_contradicts_without_party_totals_refuses(
     assert response.json()["pointer"].endswith(pointer_tail)
 
 
-@pytest.mark.parametrize("path", [_PATH, f"{_PATH}/anchor"])
+@pytest.mark.parametrize("path", [_PATH, f"{_PATH}/anchor", f"{_PATH}/recipe-check"])
 def test_a_wrong_method_on_an_analysis_route_answers_405(
     monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
