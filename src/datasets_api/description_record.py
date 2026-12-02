@@ -234,7 +234,7 @@ def mint_record(
     steps = mint_steps(
         trace=trace, definition=facts.definition, deflation_basis=shared_deflation_basis(series)
     )
-    caveats = [*_mint_caveats(facts, steps), *_combined_caveats(facts.warnings)]
+    caveats = _mint_caveats(facts, steps)
     return DescriptionRecord(
         id=version.subject_id,
         content_version=version.content_version,
@@ -337,9 +337,7 @@ def _collapsed(
     the trace, stating `reporters_summed` (`collapse_steps`), and where the base's steps are
     unknown the sum is the step known to follow them. Its caveats are the base's as they hold
     for the sum, then the `reporters_summed` caveat the sum step gives (`_step_caveats`). Any
-    other keeps the base's steps and caveats. A `summed` version counted its frame's reporting
-    organisations anew, so its `reporters_combined` caveat is the one its own warnings give
-    (`_combined_caveats`), in place of the base's."""
+    other keeps the base's steps and caveats."""
     variables = (
         None
         if base.variables is None
@@ -367,14 +365,6 @@ def _collapsed(
     else:
         update = {}
     caveats = cast("list[CaveatFact] | None", update.get("caveats", base.caveats))
-    if summed and caveats is not None:
-        # The collapse counted its own frame's reporters (`render.reporter_warnings`), so its
-        # warning replaces the base's `reporters_combined` caveat.
-        caveats = [
-            *(caveat for caveat in caveats if caveat.kind != _COMBINED),
-            *_combined_caveats(facts.warnings),
-        ]
-        update["caveats"] = caveats
     record = base.model_copy(
         update={
             "content_version": content_version,
@@ -1104,19 +1094,23 @@ def _reporters_caveat(
         caveats.append(caveat)
 
 
-def served_record(record: DescriptionRecord, *, counted: int | None) -> DescriptionRecord:
-    """`record`, a dataset version's, with its `reporters_combined` caveat restated from
-    `counted`, the reporting organisations a read counts in the version's frame
-    (`reporter_counts.FrameReporters`), as the read restates the manifest's warning
-    (`manifest.served_reporter_warnings`), so a description and its manifest agree: none where
-    the record states `reporters_summed`, else one caveat counting `counted` where it is two or
-    more, else none. A computed version's caveats come from its run, and a record read with no
-    count (`counted` `None`) keeps what it stored."""
-    if counted is None or record.computed is not None or record.caveats is None:
+def served_record(
+    record: DescriptionRecord, *, warnings: Sequence[Mapping[str, object]]
+) -> DescriptionRecord:
+    """`record`, a dataset version's, with the `reporters_combined` caveat its stored
+    `warnings` give, the list its manifest serves: one caveat naming nothing and counting the
+    `reporting_organisation_count` of a `reporters_combined` warning, none where the warnings
+    hold `reporters_summed` or no `reporters_combined`. A pure function of the warnings a
+    snapshot read serves, so a description and its manifest agree, and the one path that
+    states the caveat of a dataset version: neither a mint nor a backfill stores it. A computed
+    version's caveats come from its run's steps, and `record` is returned as it is, as it is
+    for warnings giving no caveat, since no record stores one."""
+    if any(warning.get("code") == REPORTERS_SUMMED for warning in warnings):
         return record
-    kept = [caveat for caveat in record.caveats if caveat.kind != _COMBINED]
-    if counted >= 2 and all(caveat.kind != "reporters_summed" for caveat in kept):
-        kept.append(CaveatFact(kind=_COMBINED, count=counted))
+    combined = _combined_caveats(warnings)
+    if not combined or record.computed is not None or record.caveats is None:
+        return record
+    kept = [*(caveat for caveat in record.caveats if caveat.kind != _COMBINED), *combined]
     if kept == record.caveats:
         return record
     version = lowest_schema_version(
@@ -1128,12 +1122,13 @@ def served_record(record: DescriptionRecord, *, counted: int | None) -> Descript
 
 
 def _combined_caveat(
-    warning: Mapping[str, object],
+    _warning: Mapping[str, object],
     _facts: ManifestFacts,
     _steps: list[Step],
-    caveats: list[CaveatFact],
+    _caveats: list[CaveatFact],
 ) -> None:
-    caveats.extend(caveat for caveat in _combined_caveats([warning]) if caveat not in caveats)
+    """States nothing: a read states a dataset version's `reporters_combined` caveat from its
+    stored warnings (`served_record`)."""
 
 
 def _combined_caveats(warnings: Sequence[Mapping[str, object]]) -> list[CaveatFact]:

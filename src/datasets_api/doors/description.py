@@ -20,9 +20,8 @@ refuses `snapshot_revoked` (410) before `If-None-Match` is compared, so a 304 ne
 revocation. An unknown version, and a version that holds no record, refuse
 `snapshot_not_found` (404); an unregistered `spec_` id refuses `spec_not_found` (404).
 
-A dataset version's `reporters_combined` caveat counts the reporting organisations its frame
-holds as its manifest's warning does (`description_record.served_record`), from the count a
-read makes once per process (`reporter_counts.FrameReporters`).
+A dataset version's `reporters_combined` caveat is the one its stored warnings give, the
+warnings its manifest serves (`description_record.served_record`), so the door reads no frame.
 
 A description costs the record read, for a computed version one read of the records of the
 inputs it was computed from, code-index lookups for codes, one batched label read for the places,
@@ -71,7 +70,12 @@ from pydantic import TypeAdapter, ValidationError
 
 from code_index.query import CodeIndex
 from code_index.shared import get_measure_index
-from dataset_store.snapshot import SnapshotNotFound, SnapshotRevoked, read_servable_version
+from dataset_store.snapshot import (
+    ManifestFacts,
+    SnapshotNotFound,
+    SnapshotRevoked,
+    read_servable_version,
+)
 from datasets_api import routing  # noqa: F401 -- registers the route converter
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.deps import Deps, DepsCell
@@ -80,7 +84,6 @@ from datasets_api.doors.snapshot import read_under_served_id
 from datasets_api.headers import no_store_headers
 from datasets_api.publish_models import OcvContentVersion, OpsSpecId
 from datasets_api.refusals import classify_datasets_refusal
-from datasets_api.reporter_counts import FrameReporters
 from datasets_api.schema import (
     DESCRIPTION_OPENAPI_SCHEMA,
     DescribedProperty,
@@ -215,10 +218,10 @@ def _read_servable_record(
     record = deps.description_store.read_description(id=subject_id, content_version=content_version)
     if record is None:
         raise SnapshotNotFound(id=subject_id, content_version=content_version)
-    if record.computed is None:
-        # The version's caveat counts its frame's reporters as its manifest's warning does.
-        counted = FrameReporters(artifact_store=deps.artifact_store, code_index=deps.code_index)
-        record = served_record(record, counted=counted(servable))
+    facts = servable.version.facts
+    record = served_record(
+        record, warnings=facts.warnings if isinstance(facts, ManifestFacts) else ()
+    )
     return Described(record=record, marked=servable.version.facts.incomplete_after)
 
 

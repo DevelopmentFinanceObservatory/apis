@@ -100,7 +100,7 @@ from datasets_api.root_options import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
-from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
+from datasets_api.warnings import REPORTER_CODES
 from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
 from dfo_analysis_engine.recipe import (
     RECIPE_SCHEMA_VERSION,
@@ -148,9 +148,6 @@ def run_warnings_breach(warnings: Sequence[Mapping[str, object]]) -> str | None:
 
 
 _REPORTER_COUNT = "reporting_organisation_count"
-_COUNTED_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
-"""The codes whose `reporting_organisation_count` the row's own column holds. A run raises at
-most one of them (`analysis.analysis_warnings`)."""
 
 
 def _stored_warnings(
@@ -163,7 +160,7 @@ def _stored_warnings(
         (
             cast(int, warning[_REPORTER_COUNT])
             for warning in warnings
-            if warning.get("code") in _COUNTED_CODES and warning.get(_REPORTER_COUNT) is not None
+            if warning.get("code") in REPORTER_CODES and warning.get(_REPORTER_COUNT) is not None
         ),
         None,
     )
@@ -198,7 +195,7 @@ def _read_warnings(
     if count is None or count_of != warnings_digest(stored):
         return tuple(stored)
     return tuple(
-        {**warning, _REPORTER_COUNT: count} if warning.get("code") in _COUNTED_CODES else warning
+        {**warning, _REPORTER_COUNT: count} if warning.get("code") in REPORTER_CODES else warning
         for warning in stored
     )
 

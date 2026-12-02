@@ -9,7 +9,7 @@ import copy
 import logging
 import threading
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -20,7 +20,6 @@ from artifact_store import (
     ArtifactSink,
     ArtifactStore,
     LiveArtifactInventory,
-    RangedObject,
     StoredArtifact,
     Tier,
 )
@@ -366,11 +365,6 @@ class _DeferredRecordingView:
 
     def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
         return self._store.get(artifact_digest=artifact_digest, tier=tier)
-
-    def open_range(
-        self, *, artifact_digest: str, tier: Tier
-    ) -> AbstractContextManager[RangedObject]:
-        return self._store.open_range(artifact_digest=artifact_digest, tier=tier)
 
     def signed_location_url(
         self,

@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import json
 import zipfile
-from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import cast
@@ -27,8 +26,8 @@ import materialise.generation as generation_module
 from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.types import StatVarRow
-from datasets_api import reporter_counts
-from datasets_api.description_store import LiveDescriptionStore, read_description
+from datasets_api.description_record import served_record
+from datasets_api.description_store import read_description
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
 from description.facts import CaveatFact
 from origin_catalogue import DFO, Catalogue
@@ -995,8 +994,9 @@ def test_a_frame_of_two_reporting_organisations_side_by_side_warns_reporters_com
     """North files Kenya's row and South Uganda's, and each reads the other's member as zero
     where it is absent, so the sum by recipient adds no two reporters' rows and
     `reporters_summed` stays silent. The frame, raw or summed, still sets the figures of two
-    reporting organisations side by side and warns `reporters_combined`, counting them, once,
-    and its description states the count in a caveat naming nothing. Solo's one member files
+    reporting organisations side by side and warns `reporters_combined`, counting them, once.
+    Its stored description holds no such caveat; a read states the count in a caveat naming
+    nothing, from the stored warning (`served_record`). Solo's one member files
     both rows, so its frames warn nothing."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     store = FakeVersionRecordDatasetStore()
@@ -1030,104 +1030,14 @@ def test_a_frame_of_two_reporting_organisations_side_by_side_warns_reporters_com
         with store.transaction() as tx:
             record = read_description(tx, id=spec_id, content_version=manifest["content_version"])
         assert record is not None and record.caveats is not None
-        assert [caveat for caveat in record.caveats if caveat.kind == "reporters_combined"] == (
+        assert "reporters_combined" not in {caveat.kind for caveat in record.caveats}
+        served = served_record(record, warnings=manifest["warnings"])
+        assert served.caveats is not None
+        assert [caveat for caveat in served.caveats if caveat.kind == "reporters_combined"] == (
             [CaveatFact(kind="reporters_combined", count=2)] if warned else []
         )
         if warned:
-            assert record.schema_version == 5
-
-
-@pytest.mark.parametrize(
-    "options",
-    [{"bundle": False}, {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}],
-    ids=["raw", "summed"],
-)
-@pytest.mark.parametrize("stored", ["none", "stale"])
-def test_a_version_recorded_without_its_reporter_count_warns_on_read(
-    options: dict, stored: str, monkeypatch: pytest.MonkeyPatch
-):
-    """A version recorded before versions counted their reporting organisations stores no
-    `reporters_combined`, or one counting another number. Every read counts the rows its own
-    frame holds, so a snapshot read and a repeat mint warn as the first mint did, once, and
-    the version's description, recorded from the same stored warnings, states the caveat with
-    the count the manifest serves. The snapshot read fetches the stored frame by range and never
-    whole."""
-    monkeypatch.setattr(reporter_counts, "_counts", OrderedDict())
-    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
-    store = FakeVersionRecordDatasetStore()
-    artifacts = _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
-    client = _ledger_client(
-        declared=_APART,
-        absent_zero=True,
-        version_store=store,
-        artifact_store=artifacts,
-        description_store=LiveDescriptionStore(store=store),
-    )
-    first = _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
-    content_version = first["content_version"]
-    stale = {
-        "code": "reporters_combined",
-        "severity": "warn",
-        "message": reporters_combined_message(5),
-        "reporting_organisation_count": 5,
-    }
-    with store.transaction() as tx:
-        row = tx.fetch_one(
-            "SELECT warnings FROM datasets.version_record "
-            "WHERE subject_id = %s AND content_version = %s",
-            (spec_id, content_version),
-        )
-        assert row is not None
-        kept = [w for w in cast(list, row["warnings"]) if w["code"] != "reporters_combined"]
-        tx.execute(
-            "UPDATE datasets.version_record SET warnings = %s "
-            "WHERE subject_id = %s AND content_version = %s",
-            (json.dumps([*kept, stale] if stored == "stale" else kept), spec_id, content_version),
-        )
-        # Its description was recorded from the same stored warnings.
-        described = tx.fetch_one(
-            "SELECT record FROM datasets.description_record "
-            "WHERE subject_id = %s AND content_version = %s",
-            (spec_id, content_version),
-        )
-        assert described is not None
-        record = cast(dict, described["record"])
-        if isinstance(record, str):
-            record = json.loads(record)
-        caveats = [c for c in record["caveats"] if c["kind"] != "reporters_combined"]
-        if stored == "stale":
-            caveats.append({"kind": "reporters_combined", "count": 5})
-        tx.execute(
-            "UPDATE datasets.description_record SET record = %s "
-            "WHERE subject_id = %s AND content_version = %s",
-            (json.dumps({**record, "caveats": caveats}), spec_id, content_version),
-        )
-
-    gets_before = len(artifacts.gets)
-    snapshot = client.get(f"/api/datasets/{spec_id}/{content_version}")
-    snapshot_gets = artifacts.gets[gets_before:]
-    again = _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
-
-    assert snapshot.status_code == 200, snapshot.text
-    assert snapshot_gets == []
-    assert artifacts.ranged_reads
-    assert _reporter_warnings(first) == [
-        {
-            "code": "reporters_combined",
-            "severity": "warn",
-            "message": reporters_combined_message(2),
-            "reporting_organisation_count": 2,
-        }
-    ]
-    assert _reporter_warnings(snapshot.json()) == _reporter_warnings(first)
-    assert _reporter_warnings(again) == _reporter_warnings(first)
-    description = client.get(f"/api/datasets/{spec_id}/{content_version}/description")
-    assert description.status_code == 200, description.text
-    assert [
-        caveat["count"]
-        for caveat in description.json()["caveats"]
-        if caveat["kind"] == "reporters_combined"
-    ] == [2]
+            assert served.schema_version == 5
 
 
 def _reporter_warnings(manifest: dict) -> list[dict]:

@@ -193,7 +193,7 @@ from datasets_api.render import (
     stored_frame_location,
     stored_frame_sha256,
 )
-from datasets_api.reporter_counts import FramedReporters, FrameReporters
+from datasets_api.reporter_counts import FramedReporters
 from datasets_api.serve import (
     ServedDefinition,
     ServeDeps,
@@ -224,6 +224,7 @@ from datasets_api.versions import (
     link_digest,
     rendering_stamp,
 )
+from datasets_api.warnings import REPORTER_CODES
 from dc_sdmx import SdmxClient
 from dfo_platform.problem import Refusal
 from graph_release.context import bound_release_or_none, current_release
@@ -496,7 +497,6 @@ def load_stored(
     include_artifacts: bool,
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None = None,
     revoked_under: Sequence[str] = (),
-    counts_reporters: bool = True,
 ) -> Manifest:
     """Load a stored version of the served definition through the snapshot loaders.
 
@@ -512,16 +512,8 @@ def load_stored(
     `snapshot_state`.
 
     Its artifacts hold the party-kind files linked under the code index's digest only, each
-    carrying it as `enrichment_stamp` (`read_snapshot_manifest`). Its reporter warning is
-    stated from the reporting organisations the version's stored frame sets side by side
-    (`reporter_counts.FrameReporters`), unless `counts_reporters` is false, for a reader that
-    counts the rows it serves itself, as an analysis run does.
+    carrying it as `enrichment_stamp` (`read_snapshot_manifest`).
     """
-    count_reporters = (
-        FrameReporters(artifact_store=deps.artifact_store, code_index=deps.code_index)
-        if counts_reporters
-        else None
-    )
     with phase("snapshot_state"):
         if not include_artifacts:
             return read_snapshot_currency(
@@ -533,7 +525,6 @@ def load_stored(
                 settings=deps.settings,
                 code_index=deps.code_index,
                 revoked_under=revoked_under,
-                count_reporters=count_reporters,
             )
         return read_snapshot_manifest(
             id=subject_id,
@@ -547,7 +538,6 @@ def load_stored(
             enrichment_digest=deps.code_index.enrichment_digest,
             move_facts_stamp=deps.facts_stamp,
             code_index=deps.code_index,
-            count_reporters=count_reporters,
         )
 
 
@@ -557,8 +547,7 @@ class _PendingDerived:
     are stored, with what recording it takes and no frame (`_store_head_hit_derived`).
     `manifest` is its response before it is recorded, without the output options its profile's
     labels decide, `artifact` the rendering linked under it, `profile` its measured output
-    profile, whose labels the record reads (`_record_head_hit_derived`), and `framed_reporters`
-    the reporting organisations its frame's rows set side by side."""
+    profile, whose labels the record reads (`_record_head_hit_derived`)."""
 
     manifest: Manifest
     artifact: ArtifactEntryModel
@@ -575,7 +564,6 @@ class _PendingDerived:
     adds: bool
     groupby: GroupbyOptions | None
     reporters_summed: bool
-    framed_reporters: int
 
 
 def _store_head_hit_derived(
@@ -598,9 +586,13 @@ def _store_head_hit_derived(
     no output options. It returns what `_record_head_hit_derived` records, which holds no
     frame, and reads no graph and writes no record, so a render under its own reservation
     writes the inventory rows, reads the profile's labels and records after the reservation
-    ends. The frame's rows are counted as they stream (`reporter_counts.FramedReporters`), so
-    the response states the reporting organisations they set side by side."""
-    reporters = FramedReporters(deps.code_index, trace=manifest.trace)
+    ends.
+
+    The version's reporter warning is its own, never the base's: a collapse's verdict on the
+    rows it read (`groupby.ReporterCheck`, among `reshape_warnings`) where the rendering
+    collapsed, else the count of the derived frame's own rows as they stream
+    (`reporter_counts.FramedReporters`)."""
+    reporters = FramedReporters(deps.code_index)
     derived_frame_record = render_and_store_canonical_frame(
         frame_chunks=reporters.tap(derived.frame_chunks()),
         subject_id=subject_id,
@@ -617,6 +609,10 @@ def _store_head_hit_derived(
         artifact_store=artifact_store,
     )
     reshape_models = reshape_warning_models(reshape_warnings)
+    collapsed = [model for model in reshape_models if model.code in REPORTER_CODES]
+    verdict = (
+        collapsed if collapsed or derived.summed else reshape_warning_models(reporters.warnings())
+    )
     derived_manifest = collapsed_head_manifest(
         manifest=manifest,
         derived=derived,
@@ -625,7 +621,7 @@ def _store_head_hit_derived(
         series_count=derived_statistics.series_count,
         output_options=None,
         extra_warnings=reshape_models,
-        counted=reporters.count,
+        reporter_warnings=verdict,
     )
     return _PendingDerived(
         manifest=derived_manifest,
@@ -643,7 +639,6 @@ def _store_head_hit_derived(
         adds=derived.adds,
         groupby=derived.groupby,
         reporters_summed=derived.reporters_summed,
-        framed_reporters=reporters.count,
     )
 
 
@@ -783,7 +778,6 @@ def _record_head_hit_derived(
         locations=state.locations,
         served=served,
         reshape_warnings=pending.reshape_warnings,
-        counted=pending.framed_reporters,
         now=deps.now(),
         enrichment_digest=deps.code_index.enrichment_digest,
         move_facts_stamp=deps.facts_stamp,
@@ -1262,10 +1256,7 @@ def _link_head_hit_artifact(
         update={
             "artifacts": [artifact],
             "warnings": merged_warnings(
-                manifest.warnings,
-                reshape_warning_models(pending.reshape_warnings),
-                # `manifest` is the version's as a read serves it (`load_stored`), counted.
-                counted=None,
+                manifest.warnings, reshape_warning_models(pending.reshape_warnings)
             ),
         }
     )

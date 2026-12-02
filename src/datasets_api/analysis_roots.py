@@ -172,10 +172,7 @@ from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.groupby import adds_stat_vars, recorded_stat_var_bound, selected_contributors
-from datasets_api.manifest import (
-    stored_output_profile,
-    trace_datasets,
-)
+from datasets_api.manifest import provenance_refs_of, source_refs_of, stored_output_profile
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CoverageModel,
@@ -839,6 +836,14 @@ class _HeadSettledAgain(Exception):
     again. It never leaves the source."""
 
 
+def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
+    """The datasets a version with `trace` reads rows from: the provenance refs its rows carry
+    (`manifest.provenance_refs_of`) and those of its components (`manifest.source_refs_of`),
+    each once, in first-seen order."""
+    facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
+    return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))
+
+
 class LiveRootSource:
     """`analysis.RootSource` over the Datasets surface's stores, for one request.
 
@@ -1141,7 +1146,6 @@ class LiveRootSource:
             deps=self._deps,
             include_artifacts=False,
             revoked_under=revoked_under,
-            counts_reporters=False,
         )
         options = record_options(mint_options(named.rendering), coverage=stored.coverage)
         resolution = _Resolution(
@@ -1822,7 +1826,6 @@ class LiveRootSource:
                 deps=self._deps,
                 include_artifacts=False,
                 revoked_under=revoked_under,
-                counts_reporters=False,
             )
         )
         stamp = enrichment_stamp(
@@ -2312,7 +2315,6 @@ class LiveRootSource:
             deps=self._deps,
             include_artifacts=False,
             revoked_under=deferred.revoked_under,
-            counts_reporters=False,
         )
         made = partial(
             self._made,

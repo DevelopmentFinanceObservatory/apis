@@ -17,7 +17,6 @@ from artifact_store.errors import (
 )
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
 from artifact_store.store import (
-    RANGE_READS_AT_ONCE,
     CopyBounds,
     ExistsRead,
     LiveArtifactStore,
@@ -184,40 +183,6 @@ def test_get_raises_not_found_for_a_digest_never_written():
 
     assert excinfo.value.digest == "sha256:neverwritten"
     assert excinfo.value.tier == Tier.working
-
-
-def test_open_range_fetches_each_range_exactly_and_never_the_whole_object():
-    client = FakeGCSClient()
-    store = _store(client, RecordingArtifactInventory())
-    data = bytes(range(256)) * 4096
-    written = store.put(data, tier=Tier.working)
-    bucket = client.bucket(_BUCKETS[Tier.working])
-    spans = [(700_000 + 1_000 * n, 700_010 + 1_000 * n) for n in range(RANGE_READS_AT_ONCE + 3)]
-
-    with store.open_range(artifact_digest=written.digest, tier=Tier.working) as ranged:
-        size = ranged.size
-        fetched = ranged.fetch(spans)
-
-    assert size == len(data)
-    assert fetched == [data[start:end] for start, end in spans]
-    assert bucket.downloads == []
-    assert sorted((start, end) for _, start, end in bucket.ranged_downloads) == [
-        (start, end - 1) for start, end in spans
-    ]
-
-
-@pytest.mark.parametrize("recorded", [False, True], ids=["no-location", "object-gone"])
-def test_open_range_raises_not_found_for_a_missing_object(recorded: bool):
-    client = FakeGCSClient()
-    store = _store(client, RecordingArtifactInventory())
-    digest = store.put(b"gone", tier=Tier.working).digest if recorded else "sha256:never"
-    client.bucket(_BUCKETS[Tier.working]).objects.clear()
-
-    with (
-        pytest.raises(ArtifactNotFoundError),
-        store.open_range(artifact_digest=digest, tier=Tier.working),
-    ):
-        pass
 
 
 def test_get_reads_the_object_the_inventory_location_names():

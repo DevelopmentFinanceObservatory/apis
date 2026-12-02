@@ -351,7 +351,6 @@ def persisted_response(
     now: datetime,
     enrichment_digest: str | None,
     move_facts_stamp: str | None = None,
-    counted: int | None = None,
 ) -> Manifest:
     """What a write returns when its version record already existed: the stored version.
 
@@ -362,14 +361,10 @@ def persisted_response(
     The record stays as stored. The write still links this call's artifacts, each
     under its own `rendering_key`; an existing key keeps its artifact while that one is
     servable, and the response lists whichever the store links (`with_linked_artifacts`).
-    `enrichment_digest` and `move_facts_stamp` are `with_linked_artifacts`'s, and `counted`
-    the reporting organisations this call found the frame's rows set side by side
-    (`persisted_manifest`).
+    `enrichment_digest` and `move_facts_stamp` are `with_linked_artifacts`'s.
     """
     return with_linked_artifacts(
-        persisted_manifest(
-            stored=persisted, served=served, reshape_warnings=reshape_warnings, counted=counted
-        ),
+        persisted_manifest(stored=persisted, served=served, reshape_warnings=reshape_warnings),
         subject_id=subject_id,
         locations=locations,
         now=now,
@@ -543,9 +538,6 @@ class BuiltVersion:
     `inventory` the inventory rows their writes owe, which the serve writes once the build's
     reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is the frame's
     measured profile, whose labels the describe stage reads (`LabelledVersion`).
-    `framed_reporters` counts the reporting organisations the frame's rows set side by side
-    (`reporter_counts.FramedReporters`), which a write finding the version on record serves in
-    place of a stored count (`persisted_manifest`).
     """
 
     content_version: str
@@ -568,7 +560,6 @@ class BuiltVersion:
     frame_record: ArtifactRecord
     statistics_artifact: ArtifactEntryModel
     inventory: tuple[InventoryEntry, ...]
-    framed_reporters: int
 
 
 class LabelsIncomplete(StrEnum):
@@ -981,9 +972,9 @@ def build_version(
 
     The canonical frame streams into the store from every frame chunk, which counts the
     reporting organisations of an overlapping-accounts dataset it sets side by side
-    (`reporter_counts.FramedReporters`), adding `reporters_combined` to the warnings when it names two or
-    more, then the statistics are stored, both through a `deferred` view of the artifact store, whose inventory rows the
-    caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
+    (`reporter_counts.FramedReporters`) and adds `reporters_combined` to the version's stored
+    warnings when it names two or more. Then the statistics are stored, both through a
+    `deferred` view of the artifact store, whose inventory rows the caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write.
     """
@@ -1027,7 +1018,7 @@ def build_version(
     _check_work_deadline(deps, "storing the canonical frame and the series statistics")
     batch = InventoryBatch()
     artifact_store = deps.artifact_store.deferred(batch)
-    reporters = FramedReporters(deps.code_index, trace=result.trace)
+    reporters = FramedReporters(deps.code_index)
     frame_record = _store_canonical_frame(
         result,
         frames=reporters.tap(result.frame_chunks()),
@@ -1046,7 +1037,6 @@ def build_version(
         trace=result.trace,
         coverage=result.coverage,
         warnings=(*result.warnings, *reporters.warnings()),
-        framed_reporters=reporters.count,
         series_statistics=SeriesStatisticsFacts(
             series_count=result.series_statistics.series_count,
             figures=result.series_statistics.figures,
@@ -1448,7 +1438,7 @@ def _record_version(
             )
         }
     )
-    return persisted_manifest(stored=stored, served=served, counted=built.framed_reporters)
+    return persisted_manifest(stored=stored, served=served)
 
 
 def _option_free(

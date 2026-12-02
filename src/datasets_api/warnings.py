@@ -7,16 +7,18 @@ A new manifest raises `enrichment_unavailable`, `withheld_by_registry`, `un_syst
 `currency_unmapped_omitted` and `deflator_missing_omitted` (the last two from `materialise`), and
 a group-by collapse summing rows of several reporting organisations raises `reporters_summed`,
 and a frame whose rows set those of two or more of them side by side with no value adding two
-raises `reporters_combined`, counted over the rows served (`datasets_api.reporter_counts`,
-`datasets_api.groupby.ReporterCheck`).
+raises `reporters_combined`, counted once over the frame's rows as the mint or collapse writes
+them (`datasets_api.reporter_counts`, `datasets_api.groupby.ReporterCheck`).
 `origin_catalogue_stale` goes to the manifest's `diagnostics`. `facet_default_selected`,
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`datasets_api.description_record`), and nothing raises `revision_unavailable`. Those
 four stay catalogued because stored manifests serve them: a snapshot read replays the warnings
-a version was minted with, all but `reporters_combined`, which a read counts anew. `reporters_summed` stays a warning, and the description of the
+a version was minted with. `reporters_summed` stays a warning, and the description of the
 version also states it as a caveat on the step that summed (`Step.reporters_summed`).
-`reporters_combined` stays a warning too, and the description states it as a caveat naming the
-whole frame, with its count.
+`reporters_combined` stays a warning too, and a read of the description states it as a caveat
+naming the whole frame, with the count the stored warning holds
+(`datasets_api.description_record.served_record`). A version minted before versions counted
+their reporters gets the warning from `datasets-maintenance backfill-reporters-combined`.
 
 The `materialise` package keeps its warning catalogue independent, except that
 `enrichment_unavailable` takes its title and detail from `materialise.reshape`, which raises it.
@@ -47,11 +49,16 @@ def reporters_summed_message() -> str:
 
 
 REPORTERS_COMBINED = "reporters_combined"
-"""The warning a served frame raises when its rows set those of two or more reporting
+"""The warning a frame raises when its rows set those of two or more reporting
 organisations of a dataset declaring `members_report_overlapping_accounts` side by side and no
 value adds the rows of two of them, which `REPORTERS_SUMMED` would state
 (`datasets_api.reporter_counts`, `datasets_api.groupby.ReporterCheck`,
 `datasets_api.analysis.framed_reporters`)."""
+
+
+REPORTER_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
+"""The reporter warnings, of which a frame raises at most one: `REPORTERS_SUMMED` already says
+the frame holds the rows of several reporting organisations."""
 
 
 def reporters_combined_message(count: int) -> str:

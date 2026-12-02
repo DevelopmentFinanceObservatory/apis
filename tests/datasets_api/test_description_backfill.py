@@ -42,7 +42,7 @@ from artifact_store.errors import ArtifactIntegrityError, ArtifactInventoryError
 from dataset_store.errors import DatasetStoreConnectionError
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api import maintenance
-from datasets_api.description_record import backfill_record
+from datasets_api.description_record import backfill_record, served_record
 from datasets_api.maintenance import run_backfill_descriptions
 from datasets_api.origin import un_unavailable_warnings, withheld_by_registry_warning
 from datasets_api.render import STATISTICS_MEDIA_TYPE
@@ -673,12 +673,13 @@ def test_a_stored_reporters_summed_states_its_caveat_on_the_sum_step(
     [(3, [CaveatFact(kind="reporters_combined", count=3)]), (None, [])],
     ids=["counted", "stored-without-a-count"],
 )
-def test_a_stored_reporters_combined_states_a_frame_wide_caveat(
+def test_a_stored_reporters_combined_is_stated_on_read_not_stored(
     stored: int | None, caveats: list[CaveatFact]
 ) -> None:
-    """A stored `reporters_combined` gives a caveat naming nothing and counting the reporting
-    organisations its warning counts. One stored without a count states no number to give,
-    so it gives none."""
+    """A backfilled record stores no `reporters_combined` caveat. A read states one from the
+    stored warning (`served_record`), naming nothing and counting the reporting organisations
+    the warning counts. One stored without a count states no number to give, so it gives
+    none."""
     body = _family_body()
     warning: dict[str, Any] = {"code": "reporters_combined", "severity": "warn", "message": "x"}
     if stored is not None:
@@ -686,10 +687,12 @@ def test_a_stored_reporters_combined_states_a_frame_wide_caveat(
     body["warnings"] = [warning]
 
     record = _backfilled(body)
+    served = served_record(record, warnings=body["warnings"])
 
-    assert record.caveats == caveats
+    assert record.caveats == []
+    assert served.caveats == caveats
     if caveats:
-        assert record.schema_version == 5
+        assert served.schema_version == 5
 
 
 def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_from_it() -> None:

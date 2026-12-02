@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
@@ -42,26 +42,8 @@ class _BufferedSink(io.BytesIO):
         return self._result
 
 
-class _FakeRanges:
-    """An object's bytes read by range: each fetched `[start, end)` range is appended to
-    `ranges` as `(start, length)`, as a ranged GET would request it."""
-
-    def __init__(self, data: bytes, ranges: list[tuple[int, int]]) -> None:
-        self._data = data
-        self._ranges = ranges
-
-    @property
-    def size(self) -> int:
-        return len(self._data)
-
-    def fetch(self, ranges: Sequence[tuple[int, int]]) -> list[bytes]:
-        self._ranges.extend((start, end - start) for start, end in ranges)
-        return [self._data[start:end] for start, end in ranges]
-
-
 class FakeArtifactStore:
-    """Store bytes by digest and tier, with fake URLs resolved by `fetch`. `gets` records reads,
-    and `ranged_reads` the byte ranges read through `open_range`, by digest.
+    """Store bytes by digest and tier, with fake URLs resolved by `fetch`. `gets` records reads.
 
     Signed response type and disposition are recorded per tier and digest, and `signings` records
     each signing call's digest, tier, object name and ttl. No GCS signing occurs.
@@ -72,7 +54,6 @@ class FakeArtifactStore:
         self.signed_headers: dict[tuple[Tier, str], tuple[str, str]] = {}
         self.signings: list[tuple[str, Tier, str, timedelta]] = []
         self.gets: list[tuple[str, Tier]] = []
-        self.ranged_reads: dict[str, list[tuple[int, int]]] = {}
         self.locations: list[tuple[str, Tier]] = []
 
     def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
@@ -102,15 +83,6 @@ class FakeArtifactStore:
         if key not in self._objects:
             raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
         return self._objects[key]
-
-    @contextmanager
-    def open_range(self, *, artifact_digest: str, tier: Tier) -> Generator[_FakeRanges, None, None]:
-        """The stored bytes, each range fetched recorded in `ranged_reads`."""
-        key = (artifact_digest, tier.value)
-        if key not in self._objects:
-            raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
-        ranges = self.ranged_reads.setdefault(artifact_digest, [])
-        yield _FakeRanges(self._objects[key], ranges)
 
     copy_lands_within = CopyBounds().lands_within
 

@@ -3937,25 +3937,36 @@ _LEDGER_INDEX = SimpleNamespace(
 )
 
 
+_COMBINED_TWO = {
+    "code": "reporters_combined",
+    "severity": "warn",
+    "message": "x",
+    "reporting_organisation_count": 2,
+}
+
+
 @pytest.mark.parametrize(
-    ("trace", "members", "caveats"),
+    ("warnings", "caveats"),
     [
         pytest.param(
-            {"facets": [{"axis": "provenance", "ref": _LEDGER}]},
-            {"provenance/North", "provenance/South"},
-            [CaveatFact(kind="reporters_combined", count=2)],
-            id="ledger",
+            [_COMBINED_TWO], [CaveatFact(kind="reporters_combined", count=2)], id="combined"
         ),
-        pytest.param({}, set(), [], id="no-declaring-dataset"),
+        pytest.param(
+            [{"code": "reporters_summed", "severity": "warn", "message": "x"}],
+            [],
+            id="summed",
+        ),
+        pytest.param([], [], id="none"),
     ],
 )
-def test_a_dataset_record_s_combined_caveat_counts_the_frame_it_describes(
-    trace: dict, members: set[str], caveats: list[CaveatFact]
+def test_a_dataset_record_s_combined_caveat_is_the_one_its_stored_warnings_give(
+    warnings: list[dict], caveats: list[CaveatFact]
 ):
-    """A version recorded with a stale `reporters_combined` caveat counting 5 serves, beside
-    the frame, a caveat counting the members its rows name, as a read of its manifest counts
-    them (`description_record.served_record`); a version reading no declaring dataset counts
-    none. A card counts under the same members (`ResolvedFrame.overlapping_reporters`)."""
+    """The version record beside a card's frame states the `reporters_combined` caveat its
+    version's stored warnings give, as the description door does
+    (`description_record.served_record`), whatever the frame's cells name. A card counts its
+    drawn rows under the code index's overlap policy whatever the version's trace names
+    (`ResolvedFrame.overlapping_reporters`)."""
     frame_ref = malaria_ethiopia_frame_ref()
     rows = [
         {**row, "reporting_organisation": reporter}
@@ -3969,7 +3980,7 @@ def test_a_dataset_record_s_combined_caveat_counts_the_frame_it_describes(
     data = json.dumps(build_frame_doc(role_keys=("recipient",), rows=rows)).encode("utf-8")
     digest = artifacts.seed(tier=Tier.working, data=data)
     version = _version(frame_ref)
-    version = replace(version, facts=replace(version.facts, trace=trace))
+    version = replace(version, facts=replace(version.facts, trace={}, warnings=warnings))
     snapshots = _FakeSnapshotReader(
         versions={(frame_ref.spec_id, frame_ref.content_version): version},
         locations={
@@ -3978,21 +3989,20 @@ def test_a_dataset_record_s_combined_caveat_counts_the_frame_it_describes(
             ]
         },
     )
-    stale = _computed_record(_published_ops_frame_ref()).model_copy(
+    stored = _computed_record(_published_ops_frame_ref()).model_copy(
         update={
             "id": frame_ref.spec_id,
             "content_version": frame_ref.content_version,
             "computed": None,
             "basis": "mint",
-            "schema_version": 5,
-            "caveats": [CaveatFact(kind="reporters_combined", count=5)],
+            "caveats": [],
         }
     )
     store = _store(
         snapshots=snapshots,
         artifacts=artifacts,
         graph=_FakeGraphReader(labels={}),
-        description_reader=_RecordReader(stale),
+        description_reader=_RecordReader(stored),
         code_index=_LEDGER_INDEX,
     )
 
@@ -4000,7 +4010,7 @@ def test_a_dataset_record_s_combined_caveat_counts_the_frame_it_describes(
 
     assert resolved.description_record is not None
     assert resolved.description_record.caveats == caveats
-    assert resolved.overlapping_reporters == members
+    assert resolved.overlapping_reporters == {"provenance/North", "provenance/South"}
 
 
 def test_a_failed_record_read_fails_the_load_before_the_frame_is_fetched():

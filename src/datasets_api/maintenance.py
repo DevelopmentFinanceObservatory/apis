@@ -220,6 +220,33 @@ it is. A second run changes nothing. It writes one `datasets_party_kind_backfill
 `PartyKindOutcome`, the failures and whether it was a dry run, exits 1 when any version failed,
 and reads the settings `sweep` reads. `--dry-run` reads and counts but writes nothing.
 
+`backfill-reporters-combined [--dry-run]` runs by hand once per environment after the services
+move to an image whose mint stores `reporters_combined`, with `--dry-run` first, and again after
+a release that declares another dataset `members_report_overlapping_accounts`. A version minted
+before then states no `reporters_combined` warning, and a read serves the warnings a version
+stores, so until the task runs its manifest and description state none. It selects each dataset
+version row whose warnings hold neither `reporters_summed` nor `reporters_combined` and whose
+stored output profile counts two or more `reporting_organisation` cells (`ColumnProfile.distinct`,
+which counts a null cell as a value), so most rows are passed over with no read. For each it
+reads the `reporting_organisation` column alone of the version's stored frame, its canonical
+frame or its frame1 document, from any tier holding its bytes
+(`store_errors.stored_frame_distinct`), and counts the members of the served graph release's
+overlap policy its cells name with the rule a mint counts by (`reporter_counts.FramedReporters`,
+`named_reporters`). A row naming two or more gets the warning a mint of that frame states, in its
+`warnings` column and in the `warnings` of its `immutable_body`, each written only over the
+value it was read with. A row whose frame no tier holds, or whose decode passes the job's
+one-holder ledger (`_job_budget_bytes`), judged on its recorded rows, its Parquet row count or
+its frame1 document's size before any cell is decoded, is left as it is with one `WARNING`
+`datasets_reporters_combined_backfill_left` line. A row written holds the warning, so a second
+run changes nothing and re-reads only the rows counted under two. It writes one
+`datasets_reporters_combined_backfill_row` line per row it gives the warning, one
+`datasets_reporters_combined_backfill_failed` `ERROR` line per version that fails, and one
+`datasets_reporters_combined_backfilled` line counting each `ReportersCombinedOutcome`, the
+failures and whether it was a dry run, exits 1 when any version failed, and reads the settings
+`sweep` reads and the Datasets build settings. `--dry-run` reads and counts but writes nothing.
+Run it as `backfill-within-sets` is run below, with `--args=backfill-reporters-combined,--dry-run`
+and then `--args=backfill-reporters-combined`, dev first.
+
 `backfill-within-sets [--apply]` runs by hand once per environment, after a deploy of this
 image has run `backfill-descriptions`. A record written before records held
 `DimensionFacts.within_set` holds a dimension its definition narrows to a set as if it were
@@ -864,6 +891,7 @@ from datasets_api.render import (
     member_coverage,
     refuse_past_fold_ceiling,
     render_and_store_canonical_frame,
+    reporter_warnings,
     stored_frame_location,
 )
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
@@ -873,6 +901,7 @@ from datasets_api.replay_verdict import (
     Settleable,
     replay_verdict,
 )
+from datasets_api.reporter_counts import overlapping_reporters
 from datasets_api.retention_admission import sweep_copy_claims
 from datasets_api.root_options import (
     READ_OPTIONS,
@@ -885,6 +914,7 @@ from datasets_api.store_errors import (
     DatasetsStoreUnavailable,
     StoredFrameUnreadable,
     read_stored_frame,
+    stored_frame_distinct,
     stored_frame_row_count,
 )
 from datasets_api.subject_ids import served_subject_ids
@@ -904,6 +934,7 @@ from datasets_api.warning_backfill import (
     run_backfill_warnings,
     select_rows,
 )
+from datasets_api.warnings import REPORTER_CODES
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
 from description.stored import (
@@ -911,11 +942,13 @@ from description.stored import (
     VERSION_ID_PATTERN,
     same_version_family,
 )
+from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.recipe import derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import rolling_roots
 from dfo_platform.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
+from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_platform.roles import AXIS_LABELS, ROLE_AXES
 from dfo_platform.store_errors import extract_sqlstate, store_failure_is_permanent
 from graph_release.context import bound_served_release
@@ -3575,6 +3608,284 @@ def _backfill_party_kind_coverage(dry_run: bool) -> int:
         return _run_over_artifacts(
             "backfill-party-kind-coverage",
             partial(run_backfill_party_kind_coverage, parties=get_index().parties, dry_run=dry_run),
+        )
+
+
+class ReportersCombinedOutcome(StrEnum):
+    """What `run_backfill_reporters_combined` found for one candidate version row: one holding
+    no reporter warning whose stored output profile counts two or more `reporting_organisation`
+    cells (`_reporter_candidates`)."""
+
+    COMBINED = "combined"
+    """The frame names two or more members of the overlap policy, so the row gets
+    `reporters_combined`, or would on a dry run."""
+    UNDER_TWO = "under_two"
+    """The frame names fewer than two members of the overlap policy, as when its cells name
+    reporters of no declaring dataset, so the row is left as it is."""
+    FRAME_GONE = "frame_gone"
+    """No tier holds the bytes of the version's stored frame, so the row is left as it is."""
+    PAST_DECODE_BUDGET = "past_decode_budget"
+    """The stored frame's decode passes the job's budget, so it is not read and the row is
+    left as it is."""
+    CHANGED_UNDER_RUN = "changed_under_run"
+    """The row's warnings changed between the read and the write, so the row is left as it
+    is."""
+
+
+REPORTERS_COMBINED_PAGE = 100
+"""Version rows `run_backfill_reporters_combined` reads per query."""
+
+
+@dataclass(frozen=True)
+class _ReporterCandidate:
+    """A version row `run_backfill_reporters_combined` counts: its key, and its `warnings`
+    column and the `warnings` of its `immutable_body` as read, `None` where the body holds
+    none."""
+
+    subject_id: str
+    content_version: str
+    warnings: list[Mapping[str, object]]
+    body_warnings: list[Mapping[str, object]] | None
+
+
+def _profile_counts_reporters(profile: Mapping[str, object]) -> bool:
+    """Whether an output profile counts two or more distinct `reporting_organisation` cells. A
+    null cell counts as a value, so the profile selects a row and the frame gives the count."""
+    columns = cast("Sequence[Mapping[str, object]]", profile.get("columns") or ())
+    return any(
+        column.get("name") == REPORTING_ORGANISATION_COLUMN
+        and isinstance(column.get("distinct"), int)
+        and cast(int, column["distinct"]) >= 2
+        for column in columns
+    )
+
+
+def _reporter_candidates(
+    store: DatasetStore, *, after: tuple[str, str]
+) -> tuple[list[_ReporterCandidate], tuple[str, str] | None]:
+    """The candidates among up to `REPORTERS_COMBINED_PAGE` dataset version rows holding an
+    output profile, past `after` in key order: those whose warnings hold neither reporter
+    warning (`warnings.REPORTER_CODES`) and whose profile counts two or more reporters
+    (`_profile_counts_reporters`). Also the key of the page's last row, `None` on the last
+    page."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, output_profile, warnings, "
+            "immutable_body -> 'warnings' AS body_warnings "
+            "FROM datasets.version_record "
+            "WHERE output_profile IS NOT NULL AND trace IS NOT NULL "
+            "AND (subject_id, content_version) > (%s, %s) "
+            "ORDER BY subject_id, content_version LIMIT %s",
+            (*after, REPORTERS_COMBINED_PAGE),
+        )
+    candidates = [
+        _ReporterCandidate(
+            subject_id=str(row["subject_id"]),
+            content_version=str(row["content_version"]),
+            warnings=cast("list[Mapping[str, object]]", row["warnings"] or []),
+            body_warnings=cast("list[Mapping[str, object]] | None", row["body_warnings"]),
+        )
+        for row in rows
+        if _profile_counts_reporters(cast("Mapping[str, object]", row["output_profile"]))
+        and not any(
+            warning.get("code") in REPORTER_CODES
+            for warning in cast("list[Mapping[str, object]]", row["warnings"] or [])
+        )
+    ]
+    last = rows[-1] if len(rows) == REPORTERS_COMBINED_PAGE else None
+    return candidates, None if last is None else (
+        str(last["subject_id"]),
+        str(last["content_version"]),
+    )
+
+
+def _frame_reporters(
+    location: StoredArtifactLocation,
+    *,
+    artifact_store: ArtifactStore,
+    overlapping: frozenset[str],
+    budget: int,
+    recorded_rows: int | None,
+) -> int | ReportersCombinedOutcome:
+    """How many members of `overlapping` the `reporting_organisation` column of the stored frame
+    at `location` names (`named_reporters`), read for that column alone
+    (`store_errors.stored_frame_distinct`), or why it is not read. A frame1 document whose
+    decode passes `budget` (`pricing.frame1_decode_bytes`), or a canonical frame whose recorded
+    or Parquet row count passes the rows a decode within `budget` holds (`_job_decode_rows`), is
+    `PAST_DECODE_BUDGET`, judged before any cell is decoded."""
+    max_rows = _job_decode_rows(budget)
+    if location.media_type == FRAME1_MEDIA_TYPE:
+        if _unconvertible(location, budget=budget):
+            return ReportersCombinedOutcome.PAST_DECODE_BUDGET
+    elif recorded_rows is not None and recorded_rows > max_rows:
+        return ReportersCombinedOutcome.PAST_DECODE_BUDGET
+    data = _held_bytes(artifact_store, location)
+    if data is None:
+        return ReportersCombinedOutcome.FRAME_GONE
+    rows = stored_frame_row_count(
+        data, media_type=location.media_type, digest=location.artifact_digest
+    )
+    if rows is not None and rows > max_rows:
+        return ReportersCombinedOutcome.PAST_DECODE_BUDGET
+    cells = stored_frame_distinct(
+        data,
+        media_type=location.media_type,
+        digest=location.artifact_digest,
+        column=REPORTING_ORGANISATION_COLUMN,
+    )
+    return len(named_reporters(pa.array(cells, pa.string()), overlapping))
+
+
+def _backfill_reporters_combined_of(
+    candidate: _ReporterCandidate,
+    *,
+    store: DatasetStore,
+    reader: LiveSnapshotReader,
+    artifact_store: ArtifactStore,
+    overlapping: frozenset[str],
+    budget: int,
+    dry_run: bool,
+) -> tuple[ReportersCombinedOutcome, int | None]:
+    """Count the reporting organisations one candidate's stored frame sets side by side
+    (`_frame_reporters`) and, when they are two or more and not `dry_run`, add the
+    `reporters_combined` warning a mint of that frame states (`render.reporter_warnings`) to
+    the row's `warnings` column and to the `warnings` of its `immutable_body`, each held to the
+    value it was read with, so a row any writer changed meanwhile stays
+    (`CHANGED_UNDER_RUN`). A body holding no `warnings` is left as it is. Returns the outcome and
+    the count, `None` where the frame was not read."""
+    subject_id, content_version = candidate.subject_id, candidate.content_version
+    location = stored_frame_location(reader.read_artifact_locations(subject_id, content_version))
+    if location is None:
+        return ReportersCombinedOutcome.FRAME_GONE, None
+    state = reader.read_version_state(subject_id, content_version)
+    counted = _frame_reporters(
+        location,
+        artifact_store=artifact_store,
+        overlapping=overlapping,
+        budget=budget,
+        recorded_rows=None if state is None else _recorded_frame_rows(state.version),
+    )
+    if isinstance(counted, ReportersCombinedOutcome):
+        return counted, None
+    warned = reporter_warnings(summed=0, framed=counted)
+    if not warned:
+        return ReportersCombinedOutcome.UNDER_TWO, counted
+    if dry_run:
+        return ReportersCombinedOutcome.COMBINED, counted
+    assignments = ["warnings = %s::jsonb"]
+    held = ["warnings = %s::jsonb"]
+    values: list[object] = [json.dumps([*candidate.warnings, *warned])]
+    read: list[object] = [json.dumps(candidate.warnings)]
+    if candidate.body_warnings is not None:
+        assignments.append("immutable_body = jsonb_set(immutable_body, '{warnings}', %s::jsonb)")
+        held.append("immutable_body -> 'warnings' = %s::jsonb")
+        values.append(json.dumps([*candidate.body_warnings, *warned]))
+        read.append(json.dumps(candidate.body_warnings))
+    with store.transaction() as tx:
+        written = tx.fetch_one(
+            f"UPDATE datasets.version_record SET {', '.join(assignments)} "
+            "WHERE subject_id = %s AND content_version = %s "
+            f"AND {' AND '.join(held)} RETURNING subject_id",
+            (*values, subject_id, content_version, *read),
+        )
+    if written is None:
+        return ReportersCombinedOutcome.CHANGED_UNDER_RUN, counted
+    return ReportersCombinedOutcome.COMBINED, counted
+
+
+def run_backfill_reporters_combined(
+    *,
+    store: DatasetStore,
+    artifact_store: ArtifactStore,
+    overlapping: frozenset[str],
+    budget: int,
+    dry_run: bool,
+) -> int:
+    """Give `reporters_combined` to every dataset version row recorded without a reporter
+    warning whose stored frame sets the rows of two or more members of `overlapping`, the
+    serving code index's overlap policy (`reporter_counts.overlapping_reporters`), side by side,
+    unless `dry_run`; emit the count of each `ReportersCombinedOutcome`; and return the number
+    of versions that failed.
+
+    Rows are read `REPORTERS_COMBINED_PAGE` at a time in key order, and a row is counted only
+    when its stored output profile counts two or more reporters (`_reporter_candidates`), so
+    most rows are passed over with no read. A row written holds `reporters_combined`, so a
+    second run passes it over and re-reads only the rows counted under two. A row whose frame
+    no tier holds, or whose decode passes `budget`, the job's one-holder ledger, is left as it
+    is with one `WARNING` `datasets_reporters_combined_backfill_left` line naming the outcome. A
+    version that fails is logged with its traceback and left as it is."""
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    counts = dict.fromkeys(ReportersCombinedOutcome, 0)
+    failed = 0
+    after: tuple[str, str] | None = ("", "")
+    while after is not None:
+        candidates, after = _reporter_candidates(store, after=after)
+        for candidate in candidates:
+            try:
+                outcome, counted = _backfill_reporters_combined_of(
+                    candidate,
+                    store=store,
+                    reader=reader,
+                    artifact_store=artifact_store,
+                    overlapping=overlapping,
+                    budget=budget,
+                    dry_run=dry_run,
+                )
+            except Exception as exc:
+                # A version that fails is skipped and the run carries on with the others.
+                failed += 1
+                emit(
+                    "datasets_reporters_combined_backfill_failed",
+                    severity="ERROR",
+                    subject_id=candidate.subject_id,
+                    content_version=candidate.content_version,
+                    error=f"{type(exc).__name__}: {exc}",
+                    traceback=traceback.format_exc(),
+                )
+                continue
+            counts[outcome] += 1
+            if outcome in (
+                ReportersCombinedOutcome.FRAME_GONE,
+                ReportersCombinedOutcome.PAST_DECODE_BUDGET,
+            ):
+                emit(
+                    "datasets_reporters_combined_backfill_left",
+                    severity="WARNING",
+                    subject_id=candidate.subject_id,
+                    content_version=candidate.content_version,
+                    outcome=outcome.value,
+                )
+            elif outcome is ReportersCombinedOutcome.COMBINED:
+                emit(
+                    "datasets_reporters_combined_backfill_row",
+                    subject_id=candidate.subject_id,
+                    content_version=candidate.content_version,
+                    reporting_organisation_count=counted,
+                    dry_run=dry_run,
+                )
+    emit(
+        "datasets_reporters_combined_backfilled",
+        **{outcome.value: count for outcome, count in counts.items()},
+        failed=failed,
+        dry_run=dry_run,
+    )
+    return failed
+
+
+def _backfill_reporters_combined(dry_run: bool) -> int:
+    budget = _configured_job_budget("backfill-reporters-combined")
+    if budget is None:
+        return 1
+    # The run reads one code index, the served graph release's.
+    with bound_served_release(get_release_service()):
+        return _run_over_artifacts(
+            "backfill-reporters-combined",
+            partial(
+                run_backfill_reporters_combined,
+                overlapping=overlapping_reporters(get_index()),
+                budget=budget,
+                dry_run=dry_run,
+            ),
         )
 
 
@@ -7200,6 +7511,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     party_kind.add_argument("--dry-run", action="store_true")
     party_kind.set_defaults(run=_backfill_party_kind_coverage)
+    reporters = tasks.add_parser(
+        "backfill-reporters-combined",
+        help="warn reporters_combined on each version recorded before versions counted reporters",
+    )
+    reporters.add_argument("--dry-run", action="store_true")
+    reporters.set_defaults(run=_backfill_reporters_combined)
     diff = tasks.add_parser(
         "diff-recipes",
         help="compute every stored recipe again on its own roots and compare its output",

@@ -168,10 +168,10 @@ class ResolvedFrame:
     whose column held labels. It is empty for a store that reads no code index.
     `overlapping_reporters` holds the reporting organisations a card counts in the
     `reporting_organisation` cells it draws (`assembler.mint.selection`): the member provenances
-    of the datasets the code index declares `members_report_overlapping_accounts` for, where the
-    version's trace names one of them (`datasets_api.reporter_counts.counted_reporters`). It is
-    empty otherwise, for a frame with no reporter column, and for a store that reads no code
-    index.
+    of the datasets the code index declares `members_report_overlapping_accounts` for
+    (`datasets_api.reporter_counts.overlapping_reporters`), the policy of a dataset frame and a
+    computed one alike. It is empty for a frame with no reporter column and for a store that
+    reads no code index.
     """
 
     frame_ref: FrameRef
