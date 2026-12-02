@@ -5,13 +5,12 @@ through materialise with the plan's candidates and a filter admitting only the p
 group, so materialise elects nothing the plan did not. It makes one read per member and
 bound role tuple (`_Dispatch`): a role the answer leaves open is read open, and the rows
 are split into the plan's series by that role's dcid. Under `latest` each read uses SDMX
-`LATEST`, reads the year its StatVar elected when a series ends after it, as a mint does
+`LATEST`, reads the year the plan elected when a series ends after it, as a mint does
 (`materialise.prepare_materialise_preview`), and prepares retained rows without arithmetic.
-Once every read has returned, each StatVar's one period is selected across them, the
-newest in its elected year when a read holds a row there and else the newest any read
-holds, then each prepared read finalises that period and converts it. A StatVar that
-elected no year serves a period newer than the coverage index states, as a mint's `LATEST`
-read serves it. A read whose dispatched facets fall outside its planned
+Once every read has returned, the read's one period is selected across them, the newest in
+the elected year when a read holds a row there and else the newest any read holds, then
+each prepared read finalises that period and converts it. A read that elected no year
+serves a period newer than the coverage index states, as a mint's `LATEST` read serves it. A read whose dispatched facets fall outside its planned
 group is a plan mismatch: it is logged and its series count as failed. A unit request
 converts the same reads. Reads run in a bounded thread pool under a process-wide semaphore
 and stop at `observation_settings().obs_preview_max_pairs` series. A role-bearing preview
@@ -74,7 +73,7 @@ from materialise.recipes import (
     cause_from_recipe_error,
 )
 from materialise.series_conversion import SeriesConversion
-from materialise.window import RequestedWindow, latest_periods
+from materialise.window import RequestedWindow, latest_period
 from origin_catalogue.graph import is_un_dcid
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -471,7 +470,7 @@ def _role_bearing_bulk_dispatch(
     year list (`BulkPlan.read_years`); otherwise it returns `OBSERVATIONS_PREVIEW_TOO_LARGE`
     rather than a partial preview. A unit request converts the read's points or narrows the
     plan to the native units (`_bulk_unit`); a conversion without its inputs returns
-    `OBSERVATIONS_CLIENTS_UNAVAILABLE`. A `latest` read serves each member its own latest
+    `OBSERVATIONS_CLIENTS_UNAVAILABLE`. A `latest` read serves every member the read's one
     period (`_bulk_role_series`). `years`, where set, are the years the read takes rows in
     (`read_plan.read_in_years`), applied once the unit has narrowed the plan, so the
     narrowing elects under the plan's own years. `_build_observations` has already checked
@@ -589,9 +588,9 @@ def _dispatches(
     (`PairPlan.selections`).
 
     Under `latest` materialise asks SDMX for `LATEST` rows, and for the rows in the year
-    the member elected (`elected`, from `PairPlan.elected_years`) when a series ends after
-    it, as a mint does. The caller later finalises the StatVar's one period across its
-    prepared reads, before it converts."""
+    the plan elected (`elected`, from `PairPlan.elected_years`) when a series ends after
+    it, as a mint does. The caller later finalises the read's one period across every
+    prepared read, before it converts."""
     bound_roles = {role for role, dcids in obs_entities.items() if dcids}
     grouped: dict[tuple[str, _RoleTuple], list[PlanSeries]] = {}
     for s in series:
@@ -842,20 +841,18 @@ def _reporters(rows: Sequence[tuple[object, ...]], *, columns: Sequence[str]) ->
 def _at_latest_periods(
     reads: Mapping[_SeriesKey, _SeriesRead],
 ) -> tuple[dict[_SeriesKey, _SeriesRead], tuple[_SeriesKey, ...]]:
-    """`reads` under a `latest` window, each StatVar reduced to its one latest period across
-    every read of it (`materialise.window.latest_periods` over their points' dates), as a
-    mint keeps a StatVar's rows at that period alone (`materialise.columnar.latest_rows`).
-    The reads of a StatVar arrive finalised at one period (`_collect_pair_results`), the
-    one in its elected year when a read holds it. Each read keeps its point at that
-    period; a read holding none, because its series holds no row there, is dropped.
-    Returns the kept reads and the dropped keys."""
-    latest = latest_periods(
-        (sv, date) for (sv, _t), read in reads.items() for date, _v in read.points
-    )
+    """`reads` under a `latest` window, reduced to the read's one period across every read
+    (`materialise.window.latest_period` over their points' dates), as a mint of the answer's
+    Spec keeps every member's rows at that period alone
+    (`materialise.generation._GroupRowStreamer`). The reads arrive finalised at one period
+    (`_collect_pair_results`), the one in the elected year when a read holds it. Each read
+    keeps its point at that period; a read holding none, because its series holds no row
+    there, is dropped. Returns the kept reads and the dropped keys."""
+    latest = latest_period(date for read in reads.values() for date, _v in read.points)
     kept: dict[_SeriesKey, _SeriesRead] = {}
     dropped: list[_SeriesKey] = []
     for key, read in reads.items():
-        points = [point for point in read.points if point[0] == latest.get(key[0])]
+        points = [point for point in read.points if point[0] == latest]
         if points:
             kept[key] = replace(read, points=points, total_rows=len(points))
         else:
@@ -1125,7 +1122,7 @@ def _preview_one(
     naming it in `series_roles` so that materialise keeps each series' own conversion record.
     It reads the dispatch's `years`; under `latest` it prepares SDMX `LATEST` rows, and the
     rows in the dispatch's `elected_year` when a series ends after it, which the caller
-    finalises at the StatVar's one period before converting. Each series the read
+    finalises at the read's one period before converting. Each series the read
     returns keeps its most recent `obs_preview_max_rows` rows (`series_limit`), and the read's
     `limit` and `ceiling`, which sizes its raw fetch, are that many per planned series. Shared
     inputs are passed explicitly. Only the permit wait reads the bound request deadline. Resolve
@@ -1249,11 +1246,12 @@ def _collect_pair_results(
     already names its entities, and so is one whose rows a missing deflator all omitted,
     which the answer's `deflator_missing_omitted` warning names (`_every_row_omitted`).
 
-    Under `latest` every read is prepared first, then each StatVar's reads are finalised
-    at one period: the newest in the year it elected when any of its reads holds a row
-    there (`PreparedPreview.elected_period`), else the newest any of them holds
-    (`PreparedPreview.latest_period`), which a StatVar that elected no year serves. The
-    second case, for a StatVar that elected, means coverage states a year SDMX holds no
+    Under `latest` every read is prepared first, then every read is finalised at the read's
+    one period, as a mint of the answer's Spec serves it
+    (`materialise.generation._GroupRowStreamer`): the newest in the year the plan elected
+    when any read holds a row there (`PreparedPreview.elected_period`), else the newest any
+    read holds (`PreparedPreview.latest_period`), which a read that elected no year serves.
+    The second case, for a read that elected, means coverage states a year SDMX holds no
     row in, and is logged.
     """
     pair_results: dict[_SeriesKey, _SeriesRead] = {}
@@ -1383,35 +1381,25 @@ def _collect_pair_results(
         )
 
     if prepared_reads:
-        newest = latest_periods(
-            (dispatch.stat_var, prepared.latest_period) for dispatch, prepared in prepared_reads
-        )
-        elected = latest_periods(
-            (dispatch.stat_var, prepared.elected_period) for dispatch, prepared in prepared_reads
-        )
+        newest = latest_period(prepared.latest_period for _dispatch, prepared in prepared_reads)
+        elected = latest_period(prepared.elected_period for _dispatch, prepared in prepared_reads)
         fell_back = sorted(
             {
                 dispatch.stat_var
                 for dispatch, _prepared in prepared_reads
                 if dispatch.elected_year is not None
-                and dispatch.stat_var in newest
-                and dispatch.stat_var not in elected
             }
         )
-        if fell_back:
+        if elected is None and newest is not None and fell_back:
             logger.warning(
                 "coverage index and the observations read disagree: %r returned no row in "
-                "the year coverage elects; serving their newest period",
+                "the year coverage elects; serving the newest period of the read",
                 fell_back,
             )
+        period = elected if elected is not None else newest
         finish_futures = [
-            submit_with_context(
-                pool,
-                _finish_preview_one,
-                prepared,
-                time_period=elected.get(dispatch.stat_var, newest.get(dispatch.stat_var)),
-            )
-            for dispatch, prepared in prepared_reads
+            submit_with_context(pool, _finish_preview_one, prepared, time_period=period)
+            for _dispatch, prepared in prepared_reads
         ]
         for (dispatch, _prepared), future in zip(prepared_reads, finish_futures, strict=True):
             count = len(dispatch.series)
@@ -1797,8 +1785,8 @@ def _fetch_pair_observations(
     member_constraints: Mapping[str, Mapping[str, str]],
 ) -> tuple[SpecObservations, Warning | None]:
     """Fetch each series `plan` serves over the plan's years, one read per member and bound
-    role tuple (`_dispatches`), reduce a `latest` read's series to each StatVar's one
-    period (`_at_latest_periods`), keep only the points in the years a plan
+    role tuple (`_dispatches`), reduce a `latest` read's series to its one period
+    (`_at_latest_periods`), keep only the points in the years a plan
     `read_in_years` narrowed serves (`_in_years`), then assemble the result. A planned
     series that reduction drops is logged and counted among the series the partial-result
     warning says could not be served.
@@ -1874,7 +1862,7 @@ def _fetch_pair_observations(
         if short_of_latest:
             logger.warning(
                 "coverage index and the observations read disagree: %d planned series "
-                "held no point at their StatVar's latest period and are not served: %r",
+                "held no point at the read's latest period and are not served: %r",
                 len(short_of_latest),
                 sorted(short_of_latest),
             )

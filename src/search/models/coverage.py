@@ -194,7 +194,8 @@ class Headline(StrictModel):
     under this schema.
 
     The counts are those of the year the answer's read plan serves. Under a `latest`
-    window that is the year its variables elect (`CoverageIndex.elected_years`), which
+    window that is the one year its variables elect together
+    (`CoverageIndex.elected_family_year`), which
     the preview and a mint of the Spec serve too. Under a named window it is the latest
     year with data in that window, so a question naming 2015 to 2020 counts the latest
     of those years with data. `named_window` carries the years it named.

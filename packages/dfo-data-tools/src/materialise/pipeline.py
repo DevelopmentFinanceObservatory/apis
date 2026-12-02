@@ -339,12 +339,13 @@ def materialise_group(
     the same entity scope and `latest` status, and fetch each chunk with one SDMX call. At most
     `member_concurrency` chunks run at once. The aggregate row ceiling applies to the group.
 
-    A `latest` window serves each role-bearing member at the year `coverage` elects for it
-    (`CoverageIndex.elected_years`) over the facets the member dispatches, under its bound
-    roles and the request's source scope, less the entities a conversion omits. The read
-    stays `LATEST`, and a member with a series ending after its year is read once more at
-    that year. A member whose elected year no row holds serves the newest period any of its
-    series holds, as a member that elects no year does, and `latest_years` records both.
+    A `latest` window serves one period for the whole group: the year `coverage` elects over
+    the pooled series of every member (`generation.family_latest_year`), each member counting
+    the facets it dispatches, under its bound roles and the request's source scope, less the
+    entities a conversion omits. Every chunk reads that year alone, and a member with no row
+    in it serves nothing. A group the index elects no year for, or whose year no member
+    holds a row of, serves the newest period across the read, and `latest_years` records
+    the year elected and the year served.
 
     `precomputed_probe` must match requests in order, and generation reuses it. What its UN reads
     could not serve joins the caller's `recording_un_blocked_places` record. Groups above the
