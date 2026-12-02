@@ -693,8 +693,8 @@ _OTHER_QUANTITY = dataclasses.replace(_PART_QUANTITY, denominators=[])
 def test_an_early_quantity_read_serves_only_an_equal_request(early, first, outcome, booked, caplog):
     """A part's own quantity read takes the answer of its early read
     (`FallbackBinder.start_quantity`) when it asks an equal request, and sends no request of
-    its own. An early read of another request is not read: one Jev answered books its
-    usage with the part's read, so each request Jev answered is booked once, one still
+    its own. An early read of another request is discarded. One Jev answered books its
+    usage with the part's read, so each request Jev answered is booked once, one
     running is cancelled and awaited, and one that failed logs ``failed``. The part's
     ``binder_part`` line reports the request that answered."""
     caplog.set_level(logging.INFO, logger="search.engine.binders")

@@ -523,7 +523,7 @@ def _walk_subjects(
     as `GraphClient.node_subjects` pages it: the stored page's first `max_results` subjects,
     truncated when the stored read was or when it holds more. `None` when the table stores no
     such read or `max_results` passes the stored cap, since the subjects past the cap are
-    unknown; that read goes to our mixer. One INFO line, `origin_catalogue.walk_page`, logs
+    unknown, and that read goes to our mixer. One INFO line, `origin_catalogue.walk_page`, logs
     each read served."""
     page = catalogue.walk_page(dcid, property=property, filters=filters)
     if page is None or max_results > page.cap:

@@ -72,8 +72,8 @@ class ReverseRequest(NamedTuple):
 
 
 def reverse_request(five_tuple: FiveTuple, slots: Mapping[str, SlotBinding]) -> ReverseRequest:
-    """The reverse read `statvar_members.enumerate._reverse_query` sends: subjects by `measuredProperty`, with safe
-    five-tuple and slot filters. The narrower measured-property arc avoids the much broader
+    """The reverse read `statvar_members.enumerate._reverse_query` sends, subjects by
+    `measuredProperty` with safe five-tuple and slot filters. The narrower measured-property arc avoids the much broader
     population axis. The origin catalogue job stores the answer to this request for the
     largest base families (`origin_catalogue.walk_table`), so its key is the walk's by
     construction. Raises `MemberQueryUnanchored` when `measured_property` is absent."""

@@ -1091,7 +1091,7 @@ def test_gross_national_income_on_another_property_is_met_by_its_label(read_word
 def test_a_part_sends_its_quantity_read_before_recall_ends_and_once(monkeypatch, caplog):
     """A part sends its Jev quantity read when recall starts
     (`phase_rank_bind.start_quantity_read`), and the read after the shape step takes its
-    answer, since its shapes divide by nothing: the part sends one quantity request."""
+    answer, since its shapes divide by nothing, so the part sends one quantity request."""
     caplog.set_level(logging.INFO, logger="search.engine.binders.fallback")
     ask = FakeAsk()
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=ReplyBinder())

@@ -40,11 +40,11 @@ A run:
    `Count_Person`, stays a DFO variable, since Spanner holds its
    observations, and its arcs are base Data Commons' node's, which the
    `base` table holds. It then reads the member walk's table
-   (`origin_catalogue.walk_table`): the first page of the walk's reverse
+   (`origin_catalogue.walk_table`), the first page of the walk's reverse
    read for each base family it selects, more than
    `walk_table.SELECTED_UNLISTED` of whose subjects no arc table holds, and
    the `->*` arcs of those subjects. A build that builds the base tables
-   reads every family's request to select them; one that carries the base
+   reads every family's request to select them. One that carries the base
    tables carries the selection while `walk_code` is unchanged, and the walk
    rows with it while the base arc rows carry too. The pages are read on
    every build, under the stage's own deadline, and a family the stage
@@ -86,7 +86,7 @@ A run:
    write. The manifest records the successful `IngestionHistory` row the
    build is keyed on, as the coverage manifest does. A build the serving
    loader would refuse for its size publishes within the budget
-   (`fit_walk_to_budget`): walk families come out of it until it fits, and
+   (`fit_walk_to_budget`). Walk families come out of it until it fits, and
    one that does not fit with no walk table fails.
 
 Every run prunes old builds. `origin_catalogue_publish_stale` is logged
@@ -1526,7 +1526,7 @@ _NO_CARRIED_ARCS: Final = _CarriedArcs(base={}, absent=frozenset())
 @dataclass(frozen=True, slots=True)
 class _CarriedBase:
     """The published build's base tables, a reader of its arc tables,
-    whether `BASE_ARC_MODULES` read those tables as they read now, and the
+    whether the current `BASE_ARC_MODULES` code read those tables, and the
     walk selection it read, `None` unless a complete sweep by the same
     `walk_code` chose it."""
 
@@ -1845,11 +1845,11 @@ def fit_walk_to_budget(
     loader accepts it. Families come out in `walk_table.budget_order`, the family whose page
     holds the fewest `walk` subjects first, so the largest cold walks keep their table.
 
-    `measure` gives the arc and walk page bytes of a candidate (`artifact.arc_resident_bytes`);
-    the other parts of a manifest do not read the walk table, so a candidate's total is the
+    `measure` gives the arc and walk page bytes of a candidate (`artifact.arc_resident_bytes`).
+    The other parts of a manifest do not read the walk table, so a candidate's total is the
     full build's with those bytes swapped. The bytes fall as families come out, so the count
     taken out is found by bisection, one `measure` per step. A build within the budget as it
-    comes calls `measure` no time. Raises `CatalogueBuildError` when the build with no walk
+    comes calls `measure` zero times. Raises `CatalogueBuildError` when the build with no walk
     family passes the budget, which the walk table cannot fix."""
     build = encode(arcs, pages)
     needed = budget_bytes(build.manifest)
@@ -1876,7 +1876,7 @@ def fit_walk_to_budget(
         )
     del build
     order = budget_order(pages, arcs)
-    # The fewest families taken out that fit: `low` takes out too few, `high` enough.
+    # The fewest families taken out that fit. `low` takes out too few and `high` enough.
     low, high = 0, len(order)
     while high - low > 1:
         middle = (low + high) // 2
@@ -2114,7 +2114,7 @@ def _build(
             carried_labels=carried_arcs.walk_labels,
             deadline=walk_deadline,
         )
-        # The new tables share the carried rows; the decoded published tables can go. The
+        # The new tables share the carried rows, so the decoded published tables can go. The
         # walk's tables share the arc stage's, so its result can go once its counts are out.
         del carried_arcs
         index_presence = arcs.index_presence

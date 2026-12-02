@@ -164,7 +164,7 @@ def test_the_stage_tables_the_selected_family_alone_and_no_family_summary_change
     assert (page.truncated, page.cap) == (False, CANDIDATE_CAP)
     assert walk.selection.requests == (PERSON_REQUEST,)
     assert walk.selection.sweep_complete
-    # The withheld variable and the denominator a subject names are tabled; the Household
+    # The withheld variable and the denominator a subject names are tabled. The Household
     # family, under the rule, is not.
     assert set(walk.arcs.walk) == {*subjects, WALK_DENOMINATOR}
     assert walk.arcs.walk_targets.keys() >= {WALK_DENOMINATOR, "AsianAlone"}
@@ -226,7 +226,7 @@ def test_the_stored_request_is_the_one_the_walk_sends() -> None:
 def test_a_family_whose_read_fails_is_left_out_whole_with_one_line_naming_it(
     caplog: pytest.LogCaptureFixture, stage: str, selected: tuple[WalkRequest, ...]
 ) -> None:
-    """A failed page read leaves the family unselected and the sweep incomplete; a failed
+    """A failed page read leaves the family unselected and the sweep incomplete. A failed
     arc read, here the denominator after the subjects landed, leaves the selected family
     out, counting none of its reads. Either logs the request, the stage and the error."""
     caplog.set_level(logging.WARNING, logger="origin_catalogue.walk_table")

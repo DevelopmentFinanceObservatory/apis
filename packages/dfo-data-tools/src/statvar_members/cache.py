@@ -35,8 +35,8 @@ batch read of that page's arcs, nearly all of a deep family's walk (one 4,000-su
 and 80 arc chunks for `Count_Person`). Neither read depends on the query's recall seeds,
 readings or role keys, so a page keys on the stamp key, release id, five-tuple, the `value`
 slot filters, the properties read, the candidate cap and the reader's `source_key`
-(`_page_key`), so readers of one stamp that read different backends share no page, and serves every
-query of the family whatever it recalled. A miss on the group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
+(`_page_key`), and serves every query of the family whatever it recalled. Readers of one
+stamp that read different backends share no page. A miss on the group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
 those two reads (`_PageReads`), so seeds, probe budgets, elections and refusals act as they
 do on a live read of the same page. A page is stored only after the walk that read it ended
 in an outcome the group cache stores (`_settles`), and dropped when a later walk over it

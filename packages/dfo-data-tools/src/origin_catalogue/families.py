@@ -137,7 +137,7 @@ def base_without(
 def merge_summaries(first: FamilySummary, second: FamilySummary) -> FamilySummary:
     """The summary of `first`'s members followed by `second`'s."""
     values = {prop: list(found) for prop, found in first.values.items()}
-    # A set beside each list answers "seen" in O(1); the list keeps first-seen order.
+    # A set beside each list answers "seen" in O(1), and the list keeps first-seen order.
     seen_values = {prop: set(found) for prop, found in values.items()}
     for prop, found in second.values.items():
         kept = values.setdefault(prop, [])

@@ -23,10 +23,10 @@ A part may send its Jev quantity read early (`FallbackBinder.start_quantity`), b
 recall, from what extraction fixed. The part's own quantity read takes that answer when it
 asks an equal request (`QuantityRequest` equality) and sends its request otherwise, so the
 early read never changes what a part reads. An early read of the part's request that failed
-is the part's failed Jev call: the part falls back on it without a second Jev request, so
-a Jev outage costs the part one ceiling. One the part never asked records no failure and
-falls back on nothing. One the part does not read and Jev answered still costs its tokens,
-and the part books its usage once: in the usage of the read that settles it, or, when no
+is the part's failed Jev call, so the part falls back on it without a second Jev request
+and a Jev outage costs the part one ceiling. One the part never asked records no failure and
+falls back on nothing. One the part does not read and Jev answered costs its tokens, and
+the part books its usage once, in the usage of the read that settles it or, when no
 read does, from `FallbackBinder.drop_quantity`. A read that raises books it in the
 enclosing `recording_llm_usage` record instead. Each early read logs one
 ``early_quantity`` line with its outcome and tokens.

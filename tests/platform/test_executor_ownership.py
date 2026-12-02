@@ -538,7 +538,7 @@ class TestStartupHeapFreeze:
         asyncio.run(scenario())
 
     def test_a_swap_collects_the_replaced_builds_cycles_and_freezes_the_new_build(self):
-        """A service that swaps a loaded build calls `refreeze_heap`: a cycle of the replaced
+        """A service that swaps a loaded build calls `refreeze_heap`. A cycle of the replaced
         build, frozen at startup, is collected, and the new build is frozen."""
 
         class _Node:

@@ -1169,7 +1169,7 @@ def test_walk_rows_answer_arc_reads_after_the_release_and_never_as_held_arcs(
     graph: _Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """Every reader of a node's arcs serves the walk rows with no request, every value of a
-    constraint arc kept in order, and `arcs_complete` says so; `held_arcs` and the readers of
+    constraint arc kept in order, and `arcs_complete` says so. `held_arcs` and the readers of
     names, labels and types read them live. A release holding the node wins."""
     catalogue = _walk_catalogue()
     bind_catalogue(catalogue)

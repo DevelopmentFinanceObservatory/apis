@@ -814,8 +814,8 @@ def uncached(llm: SupportsLLM) -> SupportsLLM:
 
 
 def note_spent_usage(usage: dict | None) -> None:
-    """Add `usage` to the enclosing `recording_llm_usage` record, if any: the usage of a
-    call whose answer no result carries."""
+    """Add `usage`, that of a call whose answer no result carries, to the enclosing
+    `recording_llm_usage` record, if any."""
     record = _SPENT.get()
     if record is not None and usage is not None:
         record.calls.append(usage)

@@ -680,7 +680,8 @@ class Catalogue(Protocol):
         """The `->*` arcs the walk table holds for `dcid`, a subject of a stored walk page no
         other arc table holds or a denominator one of them names (`ArcTables.walk_arcs`), while
         the bound graph release comes from the build's ingestion (`release_walk_current`).
-        `None` for any other dcid and for every dcid otherwise."""
+        `None` for any other dcid, and for every dcid while the release comes from another
+        ingestion."""
         ...
 
     def walk_page(
@@ -986,11 +987,11 @@ def release_held_arcs(arcs: ArcTables, dcid: str) -> tuple[UnArc, ...] | None:
 def release_walk_current(pages: WalkPages, *, build_id: str) -> bool:
     """Whether the bound graph release's import is the ingestion `pages` were read for, so the
     build `build_id`'s walk table answers. A stored page lists the DFO variables of its
-    build's ingestion, so a release of another one may hold a DFO member the page lacks; until
+    build's ingestion, so a release of another one may hold a DFO member the page lacks, so until
     the catalogue rebuilds, the walk reads the graph. A build that records no ingestion never
     answers. Either case logs one WARNING line, `origin_catalogue_walk_stale` followed by a
-    JSON object: a mismatch once per catalogue build and release, a build with no ingestion
-    once per build, with `catalogue_ingestion` null and no release fields. Raises
+    JSON object. A mismatch logs once per catalogue build and release. A build with no
+    ingestion logs once per build, with `catalogue_ingestion` null and no release fields. Raises
     `graph_release.context.ReleaseNotBound` with no release bound and an ingestion recorded."""
     ours = pages.ingestion
     if ours is None:

@@ -210,13 +210,13 @@ DEFAULT_MAX_RESIDENT_BYTES = 384 * 1024 * 1024
 tables, its UN tables, its arc tables, its family tables and its walk pages together
 (`budget_bytes`). The serving loader refuses a build past it, and the job takes walk
 families out of a build until it fits (`origin_catalogue.job.fit_walk_to_budget`). The
-dfo-dev apis service runs one process in a 4 GiB container. Loading a build adds about 1.52
-times its recorded size to the resident set (a format-5 build of the dev data records
-202 MiB and adds 297 to 317 MiB on macOS), and two builds are resident during a swap. The
-composed app with the Search and graph surfaces starts at about 1,170 MiB without the
-catalogue. A build at the budget then needs 1,170 + 2 x 1.52 x 384 = about 2,340 MiB, which
-leaves about 1.7 GiB for the Datasets surface, whose start the 1,170 MiB leaves out, and a
-coverage index reload."""
+dfo-dev apis service runs one process in a 4 GiB container. Loading a build adds about 1.64
+times its recorded size to the resident set (the dev build `20261012T084113Z-21663d22`
+records 240.8 MiB and adds 383 to 403 MiB on macOS), and two builds are resident during a
+swap. The composed app with the Search and graph surfaces starts at about 1,170 MiB without
+the catalogue. A build at the budget then needs 1,170 + 2 x 1.64 x 384 = about 2,430 MiB,
+which leaves about 1.6 GiB for the Datasets surface, whose start the 1,170 MiB leaves out,
+and a graph release swap."""
 
 _PARQUET_COMPRESSION = "zstd"
 
@@ -505,9 +505,9 @@ def encode_build(
 
 def arc_resident_bytes(arcs: ArcTables, walk_pages: WalkPages) -> int:
     """The bytes `encode_build` records for `arcs` and `walk_pages`, `arc_tables.resident_bytes`
-    plus `walk_pages.resident_bytes`: each encoded, decoded and measured as it does, one at a
-    time. The other parts of a manifest do not read the `walk` table, so a build's total
-    changes by what this changes when only the walk families change."""
+    plus `walk_pages.resident_bytes`, each encoded, decoded and measured as it does, one at a
+    time. The other parts of a manifest do not read the `walk` table, so when only the walk
+    families change, a build's total changes by the change in this value."""
     label = "arc tables being measured"
     arc_bytes = resident_bytes(decode_arc_tables(_encode_arc_tables(arcs), label=label))
     walk_files = {WALK_PAGES_FILE: _encode_walk_pages(walk_pages)}

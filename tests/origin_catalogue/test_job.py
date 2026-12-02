@@ -1593,7 +1593,7 @@ def test_the_build_tables_the_walk_of_a_selected_family_and_an_ingestion_carries
 
 def test_a_build_over_the_budget_publishes_within_it_or_not_at_all(tmp_path, capsys, monkeypatch):
     """A budget one byte under the build takes the walk family out and publishes a build
-    the loader accepts under that budget; a budget under the build with no walk table
+    the loader accepts under that budget. A budget under the build with no walk table
     publishes nothing."""
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     run(tmp_path / "full", graph=_walk_mixer(), builder=_walk_builder())

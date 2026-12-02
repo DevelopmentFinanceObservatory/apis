@@ -294,7 +294,7 @@ def test_the_answer_and_its_emitted_identity_mint_the_same_members():
 )
 def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk, reason, caplog):
     """A walk that fails a read or runs past its bound settles nothing and marks the
-    request's walks degraded; one that truncates without proof or leaves a candidate
+    request's walks degraded. One that truncates without proof or leaves a candidate
     undismissed settles nothing, cleanly. Each logs one ``role_class_walk_failed`` WARNING
     naming its reason."""
     caplog.set_level(logging.WARNING, logger="search.engine.retrieval.bound_values")

@@ -24,10 +24,10 @@ reads them from our mixer. This stage stores both reads in the build:
    carry forward, as the base arcs do, and only the rest is read.
 5. Deadline: families are read in descending order of their unlisted subjects. A family
    whose page, arcs or labels fail to read or pass `deadline` is left out whole, page and
-   rows, and the build publishes. A partial table is correct: a request or a dcid the build
-   lacks reads live. Each family left out logs one WARNING line,
+   rows, and the build publishes. A partial table is correct, since a request or a dcid the
+   build lacks reads live. Each family left out logs one WARNING line,
    `origin_catalogue_walk_family_left_out` followed by a JSON object naming the request
-   (`dcid`, `property`, `filters`), the `stage` (`page`, `arcs` or `deadline`), and the
+   (`dcid`, `property`, `filters`), the `stage` (`page`, `arcs`, `labels` or `deadline`), and the
    error's `error_type` and `detail`.
 6. Budget: `walk_without` takes families out of a read table, page and the rows only they
    need, and `budget_order` gives the order the job takes them out in when a build passes
@@ -159,9 +159,9 @@ def read_walk_table(
     docstring describes. `selection` is the published build's selection to carry, `None` to
     sweep every family of `tables.base`. `carried_rows` and `carried_labels` are the
     published build's `walk` rows and the labels of the nodes they alone name, taken in place
-    of a read for every node still unlisted. `deadline` is an absolute `time.monotonic()`
+    of a read for every node they hold. `deadline` is an absolute `time.monotonic()`
     value bounding every read. Raises `ArcTablesError` for tables breaking `ArcTables`'
-    invariants; a failed read leaves its family out."""
+    invariants. A failed read leaves its family out."""
     started = time.monotonic()
     counted = _Counted(graph)
     families = family_requests(tables.base)
@@ -284,7 +284,7 @@ class _WalkReads:
     def hold(self, request: WalkRequest, subjects: Sequence[str]) -> bool:
         """Holds `subjects`, the unlisted subjects of `request`'s page, in the `walk` table
         with the denominators their arcs name and the labels of the nodes only their rows
-        name. Returns whether every read landed; a family whose read failed or passed the
+        name. Returns whether every read landed. A family whose read failed or passed the
         deadline holds nothing it added, counts nothing, and logs its request."""
         if self._deadline is not None and time.monotonic() >= self._deadline:
             _log_left_out(request, stage="deadline", error=None)

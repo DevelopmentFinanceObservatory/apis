@@ -25,7 +25,7 @@ _frozen = False
 def freeze_heap() -> None:
     """Collect the startup garbage, then freeze every surviving object.
 
-    The collector stays enabled during the loads: `gc.freeze` needs no pairing with
+    The collector stays enabled during the loads. `gc.freeze` needs no pairing with
     `gc.disable`, which the Python docs advise for a process that forks."""
     global _frozen
     with _lock:
