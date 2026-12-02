@@ -634,7 +634,11 @@ one fixed command of its own job, whose identity can read both databases and the
 buckets and write none of them (`deploy/README.md` names the job and its grants). It takes no
 argument. It reads its exceptions from `REFERENCE_GATE_ACCEPTS`, which the job's definition
 sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by whitespace, each read as
-`list-frame-references` reads an `--accept`. It runs that listing to stdout with them, then
+`list-frame-references` reads an `--accept`. A list past Cloud Run's 32 KiB cap on one
+variable's value goes in a `gs://` object `REFERENCE_GATE_ACCEPTS_URI` names, holding entries
+in the same form with `#` comment lines; the gate accepts what either source names and logs one
+`datasets_reference_gate_accepts` line counting each source's entries. An object it cannot read
+or parse exits 2 before it judges anything. It runs that listing to stdout with them, then
 reads every stored recipe row not at schema version 2 and judges it (`replay_verdict`): a
 `Settleable` row is one no sweep has settled, a version 1 row written since the last sweep or
 one the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
@@ -6416,7 +6420,10 @@ def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition
     spec_id, _, content_version = pair.partition("@")
     if not spec_id or not content_version:
         raise ValueError(f"{value!r} is not SPEC_ID@CONTENT_VERSION=DISPOSITION")
-    disposition = FrameReferenceDisposition(named)
+    try:
+        disposition = FrameReferenceDisposition(named)
+    except ValueError:
+        raise ValueError(f"{value!r} names no disposition {named!r}") from None
     if disposition is FrameReferenceDisposition.SERVED:
         raise ValueError(f"{value!r} accepts served, which passes unaccepted")
     return (spec_id, content_version), disposition
@@ -6442,6 +6449,12 @@ REFERENCE_GATE_ACCEPTS = "REFERENCE_GATE_ACCEPTS"
 definition sets: entries of the `--accept` form of `list-frame-references`,
 `SPEC_ID@CONTENT_VERSION=DISPOSITION`, separated by whitespace."""
 
+REFERENCE_GATE_ACCEPTS_URI = "REFERENCE_GATE_ACCEPTS_URI"
+"""The environment variable naming the `gs://bucket/object` `reference-gate` also reads its
+exceptions from, for a list past Cloud Run's 32 KiB cap on one variable's value. The object
+holds entries in the form `REFERENCE_GATE_ACCEPTS` takes, separated by any whitespace, and a
+line whose first character other than whitespace is `#` is a comment."""
+
 
 def reference_gate_accepts(value: str) -> dict[FramePair, FrameReferenceDisposition]:
     """The exceptions `REFERENCE_GATE_ACCEPTS` holds as `value`, each read as an `--accept` of
@@ -6451,6 +6464,40 @@ def reference_gate_accepts(value: str) -> dict[FramePair, FrameReferenceDisposit
         ValueError: An entry is malformed, or two name one pair.
     """
     return accepted_references(value.split())
+
+
+class ReferenceGateAcceptsUnreadable(Exception):
+    """The object `REFERENCE_GATE_ACCEPTS_URI` names could not be read as UTF-8 text."""
+
+    def __init__(self, uri: str, cause: Exception) -> None:
+        super().__init__(f"{uri} could not be read: {type(cause).__name__}: {cause}")
+
+
+def reference_gate_accepts_object(uri: str) -> dict[FramePair, FrameReferenceDisposition]:
+    """The exceptions the `gs://` object `uri` holds (`reference_gate_accepts`), its comment
+    lines dropped, read with the runtime identity's default credentials.
+
+    Raises:
+        ValueError: `uri` names no `gs://bucket/object`, or an entry is malformed or two name
+            one pair; the message names `uri`.
+        ReferenceGateAcceptsUnreadable: The read fails or the object is not UTF-8.
+    """
+    target = _gcs_object(uri)
+    try:
+        held = (
+            _storage_client()
+            .bucket(target.bucket)
+            .blob(target.name)
+            .download_as_bytes()
+            .decode("utf-8")
+        )
+    except Exception as exc:
+        raise ReferenceGateAcceptsUnreadable(uri, exc) from exc
+    entries = "\n".join(line for line in held.splitlines() if not line.lstrip().startswith("#"))
+    try:
+        return reference_gate_accepts(entries)
+    except ValueError as exc:
+        raise ValueError(f"{uri}: {exc}") from exc
 
 
 DEFAULT_FRAME_REFERENCE_OBJECT_CHECKS = 16
@@ -6759,15 +6806,24 @@ def _references_out(value: str) -> Path | GcsObject:
     """
     if not value.startswith(_GCS_SCHEME):
         return Path(value)
+    return _gcs_object(value)
+
+
+def _gcs_object(value: str) -> GcsObject:
+    """The bucket and object a `gs://bucket/object` URI names.
+
+    Raises:
+        ValueError: `value` is no `gs://` URI, or names no bucket or no object.
+    """
     bucket, _, name = value.removeprefix(_GCS_SCHEME).partition("/")
-    if not bucket or not name or name.endswith("/"):
+    if not value.startswith(_GCS_SCHEME) or not bucket or not name or name.endswith("/"):
         raise ValueError(f"{value!r} names no gs://bucket/object")
     return GcsObject(bucket=bucket, name=name)
 
 
 def _storage_client() -> Any:
-    """The Cloud Storage client the task writes a `gs://` `--out` with, on the runtime
-    identity's default credentials."""
+    """The Cloud Storage client the task writes a `gs://` `--out` and reads the gate's
+    exceptions object with, on the runtime identity's default credentials."""
     from google.cloud import storage
 
     return storage.Client()
@@ -6799,16 +6855,50 @@ def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
 
 def _reference_gate() -> int:
     """Run `run_reference_gate` over both databases the job's settings name, with the exceptions
-    `REFERENCE_GATE_ACCEPTS` holds (`reference_gate_accepts`), the listing going to stdout once
-    every reference is read. It takes no argument, so an execution can run nothing else, and it
-    writes to no store and no bucket. Any failure, a malformed exception among them, exits 2 as
-    `list-frame-references` does."""
+    `_reference_gate_accepted` reads, the listing going to stdout once every reference is read.
+    It takes no argument, so an execution can run nothing else, and it writes to no store and no
+    bucket. Any failure, a malformed exception or an object it cannot read among them, exits 2
+    as `list-frame-references` does, before it judges anything."""
     return _listed(
         task="reference-gate",
-        accepted=lambda: reference_gate_accepts(os.environ.get(REFERENCE_GATE_ACCEPTS, "")),
+        accepted=_reference_gate_accepted,
         out=None,
         run=run_reference_gate,
     )
+
+
+def _reference_gate_accepted() -> dict[FramePair, FrameReferenceDisposition]:
+    """The exceptions `REFERENCE_GATE_ACCEPTS` holds together with those of the object
+    `REFERENCE_GATE_ACCEPTS_URI` names (`reference_gate_accepts_object`). A pair both name
+    must take one disposition in both. With the URI set it writes one
+    `datasets_reference_gate_accepts` line counting the exceptions each source holds; unset or
+    blank, it reads no object and writes no line.
+
+    Raises:
+        ValueError: An entry is malformed, or names a pair another names, in its own source or
+            in another disposition in the other.
+        ReferenceGateAcceptsUnreadable: The object cannot be read.
+    """
+    accepted = reference_gate_accepts(os.environ.get(REFERENCE_GATE_ACCEPTS, ""))
+    uri = os.environ.get(REFERENCE_GATE_ACCEPTS_URI, "").strip()
+    if not uri:
+        return accepted
+    held = reference_gate_accepts_object(uri)
+    united = dict(accepted)
+    for pair, disposition in held.items():
+        if united.setdefault(pair, disposition) is not disposition:
+            raise ValueError(
+                f"{uri}: {pair[0]}@{pair[1]}={disposition} names a pair "
+                f"{REFERENCE_GATE_ACCEPTS} accepts as {united[pair]}"
+            )
+    emit(
+        "datasets_reference_gate_accepts",
+        sys.stderr,
+        uri=uri,
+        from_environment=len(accepted),
+        from_object=len(held),
+    )
+    return united
 
 
 def _listed(
@@ -7164,7 +7254,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     tasks.add_parser(
         "reference-gate",
         help=(
-            "list-frame-references with the exceptions REFERENCE_GATE_ACCEPTS holds, then "
+            "list-frame-references with the exceptions REFERENCE_GATE_ACCEPTS and the object "
+            "REFERENCE_GATE_ACCEPTS_URI names hold, then "
             "refuse any recipe row no sweep has settled; reads both databases, writes nothing"
         ),
     ).set_defaults(run=_reference_gate)

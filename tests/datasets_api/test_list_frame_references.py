@@ -21,6 +21,7 @@ from datasets_api import maintenance
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.maintenance import (
     REFERENCE_GATE_ACCEPTS,
+    REFERENCE_GATE_ACCEPTS_URI,
     FrameReferenceDisposition,
     frame_disposition,
     gcs_object_held,
@@ -32,7 +33,7 @@ from datasets_api.recipe_store import RecipeRecord, recipe_hashes
 from presentation_store import provider as presentation_provider
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry.reader import LiveSpecReader
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.artifact_store.conftest import FakeGCSBlob, FakeGCSClient
 from tests.presentation_store.conftest import FakePresentationStore
 from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
 
@@ -1271,12 +1272,17 @@ def _gate(
     stores: Stores,
     presentation: FakePresentationStore,
     accepts: str | None,
+    accepts_uri: str | None = None,
 ) -> int:
     _wired(monkeypatch, stores, presentation)
-    if accepts is None:
-        monkeypatch.delenv(REFERENCE_GATE_ACCEPTS, raising=False)
-    else:
-        monkeypatch.setenv(REFERENCE_GATE_ACCEPTS, accepts)
+    for name, value in (
+        (REFERENCE_GATE_ACCEPTS, accepts),
+        (REFERENCE_GATE_ACCEPTS_URI, accepts_uri),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
     return main(["reference-gate"])
 
 
@@ -1433,6 +1439,181 @@ def test_a_malformed_gate_exception_exits_2(
     assert captured.out == ""
     *_, failure = [json.loads(line) for line in captured.err.splitlines()]
     assert (failure["task"], failure["error_type"]) == ("reference-gate", "ValueError")
+
+
+_ACCEPTS_OBJECT = "maintenance/reference-gate-accepts-20261202T120000Z.txt"
+_ACCEPTS_URI = f"gs://working-bucket/{_ACCEPTS_OBJECT}"
+
+
+def _two_unswept_rows(
+    stores: Stores, presentation: FakePresentationStore, pairs: dict[str, tuple[str, str]]
+) -> None:
+    """Version 1 rows `ops_loose_a@ocv_loose_a` and `ops_loose_b@ocv_loose_b`, stored after the
+    last sweep and drawn by no card, beside one card on the served pair."""
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    body = {**_recipe(stores, pairs["served"]), "schema_version": 1}
+    for name in ("a", "b"):
+        _store_recipe(
+            stores, f"ops_loose_{name}", f"ocv_loose_{name}", {**body, "replay_key": name}
+        )
+
+
+_LOOSE_A = "ops_loose_a@ocv_loose_a=recipe_unmigrated"
+_LOOSE_B = "ops_loose_b@ocv_loose_b=recipe_unmigrated"
+
+
+@pytest.mark.parametrize(
+    ("accepts", "held", "code", "counts"),
+    [
+        (_LOOSE_A, f"{_LOOSE_B}\n", 0, (1, 1)),
+        (
+            None,
+            f"# owner accepted, ticket 41\n{_LOOSE_A}\n\n  # and this one\n{_LOOSE_B}\n",
+            0,
+            (0, 2),
+        ),
+        (f"{_LOOSE_A} {_LOOSE_B}", f"{_LOOSE_B}\n", 0, (2, 1)),
+        (_LOOSE_A, "# nothing accepted yet\n", 1, (1, 0)),
+        (_LOOSE_A, None, 1, None),
+    ],
+    ids=["union", "comments-and-newlines", "named-in-both", "comments-alone", "no-uri"],
+)
+def test_the_gate_accepts_the_union_of_its_environment_and_its_object(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    accepts: str | None,
+    held: str | None,
+    code: int,
+    counts: tuple[int, int] | None,
+):
+    stores, presentation, pairs = _rig(current=True)
+    _two_unswept_rows(stores, presentation, pairs)
+    gcs = FakeGCSClient()
+    if held is None:
+
+        def no_client() -> object:
+            raise AssertionError("an unset URI reads no object")
+
+        monkeypatch.setattr(maintenance, "_storage_client", no_client)
+    else:
+        gcs.bucket("working-bucket").objects[_ACCEPTS_OBJECT] = held.encode()
+        monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+
+    assert (
+        _gate(monkeypatch, stores, presentation, accepts, None if held is None else _ACCEPTS_URI)
+        == code
+    )
+
+    _, err = _gate_lines(capsys)
+    read = [line for line in err if line["event"] == "datasets_reference_gate_accepts"]
+    if counts is None:
+        assert read == []
+    else:
+        (line,) = read
+        assert (line["uri"], line["from_environment"], line["from_object"]) == (
+            _ACCEPTS_URI,
+            *counts,
+        )
+    *_, gate = err
+    assert (gate["unswept"], gate["unswept_refused"]) == (2, 0 if code == 0 else 1)
+
+
+def _refuses_before_judging(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    """The one line a gate run that failed before judging anything wrote: no listing on
+    stdout and no line but its `datasets_maintenance_failed` on stderr."""
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    (failure,) = [json.loads(line) for line in captured.err.splitlines()]
+    assert (failure["event"], failure["task"]) == ("datasets_maintenance_failed", "reference-gate")
+    return failure
+
+
+@pytest.mark.parametrize(
+    ("uri", "held", "error_type", "reason"),
+    [
+        (_ACCEPTS_URI, None, "ReferenceGateAcceptsUnreadable", "NotFound"),
+        (
+            _ACCEPTS_URI,
+            b"\xff\xfe not text",
+            "ReferenceGateAcceptsUnreadable",
+            "UnicodeDecodeError",
+        ),
+        ("gs://working-bucket", None, "ValueError", "names no gs://bucket/object"),
+        ("/tmp/accepts.txt", None, "ValueError", "names no gs://bucket/object"),
+    ],
+    ids=["missing", "not-utf-8", "no-object", "not-gs"],
+)
+def test_an_unreadable_accepts_object_fails_the_gate_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    uri: str,
+    held: bytes | None,
+    error_type: str,
+    reason: str,
+):
+    stores, presentation, _ = _rig(current=True)
+    gcs = FakeGCSClient()
+    if held is not None:
+        gcs.bucket("working-bucket").objects[_ACCEPTS_OBJECT] = held
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+
+    assert _gate(monkeypatch, stores, presentation, None, uri) == 2
+
+    failure = _refuses_before_judging(capsys)
+    assert uri in failure["error"]
+    assert failure["error_type"] == error_type
+    assert reason in failure["error"]
+
+
+def test_an_accepts_object_the_identity_may_not_read_fails_the_gate_closed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    stores, presentation, _ = _rig(current=True)
+    gcs = FakeGCSClient()
+    gcs.bucket("working-bucket").objects[_ACCEPTS_OBJECT] = _LOOSE_A.encode()
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+
+    def refused(self: FakeGCSBlob) -> bytes:
+        raise Forbidden("no storage.objects.get")
+
+    monkeypatch.setattr(FakeGCSBlob, "download_as_bytes", refused)
+
+    assert _gate(monkeypatch, stores, presentation, None, _ACCEPTS_URI) == 2
+
+    failure = _refuses_before_judging(capsys)
+    assert _ACCEPTS_URI in failure["error"]
+    assert "Forbidden" in failure["error"]
+    assert failure["error_type"] == "ReferenceGateAcceptsUnreadable"
+
+
+@pytest.mark.parametrize(
+    ("accepts", "held", "named"),
+    [
+        (None, f"{_LOOSE_A}\nops_b@ocv_b=served_later\n", "ops_b@ocv_b=served_later"),
+        (None, "# a disposition alone\nrecipe_frozen\n", "recipe_frozen"),
+        (None, f"{_LOOSE_A}\n{_LOOSE_A}\n", "ops_loose_a@ocv_loose_a"),
+        (_LOOSE_A, "ops_loose_a@ocv_loose_a=recipe_frozen\n", "ops_loose_a@ocv_loose_a"),
+    ],
+    ids=["unknown-disposition", "disposition-alone", "pair-twice", "pair-in-both-otherwise"],
+)
+def test_a_malformed_accepts_object_fails_the_gate_closed_naming_the_entry(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    accepts: str | None,
+    held: str,
+    named: str,
+):
+    stores, presentation, _ = _rig(current=True)
+    gcs = FakeGCSClient()
+    gcs.bucket("working-bucket").objects[_ACCEPTS_OBJECT] = held.encode()
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+
+    assert _gate(monkeypatch, stores, presentation, accepts, _ACCEPTS_URI) == 2
+
+    failure = _refuses_before_judging(capsys)
+    assert _ACCEPTS_URI in failure["error"]
+    assert named in failure["error"]
+    assert failure["error_type"] == "ValueError"
 
 
 def test_the_gate_takes_no_argument():
