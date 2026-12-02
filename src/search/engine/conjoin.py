@@ -690,6 +690,7 @@ def _build_part(
             own_spec=None if representative is region else region.spec,
             members_in_words=region.members_in_words,
             scope_choices=representative.scope_choices,
+            excluded_sources=region.excluded_sources,
         )
     if region.status == "candidates":
         # Each reading states its own conversion offer, so a null one during a catalogue

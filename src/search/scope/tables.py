@@ -116,12 +116,15 @@ class CompileFacts:
 class PartFacts:
     """What the part asks beside its identity, which a rule reads on both doors alike: its
     operations, the groups its roles stand for by role key (`ResolvedSpec.entity_groups`,
-    or those a dataset_resubmit posts), and the datasets its identity is served from, empty
-    when unknown."""
+    or those a dataset_resubmit posts), the datasets its identity is served from, empty
+    when unknown, and the member provenances its source mentions exclude
+    (`SourceScope.excluded`, or those a dataset_resubmit entry echoes), which withhold a
+    composite reading one (`composite.excluded_component`)."""
 
     operations: tuple[Operation, ...] = ()
     entity_groups: Mapping[str, EntityGroup] = field(default_factory=dict)
     datasets: tuple[str, ...] = ()
+    excluded: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -148,18 +151,23 @@ class ScopeFacts:
     _scans: dict[tuple[int, tuple[str, ...]], tuple[IndexFamily, FamilyValues]] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )
-    _years: dict[tuple[tuple[str, ...] | None, str], object] = field(
+    _years: dict[tuple[tuple[str, ...] | None, tuple[str, ...], str], object] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )
 
     def remembered[T](self, key: str, read: Callable[[], T]) -> T:
         """`read()`, read once per build for `key`, a canonical document of what it reads
-        (`composite.component_years` keys the years an identity's family holds on it), and
-        the source scope bound to the caller's context
-        (`origin_catalogue.current_source_scope`), which admits the coverage rows it reads.
-        So a read under a part's source scope and one under none keep apart."""
+        (`composite.component_years` keys the years an identity's family holds on it), the
+        source scope bound to the caller's context (`origin_catalogue.current_source_scope`),
+        which admits the coverage rows it reads, and the sources the part excludes
+        (`PartFacts.excluded`), which withhold a composite reading one. So a read under a
+        part's source scope and one under none keep apart, as do two parts' exclusions."""
         scope = current_source_scope()
-        scoped = (None if scope is None else tuple(sorted(scope)), key)
+        scoped = (
+            None if scope is None else tuple(sorted(scope)),
+            tuple(sorted(self.part.excluded)),
+            key,
+        )
         if scoped not in self._years:
             self._years[scoped] = read()
         return cast(T, self._years[scoped])

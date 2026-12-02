@@ -375,6 +375,7 @@ class TestNearestRealWiresBothFields:
         suggestions, warnings, _reads, _presence = _suggest_nearest_real(
             scope_selection=ScopeState(),
             operations=(),
+            excluded=frozenset(),
             request_catalogue=None,
             graph=_nr_graph(crs_purpose=_HEALTH, prop_b=_NR_VAL_B_OTHER),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -414,6 +415,7 @@ class TestNearestRealWiresBothFields:
         suggestions, warnings, _reads, _presence = _suggest_nearest_real(
             scope_selection=ScopeState(),
             operations=(),
+            excluded=frozenset(),
             request_catalogue=None,
             graph=_nr_graph(crs_purpose=_NR_UNRELATED_PURPOSE, prop_b=_NR_VAL_B1),
             sdmx=FakeSdmxClient(observations={}, availability={}),

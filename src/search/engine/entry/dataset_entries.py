@@ -48,24 +48,28 @@ from search.models import (
     Warning,
 )
 from search.scope.provider import elect_latest_window, without_uncounted_inclusive
-from search.scope.tables import ScopeFacts
+from search.scope.tables import PartFacts, ScopeFacts
 from series_coverage.shared import CoverageSnapshot
 
 
 def served_posted_identity(
-    identity: BaseIdentity, entries: Sequence[Entry] | None, *, coverage: CoverageSnapshot
+    identity: BaseIdentity,
+    entries: Sequence[Entry] | None,
+    *,
+    excluded: frozenset[str],
+    coverage: CoverageSnapshot,
 ) -> tuple[BaseIdentity, Sequence[Entry] | None]:
     """A posted `identity` and its scope `entries` as a fresh search of the identity would
     serve them, read alike for identity and candidate entries: each flow side the identity
     leaves open binds its dataset's containing total where a fresh search would
     (`whole_totals.with_containing_total`), and an inclusive composite whose providers a
-    fresh search would not offer the inclusive scope serves its bilateral line, with that
-    scope a carried entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
+    fresh search would not offer the inclusive scope, as where the entry echoes an exclusion
+    of one of its tables (`excluded`, `PartFacts.excluded`), serves its bilateral line, with
+    that scope a carried entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
     and scans families, so callers run it off the event loop."""
     bound = with_containing_total(identity, coverage=coverage.index)
-    return without_uncounted_inclusive(
-        bound, entries, facts=ScopeFacts(index=get_index(), coverage=coverage)
-    )
+    facts = ScopeFacts(index=get_index(), coverage=coverage, part=PartFacts(excluded=excluded))
+    return without_uncounted_inclusive(bound, entries, facts=facts)
 
 
 def spec_resubmit_input_for_identity(entry: ResubmitIdentityEntry) -> ResubmitIdentityPayload:
@@ -294,7 +298,10 @@ async def resolve_candidates_entry(
         )
         # A candidate carries no scope entries, so the carried entry a served bilateral line
         # would report has no scope to state it.
-        posted, _ = served_posted_identity(candidate.identity, None, coverage=coverage)
+        # A candidate echoes no exclusions (`ResubmitCandidate`).
+        posted, _ = served_posted_identity(
+            candidate.identity, None, excluded=frozenset(), coverage=coverage
+        )
         identity = elect_latest_window(posted, facts)
         # The table identity of the posted one stands where the window election and the
         # served bilateral line leave it unchanged.

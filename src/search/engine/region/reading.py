@@ -176,15 +176,22 @@ class ReadingDecision:
 
 class ElectionFacts:
     """The scope facts the elections of one part's reads read (`elect_reading`): the
-    request's `coverage`, the part's `operations` and the dataset the code index elects for
-    each election's document. One `ScopeFacts` is held per dataset, so the elections of
-    every place a read tries (`ElectedReads`), of a part's alternates and of its nearest-real
+    request's `coverage`, the part's `operations`, the member provenances its source mentions
+    exclude (`excluded`) and the dataset the code index elects for each election's
+    document. One `ScopeFacts` is held per dataset, so the elections of every place a read tries (`ElectedReads`), of a part's alternates and of its nearest-real
     relaxations share the family scans and coverage reads it memoises, each keyed by what it
     reads. The elections run one at a time, as a part's reads do."""
 
-    def __init__(self, *, coverage: CoverageSnapshot, operations: Sequence[Operation]) -> None:
+    def __init__(
+        self,
+        *,
+        coverage: CoverageSnapshot,
+        operations: Sequence[Operation],
+        excluded: frozenset[str],
+    ) -> None:
         self.coverage = coverage
         self._operations = tuple(operations)
+        self._excluded = excluded
         self._held: dict[str | None, ScopeFacts] = {}
 
     def facts(self, index: CodeIndex, dataset: str | None) -> ScopeFacts:
@@ -196,7 +203,9 @@ class ElectionFacts:
             held = ScopeFacts(
                 index=index,
                 coverage=self.coverage,
-                part=PartFacts(operations=self._operations, datasets=datasets),
+                part=PartFacts(
+                    operations=self._operations, datasets=datasets, excluded=self._excluded
+                ),
             )
             self._held[dataset] = held
         return held
@@ -515,6 +524,7 @@ def decide_read_scope(
     *,
     selection: ScopeState,
     operations: Sequence[Operation],
+    excluded: frozenset[str],
     coverage: CoverageSnapshot,
     catalogue: Catalogue | None,
 ) -> ReadScope:
@@ -524,8 +534,8 @@ def decide_read_scope(
     (`candidate_grounding._candidate_answer`), each nearest-real suggestion's
     (`grounding._relaxed_binding_suggestion`) and a flagged match's
     (`phase_shared._elected_flagged_match`). `selection` holds the part's scope entries and
-    records, `operations` its operations, and the composite is minted under `catalogue`,
-    else the one in force.
+    records, `operations` its operations, `excluded` the member provenances its source
+    mentions exclude, and the composite is minted under `catalogue`, else the one in force.
 
     The scope applies the provider choice `reading` elected (`scope_decision.build_part_scope`)
     and chooses nothing, so the reading that labels the Spec is the one that read its rows.
@@ -556,6 +566,7 @@ def decide_read_scope(
             facets=answer.facets or {},
             sources=answer.resolved_sources,
             operations=operations,
+            excluded=excluded,
             coverage=coverage,
         )
         if reading is None:
@@ -605,6 +616,7 @@ def decide_read_scope(
         identity=identity,
         selection=selection,
         operations=operations,
+        excluded=excluded,
         coverage=coverage,
     )
     return ReadScope(
