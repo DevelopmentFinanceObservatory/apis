@@ -54,11 +54,25 @@ _PURCHASING_POWER_UNITS: Final = frozenset(
 )
 _PLAIN_CURRENCY: Final = "USD"
 
-type UnitKind = Literal["currency", "purchasing_power", "percent", "other", "none"]
+type UnitKind = Literal[
+    "currency",
+    "purchasing_power",
+    "percent",
+    "percent_change",
+    "percentage_points",
+    "other",
+    "none",
+]
 """`currency`: an ISO 4217 currency. `purchasing_power`: PPP or international dollars.
-`percent`: a percentage, a relative change in per cent (`PercentChange`) and a difference in
-percentage points (`PercentagePoints`) among them. `other`: a unit outside these classes, a rate over a stated count
+`percent`: a percentage. `percent_change`: a relative change in per cent (`PercentChange`).
+`percentage_points`: a difference of two percentages (`PercentagePoints`). `PER_CENT_KINDS`
+holds the three. `other`: a unit outside these classes, a rate over a stated count
 among them. `none`: the series names no unit."""
+
+PER_CENT_KINDS: Final[frozenset[UnitKind]] = frozenset(
+    {"percent", "percent_change", "percentage_points"}
+)
+"""The kinds of a unit whose values are in per cent or percentage points."""
 
 type Prices = Literal["current", "constant"]
 
@@ -117,7 +131,7 @@ class UnitClass:
         """
         if self.per_head or self.rate is not None or self.ratio_denominator is not None:
             return True
-        if self.kind in ("percent", "purchasing_power"):
+        if self.kind in PER_CENT_KINDS or self.kind == "purchasing_power":
             return True
         return self.kind == "currency" and self.currency != _PLAIN_CURRENCY
 
@@ -163,12 +177,16 @@ def classify_unit(
         kind = "currency"
     elif unit in _PURCHASING_POWER_UNITS:
         kind = "purchasing_power"
-    elif isinstance(value, Percent | PercentChange | PercentagePoints):
+    elif isinstance(value, Percent):
         kind = "percent"
+    elif isinstance(value, PercentChange):
+        kind = "percent_change"
+    elif isinstance(value, PercentagePoints):
+        kind = "percentage_points"
     else:
         kind = "other"
     rate = value if isinstance(value, Rate) else None
-    per_head = rate is None and kind != "percent" and is_per_head_denominator(denominator)
+    per_head = rate is None and kind not in PER_CENT_KINDS and is_per_head_denominator(denominator)
     money = value if isinstance(value, Money) else None
     return UnitClass(
         kind=kind,

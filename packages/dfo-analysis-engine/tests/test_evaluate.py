@@ -1219,6 +1219,43 @@ def test_a_share_of_a_growth_rate_refuses_as_a_quotient_of_one_does(
     assert refusal.value.refusal.fix["reason"] == "dimensionless"
 
 
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+def test_a_row_the_unit_pin_leaves_out_does_not_veto_a_share_or_a_quotient(verb: str) -> None:
+    """The guard reads the operands the step selects: a row in `PercentagePoints` that the
+    `dcid:USDollar` pins leave out takes no part, so the step computes."""
+    frame = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                "reporter": reporter,
+                "time_period": "2020",
+                "value": value,
+                "unit": unit,
+            }
+            for reporter, value, unit in (
+                ("dcid:USA", 30.0, "dcid:USDollar"),
+                ("dcid:GBR", 70.0, "dcid:USDollar"),
+                ("dcid:FRA", 5.0, "PercentagePoints"),
+            )
+        ],
+    )
+    sides = {"frame_ref": _root(0)}
+    if verb == "quotient_of":
+        sides["denominator_frame_ref"] = _root(0)
+    tree = _node(
+        verb,
+        sides,
+        numerator_by=["reporter"],
+        numerator_unit="dcid:USDollar",
+        denominator_unit="dcid:USDollar",
+    )
+
+    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)})
+
+    assert evaluation.frame.num_rows == 2
+
+
 def test_two_relative_growths_compare_in_percentage_points() -> None:
     """A growth of a share is a relative growth, in `PercentChange` as the growth it is
     compared with, and the difference of two per-cent values is in `PercentagePoints`."""

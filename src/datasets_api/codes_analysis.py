@@ -1,9 +1,10 @@
 """Refusal codes the analysis door owns: every engine refusal (`dfo_analysis_engine.refusal`),
-`several_members`, `caller_over_share`, `recipe_not_migrated` and `recipe_frozen`.
+`several_members`, `caller_over_share`, `recipe_not_migrated`, `recipe_frozen` and
+`recipe_outdated`.
 
 Every engine refusal answers 422, and `ANALYSIS_STATUSES` holds them, since the door renders an
 engine refusal at that status itself. `several_members` (422), `caller_over_share` (429),
-`recipe_not_migrated` (503) and `recipe_frozen` (422) go out at the status the code registry
+`recipe_not_migrated` (503), `recipe_frozen` (422) and `recipe_outdated` (422) go out at the status the code registry
 maps on `datasets.analysis`.
 """
 
@@ -93,6 +94,12 @@ ANALYSIS_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "Recipe Frozen",
         "The stored recipe the request computes again is never computed again: its owner "
         "accepted it as frozen, or its body is no recipe the runner reads. No retry clears it.",
+    ),
+    "recipe_outdated": (
+        "Recipe Outdated",
+        "The stored recipe the request computes again was recorded before the current output "
+        "version of a verb its tree holds, so a parameter it saved may read on another scale; "
+        "building the frame again from its question gives a recipe that expands.",
     ),
 }
 

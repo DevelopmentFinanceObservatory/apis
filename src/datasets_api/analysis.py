@@ -317,7 +317,11 @@ from dfo_analysis_engine.evaluate import (
     evaluate,
     latest_period_of,
 )
-from dfo_analysis_engine.execution_identity import ExecutionIdentity, current_execution_identity
+from dfo_analysis_engine.execution_identity import (
+    ExecutionIdentity,
+    current_execution_identity,
+    outdated_verbs,
+)
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import Populations, Verb
 from dfo_analysis_engine.recipe import (
@@ -784,6 +788,39 @@ class RecipeFrozen(Refusal):
         super().__init__(
             f"the recipe of {spec_id}, {content_version} is never computed again: {why}; a card "
             "drawn from its frame keeps that frame"
+        )
+
+
+class RecipeOutdated(Refusal):
+    """A derived root's stored recipe was recorded before the current output version of a
+    verb its tree holds (`execution_identity.outdated_verbs`): that verb's output reads on
+    another scale or rule now, so a parameter the recipe saved over it, such as a filter
+    threshold over a growth recorded as a fraction, would mean something else if expanded.
+    Maps to `recipe_outdated` (422). Building the frame again from its question gives a recipe
+    recorded under the current versions, which expands."""
+
+    code = "recipe_outdated"
+
+    def __init__(self, *, spec_id: str, content_version: str, verbs: tuple[str, ...]) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        self.verbs = verbs
+        super().__init__(
+            f"the recipe of {spec_id}, {content_version} was recorded before the current "
+            f"output of {', '.join(verbs)}, so a parameter it saved, such as a filter "
+            "threshold, may read on another scale now; build the frame again from its "
+            "question and name the new frame"
+        )
+
+
+def _refuse_outdated(node: DerivedRoot, stored: Mapping[str, Any]) -> None:
+    """Refuse `RecipeOutdated` when `stored`, the recipe of `node`, was recorded under an
+    engine version older than the output version of any verb its tree holds."""
+    recorded = str(stored.get("execution_identity", "")).partition("|")[0]
+    verbs = outdated_verbs(recorded, recipe_verbs(stored.get("tree")))
+    if verbs:
+        raise RecipeOutdated(
+            spec_id=node.spec_id, content_version=node.content_version, verbs=verbs
         )
 
 
@@ -1882,6 +1919,7 @@ def _plan_node(
                     content_version=node.content_version,
                     reason="no recipe is stored for it",
                 )
+            _refuse_outdated(node, stored)
             roots = _recipe_roots(
                 node,
                 stored,
@@ -3270,6 +3308,7 @@ def plan_roots(
         FrameUnavailable: A derived root's recipe is not stored, or reads a root in a rendering
             the runner does not reproduce.
         RecipeNotMigrated, RecipeFrozen: As `_recipe_roots` raises them.
+        RecipeOutdated: A derived root's recipe predates a verb's output version.
         AnalysisTooLarge: The tree holds more than `bounds.max_nodes` nodes.
     """
     tree, plan = _planned_request(
@@ -5460,6 +5499,7 @@ __all__ = [
     "PreparedAnalysis",
     "RecipeFrozen",
     "RecipeNotMigrated",
+    "RecipeOutdated",
     "RefRoot",
     "RenderNeeded",
     "ResolvedRoot",

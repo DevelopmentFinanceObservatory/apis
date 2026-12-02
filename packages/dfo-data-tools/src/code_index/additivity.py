@@ -21,7 +21,7 @@ from dfo_spec_kit.units import Count, parse_unit
 from code_index.query import CodeIndex, row_five_tuple
 from statvar_members import FiveTuple
 from statvar_members.enumerate import five_tuple_from_identity
-from unit_words.unit_class import classify_unit
+from unit_words.unit_class import PER_CENT_KINDS, classify_unit
 
 __all__ = ["additive_across_entities", "dimensionless", "stat_var_five_tuples"]
 
@@ -70,7 +70,7 @@ def _unit_reading(cell: UnitCell) -> _UnitReading:
     unit_class = classify_unit(unit=cell, denominator=None, currency_units={})
     if unit_class.kind in ("currency", "purchasing_power") or isinstance(parse_unit(cell), Count):
         return "amount"
-    if unit_class.kind == "percent":
+    if unit_class.kind in PER_CENT_KINDS:
         return "percent"
     if unit_class.rate is not None:
         return "rate"

@@ -1353,6 +1353,14 @@ _PER_PERSON = ComposedUnit(
         ),
         pytest.param(4.2, SimpleUnit(ref="SDG_PERCENT"), "4.2%", id="percent"),
         pytest.param(1_234.5, SimpleUnit(ref="Percent"), "1,235%", id="percent-half-up"),
+        pytest.param(31.58, SimpleUnit(ref="PercentChange"), "+31.6%", id="percent-change-rise"),
+        pytest.param(-12.5, SimpleUnit(ref="PercentChange"), "-12.5%", id="percent-change-fall"),
+        pytest.param(
+            5.0, SimpleUnit(ref="PercentagePoints"), "5 percentage points", id="percentage-points"
+        ),
+        pytest.param(
+            -1.0, SimpleUnit(ref="PercentagePoints"), "-1 percentage point", id="percentage-point"
+        ),
         pytest.param(1_523.7, None, "1,524", id="decimals-round-to-the-units"),
         pytest.param(-45_600, None, "-45,600", id="negative-in-full"),
         pytest.param(32.14, SimpleUnit(ref="Per1000Persons"), "32.1 per 1,000 people", id="rate"),

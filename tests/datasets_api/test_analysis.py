@@ -34,6 +34,7 @@ from datasets_api.analysis import (
     AnalysisTooLarge,
     AnchorRequest,
     DatasetRoot,
+    RecipeOutdated,
     RootRecipeMissing,
     SeveralMembers,
     column_for,
@@ -1145,6 +1146,59 @@ def test_a_step_over_a_derived_growth_root_keys_the_growth_output_version(
 
     key = prepare_analysis(request, source=roots).key
     monkeypatch.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {})
+
+    assert prepare_analysis(request, source=roots).key != key
+
+
+def test_a_stored_growth_filter_recorded_before_growth_1_refuses_rather_than_read_anew(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A filter saved over a fraction-scaled growth, `value >= 0.30`, kept Nigeria (0.5) and
+    left out Kenya (0.2). Expanded at head the growth reads 50 and 20, so the same threshold
+    would admit both. The recipe was recorded before `growth` reached output version 1, so
+    expanding it refuses `recipe_outdated` and the caller rebuilds the frame."""
+    stores = Stores()
+    kept = step(
+        "filter",
+        step(
+            "growth",
+            dataset(AID, AID_V1),
+            entity_by=["financingRecipient"],
+            window_start="2021",
+            window_end="2022",
+        ),
+        predicates=[{"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 0.30}],
+    )
+    with monkeypatch.context() as before:
+        before.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {})
+        stored = _run(stores, kept).evaluation.ref
+    assert _run(stores, kept).evaluation.summary["rows"] == 2
+
+    with pytest.raises(RecipeOutdated) as raised:
+        _run(stores, step("rank", stored.model_dump(), rank_by=["financingRecipient"]))
+    assert classify_analysis_exception(raised.value).code == "recipe_outdated"
+    assert raised.value.verbs == ("growth",)
+
+
+def test_a_share_of_a_share_keys_apart_from_the_key_before_share_of_1(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`share_of` 1 refuses a share of a share that output version 0 computed, so its key moves
+    and no answer stored before it is served again."""
+    request = AnalysisRequest.model_validate(
+        {"tree": step("share_of", step("share_of", dataset(AID, AID_V1)))}
+    )
+    roots = source(Stores())
+    key = prepare_analysis(request, source=roots).key
+    monkeypatch.setattr(
+        execution_identity,
+        "VERB_OUTPUT_VERSIONS",
+        {
+            verb: version
+            for verb, version in execution_identity.VERB_OUTPUT_VERSIONS.items()
+            if verb not in ("share_of", "quotient_of")
+        },
+    )
 
     assert prepare_analysis(request, source=roots).key != key
 
