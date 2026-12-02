@@ -142,9 +142,21 @@ _LAST_FIVE = {
 _STATED = {"start": "2015", "end": "2024"}
 
 
-_PERIOD_KEYS = ("period_mode", "latest_periods", "period_grain")
-_ROLLING_FIVE = {"period_mode": "rolling", "latest_periods": 5, "period_grain": "year"}
-_FIXED = {"period_mode": "fixed", "latest_periods": None, "period_grain": None}
+_PERIOD_KEYS = ("period_mode", "period_start", "period_end", "latest_periods", "period_grain")
+_ROLLING_FIVE = {
+    "period_mode": "rolling",
+    "period_start": "2020",
+    "period_end": "2024",
+    "latest_periods": 5,
+    "period_grain": "year",
+}
+_FIXED = {
+    "period_mode": "fixed",
+    "period_start": "2015",
+    "period_end": "2024",
+    "latest_periods": None,
+    "period_grain": "year",
+}
 
 
 @pytest.mark.parametrize(

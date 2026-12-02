@@ -251,17 +251,30 @@ _PERIOD_MODE_DESCRIPTION = (
     "are fixed. Values and the series shown can change inside a fixed span"
 )
 
+_PERIOD_START_DESCRIPTION = (
+    "the first period of the window the card draws, a period label in the frame's own grain: "
+    "a line or period-mode bar chart's resolved axis window, a table's first row period, an "
+    "entity-mode bar chart's one period, a stat card's period or its change's first basis "
+    "period. Null for a note and a source card"
+)
+
+_PERIOD_END_DESCRIPTION = (
+    "the last period of the window the card draws, in the same grain as `period_start`. Null "
+    "exactly when `period_start` is null"
+)
+
 _LATEST_PERIODS_DESCRIPTION = (
     "how many periods the card draws when its window is the latest N periods: both window "
     "sides relative, the end at offset 0, on a line chart, a period-mode bar chart or a table "
-    "that draws a value. It counts periods of `period_grain`, so a window from offset -4 to 0 "
+    "that draws a value, or a window from offset 0 to 0 on a stat card or an entity-mode bar "
+    "chart, which is 1. It counts periods of `period_grain`, so a window from offset -4 to 0 "
     "is 5. Null for any other card, including a window with a stated or omitted side, no "
-    "window, a stat card and an entity-mode bar chart"
+    "window, and a stat card or entity-mode bar chart over a wider window"
 )
 
 _PERIOD_GRAIN_DESCRIPTION = (
-    "the grain of the periods `latest_periods` counts: year, month or day. Null exactly when "
-    "`latest_periods` is null"
+    "the grain of `period_start` and `period_end`: year, month or day. Null when the card "
+    "draws no period or its two sides differ in grain"
 )
 
 
@@ -307,6 +320,8 @@ class WriteReplyResponse(BaseModel):
     )
     resolved_payload: dict[str, object] = Field(description=_RESOLVED_PAYLOAD_DESCRIPTION)
     period_mode: Literal["fixed", "rolling"] = Field(description=_PERIOD_MODE_DESCRIPTION)
+    period_start: str | None = Field(description=_PERIOD_START_DESCRIPTION)
+    period_end: str | None = Field(description=_PERIOD_END_DESCRIPTION)
     latest_periods: int | None = Field(ge=1, description=_LATEST_PERIODS_DESCRIPTION)
     period_grain: Literal["year", "month", "day"] | None = Field(
         description=_PERIOD_GRAIN_DESCRIPTION
@@ -371,6 +386,8 @@ class ComponentReadResponse(BaseModel):
     )
     resolved_payload: dict[str, object] = Field(description=_RESOLVED_PAYLOAD_DESCRIPTION)
     period_mode: Literal["fixed", "rolling"] = Field(description=_PERIOD_MODE_DESCRIPTION)
+    period_start: str | None = Field(description=_PERIOD_START_DESCRIPTION)
+    period_end: str | None = Field(description=_PERIOD_END_DESCRIPTION)
     latest_periods: int | None = Field(ge=1, description=_LATEST_PERIODS_DESCRIPTION)
     period_grain: Literal["year", "month", "day"] | None = Field(
         description=_PERIOD_GRAIN_DESCRIPTION

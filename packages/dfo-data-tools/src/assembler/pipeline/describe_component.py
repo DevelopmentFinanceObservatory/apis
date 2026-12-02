@@ -29,8 +29,8 @@ def get_component(
     """Returns the stored intent, summary, envelope, composition membership, and period mode
     for one revision.
 
-    `period_mode`, `latest_periods` and `period_grain` are `assembler.rolling.period_fields` of
-    the stored intent and component.
+    `period_mode`, `period_start`, `period_end`, `latest_periods` and `period_grain` are
+    `assembler.rolling.period_fields` of the stored intent and component.
 
     Membership is fixed at creation. `composition_revision` reports the
     composition head at read time. The summary uses the formatter profile stored on the
