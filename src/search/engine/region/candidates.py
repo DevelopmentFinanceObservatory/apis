@@ -396,11 +396,10 @@ def _materialise_alt_shapes(
 
     Each read elects its provider reading first, at the place it tries, under the part's
     provider entries `selection`, `operations` and the member provenances its source
-    mentions exclude (`excluded`), and reads the composite the reading names
-    within its population, as the elected shape's read does (`reading.ElectedReads`). The
-    alternates' elections share one set of scope facts (`reading.ElectionFacts`). The
-    candidate carries the election of the place it
-    settled on (`_Candidate.reading`), and a reading whose composite refuses its table read
+    mentions exclude (`excluded`), and reads the composite the reading names within its
+    population, as the elected shape's read does (`reading.ElectedReads`). The alternates'
+    elections share one set of scope facts (`reading.ElectionFacts`). The candidate carries
+    the election of the place it settled on (`_Candidate.reading`), and a reading whose composite refuses its table read
     reads nothing, so the alternate is dropped as one without data.
 
     ``places`` holds each alternate's places, in ``alternates`` order, for the shape the

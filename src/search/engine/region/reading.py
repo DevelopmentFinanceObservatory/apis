@@ -177,8 +177,8 @@ class ReadingDecision:
 class ElectionFacts:
     """The scope facts the elections of one part's reads read (`elect_reading`): the
     request's `coverage`, the part's `operations`, the member provenances its source mentions
-    exclude (`excluded`) and the dataset the code index elects for each election's document. One `ScopeFacts` is held per dataset, so the elections of
-    every place a read tries (`ElectedReads`), of a part's alternates and of its nearest-real
+    exclude (`excluded`) and the dataset the code index elects for each election's
+    document. One `ScopeFacts` is held per dataset, so the elections of every place a read tries (`ElectedReads`), of a part's alternates and of its nearest-real
     relaxations share the family scans and coverage reads it memoises, each keyed by what it
     reads. The elections run one at a time, as a part's reads do."""
 

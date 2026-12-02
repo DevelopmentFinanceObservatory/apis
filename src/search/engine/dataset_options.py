@@ -56,9 +56,9 @@ def _entity_groups(spec: Spec) -> dict[EntityRoleKey, EntityGroup] | None:
 
 def kept_entry(part: Part) -> ResubmitEntry:
     """The dataset_resubmit entry that keeps `part`'s answer as it stands: a definite part's
-    identity with its entity groups, operations, assumptions and excluded sources; a candidates part's set,
-    each reading with its own assumptions; a placeholder restating a no_data reason or an
-    unsupported code. Every entry carries the part's operations and `separate` flag.
+    identity with its entity groups, operations, assumptions and excluded sources; a
+    candidates part's set, each reading with its own assumptions; a placeholder restating a
+    no_data reason or an unsupported code. Every entry carries the part's operations and `separate` flag.
     Raises `ValidationError` when the part's echo breaks an entry's bounds."""
     variable_text = part.variable_text or ""
     operations = list(part.operations)

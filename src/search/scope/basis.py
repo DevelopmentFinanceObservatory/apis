@@ -543,9 +543,9 @@ def basis_rule(
     `option_not_covered` when the dataset publishes such a member with no series there, and
     `basis_not_published` otherwise. The headline is available when both bases it splices
     are (`_headline_availability`), and unavailable, held or not, where the part's source
-    mentions exclude one of its tables (`composite.excluded_availability`). A composite base is read through the identity its option was
-    set on (`table_document`). The labels are written without a deflation basis, which `with_deflation_basis`
-    adds from the answer."""
+    mentions exclude one of its tables (`composite.excluded_availability`). A composite base
+    is read through the identity its option was set on (`table_document`). The labels are
+    written without a deflation basis, which `with_deflation_basis` adds from the answer."""
     dataset = basis_dataset(base, facts.index)
     held_id = held_option(base)
     if dataset is None or held_id is None:

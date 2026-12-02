@@ -485,8 +485,8 @@ def build_definite_part(
     question's words (`RegionResult.members_in_words`). ``scope_choices`` is how the part
     was counted (`RegionResult.scope_choices`), attached to ``spec`` when given.
     ``excluded_sources`` are the member provenances the part excludes
-    (`RegionResult.excluded_sources`), of which the part echoes the composites' component
-    tables (`composite.composite_exclusions`).
+    (`RegionResult.excluded_sources`). The part echoes those that belong to a composite's
+    component tables (`composite.composite_exclusions`).
     """
     # A definite spec must carry at least one confirmed StatVar.
     assert spec.resolved.members, "definite Spec has empty stat_vars"

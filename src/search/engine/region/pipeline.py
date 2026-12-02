@@ -1539,9 +1539,9 @@ def _log_gap_fill(
 
 def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, the outcome of the pass `state` resolved, warning `query_qualifier_dropped`
-    for each excluding mention of its scope still idle once the answer is decided: marked at
-    candidacy for removing no recalled shape (`source_choice.with_idle_exclusions`), and
-    withholding no composite the outcome's scope choices offer (`with_withheld_composites`).
+    for each excluding mention of its scope that is idle once the answer is decided. A
+    mention is idle when it removed no recalled shape (`source_choice.with_idle_exclusions`)
+    and withheld no composite the outcome's scope choices offer (`with_withheld_composites`).
     The decided marks stay on `state.scope`, which a refusal names its sources from."""
     if state.scope is None:
         return result

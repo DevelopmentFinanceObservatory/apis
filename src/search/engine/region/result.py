@@ -323,7 +323,7 @@ class RegionResult:
     assumption_echo: tuple[Assumption, ...] | None = None
     # The member provenances the part's source mentions exclude (`SourceScope.excluded`), or
     # those a dataset resubmit entry echoes (`ResubmitIdentityEntry.excluded_sources`), on
-    # every result of the part: a scope rebuilt over its answer reads them
+    # every result of the part. A scope rebuilt over its answer reads them
     # (`PartFacts.excluded`), its part echoes them (`DefinitePart.excluded_sources`), and a
     # same-shape merge joins only members that agree on them.
     excluded_sources: frozenset[str] = frozenset()

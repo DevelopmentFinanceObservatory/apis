@@ -1137,7 +1137,7 @@ def without_uncounted_inclusive(
     The rule is the one a fresh search reads: the provider table of the identity's
     bilateral line (`provider_rule`) offers the inclusive option, so the providers it names
     can take the imputed share (`_inclusive_option`, and on a published total
-    `_published_row`), and the part excludes neither of its tables (`source_excluded`, an
+    `_published_row`), and none of the composite's tables is excluded (`source_excluded`, an
     exclusion a resubmit echoes). Where it does not, as for a part naming no provider, or a
     provider whose total already counts the multilaterals' outflows, the identity is served its
     bilateral line: the table the composite stacks on (`_without_provider_composite`), read

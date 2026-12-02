@@ -260,7 +260,7 @@ def excluded_component(ref: str, index: CodeIndex, excluded: frozenset[str]) -> 
     whose members (`source_scope.read_provenances`) is in `excluded`, the member provenances
     a part's source mentions exclude (`PartFacts.excluded`), None when none is or `ref`
     names no composite. Every component is required, so a composite reading an excluded
-    table is not offered: each component reads with no source scope but its own pin
+    table is not offered. Each component reads with no source scope but its own pin
     (`served_components`), which would bring the excluded table back."""
     declaration = index.composite(ref) if excluded else None
     if declaration is None:
@@ -277,9 +277,10 @@ def excluded_component(ref: str, index: CodeIndex, excluded: frozenset[str]) -> 
 
 def composite_exclusions(excluded: frozenset[str], index: CodeIndex) -> list[str]:
     """The provenances of `excluded` that are members of a component table of a composite
-    `index` serves, sorted: all that `excluded_component` reads of a part's exclusions, so a
-    dataset_resubmit entry echoing them (`ResubmitIdentityEntry.excluded_sources`) withholds
-    what the part's own search withheld."""
+    `index` serves, sorted. These are all that `excluded_component` reads of a part's
+    exclusions, so a dataset_resubmit entry echoing them
+    (`ResubmitIdentityEntry.excluded_sources`) withholds what the part's own search
+    withheld."""
     components = {
         member
         for ref in DECLARED_COMPOSITES
