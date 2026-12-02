@@ -149,6 +149,7 @@ WARNING_DESTINATIONS: Mapping[str, WarningRoute] = {
     "withheld_by_registry": WarningRoute("caveat", "caveats.coverage_gap"),
     "un_system_unavailable": WarningRoute("caveat", "caveats.coverage_gap"),
     "reporters_summed": WarningRoute("caveat", "caveats.reporters_summed"),
+    "reporters_combined": WarningRoute("warning", "warnings"),
     "coverage_below_scope": WarningRoute("warning", "warnings"),
     "empty_result": WarningRoute("warning", "warnings"),
     "enrichment_unavailable": WarningRoute("warning", "warnings"),

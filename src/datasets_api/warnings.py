@@ -5,14 +5,16 @@ version hashes this catalogue, so wording and severity changes affect it.
 
 A new manifest raises `enrichment_unavailable`, `withheld_by_registry`, `un_system_unavailable`,
 `currency_unmapped_omitted` and `deflator_missing_omitted` (the last two from `materialise`), and
-a group-by collapse summing rows of several reporting organisations raises `reporters_summed`
-(`datasets_api.groupby.ReporterCheck`).
+a group-by collapse summing rows of several reporting organisations raises `reporters_summed`,
+and one whose frame holds the rows of several of them with no value adding two raises
+`reporters_combined` (`datasets_api.groupby.ReporterCheck`).
 `origin_catalogue_stale` goes to the manifest's `diagnostics`. `facet_default_selected`,
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`datasets_api.description_record`), and nothing raises `revision_unavailable`. Those
 four stay catalogued because stored manifests serve them: a snapshot read replays the warnings
 a version was minted with. `reporters_summed` stays a warning, and the description of the
 version also states it as a caveat on the step that summed (`Step.reporters_summed`).
+`reporters_combined` stays a warning alone.
 
 The `materialise` package keeps its warning catalogue independent, except that
 `enrichment_unavailable` takes its title and detail from `materialise.reshape`, which raises it.
@@ -31,13 +33,31 @@ organisations of a dataset declaring `members_report_overlapping_accounts` filed
 def reporters_summed_message() -> str:
     """The `REPORTERS_SUMMED` message, which a reader of the message alone can act on. It
     states that a figure adds the rows of several reporting organisations, the fact a reader
-    acts on, and gives no count, since an Analysis run reads only the warning's presence on
-    a root version (`analysis_roots.root_reporters_summed`)."""
+    acts on, and gives no count: the warning carries it in `reporting_organisation_count`
+    where it is known, and an Analysis run reads only the warning's presence on a root
+    version (`analysis_roots.root_reporters_summed`)."""
     return (
         "This figure adds up transactions that several reporting organisations each report "
         "in their own accounts. Money one of them passes to another can be counted twice: "
         "once when the first reports disbursing it and again when the second reports "
         "spending it."
+    )
+
+
+REPORTERS_COMBINED = "reporters_combined"
+"""The warning a group-by collapse raises when its frame holds rows that two or more reporting
+organisations of a dataset declaring `members_report_overlapping_accounts` filed and no total
+adds the rows of two of them, which `REPORTERS_SUMMED` would state
+(`datasets_api.groupby.ReporterCheck`)."""
+
+
+def reporters_combined_message(count: int) -> str:
+    """The `REPORTERS_COMBINED` message for a frame holding the rows of `count` reporting
+    organisations, the figure its `reporting_organisation_count` states."""
+    return (
+        f"This frame sets figures from {count} reporting organisations side by side; their "
+        "accounts overlap, so do not add them together. Money one of them passes to another "
+        "can appear in the figures of both."
     )
 
 
@@ -102,6 +122,13 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
         "The figure sums transactions that several reporting organisations each report, so "
         "money one organisation passes to another can be counted again when the second "
         "reports spending it.",
+        "warn",
+    ),
+    REPORTERS_COMBINED: (
+        "Reporters Combined",
+        "The frame sets figures from two or more reporting organisations side by side whose "
+        "accounts overlap, so money one organisation passes to another can appear in the "
+        "figures of both, and adding the figures together can count it twice.",
         "warn",
     ),
     "origin_catalogue_stale": (

@@ -92,7 +92,11 @@ from datasets_api.versions import (
     link_digest,
     unlinked_state,
 )
-from datasets_api.warnings import DATASETS_WARNING_CATALOGUE, REPORTERS_SUMMED
+from datasets_api.warnings import (
+    DATASETS_WARNING_CATALOGUE,
+    REPORTERS_COMBINED,
+    REPORTERS_SUMMED,
+)
 from dc_graph import GraphReadError
 from description.citation import citation_line, figures_processed
 from dfo_platform.roles import FlowFamily, axis_for_role, role_wording
@@ -203,20 +207,34 @@ def warning_model(warning: Mapping[str, object]) -> WarningModel:
     return WarningModel.model_validate(warning)
 
 
+_REPORTER_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
+
+
 def reshape_warning_models(warnings: Sequence[Mapping[str, object]]) -> tuple[WarningModel, ...]:
     """Formats reshape warnings from this surface's catalogue.
 
     `enrichment_unavailable` adds its column and empty-cell count to the message, and
-    `reporters_summed` keeps its own (`warnings.reporters_summed_message`).
+    `reporters_summed` and `reporters_combined` keep their own (`warnings.reporters_summed_message`,
+    `warnings.reporters_combined_message`) with their `reporting_organisation_count`.
     """
     models: list[WarningModel] = []
     for warning in warnings:
         code = cast(str, warning["code"])
         _title, detail, severity = DATASETS_WARNING_CATALOGUE[code]
         message = detail
-        if code == REPORTERS_SUMMED:
-            message = cast(str, warning["message"])
-        elif code == "enrichment_unavailable":
+        if code in _REPORTER_CODES:
+            models.append(
+                WarningModel(
+                    code=code,
+                    severity=severity,
+                    message=cast(str, warning["message"]),
+                    reporting_organisation_count=cast(
+                        "int | None", warning.get("reporting_organisation_count")
+                    ),
+                )
+            )
+            continue
+        if code == "enrichment_unavailable":
             column = cast(str, warning["column"])
             count = cast(int, warning["count"])
             plural = "" if count == 1 else "s"

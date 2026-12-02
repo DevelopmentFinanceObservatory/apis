@@ -477,7 +477,9 @@ class ReporterCheck:
 
     `summed_reporters` counts the reporting organisations whose rows the collapse sums, and
     reads zero unless some total folds rows of two or more of them, the figure the
-    `reporters_summed` warning describes.
+    `reporters_summed` warning describes. `framed_reporters` counts every reporting
+    organisation the noted rows name, the figure the `reporters_combined` warning describes
+    when two or more sit side by side in the frame and no total adds two of them.
 
     `refuse_unknown_absence`, run with `reads_zero` after the `stat_var` fold's own
     preconditions, refuses a total missing a member whose absence the dataset reads as
@@ -593,6 +595,16 @@ class ReporterCheck:
             return 0
         summed = reporters.filter(pc.is_in(totals, value_set=mixing.combine_chunks()))
         return len(pc.unique(summed).drop_null())
+
+    def framed_reporters(self) -> int:
+        """How many reporting organisations the noted rows name, across every total. A row
+        naming no reporting organisation counts as none."""
+        if not self._parts:
+            return 0
+        reporters = pa.chunked_array(
+            [part.column(_REPORTER_COLUMN) for part in self._parts], type=pa.string()
+        )
+        return len(pc.unique(reporters).drop_null())
 
     def refuse_unknown_absence(self) -> None:
         """Raise `RollupNotSummableError` (`missing_members`) for a total missing a member

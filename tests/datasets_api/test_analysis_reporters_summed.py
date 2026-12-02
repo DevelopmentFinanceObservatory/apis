@@ -35,7 +35,11 @@ from datasets_api.analysis import (
     prepare_analysis,
     run_analysis,
 )
-from datasets_api.analysis_roots import LiveRootSource, root_reporters_summed
+from datasets_api.analysis_roots import (
+    LiveRootSource,
+    root_reporters_combined,
+    root_reporters_summed,
+)
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.derived import (
     DerivedReads,
@@ -55,7 +59,7 @@ from datasets_api.recipe_store import (
     stored_summed_reporters,
 )
 from datasets_api.version_store import LiveVersionLister
-from datasets_api.warnings import reporters_summed_message
+from datasets_api.warnings import reporters_combined_message, reporters_summed_message
 from description.facts import CaveatFact
 from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
 from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, ledger_index
@@ -77,6 +81,7 @@ from .conftest import FakeDatasetStore
 from .test_analysis import _stored_frame_of
 from .test_definition_door import _client
 from .test_serve_groupby_collapse import (
+    _APART,
     _LEDGER,
     _RECIPIENT,
     _SECOND_RECIPIENT,
@@ -453,6 +458,63 @@ def test_a_root_version_warns_by_the_code_whatever_its_message() -> None:
     assert root_reporters_summed([warning("An earlier wording counting 4 publishers.")])
     assert not root_reporters_summed([warning("Some detail.", code="stat_vars_summed")])
     assert not root_reporters_summed([])
+
+
+def test_a_root_version_counts_its_combined_reporters_by_the_code() -> None:
+    def warning(code: str, count: int | None) -> WarningModel:
+        return WarningModel(
+            code=code, severity="warn", message="Some detail.", reporting_organisation_count=count
+        )
+
+    assert root_reporters_combined([warning("reporters_combined", 3)]) == 3
+    assert root_reporters_combined([warning("reporters_combined", None)]) == 2
+    assert root_reporters_combined([warning("reporters_summed", 4)]) == 0
+    assert root_reporters_combined([]) == 0
+
+
+_COMBINED = [
+    {
+        "code": "reporters_combined",
+        "severity": "warn",
+        "message": reporters_combined_message(2),
+        "reporting_organisation_count": 2,
+    }
+]
+
+
+def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_combined() -> None:
+    """North files Kenya's row and South Uganda's. The root's groupby by recipient sums no two
+    reporters' rows, so its version warns `reporters_combined` alone, and a rank over it adds
+    nothing across reporters: the answer and its derived manifest, which reads the run warning
+    row, carry the root's warning with its count."""
+    store = FakeVersionRecordDatasetStore()
+    client = _ledger_client(
+        declared=_APART,
+        absent_zero=True,
+        version_store=store,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    root = {
+        "spec_id": spec_id,
+        "content_version": raw["content_version"],
+        "rendering": {"columns": [], "groupby": {"by": ["recipient"], "op": "sum"}},
+    }
+    tree = {
+        "verb": "rank",
+        "arguments": {"rank_by": ["recipient"], "aggregation": "sum"},
+        "inputs": {"data": root},
+    }
+
+    response = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["warnings"] == _COMBINED
+    (member,) = response.json()["ref"]["members"]
+    path = f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
+    assert client.get(path).json()["warnings"] == _COMBINED
 
 
 def test_a_served_root_that_selects_columns_reads_its_reporters_and_records_the_posted_list(

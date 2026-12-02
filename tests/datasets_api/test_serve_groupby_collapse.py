@@ -27,7 +27,7 @@ from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api.description_store import read_description
-from datasets_api.warnings import reporters_summed_message
+from datasets_api.warnings import reporters_combined_message, reporters_summed_message
 from description.facts import CaveatFact
 from origin_catalogue import DFO, Catalogue
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -706,6 +706,18 @@ _ONE_MEMBER = _filed(_SOLO, _SOLO_MEMBER, _SOLO_MEMBER)
 _SPLIT = _Declared(
     _LEDGER, ((_MEMBER_A, _NORTH, _RECIPIENT, 1000), (_MEMBER_A, _SOUTH, _SECOND_RECIPIENT, 400))
 )
+# `_APART` files member A under North at Kenya and member B under South at Uganda, so no
+# recipient's total adds two reporters' rows; `_APART_SOLO` files both under Solo's one member.
+_APART = _Declared(
+    _LEDGER, ((_MEMBER_A, _NORTH, _RECIPIENT, 1000), (_MEMBER_B, _SOUTH, _SECOND_RECIPIENT, 500))
+)
+_APART_SOLO = _Declared(
+    _SOLO,
+    (
+        (_MEMBER_A, _SOLO_MEMBER, _RECIPIENT, 1000),
+        (_MEMBER_B, _SOLO_MEMBER, _SECOND_RECIPIENT, 500),
+    ),
+)
 
 
 def _ledger_code_index(
@@ -950,9 +962,12 @@ def test_a_sum_over_two_reporting_organisations_warns_reporters_summed(
     )
 
     assert "reporters_summed" not in {warning["code"] for warning in raw["warnings"]}
-    assert [w["message"] for w in summed["warnings"] if w["code"] == "reporters_summed"] == (
-        [reporters_summed_message()] if warned else []
-    )
+    assert [
+        (w["message"], w.get("reporting_organisation_count"))
+        for w in summed["warnings"]
+        if w["code"] == "reporters_summed"
+    ] == ([(reporters_summed_message(), 2)] if warned else [])
+    assert "reporters_combined" not in {warning["code"] for warning in summed["warnings"]}
     with store.transaction() as tx:
         record = read_description(
             tx, id=summed["definition"]["spec_id"], content_version=summed["content_version"]
@@ -963,6 +978,51 @@ def test_a_sum_over_two_reporting_organisations_warns_reporters_summed(
     assert [caveat for caveat in record.caveats if caveat.kind == "reporters_summed"] == (
         [CaveatFact(kind="reporters_summed", step=sum_step.id)] if warned else []
     )
+
+
+@pytest.mark.parametrize(
+    ("declared", "warned"),
+    [pytest.param(_APART, True, id="two-reporters"), pytest.param(_APART_SOLO, False, id="one")],
+)
+def test_a_frame_of_two_reporting_organisations_side_by_side_warns_reporters_combined(
+    declared: _Declared, warned: bool
+):
+    """North files Kenya's row and South Uganda's, and each reads the other's member as zero
+    where it is absent, so the sum by recipient adds no two reporters' rows and
+    `reporters_summed` stays silent. The frame still sets the figures of two reporting
+    organisations side by side and warns `reporters_combined`, counting them. Solo's one
+    member files both rows, so its frame warns nothing."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    client = _ledger_client(declared=declared, absent_zero=True)
+
+    summed = _mint(
+        client,
+        spec_id=spec_id,
+        sidecar=sidecar,
+        options={"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
+    )
+
+    assert summed["coverage"]["rows"] == 2
+    reporter_warnings = [
+        warning
+        for warning in summed["warnings"]
+        if warning["code"] in ("reporters_summed", "reporters_combined")
+    ]
+    assert reporter_warnings == (
+        [
+            {
+                "code": "reporters_combined",
+                "severity": "warn",
+                "message": reporters_combined_message(2),
+                "reporting_organisation_count": 2,
+            }
+        ]
+        if warned
+        else []
+    )
+    snapshot = client.get(f"/api/datasets/{spec_id}/{summed['content_version']}")
+    assert snapshot.status_code == 200, snapshot.text
+    assert snapshot.json()["warnings"] == summed["warnings"]
 
 
 @pytest.mark.parametrize(

@@ -299,7 +299,9 @@ from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from datasets_api.warnings import (
     DATASETS_WARNING_CATALOGUE,
+    REPORTERS_COMBINED,
     REPORTERS_SUMMED,
+    reporters_combined_message,
     reporters_summed_message,
 )
 from description.steps import Step
@@ -1025,7 +1027,9 @@ class ResolvedRoot:
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
     as every fact unknown. `reporters_summed` is whether the version's own sum warns
     `reporters_summed`, adding the rows of two or more reporting organisations
-    (`analysis_roots.root_reporters_summed`)."""
+    (`analysis_roots.root_reporters_summed`). `reporters_combined` is how many reporting
+    organisations the version's frame sets side by side when it warns `reporters_combined`,
+    else 0 (`analysis_roots.root_reporters_combined`)."""
 
     frame: FrameRef
     dataset: FrameRef
@@ -1036,6 +1040,7 @@ class ResolvedRoot:
     stat_vars_summed: tuple[str, ...] = ()
     summed_count: int = 0
     reporters_summed: bool = False
+    reporters_combined: int = 0
     base_content_version: str | None = None
     # The datasets the root's version reads rows from (`analysis_roots.trace_datasets`), or
     # `None` where its source does not know them. Keys the overlap policy (`request_policy`).
@@ -1402,12 +1407,18 @@ def analysis_warnings(
     (`_expand`), so its own sums are among the steps'. The warning states
     `reporting_organisation_count`, the most reporting organisations one value of the top step
     adds, when that step adds two or more: the count the engine's summary does not state, its
-    field being no fact of the bounded summary."""
+    field being no fact of the bounded summary.
+
+    Else `reporters_combined` when a root version's frame sets the rows of two or more
+    reporting organisations side by side (`ResolvedRoot.reporters_combined`), counting the
+    most any root holds: no step of the tree adds two of them, so the frame's figures stay
+    those of several reporters that must not be added together. `reporters_summed` already
+    says the frame holds several, so the tree raises one of the two."""
     summed = any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
         root.reporters_summed for root in roots
     )
     if not summed:
-        return []
+        return _combined_warnings(roots)
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
     top = min(evaluation.steps, key=lambda step: step.node, default=None)
     count = top.reporters_summed if top is not None and top.reporters_summed >= 2 else None
@@ -1416,6 +1427,23 @@ def analysis_warnings(
             code=REPORTERS_SUMMED,
             severity=severity,
             message=reporters_summed_message(),
+            reporting_organisation_count=count,
+        )
+    ]
+
+
+def _combined_warnings(roots: Sequence[ResolvedRoot]) -> list[WarningModel]:
+    """`reporters_combined` counting the most reporting organisations a root of `roots` sets
+    side by side, or none when no root warns it (`analysis_warnings`)."""
+    count = max((root.reporters_combined for root in roots), default=0)
+    if count < 2:
+        return []
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_COMBINED]
+    return [
+        WarningModel(
+            code=REPORTERS_COMBINED,
+            severity=severity,
+            message=reporters_combined_message(count),
             reporting_organisation_count=count,
         )
     ]
@@ -1430,7 +1458,9 @@ def summed_evidence(
     more adds together, over every summing step (`EvaluatedStep.summed_reporters`). Any policy
     naming two members of one set warns of that value, so a stored warning row holds under it
     (`derived.frame_warnings`). The row stores them within its budget
-    (`recipe_store.stored_summed_reporters`)."""
+    (`recipe_store.stored_summed_reporters`). A tree raising `reporters_combined` has no step
+    adding two reporters, so it rests on none and its row warns under every policy, as a root's
+    stored warning does."""
     if any(root.reporters_summed for root in roots):
         return no_sets()
     return distinct_sets(

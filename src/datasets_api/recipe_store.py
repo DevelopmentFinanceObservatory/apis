@@ -38,11 +38,11 @@ keyed by the pair and the run's overlap policy (`RunWarnings.policy_key`). `writ
 `run_warnings` writes the run's row in the transaction that writes or matches the recipe, and
 replaces the warnings, reporters and `recorded_at` of a row the key already holds, so a row
 holds the text of the latest run under its key: neither key hashes the message or severity
-the warning catalogue gives. The `reporting_organisation_count` of a `reporters_summed`
-warning is stored in a column of its own, beside the digest of the warnings it was written
-with, and given back to the warning on read while that digest matches (`_stored_warnings`,
-`_read_warnings`), so the row's `warnings` hold only fields an image without the count reads
-(`0060_frame_run_warning_reporter_count.sql`). A row holds 1 to `MAX_RUN_WARNINGS` warnings in
+the warning catalogue gives. The `reporting_organisation_count` of a `reporters_summed` or
+`reporters_combined` warning, of which a run raises at most one, is stored in a column of its
+own, beside the digest of the warnings it was written with, and given back to the warning on
+read while that digest matches (`_stored_warnings`, `_read_warnings`), so the row's `warnings`
+hold only fields an image without the count reads (`0060_frame_run_warning_reporter_count.sql`). A row holds 1 to `MAX_RUN_WARNINGS` warnings in
 at most `MAX_RUN_WARNING_BYTES` of JSON as stored (`run_warnings_breach`). The analysis runner
 checks both before it stores anything, and the table's CHECKs refuse a row past either as the
 store's backstop: the write raises `RunWarningsRefused`, and nothing the call wrote is kept. The
@@ -100,7 +100,7 @@ from datasets_api.root_options import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
-from datasets_api.warnings import REPORTERS_SUMMED
+from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
 from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
 from dfo_analysis_engine.recipe import (
     RECIPE_SCHEMA_VERSION,
@@ -148,19 +148,22 @@ def run_warnings_breach(warnings: Sequence[Mapping[str, object]]) -> str | None:
 
 
 _REPORTER_COUNT = "reporting_organisation_count"
+_COUNTED_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
+"""The codes whose `reporting_organisation_count` the row's own column holds. A run raises at
+most one of them (`analysis.analysis_warnings`)."""
 
 
 def _stored_warnings(
     warnings: Sequence[Mapping[str, object]],
 ) -> tuple[list[Mapping[str, object]], int | None]:
     """`warnings` as a run warning row's `warnings` column holds them, each without
-    `reporting_organisation_count`, and the count the `reporters_summed` warning states, which
-    the row's own column holds."""
+    `reporting_organisation_count`, and the count the `reporters_summed` or `reporters_combined`
+    warning states, which the row's own column holds."""
     count = next(
         (
             cast(int, warning[_REPORTER_COUNT])
             for warning in warnings
-            if warning.get("code") == REPORTERS_SUMMED and warning.get(_REPORTER_COUNT) is not None
+            if warning.get("code") in _COUNTED_CODES and warning.get(_REPORTER_COUNT) is not None
         ),
         None,
     )
@@ -187,14 +190,15 @@ def warnings_digest(stored: Sequence[Mapping[str, object]]) -> str:
 def _read_warnings(
     stored: Sequence[Mapping[str, object]], *, count: int | None, count_of: str | None
 ) -> tuple[Mapping[str, object], ...]:
-    """A run warning row's `warnings`, the `reporters_summed` warning given `count`, the row's
-    `reporting_organisation_count`, when it is set and `count_of`, the digest it was written
-    with, is that of `stored` (`warnings_digest`). An image without the count that replaced
-    the warnings since leaves a digest of others, and its warnings get no count."""
+    """A run warning row's `warnings`, the `reporters_summed` or `reporters_combined` warning
+    given `count`, the row's `reporting_organisation_count`, when it is set and `count_of`, the
+    digest it was written with, is that of `stored` (`warnings_digest`). An image without the
+    count that replaced the warnings since leaves a digest of others, and its warnings get no
+    count."""
     if count is None or count_of != warnings_digest(stored):
         return tuple(stored)
     return tuple(
-        {**warning, _REPORTER_COUNT: count} if warning.get("code") == REPORTERS_SUMMED else warning
+        {**warning, _REPORTER_COUNT: count} if warning.get("code") in _COUNTED_CODES else warning
         for warning in stored
     )
 
