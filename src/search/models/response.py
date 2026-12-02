@@ -19,7 +19,13 @@ from .departure import Departure, departures_in_precedence_order
 from .envelope import Diagnostics, QueryEcho, Timing, Warning
 from .grammar import GraphRef, SentenceToken
 from .outcomes import CandidateSet, NoData
-from .request import _OPERATIONS_DESCRIPTION, Operation, ParsedPart, _is_false
+from .request import (
+    _OPERATIONS_DESCRIPTION,
+    DatasetResubmitInput,
+    Operation,
+    ParsedPart,
+    _is_false,
+)
 from .spec import Spec
 from .vocab import (
     SCHEMA_VERSION,
@@ -48,6 +54,59 @@ class EntityRefs(StrictModel):
             "places were bound, a text that resolved to one node gives that node, and a "
             "group or a set read as its members gives []. [] for an ambiguous text and one "
             "that resolved to no node or a node the answer does not bind"
+        )
+    )
+
+
+def _is_empty(value: list[object]) -> bool:
+    return not value
+
+
+class DatasetOption(StrictModel):
+    """One dataset the part's question can be asked again within. The code index declares it
+    to measure the same quantity as the part's elected series, though it publishes other
+    StatVars, and it holds data for the question. One entry of DefinitePart.dataset_options
+    or NoDataPart.dataset_options."""
+
+    dataset: GraphRef = Field(
+        description=(
+            "the dataset the option asks the part again within, as its catalogue Dataset ref "
+            "and display name, such as dataset/InternationalAidTransparencyInitiative, "
+            "International Aid Transparency Initiative"
+        )
+    )
+    measure_label: str = Field(
+        description=(
+            "the measure an answer within the dataset shows, as the answer's "
+            "Spec.resolved.measure_label names it, such as 'gross disbursements'. Clients "
+            "must not parse it"
+        )
+    )
+    measure_differs: bool = Field(
+        description=(
+            "true when that measure differs from the part's answer on a value the question "
+            "left to each dataset's convention, such as gross disbursements beside net ODA, "
+            "and false when the two measure alike"
+        )
+    )
+    years: list[int] = Field(
+        description=(
+            "the requested years the dataset holds data for at the places the question "
+            "named, ascending"
+        )
+    )
+    input: DatasetResubmitInput = Field(
+        description=(
+            "the complete input of /api/search/resolve that asks the question again with "
+            "this part within the dataset: one dataset_resubmit entry per response part, in "
+            "part order. This part posts as a parsed entry, its restatement with a source "
+            "naming the dataset by its ref. A part folded into this one (sharing its "
+            "spec_id) posts as a parsed entry of its own restatement, and a no_data or "
+            "unsupported part as a parsed entry of its restatement, or a placeholder when it "
+            "has none. Every other part posts as the entry that keeps its answer: a "
+            "definite part its identity, entity groups, operations and assumptions, a "
+            "candidates part its candidate set. Post it unchanged, and the other parts answer "
+            "as they did in this response"
         )
     )
 
@@ -233,6 +292,19 @@ class DefinitePart(_PartBase):
             "differ in assumptions, so a client never dedupes parts by spec_id"
         )
     )
+    dataset_options: list[DatasetOption] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=(
+            "the datasets the code index declares to measure what this answer measures "
+            "that the answer did not read, each holding data for a requested year at the "
+            "places the question named, in the datasets' declared order. Each asks this "
+            "part again within its dataset (DatasetOption.input). Offered only on a part "
+            "whose question named no source or series code and that carries a "
+            "restatement, and not when a part folded into this one carries none. Left "
+            "out when empty"
+        ),
+    )
 
 
 class CandidatesPart(_PartBase):
@@ -266,6 +338,17 @@ class NoDataPart(_PartBase):
 
     status: Literal["no_data"] = Field(description="nothing to return")
     no_data: NoData = Field(description="the reason")
+    dataset_options: list[DatasetOption] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=(
+            "on a no_observations refusal, the datasets the code index declares to "
+            "measure what the elected series measures, each holding data for a requested "
+            "year at the places the question named, in the datasets' declared order, as "
+            "DefinitePart.dataset_options offers them on an answer. Each asks this part "
+            "again within its dataset (DatasetOption.input). Left out when empty"
+        ),
+    )
 
 
 class Unsupported(StrictModel):

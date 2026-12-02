@@ -478,8 +478,9 @@ class WarningModel(BaseModel):
     `unserved_entities`, `requested_years` and `served_years`, `currency_unmapped_omitted`
     `omitted_entities`, `deflator_missing_omitted` `omitted_entity_years`, and
     `withheld_by_registry` `unserved_entities`, `withheld_members` and `withheld_provenances`, and
-    `un_system_unavailable` `unserved_entities`, and an Analysis answer's `reporters_summed`
-    `reporting_organisation_count`. A stored warning can lack a field its code carries: a `withheld_by_registry` warning can
+    `un_system_unavailable` `unserved_entities`, and `reporters_summed` and
+    `reporters_combined` `reporting_organisation_count`. A stored warning can lack a field its
+    code carries: a `withheld_by_registry` warning can
     withhold with none of its three. A `None` field is left out of every dump, so other codes'
     warnings, on the wire and in stored version bodies, stay exactly `{code, severity,
     message}`.
@@ -528,10 +529,13 @@ class WarningModel(BaseModel):
         ge=2,
         exclude_if=_is_none,
         description=(
-            "reporters_summed only, on an Analysis answer: the most reporting organisations "
-            "whose overlapping accounts one value of the answer's final step adds together; "
-            "absent when that step adds none and the warning comes from an earlier step or a "
-            "root's own sum"
+            "reporters_summed and reporters_combined only: how many reporting organisations "
+            "with overlapping accounts the warning concerns. On reporters_combined, those whose "
+            "figures the frame sets side by side. On a mint's reporters_summed, those named by "
+            "the totals that add two or more of them; on an Analysis answer's, the most one "
+            "value of the final step adds together, absent when that step adds none and the "
+            "warning comes from an earlier step or a root's own sum. Absent on a warning stored "
+            "before the count was recorded"
         ),
     )
     off_cadence_members: CountedRefsModel | None = Field(

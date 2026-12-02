@@ -14,8 +14,10 @@ import pytest
 
 from code_index import CodeIndex
 from description import blocks as description_blocks
+from description.caveats_text import reporters_combined_text
 from description.compose import change_step, describe_card, describe_version
 from description.facts import (
+    SCHEMA_VERSION,
     CaveatFact,
     DescriptionRecord,
     DimensionFacts,
@@ -383,6 +385,18 @@ def test_reporters_summed_sentence_is_the_kit_vectors() -> None:
     assert served == {"kind": "reporters_summed", "step": "s3", "text": kit[-1]["text"]}
 
 
+def test_reporters_combined_sentence_is_the_kit_vectors() -> None:
+    """The frame-wide caveat names nothing and counts the reporting organisations."""
+    record = _quotient_record().model_copy(
+        update={"caveats": [CaveatFact(kind="reporters_combined", count=2)]}
+    )
+    kit = _kit_vector("description-caveat-reporters-combined")["caveats"]
+
+    (served,) = _describe_version(record)["caveats"]
+
+    assert served == {"kind": "reporters_combined", "count": 2, "text": kit[-1]["text"]}
+
+
 def test_coverage_gap_reads_its_steps_single_reason() -> None:
     (served,) = _describe_version(_growth_record())["caveats"]
 
@@ -482,6 +496,7 @@ def test_card_caveat_names_only_the_places_it_draws(
         variables=_variables(_WORKED_DIMENSIONS),
         caveats=[caveat],
         series=_series(entities_by_role=[RoleCount(role="recipient", entities=4)]),
+        schema_version=SCHEMA_VERSION,
     )
     selection = _selection(
         *(
@@ -500,6 +515,38 @@ def test_card_caveat_names_only_the_places_it_draws(
         )
         for item in caveats
     ] == served
+
+
+@pytest.mark.parametrize(
+    ("reporters", "served"),
+    [
+        pytest.param(1, [], id="a-card-drawing-one-publisher-has-no-caveat"),
+        pytest.param(0, [], id="a-card-drawing-no-publisher-has-no-caveat"),
+        pytest.param(2, [2], id="a-card-counts-the-publishers-it-draws"),
+        pytest.param(None, [3], id="rows-naming-no-reporter-keep-the-version-count"),
+    ],
+)
+def test_card_reporters_caveat_counts_the_publishers_it_draws(
+    reporters: int | None, served: list[int]
+) -> None:
+    """A version sets the figures of three reporting organisations side by side. A card counts
+    the reporting organisations of the rows it draws (`SelectionFacts.reporting_organisations`)
+    and states the caveat with that count where it draws two or more, whichever recipients it
+    draws. Drawn rows with no reporter column keep the version's count."""
+    record = _dataset_record(
+        variables=_variables(_WORKED_DIMENSIONS),
+        caveats=[CaveatFact(kind="reporters_combined", count=3)],
+        series=_series(entities_by_role=[RoleCount(role="recipient", entities=4)]),
+        schema_version=SCHEMA_VERSION,
+    )
+    selection = _selection(
+        _drawn("s_0", {"stat_var": _BASIC_HEALTH[0], "recipient": "country/KEN"})
+    ).model_copy(update={"reporting_organisations": reporters})
+
+    caveats = _describe_card(record, selection)["caveats"]
+
+    assert [item["count"] for item in caveats] == served
+    assert all(item["text"] == reporters_combined_text(item["count"]) for item in caveats)
 
 
 def test_source_pipeline_steps_serve_as_the_kit_vector_does() -> None:
@@ -1353,6 +1400,14 @@ _PER_PERSON = ComposedUnit(
         ),
         pytest.param(4.2, SimpleUnit(ref="SDG_PERCENT"), "4.2%", id="percent"),
         pytest.param(1_234.5, SimpleUnit(ref="Percent"), "1,235%", id="percent-half-up"),
+        pytest.param(31.58, SimpleUnit(ref="PercentChange"), "+31.6%", id="percent-change-rise"),
+        pytest.param(-12.5, SimpleUnit(ref="PercentChange"), "-12.5%", id="percent-change-fall"),
+        pytest.param(
+            5.0, SimpleUnit(ref="PercentagePoints"), "5 percentage points", id="percentage-points"
+        ),
+        pytest.param(
+            -1.0, SimpleUnit(ref="PercentagePoints"), "-1 percentage point", id="percentage-point"
+        ),
         pytest.param(1_523.7, None, "1,524", id="decimals-round-to-the-units"),
         pytest.param(-45_600, None, "-45,600", id="negative-in-full"),
         pytest.param(32.14, SimpleUnit(ref="Per1000Persons"), "32.1 per 1,000 people", id="rate"),

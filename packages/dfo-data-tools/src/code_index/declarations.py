@@ -23,6 +23,7 @@ from code_index.types import (
     ImpliedValue,
     MeasureAxis,
     MeasureClassDeclaration,
+    MeasureEquivalence,
     MeasurePartitionLabel,
     NationalCurrency,
     NotedWord,
@@ -627,6 +628,17 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         members_report_overlapping_accounts=True,
         default_after_others=True,
     ),
+)
+
+
+# The datasets whose flow families on a shared five-tuple measure the same quantity
+# (`MeasureEquivalence`). The CRS, DAC1, DAC2a and DAC2b are the OECD's reports of official
+# flows, and IATI's publishers report the same flows transaction by transaction under the CRS
+# codes. An answer from one offers the question again within each other that holds the years it
+# asks for at the places it names (`search.engine.region.dataset_offers`), and IATI answers
+# after the OECD tables' last year (`DatasetDeclaration.default_after_others`).
+MEASURE_EQUIVALENCES: tuple[MeasureEquivalence, ...] = (
+    MeasureEquivalence(id="officialFlows", datasets=(CRS, DAC1, DAC2A, _DAC2B, _IATI)),
 )
 
 

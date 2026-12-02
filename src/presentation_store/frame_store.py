@@ -224,8 +224,8 @@ from dataset_store.snapshot import (
 from datasets_api.allowance import AllowanceExhausted, SharedAllowanceLedger
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
-from datasets_api.derived import recipe_citation
-from datasets_api.description_record import composed_variables, title_named
+from datasets_api.derived import recipe_citation, served_run_warnings
+from datasets_api.description_record import composed_variables, served_record, title_named
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.manifest import (
     HEALED_FIELDS,
@@ -237,6 +237,7 @@ from datasets_api.manifest_models import CitationModel
 from datasets_api.recipe_store import RecipeReader, RecipeRecord
 from datasets_api.recorded_rendering import RenderingNotRecorded, rendering_of
 from datasets_api.render import servable_frame_location
+from datasets_api.reporter_counts import overlapping_reporters
 from datasets_api.retention_admission import (
     CopyClaimUnsettled,
     OpenPinBudgetExhausted,
@@ -254,7 +255,7 @@ from description.steps_text import bound_entities, composed_names, step_output_n
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
 from description.world_bank import WORLD_BANK_NAMESPACE
 from dfo_platform.caller import Caller
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
 from dfo_platform.executor import submit_with_context
 from dfo_platform.timings import phase
 from graph_generation import GenerationStamp
@@ -788,6 +789,17 @@ def _code_labels(
     return labels
 
 
+def _overlapping_under(
+    doc: Mapping[str, object], *, index: Callable[[], CodeIndex]
+) -> frozenset[str]:
+    """The overlap policy a card counts the frame `doc`'s reporting organisations under
+    (`reporter_counts.overlapping_reporters`), none for a frame holding no reporter column.
+    `index` is called only for a frame holding one."""
+    if REPORTING_ORGANISATION_COLUMN not in cast("Sequence[str]", doc["columns"]):
+        return frozenset()
+    return overlapping_reporters(index())
+
+
 def _codes_by_label(
     *,
     columns: Sequence[str],
@@ -1090,23 +1102,34 @@ class LiveFrameStore:
     def _with_stored_record(
         self, cache_key: tuple[str, str], frame: ResolvedFrame, stored: StoredVersion
     ) -> ResolvedFrame:
-        """`frame` with the `incomplete_after` its version stores, read with the version
-        every load reads. A later mint of a dataset version replaces it
-        (`datasets_api.version_store`), so a cached frame takes the new record on its next
-        load, as it takes a version's changed continuations, and the cache keeps the frame
-        that holds it. A frame already holding it is returned as cached."""
+        """`frame` with the `incomplete_after` its version stores, read with the version every
+        load reads, and on the way out the reporter verdict its manifest serves
+        (`_served_record`). A later mint of a dataset version replaces the first
+        (`datasets_api.version_store`), so a cached frame takes it on its next load, as it takes
+        a version's changed continuations, and the cache keeps the frame that holds it. The
+        cache keeps the stored description record, so a recheck compares stored with stored,
+        and every load states the verdict afresh: a backfill rewrites a dataset version's
+        warnings and a run a computed version's run warning row. Neither reads a frame; a
+        computed version's verdict reads its recipe and run warning rows in one store read."""
         held = stored.facts.incomplete_after
         record = None if held is None else [dict(entry) for entry in held]
-        if frame.manifest.get("incomplete_after") == record:
+        if frame.manifest.get("incomplete_after") != record:
+            manifest = {k: v for k, v in frame.manifest.items() if k != "incomplete_after"}
+            if record is not None:
+                manifest["incomplete_after"] = record
+            updated = replace(frame, manifest=manifest)
+            entry = self._cache_get(cache_key)
+            if entry is not None and entry.resolved is frame:
+                self._cache_put(cache_key, replace(entry, resolved=updated), expected=entry)
+            frame = updated
+        described = self._served_record(
+            frame.description_record,
+            stored=stored,
+            frame_ref=FrameRef(spec_id=cache_key[0], content_version=cache_key[1]),
+        )
+        if described is frame.description_record:
             return frame
-        manifest = {k: v for k, v in frame.manifest.items() if k != "incomplete_after"}
-        if record is not None:
-            manifest["incomplete_after"] = record
-        updated = replace(frame, manifest=manifest)
-        entry = self._cache_get(cache_key)
-        if entry is not None and entry.resolved is frame:
-            self._cache_put(cache_key, replace(entry, resolved=updated), expected=entry)
-        return updated
+        return replace(frame, description_record=described)
 
     def _cached_or_resolved_frame(
         self,
@@ -1181,6 +1204,31 @@ class LiveFrameStore:
                 self._refreshing.discard(cache_key)
                 self._refresh_ended.notify_all()
 
+    def _served_record(
+        self, record: DescriptionRecord | None, *, stored: StoredVersion, frame_ref: FrameRef
+    ) -> DescriptionRecord | None:
+        """`record` with the reporter verdict the version's manifest serves, as the description
+        door states it (`description_record.served_record`): a dataset version's stored
+        warnings, which reads nothing, or a computed version's derived manifest warnings from
+        its serving run row (`derived.served_run_warnings`), left as stored with no
+        `recipe_reader`."""
+        if record is None:
+            return None
+        facts = stored.facts
+        if isinstance(facts, ManifestFacts):
+            return served_record(record, warnings=facts.warnings)
+        if self._recipe_reader is None:
+            return record
+        return served_record(
+            record,
+            warnings=served_run_warnings(
+                self._recipe_reader,
+                spec_id=frame_ref.spec_id,
+                content_version=frame_ref.content_version,
+                serving_policy=overlapping_reporters(self._code_index),
+            ),
+        )
+
     def _resolve(
         self,
         frame_ref: FrameRef,
@@ -1241,6 +1289,7 @@ class LiveFrameStore:
                     rows=cast("Sequence[Sequence[object]]", doc["rows"]),
                     index=lambda: self._code_index,
                 ),
+                overlapping_reporters=_overlapping_under(doc, index=lambda: self._code_index),
             )
             citation_due, citation_retry_at, anchor_final = True, None, False
             recheck_at = (

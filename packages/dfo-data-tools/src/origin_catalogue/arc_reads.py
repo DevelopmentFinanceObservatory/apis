@@ -35,7 +35,7 @@
   no observations of, is left out of every table, since admission refuses
   it before its arcs are read and its arcs would otherwise reach the family
   summaries (`origin_catalogue.families`).
-- Labels come from our mixer's `->name` read of every node an arc names
+- Labels come from our mixer's `NAME_ARC` read of every node an arc names
   (`node_reads.iter_node_labels`), which picks the label
   `GraphClient.node_label` picks.
 
@@ -85,7 +85,7 @@ _TARGET_PROPERTIES: Final[tuple[str, ...]] = ("name", "typeOf")
 """What the mixer supplies of an `Edge` target Spanner has no `Node` row for."""
 
 _TYPE_NODES_PER_REQUEST: Final[int] = 500
-"""Nodes a `->typeOf` read names, as `iter_node_labels` names them a `->name` read."""
+"""Nodes a `->typeOf` read names, as `iter_node_labels` names them a `NAME_ARC` read."""
 
 _BASE_INDEX_DCID_COLUMN: Final[str] = "dcid"
 """The column of the base embeddings index naming a sentence's dcids, comma-separated."""
@@ -398,7 +398,7 @@ def held_by_mixer(
             graph,
             nodes,
             deadline=deadline,
-            arc="->typeOf",
+            arc="->[typeOf]",
             per_request=_TYPE_NODES_PER_REQUEST,
             reread_empty=reread_empty,
         )

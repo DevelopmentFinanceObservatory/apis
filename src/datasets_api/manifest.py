@@ -92,7 +92,7 @@ from datasets_api.versions import (
     link_digest,
     unlinked_state,
 )
-from datasets_api.warnings import DATASETS_WARNING_CATALOGUE, REPORTERS_SUMMED
+from datasets_api.warnings import DATASETS_WARNING_CATALOGUE, REPORTER_CODES
 from dc_graph import GraphReadError
 from description.citation import citation_line, figures_processed
 from dfo_platform.roles import FlowFamily, axis_for_role, role_wording
@@ -203,20 +203,53 @@ def warning_model(warning: Mapping[str, object]) -> WarningModel:
     return WarningModel.model_validate(warning)
 
 
+def merged_warnings(
+    warnings: Sequence[WarningModel], extra: Sequence[WarningModel]
+) -> list[WarningModel]:
+    """`warnings`, a version's, then `extra`, a rendering's, with one verdict on reporting
+    organisations: a reporter warning of `extra`, which a collapse counts from its own rows
+    (`groupby.ReporterCheck`), replaces the version's."""
+    if any(warning.code in REPORTER_CODES for warning in extra):
+        warnings = [warning for warning in warnings if warning.code not in REPORTER_CODES]
+    return [*warnings, *extra]
+
+
+def with_reporter_verdict(
+    warnings: Sequence[WarningModel], verdict: Sequence[WarningModel]
+) -> list[WarningModel]:
+    """`warnings` with their reporter warnings, `reporters_summed` or `reporters_combined`,
+    replaced by `verdict`, a version's own: at most one, counted over the version's own rows."""
+    return [
+        *(warning for warning in warnings if warning.code not in REPORTER_CODES),
+        *verdict,
+    ]
+
+
 def reshape_warning_models(warnings: Sequence[Mapping[str, object]]) -> tuple[WarningModel, ...]:
     """Formats reshape warnings from this surface's catalogue.
 
     `enrichment_unavailable` adds its column and empty-cell count to the message, and
-    `reporters_summed` keeps its own (`warnings.reporters_summed_message`).
+    `reporters_summed` and `reporters_combined` keep their own (`warnings.reporters_summed_message`,
+    `warnings.reporters_combined_message`) with their `reporting_organisation_count`.
     """
     models: list[WarningModel] = []
     for warning in warnings:
         code = cast(str, warning["code"])
         _title, detail, severity = DATASETS_WARNING_CATALOGUE[code]
         message = detail
-        if code == REPORTERS_SUMMED:
-            message = cast(str, warning["message"])
-        elif code == "enrichment_unavailable":
+        if code in REPORTER_CODES:
+            models.append(
+                WarningModel(
+                    code=code,
+                    severity=severity,
+                    message=cast(str, warning["message"]),
+                    reporting_organisation_count=cast(
+                        "int | None", warning.get("reporting_organisation_count")
+                    ),
+                )
+            )
+            continue
+        if code == "enrichment_unavailable":
             column = cast(str, warning["column"])
             count = cast(int, warning["count"])
             plural = "" if count == 1 else "s"
@@ -1523,20 +1556,22 @@ def persisted_manifest(
     `series_coverage_stamp` and `diagnostics`, this call's. A `reshape_warnings` entry (this
     call's, `reshape_warning_models`) is appended when no stored warning has its `code` and
     `message`. A stored `origin_catalogue_stale` warning is dropped, since this call's
-    diagnostics state the staleness of the catalogue bound to it.
+    diagnostics state the staleness of the catalogue bound to it. A `reshape_warnings`
+    reporter warning, the collapse's own, replaces the stored one (`merged_warnings`).
     """
     manifest = stored_manifest(stored)
-    warnings = [
+    stored_warnings = [
         warning for warning in manifest.warnings if warning.code != "origin_catalogue_stale"
     ]
-    keys = {(warning.code, warning.message) for warning in warnings}
+    keys = {(warning.code, warning.message) for warning in stored_warnings}
+    added: list[WarningModel] = []
     for warning in reshape_warnings:
         if (warning.code, warning.message) not in keys:
             keys.add((warning.code, warning.message))
-            warnings.append(warning)
+            added.append(warning)
     return manifest.model_copy(
         update={
-            "warnings": warnings,
+            "warnings": merged_warnings(stored_warnings, added),
             "diagnostics": list(served.diagnostics),
             "artifacts": list(served.artifacts),
             "output_options": served.output_options,
@@ -1619,14 +1654,18 @@ def collapsed_head_manifest(
     series_count: int,
     output_options: OutputOptionsModel | None,
     extra_warnings: Sequence[WarningModel] = (),
+    reporter_warnings: Sequence[WarningModel] = (),
 ) -> Manifest:
     """Patches a raw head manifest for a derived identity (`render.DerivedVersion`) without a
     fresh materialisation.
 
     Updates content version, row count and the dimension counts the derived frame counts anew,
-    series count, artifacts, output options, and warnings. A party-totals cut adds the totals it
-    left out to the trace (`party_totals.TRACE_KEY`), and a collapse rewrites the citation line
-    for its sum (`collapsed_citation`). The cited sources, the rest of the trace, definition and
+    series count, artifacts, output options, and warnings: the raw version's and
+    `extra_warnings`, the rendering's, with `reporter_warnings`, the derived version's own
+    verdict on its reporting organisations, in place of any reporter warning either holds
+    (`with_reporter_verdict`). A party-totals cut adds the totals it left out to the trace
+    (`party_totals.TRACE_KEY`), and a collapse rewrites the citation line for its sum
+    (`collapsed_citation`). The cited sources, the rest of the trace, definition and
     `prepared_at` remain unchanged because a derived version preserves provenance and scope and
     renders from the raw version's record.
     """
@@ -1655,7 +1694,9 @@ def collapsed_head_manifest(
             "coverage": coverage,
             "trace": trace,
             "series_count": series_count,
-            "warnings": list(manifest.warnings) + list(extra_warnings),
+            "warnings": with_reporter_verdict(
+                [*manifest.warnings, *extra_warnings], reporter_warnings
+            ),
             "artifacts": [artifact, statistics_artifact],
             "output_options": output_options,
         }

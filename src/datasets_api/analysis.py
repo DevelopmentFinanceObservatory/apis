@@ -281,6 +281,7 @@ from datasets_api.recipe_store import (
     canonical_tree,
     pins_without_basis,
     recipe_hashes,
+    recipe_verbs,
     run_warnings_breach,
     stored_summed_reporters,
 )
@@ -293,20 +294,28 @@ from datasets_api.replay_verdict import (
     recorded_roots,
     replay_verdict,
 )
+from datasets_api.reporter_counts import overlapping_reporters
 from datasets_api.root_options import READ_OPTIONS, ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from datasets_api.warnings import (
     DATASETS_WARNING_CATALOGUE,
+    REPORTERS_COMBINED,
     REPORTERS_SUMMED,
+    reporters_combined_message,
     reporters_summed_message,
 )
 from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
 from dfo_analysis_engine.calls import CarriedFacts, admit, facts_stand
-from dfo_analysis_engine.engine.columnar import distinct, distinct_sets, no_sets
+from dfo_analysis_engine.engine.columnar import (
+    REPORTER_SEPARATOR,
+    distinct,
+    distinct_sets,
+    no_sets,
+)
 from dfo_analysis_engine.evaluate import (
     EvaluatedStep,
     Evaluation,
@@ -316,7 +325,11 @@ from dfo_analysis_engine.evaluate import (
     evaluate,
     latest_period_of,
 )
-from dfo_analysis_engine.execution_identity import ExecutionIdentity, current_execution_identity
+from dfo_analysis_engine.execution_identity import (
+    ExecutionIdentity,
+    current_execution_identity,
+    outdated_verbs,
+)
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import Populations, Verb
 from dfo_analysis_engine.recipe import (
@@ -784,6 +797,74 @@ class RecipeFrozen(Refusal):
             f"the recipe of {spec_id}, {content_version} is never computed again: {why}; a card "
             "drawn from its frame keeps that frame"
         )
+
+
+class RecipeOutdated(Refusal):
+    """A derived root's stored recipe saves a threshold over values a verb wrote on a scale
+    that verb has since left (`RESCALED_VERBS`): a filter over a growth recorded as a fraction
+    reads it in per cent now, so `value >= 0.30` would keep rows it left out. Maps to
+    `recipe_outdated` (422). Building the frame again from its question gives a recipe
+    recorded at the current scale, which expands."""
+
+    code = "recipe_outdated"
+
+    def __init__(self, *, spec_id: str, content_version: str, verbs: tuple[str, ...]) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        self.verbs = verbs
+        super().__init__(
+            f"the recipe of {spec_id}, {content_version} saves a threshold over the output "
+            f"of {', '.join(verbs)} recorded on an earlier scale, so it would keep other rows "
+            "now; build the frame again from its question and name the new frame"
+        )
+
+
+# The verbs whose output version changed the numbers they write: `growth` 1 writes per cent
+# where 0 wrote a fraction. `compare` 1 states its difference of per-cent sides in
+# `PercentagePoints`, and `share_of` and `quotient_of` 1 refuse a side they once computed;
+# each writes the numbers it wrote before, so a threshold over them keeps its meaning.
+RESCALED_VERBS: frozenset[str] = frozenset({"growth"})
+
+
+def _refuse_outdated(node: DerivedRoot, stored: Mapping[str, Any]) -> None:
+    """Refuse `RecipeOutdated` when `stored`, the recipe of `node`, holds a filter with a
+    threshold on `value` over a rescaled verb (`RESCALED_VERBS`) whose output version is past
+    the one `stored` records. A recipe inlines the recipes of the derived roots it read, so its
+    own tree and recorded version hold every step a threshold of it read. A threshold over a
+    time period, a category match and a rank's order read no rescaled number, so they expand."""
+    recorded = str(stored.get("execution_identity", "")).partition("|")[0]
+    below = {
+        verb
+        for filtered in _value_thresholded_inputs(stored.get("tree"))
+        for verb in recipe_verbs(filtered)
+        if verb in RESCALED_VERBS
+    }
+    if verbs := outdated_verbs(recorded, below):
+        raise RecipeOutdated(
+            spec_id=node.spec_id, content_version=node.content_version, verbs=verbs
+        )
+
+
+def _value_thresholded_inputs(node: object) -> Iterator[object]:
+    """The inputs of each filter step of the stored recipe tree `node` that holds an
+    `ordered_threshold` predicate on the `value` column."""
+    if isinstance(node, Mapping):
+        op_spec = node.get("op_spec")
+        if isinstance(op_spec, Mapping) and op_spec.get("verb") == "filter":
+            parameters = op_spec.get("parameters")
+            predicates = parameters.get("predicates") if isinstance(parameters, Mapping) else None
+            if isinstance(predicates, list) and any(
+                isinstance(predicate, Mapping)
+                and predicate.get("kind") == "ordered_threshold"
+                and predicate.get("column") == "value"
+                for predicate in predicates
+            ):
+                yield node.get("inputs")
+        for value in node.values():
+            yield from _value_thresholded_inputs(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _value_thresholded_inputs(value)
 
 
 def _recipe_roots(
@@ -1346,25 +1427,6 @@ def _sentence(evaluation: Evaluation | EvaluationFacts) -> str:
     return f"Computed by DFO: {', then '.join(reversed(verbs))}."
 
 
-def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
-    """The member provenances of every dataset `codes` declares
-    `members_report_overlapping_accounts` for (`reports_overlapping_accounts`, the predicate a
-    Datasets groupby sum reads), the `reporting_organisation` cells whose rows the engine counts
-    when one value adds them (`dfo_analysis_engine.evaluate.Policy.overlapping_reporters`).
-    Empty with no code index. One set spans every such dataset, so a value adding a member of
-    one dataset to a member of another counts both, where a Datasets groupby judges one
-    dataset at a time. The export refuses a code index that declares two such datasets
-    (`code_index.export.verify_one_overlapping_dataset`), so the two readings agree."""
-    if codes is None:
-        return frozenset()
-    return frozenset(
-        provenance
-        for dataset in codes.datasets
-        if reports_overlapping_accounts(codes, dataset)
-        for provenance in codes.provenances_of(dataset)
-    )
-
-
 def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) -> frozenset[str]:
     """The overlapping reporters a request over `resolved` can add: those of the datasets
     declaring overlapping accounts (`overlapping_reporters`) that some root reads rows from
@@ -1402,12 +1464,15 @@ def analysis_warnings(
     (`_expand`), so its own sums are among the steps'. The warning states
     `reporting_organisation_count`, the most reporting organisations one value of the top step
     adds, when that step adds two or more: the count the engine's summary does not state, its
-    field being no fact of the bounded summary."""
-    summed = any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
-        root.reporters_summed for root in roots
-    )
-    if not summed:
-        return []
+    field being no fact of the bounded summary.
+
+    Else `reporters_combined` when the frame's own rows set those of two or more reporting
+    organisations side by side, counting them (`framed_reporters`): no step of the tree adds
+    two of them, so the figures stay those of reporters that must not be added together.
+    `reporters_summed` already says the frame holds several, so the tree raises one of the
+    two."""
+    if not _tree_sums_reporters(evaluation, roots):
+        return _combined_warnings(framed_reporters(evaluation))
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
     top = min(evaluation.steps, key=lambda step: step.node, default=None)
     count = top.reporters_summed if top is not None and top.reporters_summed >= 2 else None
@@ -1416,6 +1481,42 @@ def analysis_warnings(
             code=REPORTERS_SUMMED,
             severity=severity,
             message=reporters_summed_message(),
+            reporting_organisation_count=count,
+        )
+    ]
+
+
+def _tree_sums_reporters(
+    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
+) -> bool:
+    """Whether a value of `evaluation` adds the rows of two or more reporting organisations, in
+    a step (`EvaluatedStep.reporters_summed`) or a root version's own sum
+    (`ResolvedRoot.reporters_summed`)."""
+    return any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
+        root.reporters_summed for root in roots
+    )
+
+
+def framed_reporters(evaluation: Evaluation | EvaluationFacts) -> frozenset[str]:
+    """The overlapping reporters the rows of `evaluation`'s frame set side by side: its top
+    step's (`EvaluatedStep.framed_reporters`), counted over the frame's own rows, or over the
+    rows its values read where the frame holds no `reporting_organisation` column."""
+    top = min(evaluation.steps, key=lambda step: step.node, default=None)
+    return frozenset() if top is None else top.framed_reporters
+
+
+def _combined_warnings(reporters: frozenset[str]) -> list[WarningModel]:
+    """`reporters_combined` counting `reporters`, or none when they are fewer than two
+    (`analysis_warnings`)."""
+    count = len(reporters)
+    if count < 2:
+        return []
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_COMBINED]
+    return [
+        WarningModel(
+            code=REPORTERS_COMBINED,
+            severity=severity,
+            message=reporters_combined_message(count),
             reporting_organisation_count=count,
         )
     ]
@@ -1430,7 +1531,10 @@ def summed_evidence(
     more adds together, over every summing step (`EvaluatedStep.summed_reporters`). Any policy
     naming two members of one set warns of that value, so a stored warning row holds under it
     (`derived.frame_warnings`). The row stores them within its budget
-    (`recipe_store.stored_summed_reporters`)."""
+    (`recipe_store.stored_summed_reporters`). A tree raising `reporters_combined` has no step
+    adding two reporters; its row rests on the reporters its frame's rows set side by side as
+    one set (`_run_warnings`, `framed_reporters`), so it warns under a policy naming two of
+    them and under no policy declaring none."""
     if any(root.reporters_summed for root in roots):
         return no_sets()
     return distinct_sets(
@@ -1881,6 +1985,7 @@ def _plan_node(
                     content_version=node.content_version,
                     reason="no recipe is stored for it",
                 )
+            _refuse_outdated(node, stored)
             roots = _recipe_roots(
                 node,
                 stored,
@@ -2569,7 +2674,9 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
     value of it adds the rows of two or more reporting organisations of an overlapping-accounts
     dataset: a call's step whose `EvaluatedStep.reporters_summed` is 2 or more, and a root's
     `retrieve` step whose version's own sum warns so (`ResolvedRoot.reporters_summed`), the
-    facts `analysis_warnings` reads. A list over `MAX_STEPS`, or still over
+    facts `analysis_warnings` reads. No step states `reporters_combined`: a read states it on
+    the top step from the frame's serving run row (`description_record.served_record`). A
+    list over `MAX_STEPS`, or still over
     the kit's bounds with no coverage left, or holding a step the engine could not build
     (`EvaluatedStep.step` `None`), is logged and gives `None`, which publishes the frame without
     steps."""
@@ -3145,12 +3252,17 @@ def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
         raise RunWarningsRefused(
             spec_id=ref.spec_id, content_version=ref.content_version, constraint=constraint
         )
+    evidence = (
+        pa.array(
+            [REPORTER_SEPARATOR.join(sorted(framed_reporters(computed.evaluation)))], pa.string()
+        )
+        if warnings[0].code == REPORTERS_COMBINED
+        else summed_evidence(computed.evaluation, computed.roots)
+    )
     return RunWarnings(
         policy_key=overlap_policy_key(computed.overlapping),
         overlapping_reporters=computed.overlapping,
-        summed_reporters=stored_summed_reporters(
-            summed_evidence(computed.evaluation, computed.roots)
-        ),
+        summed_reporters=stored_summed_reporters(evidence),
         warnings=dumped,
     )
 
@@ -3269,6 +3381,7 @@ def plan_roots(
         FrameUnavailable: A derived root's recipe is not stored, or reads a root in a rendering
             the runner does not reproduce.
         RecipeNotMigrated, RecipeFrozen: As `_recipe_roots` raises them.
+        RecipeOutdated: A derived root's recipe saves a threshold over a rescaled value.
         AnalysisTooLarge: The tree holds more than `bounds.max_nodes` nodes.
     """
     tree, plan = _planned_request(
@@ -3982,8 +4095,10 @@ def compute_analysis(
 # on the frame file's link holds (`derived_facts_stamp`), and a stored body is a hit only while
 # that record stands against the request's roots, so every stored answer misses once and its
 # recompute writes the record. Format 11 carries `warnings` (`analysis_warnings`) and keys the
-# overlap policy of the request's roots (`request_policy`).
-ANSWER_FORMAT = "analysis_answer/11"
+# overlap policy of the request's roots (`request_policy`). Format 12 states
+# `reporters_combined` where the frame sets two or more reporting organisations side by side
+# (`framed_reporters`), which no answer of format 11 states.
+ANSWER_FORMAT = "analysis_answer/12"
 
 
 def _keyed_tree(node: object) -> object:
@@ -3997,6 +4112,49 @@ def _keyed_tree(node: object) -> object:
     return node
 
 
+def _tree_verbs(node: object) -> Iterator[str]:
+    """The verb of every step of the working tree `node`: each step node's, and each node of a
+    stored recipe expanded into it (`_expand`, for a derived root or a ref root naming an
+    `ops_` pair), whose `op_spec` names its verb."""
+    if isinstance(node, StepNode):
+        yield str(node.verb)
+        node = dict(node.inputs)
+    if isinstance(node, Mapping):
+        op_spec = node.get("op_spec")
+        if isinstance(op_spec, Mapping) and (verb := op_spec.get("verb")) is not None:
+            yield str(verb)
+        for value in node.values():
+            yield from _tree_verbs(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _tree_verbs(value)
+
+
+def _request_verbs(node: object, recipe_store: RecipeStore) -> Iterator[str]:
+    """The verb of every step of the request tree `node`, as JSON, and of each stored recipe a
+    derived root or a ref member naming an `ops_` pair holds (`recipe_store.recipe_verbs`).
+    A pair holding no recipe adds none."""
+    if isinstance(node, Mapping):
+        if isinstance(verb := node.get("verb"), str):
+            yield verb
+        spec = node.get("spec")
+        spec_id = spec.get("spec_id") if isinstance(spec, Mapping) else node.get("spec_id")
+        content_version = node.get("content_version")
+        if (
+            isinstance(spec_id, str)
+            and spec_id.startswith("ops_")
+            and isinstance(content_version, str)
+        ):
+            record = recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
+            if record is not None:
+                yield from recipe_verbs(record.body.get("tree"))
+        for value in node.values():
+            yield from _request_verbs(value, recipe_store)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _request_verbs(value, recipe_store)
+
+
 def request_key(
     working: Mapping[str, Any],
     resolved: Sequence[ResolvedRoot],
@@ -4008,7 +4166,9 @@ def request_key(
     tree, each resolved root's record and the version it reads (`ResolvedRoot.version`, with
     the base version a sum read), `latest`, the key of the overlapping reporters the request
     can add (`overlap_policy_key` of `overlapping`, the code index's `request_policy` over the
-    roots), the execution identity and `ANSWER_FORMAT`, all a result's numbers read. Two requests under one key compute one frame and answer one body,
+    roots), the execution identity of a tree holding the working tree's verbs
+    (`current_execution_identity`, so a tree holding a verb whose output changed keys anew)
+    and `ANSWER_FORMAT`, all a result's numbers read. Two requests under one key compute one frame and answer one body,
     so a body's `derived_roots` names the base each root was read through. The facts each
     root's move facts carry (`ResolvedRoot.carried`) decide no number, so they key nothing: a
     stored answer is a hit only while the record of its frame's move facts stands against the
@@ -4026,7 +4186,9 @@ def request_key(
         "versions": [root.version() for root in resolved],
         "latest": latest,
         "overlap_policy": overlap_policy_key(overlapping),
-        "execution_identity": current_execution_identity().canonical_string(),
+        "execution_identity": current_execution_identity(
+            verbs=_tree_verbs(working)
+        ).canonical_string(),
     }
     return hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()
 
@@ -5015,7 +5177,14 @@ def verify_analysis(
             `render.Frame1PastDecodeBound` and `render.FoldPastCeiling` among them.
         MintBackpressure: A reservation cannot be taken now.
     """
-    identity = asdict(current_execution_identity())
+    # The identity the tree runs under: that of its verbs, those of the stored recipes its
+    # derived roots name included (`_request_verbs`, then `_tree_verbs` once it is planned), so
+    # a verification computing nothing states the identity a computed one would.
+    identity = asdict(
+        current_execution_identity(
+            verbs=_request_verbs(request.tree.model_dump(mode="json"), stores.recipe_store)
+        )
+    )
     named = (
         FrameRef(spec_id=request.tree.spec_id, content_version=request.tree.content_version)
         if isinstance(request.tree, DerivedRoot)
@@ -5032,6 +5201,7 @@ def verify_analysis(
     except AnalysisRefused as refused:
         refusal = _refusal_of(refused)
     else:
+        identity = asdict(current_execution_identity(verbs=_tree_verbs(working)))
         roots = plan.planned()
         unproven = tuple(plan.shared)
         while True:
@@ -5404,6 +5574,7 @@ __all__ = [
     "PreparedAnalysis",
     "RecipeFrozen",
     "RecipeNotMigrated",
+    "RecipeOutdated",
     "RefRoot",
     "RenderNeeded",
     "ResolvedRoot",

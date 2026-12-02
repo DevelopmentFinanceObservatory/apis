@@ -1,19 +1,19 @@
 {
- "content_version": "ocv_dbca59bee21121411b914fda43a6d015",
+ "content_version": "ocv_bc13bf48c01b746c1d71df9ed6894a31",
  "expected": {
-  "frame_content_version": "cv_95bbb17b6469ed6378b06f0e442afb1e",
-  "output_digest": "out_fc7a5da00f6fb8ae21e14e9bfcee7a91"
+  "frame_content_version": "cv_d1250a65632d9d9e062f0a7d04b6df15",
+  "output_digest": "out_88226ac6c0502ab230f8cd36bbfe3735"
  },
  "origin": "synthetic",
  "recipe": {
   "anchor": null,
-  "execution_identity": "0.9.1|1.2.0|0.3.0",
+  "execution_identity": "0.9.1+growth-1|1.3.0|0.3.0",
   "left_out": {
    "complete": true,
    "series": []
   },
   "normal_form_hash": "rnf_2f36179c1817c4a826ed407e55d5b720",
-  "replay_key": "rpk_4dc48c3fe4276fd5ec193aba837cd949",
+  "replay_key": "rpk_8dbd69eda6121d5a3ceabbc1fc093737",
   "roots": [
    {
     "dataset": {
@@ -33,10 +33,10 @@
     "scope": {}
    }
   ],
-  "schema_version": 1,
+  "schema_version": 2,
   "tree": {
    "frame": {
-    "content_version": "ocv_dbca59bee21121411b914fda43a6d015",
+    "content_version": "ocv_bc13bf48c01b746c1d71df9ed6894a31",
     "spec_id": "ops_5fcfaa4c4c8bcdcf54b0c1500d133a03"
    },
    "inputs": {

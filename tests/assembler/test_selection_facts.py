@@ -8,6 +8,7 @@ import datetime
 import pytest
 
 from assembler.fakes import FakeFrameStore
+from assembler.mint.card_description import _lead_periods
 from assembler.mint.selection import selection_facts
 from assembler.pipeline.candidate import _build_candidate
 from assembler.ports import FrameRef
@@ -111,6 +112,122 @@ def test_same_dimension_totals_paired_apart_give_different_facts_for_a_health_ca
     ]
     assert facts[0].series[0].source == "src_oecd_crs"
     assert facts[0].entity_columns == ["recipient"]
+
+
+def _reported_frame(reporters: dict[str, str] | None):
+    """Health grants to Ethiopia and Kenya, each recipient's rows filed by the reporting
+    organisation `reporters` names, or rows naming no reporter when it is `None`."""
+    rows = [
+        {
+            **_row(stat_var="dcid:Health_Grant", period=period),
+            "recipient": recipient,
+            **({} if reporters is None else {"reporting_organisation": reporters[recipient]}),
+        }
+        for recipient in ("country/ETH", "country/KEN")
+        for period in ("2020", "2021")
+    ]
+    frame = _stored_resolved_frame(frame_ref=_FRAME_REF, role_keys=("recipient",), rows=rows)
+    return dataclasses.replace(frame, overlapping_reporters=_MEMBERS)
+
+
+# The overlap policy's members; `provenance/Elsewhere` reports outside it.
+_MEMBERS = frozenset({"provenance/North", "provenance/South"})
+
+
+@pytest.mark.parametrize(
+    ("reporters", "select", "counted"),
+    [
+        pytest.param(
+            {"country/ETH": "provenance/North", "country/KEN": "provenance/South"},
+            {"stat_var": "dcid:Health_Grant", "recipient": "country/ETH"},
+            1,
+            id="one-recipient-one-publisher",
+        ),
+        pytest.param(
+            {"country/ETH": "provenance/North", "country/KEN": "provenance/South"},
+            {"stat_var": "dcid:Health_Grant"},
+            2,
+            id="both-recipients-two-publishers",
+        ),
+        pytest.param(
+            {"country/ETH": "provenance/North", "country/KEN": "provenance/North"},
+            {"stat_var": "dcid:Health_Grant"},
+            1,
+            id="both-recipients-one-publisher",
+        ),
+        pytest.param(
+            {"country/ETH": "provenance/North", "country/KEN": "provenance/Elsewhere"},
+            {"stat_var": "dcid:Health_Grant"},
+            1,
+            id="a-reporter-outside-the-policy-is-not-counted",
+        ),
+        pytest.param(
+            {
+                "country/ETH": "provenance/North\x1eprovenance/South",
+                "country/KEN": "provenance/North\x1eprovenance/South",
+            },
+            {"stat_var": "dcid:Health_Grant"},
+            2,
+            id="a-cell-reading-another-member-counts-it",
+        ),
+        pytest.param(None, {"stat_var": "dcid:Health_Grant"}, None, id="no-reporter-column"),
+    ],
+)
+def test_a_card_counts_the_reporting_organisations_of_the_rows_it_draws(
+    release, reporters, select, counted
+):
+    facts = _facts(
+        release=release,
+        frame=_reported_frame(reporters),
+        intent={"type": "line_chart", "select": select},
+    )
+
+    assert facts.reporting_organisations == counted
+
+
+def test_a_stat_card_counts_the_reporters_of_its_headline_period_alone(release):
+    """A stat card's headline 2021 comes from North. South files only 2020, a period the card
+    binds but does not draw, so the card counts one reporter and states no caveat."""
+    rows = [
+        {**_row(stat_var="dcid:Health_Grant", period=period), "reporting_organisation": reporter}
+        for period, reporter in (("2020", "provenance/South"), ("2021", "provenance/North"))
+    ]
+    frame = dataclasses.replace(
+        _stored_resolved_frame(frame_ref=_FRAME_REF, role_keys=("recipient",), rows=rows),
+        overlapping_reporters=_MEMBERS,
+    )
+    candidate = _build_candidate(
+        patch={
+            "type": "stat_card",
+            "select": {"stat_var": "dcid:Health_Grant", "recipient": "country/ETH"},
+            "frame_ref": {
+                "spec_id": _FRAME_REF.spec_id,
+                "content_version": _FRAME_REF.content_version,
+            },
+        },
+        current=None,
+        is_create=True,
+        release=release,
+        frame_store=FakeFrameStore(frames={frame.frame_ref: frame}),
+        clock=_clock,
+    )
+    assert candidate.resolved_frame is not None
+    drawn = _lead_periods(candidate.minted, member="stat_card")
+    (bound,) = candidate.bound_series
+    assert {point["period"] for point in bound.points if point.get("value") is not None} == {
+        "2020",
+        "2021",
+    }
+
+    facts = selection_facts(
+        merged_intent=candidate.stored_intent,
+        resolved_frame=candidate.resolved_frame,
+        series=candidate.series,
+        bound_series=candidate.bound_series,
+        drawn_periods=drawn,
+    )
+
+    assert facts.reporting_organisations == 1
 
 
 @pytest.mark.parametrize(

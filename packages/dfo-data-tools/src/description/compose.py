@@ -644,7 +644,13 @@ def _caveats(
             narrowed
             for fact in version
             if (
-                narrowed := _drawn_caveat(fact, variables=variables, entities=entities, whole=whole)
+                narrowed := _drawn_caveat(
+                    fact,
+                    variables=variables,
+                    entities=entities,
+                    whole=whole,
+                    reporters=selection.reporting_organisations,
+                )
             )
             is not None
         ]
@@ -666,7 +672,12 @@ def _targeted(facts: Sequence[CaveatFact], ids: Mapping[str, str]) -> list[Cavea
 
 
 def _drawn_caveat(
-    fact: CaveatFact, *, variables: Collection[str], entities: Collection[str], whole: bool
+    fact: CaveatFact,
+    *,
+    variables: Collection[str],
+    entities: Collection[str],
+    whole: bool,
+    reporters: int | None,
 ) -> CaveatFact | None:
     """A version caveat as it applies to a card that draws `variables` and `entities`: the
     series and entities it names that the card draws, and no `count`, which counts across the
@@ -675,7 +686,15 @@ def _drawn_caveat(
     A card that draws every entity the version holds in each of its roles (`whole`) keeps a
     coverage gap's entities and count as the version serves them. Those places hold no data,
     so no card draws them, and the gap is about the whole of a role such a card draws. Such a
-    gap names at most one series, and is left out when the card does not draw it."""
+    gap names at most one series, and is left out when the card does not draw it.
+
+    A `reporters_combined` caveat counts the `reporters` the card's drawn rows name
+    (`SelectionFacts.reporting_organisations`), and is left out when they are fewer than two.
+    Drawn rows with no reporter column, `reporters` `None`, keep the version's count."""
+    if fact.kind == "reporters_combined":
+        if reporters is None:
+            return fact
+        return fact.model_copy(update={"count": reporters}) if reporters >= 2 else None
     series = [ref for ref in fact.series if ref in variables]
     if whole and fact.kind == "coverage_gap" and fact.entities:
         return None if fact.series and not series else fact

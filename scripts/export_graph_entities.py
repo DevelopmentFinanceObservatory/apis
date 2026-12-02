@@ -21,6 +21,7 @@ import httpx
 
 from dc_graph import GraphClient
 from dfo_platform.cloud_run_auth import cloud_run_auth
+from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_PLACE_TYPES_OUT = (
@@ -174,7 +175,11 @@ def _write_json(path: Path, data: object) -> None:
 
 def _cmd_place_types(args: argparse.Namespace) -> None:
     base = _graph_base_url()
-    reader = GraphClient(base_url=f"{base}/core/api", token=os.environ.get("SEARCH_GRAPH_TOKEN"))
+    reader = GraphClient(
+        base_url=f"{base}/core/api",
+        token=os.environ.get("SEARCH_GRAPH_TOKEN"),
+        duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(DUPLICATE_LONE_NODE_READS_ENV),
+    )
     try:
         types = export_place_types(reader)
     finally:

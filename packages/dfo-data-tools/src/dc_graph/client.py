@@ -44,6 +44,7 @@ from dc_graph.errors import (
     GraphReadError,
     ReadErrorFactory,
 )
+from dc_graph.presence import presence_is_checked
 from dc_graph.visible_arcs import dfo_visible
 from dfo_platform.cloud_run_auth import cloud_run_auth
 from dfo_platform.executor import submit_with_context
@@ -61,6 +62,9 @@ _TOKEN_HEADER = "x-graph-token"
 # a clock kept apart from the `time.monotonic` deadlines.
 _SENT_AT = "dfo_sent_at"
 NODE_PATH: Final[str] = "/v2/node"
+
+NAME_ARC: Final[str] = "->[name]"
+"""The property spec that reads a node's `name` arc alone, as `_arc_spec` writes it."""
 _OBSERVATION_PATH = "/v2/observation"
 _RESOLVE_PATH = "/v2/resolve"
 _DEADLINE_EXCEEDED_DETAIL = "the graph read exceeded its absolute caller deadline"
@@ -509,6 +513,7 @@ class GraphClient:
         obs_cache_size: int = 0,
         single_value_cache_enabled: bool = False,
         observation_get_url_budget_bytes: int | None = None,
+        duplicate_lone_node_reads: bool = False,
         read_error_cls: ReadErrorFactory = GraphReadError,
         deadline_error_cls: ReadErrorFactory = GraphDeadlineExceededError,
         cap_error_cls: CapErrorFactory = GraphCapExceededError,
@@ -572,6 +577,7 @@ class GraphClient:
         )
         self._timeout = timeout
         self._max_attempts = max_attempts
+        self._duplicate_lone_node_reads = duplicate_lone_node_reads
         self._generation = generation
         self._timer: Callable[[], float] = timer if timer is not None else time.monotonic
         self._node_arc_chunk_size = node_arc_chunk_size
@@ -754,8 +760,10 @@ class GraphClient:
         """Send one request with `post`'s retry and deadline rules. With `front_door_refusals`,
         the front door's refusal raises `FrontDoorRefused`; without it, the read error it raises
         has a `FrontDoorRefused` cause (`_post_node`). A bound request deadline narrows
-        `deadline` (`dfo_platform.request_deadline`)."""
+        `deadline` (`dfo_platform.request_deadline`). A read `_sent_payload` doubled whose answer
+        carries a `nextToken` is read again as given, and that answer stands."""
         deadline = bounded_deadline(deadline)
+        sent = self._sent(path, payload)
         attempt = 0
         while True:
             attempt += 1
@@ -769,7 +777,7 @@ class GraphClient:
                 deadline_bound_attempt = remaining <= self._timeout
             try:
                 send = (
-                    partial(self._client.post, path, json=payload)
+                    partial(self._client.post, path, json=sent)
                     if method == "POST"
                     else partial(self._client.get, path, params=params)
                 )
@@ -812,12 +820,17 @@ class GraphClient:
                     raise error from FrontDoorRefused(path)
                 raise error
             try:
-                return response.json()
+                body = response.json()
             except ValueError as exc:
                 raise self._read_error_cls(
                     f"graph returned a non-JSON body for {path!r}: {exc}",
                     upstream_status=response.status_code,
                 ) from exc
+            if sent is not payload and _carries_token(body):
+                sent = payload
+                attempt = 0
+                continue
+            return body
 
     def _request_capped(
         self,
@@ -833,9 +846,49 @@ class GraphClient:
     ) -> tuple[dict, int]:
         """Send one streamed request and return its body with its byte count. The cap error fires
         once `already_read` plus this body's bytes exceed `max_bytes`, so split reads share one cap.
-        `front_door_refusals` and the bound request deadline follow `_request`.
+        `front_door_refusals`, the bound request deadline and the reread as given of a doubled
+        read whose answer carries a `nextToken` follow `_request`; the reread's bytes count
+        toward the cap after the doubled answer's.
         """
         deadline = bounded_deadline(deadline)
+        sent = self._sent(path, payload)
+        body, total = self._stream_capped(
+            method,
+            path,
+            sent=sent,
+            params=params,
+            max_bytes=max_bytes,
+            already_read=already_read,
+            deadline=deadline,
+            front_door_refusals=front_door_refusals,
+        )
+        if sent is payload or not _carries_token(body):
+            return body, total
+        body, again = self._stream_capped(
+            method,
+            path,
+            sent=payload,
+            params=params,
+            max_bytes=max_bytes,
+            already_read=already_read + total,
+            deadline=deadline,
+            front_door_refusals=front_door_refusals,
+        )
+        return body, total + again
+
+    def _stream_capped(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        *,
+        sent: dict | None,
+        params: httpx.QueryParams | None,
+        max_bytes: int,
+        already_read: int,
+        deadline: float | None,
+        front_door_refusals: bool,
+    ) -> tuple[dict, int]:
+        """One streamed request of `_request_capped`, sending `sent` as the POST body."""
         request_timeout = self._timeout
         if deadline is not None:
             remaining = deadline - time.monotonic()
@@ -844,7 +897,7 @@ class GraphClient:
             request_timeout = min(self._timeout, remaining)
         try:
             open_stream = (
-                partial(self._client.stream, "POST", path, json=payload)
+                partial(self._client.stream, "POST", path, json=sent)
                 if method == "POST"
                 else partial(self._client.stream, "GET", path, params=params)
             )
@@ -893,6 +946,11 @@ class GraphClient:
                 f"graph returned a non-JSON body for {path!r}: {exc}"
             ) from exc
 
+    def _sent(self, path: str, payload: dict | None) -> dict | None:
+        """`payload` as this client sends it: `_sent_payload` with `duplicate_lone_node_reads`,
+        as given without."""
+        return _sent_payload(path, payload) if self._duplicate_lone_node_reads else payload
+
     def _await_retry(self, attempt: int, deadline: float | None) -> bool:
         if attempt >= self._max_attempts:
             return False
@@ -905,77 +963,31 @@ class GraphClient:
         return True
 
     def node_label(self, dcid: str) -> str | None:
-        """Return the node's `label_or_self_name`, or `None` for an absent or unnamed node. It
-        shares the optional cache with `node_labels_batch`. A node the graph answered without a
-        name caches as `None`; an unanswered dcid caches nothing.
+        """Return the node's `label_or_self_name`, or `None` for an absent or unnamed node, or
+        for one the graph leaves out of the read and its retry. It reads through
+        `node_labels_batch` and shares its cache.
         """
-        stamp = self._generation.stamp()
-        return self._cached_single_arc(
-            dcid,
-            arc_property="->name",
-            field="value",
-            cache=self._label_cache,
-            counters=self._label_counters,
-            pick=label_or_self_name,
-            stamp=stamp,
-        )
+        return self.node_labels_batch([dcid]).get(dcid)
 
     def node_type(self, dcid: str) -> str | None:
-        """Return the first `->typeOf` dcid, or `None`. Shares the optional type cache, which
-        holds every type, with `node_types_batch`.
+        """Return the first `->typeOf` dcid, or `None`. It reads through `node_types_batch` and
+        shares its cache, which holds every type.
         """
-        stamp = self._generation.stamp()
-        types = self._cached_single_arc(
-            dcid,
-            arc_property="->typeOf",
-            field="dcid",
-            cache=self._type_cache,
-            counters=self._type_counters,
-            pick=_pick_types,
-            stamp=stamp,
-        )
+        types = self.node_types_batch([dcid]).get(dcid)
         return types[0] if types else None
 
-    def _cached_single_arc[T](
-        self,
-        dcid: str,
-        *,
-        arc_property: str,
-        field: str,
-        cache: cachetools.TLRUCache | None,
-        counters: _CacheCounters,
-        pick: Callable[[list[str], str], T | None],
-        stamp: GenerationStamp,
-    ) -> T | None:
-        cache_key = (stamp.key, dcid)
-        if cache is not None:
-            with self._cache_lock:
-                if cache_key in cache:
-                    counters.hits += 1
-                    return cache[cache_key]
-                counters.misses += 1
-        body = self.post(NODE_PATH, {"nodes": [dcid], "property": arc_property})
-        data = body.get("data", {})
-        node_data = data.get(dcid)
-        arcs = (node_data or {}).get("arcs", {}) if node_data is not None else {}
-        result = None
-        if arcs:
-            arc_name = arc_property.removeprefix("->")
-            values = [n.get(field) for n in arcs.get(arc_name, {}).get("nodes", [])]
-            result = pick(values, dcid)
-        if dcid in data and cache is not None:
-            with self._cache_lock:
-                cache[cache_key] = result
-        return result
-
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        """Fetch each node's `label_or_self_name` in chunks of at most
-        `single_arc_batch_chunk_size`. Omit dcids with none. Continuations trigger chunk halving,
-        and results share `node_label`'s cache.
+        """Fetch each node's `label_or_self_name` with `->[name]`, in chunks of at most
+        `single_arc_batch_chunk_size`, halving a chunk that reports a continuation. Results
+        share `node_label`'s cache, and omit dcids with no name.
+
+        A dcid the graph leaves out of the read is read once more with the others it left out.
+        One it leaves out again is logged and omitted, uncached. Inside
+        `dc_graph.presence.presence_checked()` it raises the configured read error, after the
+        dcids read correctly are cached. A failed request raises the read error.
         """
         return self._single_arc_batch(
             dcids,
-            arc_property="->name",
             arc_name="name",
             field="value",
             cache=self._label_cache,
@@ -984,13 +996,15 @@ class GraphClient:
         )
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """Fetch every distinct `->typeOf` dcid, in the graph's order, in chunks of at most
-        `single_arc_batch_chunk_size`. Omit nodes without a type arc. Results share
-        `node_type`'s cache.
+        """Fetch every distinct `->typeOf` dcid, in the graph's order, with `->[typeOf]`, in
+        chunks of at most `single_arc_batch_chunk_size`, halving a chunk that reports a
+        continuation. Results share `node_type`'s cache, and omit nodes with no type.
+
+        A dcid the graph leaves out is retried, logged and omitted, or raises inside
+        `presence_checked()`, as in `node_labels_batch`. A failed request raises the read error.
         """
         return self._single_arc_batch(
             dcids,
-            arc_property="->typeOf",
             arc_name="typeOf",
             field="dcid",
             cache=self._type_cache,
@@ -1002,17 +1016,17 @@ class GraphClient:
         self,
         dcids: list[str],
         *,
-        arc_property: str,
         arc_name: str,
         field: str,
         cache: cachetools.TLRUCache | None,
         counters: _CacheCounters,
         pick: Callable[[list[str], str], T | None],
     ) -> dict[str, T]:
-        """Fetch uncached dcids in chunks and merge hits with results in first-occurrence input
-        order. A dcid the graph answered without a value is omitted from the result, and caches as
-        `None` only when it was the one dcid read; a dcid missing from the response caches
-        nothing. `cache=None` treats every dcid as a miss.
+        """Fetch uncached dcids' `arc_name` arc in chunks and merge hits with results in
+        first-occurrence input order. `cache=None` treats every dcid as a miss.
+
+        The read sends the bracketed `->[arc_name]` (`_arc_spec`). An empty entry is an absent
+        node and caches as `None`, alone or in a group. Omitted dcids follow `node_labels_batch`.
         """
         if not dcids:
             return {}
@@ -1034,34 +1048,45 @@ class GraphClient:
             misses = unique_dcids
             counters.misses += len(misses)
 
-        data = (
-            self._fetch_arc_chunks(
-                misses,
+        arc_property = _arc_spec([arc_name])
+
+        def read(part: list[str]) -> dict:
+            return self._fetch_arc_chunks(
+                part,
                 property_arc=arc_property,
                 chunk_size=self._single_arc_batch_chunk_size,
                 semaphore=None,
             )
-            if misses
-            else {}
-        )
-        fetched: dict[str, T | None] = {}
-        read_alone = len(misses) == 1
-        for dcid in misses:
-            node_data = data.get(dcid)
-            if node_data is None:
-                continue
-            values = [
-                n.get(field)
-                for n in node_data.get("arcs", {}).get(arc_name, {}).get("nodes", [])
-                if n.get(field)
-            ]
-            picked = pick(values, dcid)
-            fetched[dcid] = picked
-            # An empty entry from a multi-dcid chunk may depend on the chunk's composition, so
-            # only a dcid read alone is trusted empty.
-            if cache is not None and (picked is not None or read_alone):
-                with self._cache_lock:
+
+        data = read(misses) if misses else {}
+        left_out = [dcid for dcid in misses if dcid not in data]
+        if left_out:
+            data = {**data, **read(left_out)}
+        fetched = {
+            dcid: _pick_arc_values(data[dcid], arc_name=arc_name, field=field, pick=pick, dcid=dcid)
+            for dcid in misses
+            if dcid in data
+        }
+        if cache is not None:
+            with self._cache_lock:
+                for dcid, picked in fetched.items():
                     cache[(stamp.key, dcid)] = picked
+        omitted = [dcid for dcid in left_out if dcid not in data]
+        if omitted:
+            logger.warning(
+                "graph /v2/node left out %d requested dcid(s) reading %s, and again on the "
+                "retry: %s",
+                len(omitted),
+                arc_property,
+                omitted[:10],
+            )
+            if presence_is_checked():
+                error = GraphOmittedDcidsError(
+                    f"graph omitted {omitted!r} from /v2/node data reading {arc_property} even "
+                    "after a re-request scoped to just those dcids",
+                    dcids=omitted,
+                )
+                raise self._read_error_cls(str(error)) from error
         known = {**fetched, **hits}
         return {dcid: value for dcid in unique_dcids if (value := known.get(dcid)) is not None}
 
@@ -2439,7 +2464,7 @@ class GraphClient:
         def _read_chunk(chunk: list[str]) -> dict:
             return self._fetch_single_arc_chunk(
                 chunk,
-                property_arc="->observationProperties",
+                property_arc=_arc_spec(["observationProperties"]),
                 semaphore=self._node_arc_semaphore,
                 deadline=deadline,
             )
@@ -2987,7 +3012,9 @@ class GraphClient:
                 "currency units is a fault, not an empty roster"
             )
 
-        hop2 = self._post_arc_spec_paged(member_dcids, "->iso4217AlphaCode", deadline=deadline)
+        hop2 = self._post_arc_spec_paged(
+            member_dcids, _arc_spec(["iso4217AlphaCode"]), deadline=deadline
+        )
         result: dict[str, str] = {**CURRENCY_UNIT_OF_MEASURE_ISO_CODES, **named_by_code}
         for dcid in member_dcids:
             node_entry = hop2.get(dcid)
@@ -3153,6 +3180,21 @@ class GraphClient:
             self._earth_countries_cache = None
             self._currency_units_cache = None
             self._blocked_observation_entities = ("", frozenset())
+
+
+def _pick_arc_values[T](
+    node_data: dict,
+    *,
+    arc_name: str,
+    field: str,
+    pick: Callable[[list[str], str], T | None],
+    dcid: str,
+) -> T | None:
+    """`pick` over the non-empty `field` values of `node_data`'s `arc_name` arc nodes, a
+    `/v2/node` entry that `_checked_node_page` has checked."""
+    arcs = node_data.get("arcs", {})
+    values = [n.get(field) for n in arcs.get(arc_name, {}).get("nodes", []) if n.get(field)]
+    return pick(values, dcid)
 
 
 def _pick_types(values: list[str], dcid: str) -> tuple[str, ...] | None:
@@ -3395,12 +3437,47 @@ def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
     return display_name(names, dcid) or (dcid if dcid in names else None)
 
 
+def _sent_payload(path: str, payload: dict | None) -> dict | None:
+    """`payload` with a lone dcid named twice when it is a one-hop outgoing `/v2/node` read
+    naming one dcid (a property of `->*`, `->p` or `->[p1,p2,...]`) with no `limit` and no
+    `nextToken`; every other body as given. api.datacommons.org, which the dev and UN mixers
+    forward base-graph reads to, serves truncated answers from a response cache keyed on the
+    exact request bytes for some lone reads (no `name` for `country/JPN`, only `typeOf` from
+    its `->*`), and naming the dcid twice changes the key and returns the whole answer under
+    that dcid once.
+
+    A mixer pages a doubled list counting each edge once per copy, so a doubled read is kept
+    only when it is complete in one page (`_carries_token`); a paged or limited read goes as
+    given, and so does every page after the first."""
+    if path != NODE_PATH or payload is None:
+        return payload
+    if "limit" in payload or "nextToken" in payload:
+        return payload
+    nodes = payload.get("nodes")
+    prop = payload.get("property")
+    if not isinstance(nodes, list) or len(nodes) != 1:
+        return payload
+    if not isinstance(prop, str) or not _ONE_HOP_OUT_ARC.fullmatch(prop):
+        return payload
+    return {**payload, "nodes": [nodes[0], nodes[0]]}
+
+
+_ONE_HOP_OUT_ARC: Final = re.compile(r"->(\*|[^\[\]{}+*,<>-]+|\[[^\[\]{}+*<>-]+\])")
+"""One outgoing hop with no transitive `+`, no `{...}` filter and no chained `->` or `<-`:
+`->*`, `->p` or `->[p1,p2,...]` (`_sent_payload`)."""
+
+
+def _carries_token(body: object) -> bool:
+    """Whether a `/v2/node` answer names a further page."""
+    return isinstance(body, dict) and bool(body.get("nextToken"))
+
+
 def _arc_spec(properties: Sequence[str]) -> str:
-    """`"->prop"` for one property, `"->[p1,p2,...]"` for several."""
+    """`"->[p1,p2,...]"`, bracketed for one property too. The dev mixer answers a one-node
+    `->name` read with an empty entry for nodes that hold a name (`country/NGA`), and answers
+    `->[name]` with the name, alone and grouped."""
     for prop in properties:
         reject_unsafe_property_token(prop)
-    if len(properties) == 1:
-        return f"->{properties[0]}"
     return f"->[{','.join(properties)}]"
 
 

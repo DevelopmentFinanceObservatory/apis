@@ -36,6 +36,7 @@ from code_index.types import (
     summable_axes,
 )
 from datasets_api.decode import build_decode_plan
+from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_platform.columns import PROVENANCE_COLUMN
 from materialise.columnar import grouped_in_row_order
 from materialise.profile import OutputProfile
@@ -478,7 +479,11 @@ class ReporterCheck:
 
     `summed_reporters` counts the reporting organisations whose rows the collapse sums, and
     reads zero unless some total folds rows of two or more of them, the figure the
-    `reporters_summed` warning describes.
+    `reporters_summed` warning describes. `framed_reporters` counts the members of
+    `overlapping`, the overlap policy (`code_index.members.overlapping_reporters`), the noted
+    rows name, by the rule every count reads (`named_reporters`), the figure the
+    `reporters_combined` warning describes when two or more sit side by side in the frame and
+    no total adds two of them.
 
     `refuse_unknown_absence`, run with `reads_zero` after the `stat_var` fold's own
     preconditions, refuses a total missing a member whose absence the dataset reads as
@@ -513,6 +518,7 @@ class ReporterCheck:
         reads_zero: Callable[[str | None, int | None], bool] | None = None,
         coverage: MemberCoverage | None = None,
         member_provenances: Iterable[str] = (),
+        overlapping: frozenset[str],
     ) -> None:
         self.cell_columns = tuple(cell_columns)
         self._lookup = lookup
@@ -521,6 +527,7 @@ class ReporterCheck:
         self._reads_zero = reads_zero
         self._coverage = coverage
         self._member_provenances = frozenset(member_provenances)
+        self._overlapping = overlapping
         self._expected: dict[str, set[str]] = {}
         for ref in members:
             if self._selected(ref):
@@ -594,6 +601,17 @@ class ReporterCheck:
             return 0
         summed = reporters.filter(pc.is_in(totals, value_set=mixing.combine_chunks()))
         return len(pc.unique(summed).drop_null())
+
+    def framed_reporters(self) -> int:
+        """How many members of the overlap policy the noted rows name, across every total
+        (`named_reporters`). A row naming no reporting organisation, or one outside the
+        policy, counts as none."""
+        if not self._parts:
+            return 0
+        reporters = pa.chunked_array(
+            [part.column(_REPORTER_COLUMN) for part in self._parts], type=pa.string()
+        )
+        return len(named_reporters(reporters, self._overlapping))
 
     def refuse_unknown_absence(self) -> None:
         """Raise `RollupNotSummableError` (`missing_members`) for a total missing a member

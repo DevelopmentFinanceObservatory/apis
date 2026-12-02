@@ -622,6 +622,29 @@ def reporters_summed(counts: pa.Array | None) -> int:
     return most if most >= 2 else 0
 
 
+def named_reporters(
+    cells: pa.Array | pa.ChunkedArray | None, overlapping: frozenset[str]
+) -> frozenset[str]:
+    """The members of `overlapping` that `cells`, `reporting_organisation` cells, name: each
+    cell's member and the reporters it reads (`READ_SEPARATOR`, `REPORTER_SEPARATOR`). Rows
+    whose cells name two or more set the figures of that many reporting organisations side by
+    side, the count the `reporters_combined` warning states. Empty when `cells` is None."""
+    if cells is None or not overlapping or not len(cells):
+        return frozenset()
+    column = pa.concat_arrays(cells.chunks) if isinstance(cells, pa.ChunkedArray) else cells
+    if pa.types.is_dictionary(column.type):
+        column = array_kernel("cast", column, pa.string())
+    # Distinct cells first: a frame of millions of rows names a few thousand reporters.
+    parts = array_kernel(
+        "split_pattern_regex",
+        array_kernel("unique", column),
+        pattern=f"[{READ_SEPARATOR}{REPORTER_SEPARATOR}]",
+    )
+    named = array_kernel("unique", array_kernel("list_flatten", parts)).drop_null()
+    held = array_kernel("is_in", named, value_set=pa.array(sorted(overlapping), type=pa.string()))
+    return frozenset(cast("list[str]", named.filter(held).to_pylist()))
+
+
 def cells_of(found: GroupCells | None) -> pa.Array | None:
     """`found`'s cells, or None when its table carries no `reporting_organisation` column."""
     return None if found is None else found.cells

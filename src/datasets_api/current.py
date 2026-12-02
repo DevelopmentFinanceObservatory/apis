@@ -134,6 +134,7 @@ from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
     frame_code_systems,
+    merged_warnings,
     provenance_refs_of,
     record_collapsed_head_version,
     recorded_output_options,
@@ -193,6 +194,7 @@ from datasets_api.render import (
     stored_frame_location,
     stored_frame_sha256,
 )
+from datasets_api.reporter_counts import FramedReporters
 from datasets_api.serve import (
     ServedDefinition,
     ServeDeps,
@@ -223,6 +225,7 @@ from datasets_api.versions import (
     link_digest,
     rendering_stamp,
 )
+from datasets_api.warnings import REPORTER_CODES
 from dc_sdmx import SdmxClient
 from dfo_platform.problem import Refusal
 from graph_release.context import bound_release_or_none, current_release
@@ -585,9 +588,15 @@ def _store_head_hit_derived(
     no output options. It returns what `_record_head_hit_derived` records, which holds no
     frame, and reads no graph and writes no record, so a render under its own reservation
     writes the inventory rows, reads the profile's labels and records after the reservation
-    ends."""
+    ends.
+
+    The version's reporter warning is its own, never the base's: a collapse's verdict on the
+    rows it read (`groupby.ReporterCheck`, among `reshape_warnings`) where the rendering
+    collapsed, else the count of the derived frame's own rows as they stream
+    (`reporter_counts.FramedReporters`)."""
+    reporters = FramedReporters(deps.code_index)
     derived_frame_record = render_and_store_canonical_frame(
-        frame_chunks=derived.frame_chunks(),
+        frame_chunks=reporters.tap(derived.frame_chunks()),
         subject_id=subject_id,
         content_version=derived.content_version,
         artifact_store=artifact_store,
@@ -602,6 +611,10 @@ def _store_head_hit_derived(
         artifact_store=artifact_store,
     )
     reshape_models = reshape_warning_models(reshape_warnings)
+    collapsed = [model for model in reshape_models if model.code in REPORTER_CODES]
+    verdict = (
+        collapsed if collapsed or derived.summed else reshape_warning_models(reporters.warnings())
+    )
     derived_manifest = collapsed_head_manifest(
         manifest=manifest,
         derived=derived,
@@ -610,6 +623,7 @@ def _store_head_hit_derived(
         series_count=derived_statistics.series_count,
         output_options=None,
         extra_warnings=reshape_models,
+        reporter_warnings=verdict,
     )
     return _PendingDerived(
         manifest=derived_manifest,
@@ -1244,8 +1258,9 @@ def _link_head_hit_artifact(
     rendered_manifest = manifest.model_copy(
         update={
             "artifacts": [artifact],
-            "warnings": list(manifest.warnings)
-            + list(reshape_warning_models(pending.reshape_warnings)),
+            "warnings": merged_warnings(
+                manifest.warnings, reshape_warning_models(pending.reshape_warnings)
+            ),
         }
     )
     linked_manifest = with_linked_artifacts(

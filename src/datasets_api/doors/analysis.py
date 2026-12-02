@@ -35,7 +35,12 @@
   and `Retry-After` `analysis.RECIPE_SETTLE_RETRY_AFTER_S`, whose detail says an operator
   settles the recipe with `normalise-recipes` (`analysis.RecipeNotMigrated`), and one whose
   recipe the owner accepted as frozen, or whose body is no recipe, refuses `recipe_frozen`
-  (422) with `retry_mode` `do_not_retry` and no fix (`analysis.RecipeFrozen`).
+  (422) with `retry_mode` `do_not_retry` and no fix (`analysis.RecipeFrozen`). One whose
+  recipe saves a threshold on `value` over a verb's output recorded on a scale the verb has
+  since left, a growth recorded as a fraction, refuses `recipe_outdated` (422) with
+  `retry_mode` `correct_and_retry` and `fix` `{verbs}`, those verbs
+  (`analysis.RecipeOutdated`); building the frame again from its question gives a recipe that
+  expands.
 
 `POST /api/datasets/analysis/anchor` takes roots and the populations a rolling step counts over
 (`analysis.AnchorRequest`) and answers the latest period, its rule and the series it leaves out,
@@ -213,6 +218,7 @@ from datasets_api.analysis import (
     PreparedAnalysis,
     RecipeFrozen,
     RecipeNotMigrated,
+    RecipeOutdated,
     RenderNeeded,
     RootExpired,
     RootNotStored,
@@ -519,6 +525,9 @@ def _refused(exc: Exception) -> JSONResponse:
         fix = {"ceiling_kind": exc.ceiling_kind, "count": exc.count, "cap": exc.cap}
     elif isinstance(exc, RecipeFrozen):
         retry_mode, fix = RetryMode.DO_NOT_RETRY.value, {}
+    elif isinstance(exc, RecipeOutdated):
+        # The caller builds the frame again from its question, so the request changes.
+        retry_mode, fix = _CORRECT, {"verbs": list(exc.verbs)}
     elif isinstance(exc, RecipeNotMigrated):
         # The same request answers once an operator settles the recipe, so nothing is fixed.
         retry_mode, fix = RetryMode.RETRY_AFTER_DELAY.value, {}
@@ -1018,6 +1027,7 @@ _REFUSED = (
     AnalysisTooLarge,
     RecipeFrozen,
     RecipeNotMigrated,
+    RecipeOutdated,
 )
 
 
@@ -1579,6 +1589,7 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
             RootRenderingUnreadable,
             RecipeNotMigrated,
             RecipeFrozen,
+            RecipeOutdated,
             AnalysisTooLarge,
             AnalysisStoreDiverges,
             AnalysisRecipeInvalid,
@@ -1618,6 +1629,9 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
                     spec_id="ops_exemplar",
                     content_version="ocv_exemplar",
                     verdict=Frozen(FrozenReason.ACCEPTED, accepted="unreproducible"),
+                ),
+                RecipeOutdated(
+                    spec_id="ops_exemplar", content_version="ocv_exemplar", verbs=("growth",)
                 ),
                 AnalysisTooLarge(ceiling_kind="analysis_nodes", count=65, cap=64),
                 AnalysisStoreDiverges(spec_id="ops_exemplar", content_version="ocv_exemplar"),

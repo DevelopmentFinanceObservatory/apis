@@ -272,9 +272,20 @@ dfo-analysis-engine = { workspace = true }
 # The registry refuses a part's `source_code` on search.resolve with
 # `source_code_not_held`, `source_code_ambiguous`, and
 # `source_code_shares_variable`.
-# The pin is spec-kit 8a3b452, which places `financingExtender` on the origin
-# axis, maps and describes `reporters_summed`, and holds the 2026.11.4 components
-# catalogue. It contains 5dcc661, which holds the bounded summary envelopes and
+# The pin is spec-kit 2720405, which joins 64f6bee and fcf71ed. 64f6bee gives growth
+# rates and percentage points units of their own, versions the output of growth, compare,
+# share_of and quotient_of, and registers `recipe_outdated` and
+# `cross_frame_ratio_mismatch`. fcf71ed's `check_description` refuses a description stating
+# `reporters_combined` beside `reporters_summed` (`reporter_kinds_mixed`) or twice
+# (`reporters_combined_repeated`), its `check_steps` refuses `reporters_combined` on a step
+# other than the last (`reporters_combined_not_last`), and its schema refuses a
+# `reporters_combined` caveat naming a target. It contains 282c362, which registers the
+# `reporters_combined` warning on the five Datasets manifest-warning endpoints, adds its counted
+# caveat kind and the member counting it on a computed frame's last step, and holds the 2026.12.1
+# components catalogue. It contains 8a3b452,
+# which places `financingExtender` on the origin axis, maps and describes
+# `reporters_summed`, and holds the 2026.11.4 components catalogue. It contains
+# 5dcc661, which holds the bounded summary envelopes and
 # the checks the wire fit uses (`fit_summary`, `check_wire_summary`), whose
 # `check_wire_summary` refuses a list cut's malformed `time_period`, a keyed
 # share past its per-key period cap and a negative exclusion count, registers
@@ -375,8 +386,8 @@ dfo-analysis-engine = { workspace = true }
 # definition, options and snapshot routes.
 # Follow-up: move all ten to a real spec-kit tag once one is cut, so a future
 # force-push or GC on spec-kit's dev can't silently break this lock.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/spec-kit" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/client-contract" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "272040557c69979381559b65a1b539730a825aa6", subdirectory = "python/spec-kit" }
+dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "272040557c69979381559b65a1b539730a825aa6", subdirectory = "python/client-contract" }
 # Pinned to a release tag; the evals repository protects v* tags from moving.
 dfo-evals = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git", tag = "v0.1.0" }
 

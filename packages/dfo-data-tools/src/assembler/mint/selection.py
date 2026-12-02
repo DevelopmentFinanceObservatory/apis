@@ -34,7 +34,9 @@ Each drawn series carries:
   no value in its window, has none.
 
 The facts also name the frame's entity-role columns (`assembler.bind.role_columns`), whose
-values name a series as the card's legend does.
+values name a series as the card's legend does, and count the overlap policy's reporting
+organisations the drawn rows name (`ResolvedFrame.overlapping_reporters`), which a
+`reporters_combined` caveat on the card states.
 
 A variable is named by its bare dcid, as the description record and the code index name it,
 so the frame's `dcid:` prefix comes off a `stat_var` coordinate and a StatVar unit side.
@@ -46,6 +48,7 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from typing import cast
 
+import pyarrow as pa
 from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, UNIT_COLUMN, DeflationBasis
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
 from pydantic.experimental.missing_sentinel import MISSING
@@ -66,7 +69,8 @@ from description.facts import (
     StatusCounts,
 )
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_analysis_engine.engine.columnar import named_reporters
+from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
 from materialise.member_folds import is_projection, reported_sources
 from materialise.method_status import method_status_classes
 from materialise.statistics import count_statuses
@@ -95,7 +99,8 @@ def selection_facts(
         bound_series: the same series bound over the card's window, in the same order.
         drawn_periods: the periods the card draws of each bound series, keyed by its id
             (`MintedComponent.drawn_periods`; a stat card's are narrowed to its headline
-            period). Each series' latest reported value is chosen from these.
+            period). Each series' latest reported value is chosen from these, and the
+            reporting organisations counted from their rows.
 
     Returns:
         The card's window and one `DrawnSeries` per drawn series, in drawing order.
@@ -128,7 +133,45 @@ def selection_facts(
             for resolved, bound in zip(series, bound_series, strict=True)
         ],
         entity_columns=list(role_columns(columns=frame_columns)),
+        reporting_organisations=(
+            _drawn_reporters(
+                series,
+                bound_series,
+                drawn_periods=drawn_periods,
+                overlapping=resolved_frame.overlapping_reporters,
+            )
+            if REPORTING_ORGANISATION_COLUMN in frame_columns
+            else None
+        ),
     )
+
+
+def _drawn_reporters(
+    series: Sequence[ResolvedSeries],
+    bound_series: Sequence[BoundSeries],
+    *,
+    drawn_periods: Mapping[str, Collection[str]],
+    overlapping: frozenset[str],
+) -> int:
+    """How many members of `overlapping`, the overlap policy's reporters, the `reporting_
+    organisation` cells of the rows the card draws name: each series' rows at the valued
+    points of `bound_series` among its `drawn_periods`, counted by the rule every serving
+    point counts by (`dfo_analysis_engine.engine.columnar.named_reporters`)."""
+    cells: list[str] = []
+    for resolved, bound in zip(series, bound_series, strict=True):
+        drawn = drawn_periods.get(bound.id, ())
+        periods = {
+            point["period"]
+            for point in bound.points
+            if point.get("value") is not None and point["period"] in drawn
+        }
+        cells.extend(
+            cast("str", row[REPORTING_ORGANISATION_COLUMN])
+            for row in resolved.rows
+            if row.get(TIME_PERIOD_COLUMN) in periods
+            and row.get(REPORTING_ORGANISATION_COLUMN) is not None
+        )
+    return len(named_reporters(pa.array(cells, type=pa.string()), overlapping))
 
 
 def _drawn_series(

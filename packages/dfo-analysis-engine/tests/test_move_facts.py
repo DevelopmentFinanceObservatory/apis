@@ -353,7 +353,7 @@ def _growth(facts: MoveFacts) -> StatedCall:
         # absolute one, which computes 8.
         pytest.param({"dcid:KEN": {"2023": 0.0, "2024": 8.0}}, False, "absolute", 8.0, id="zero"),
         pytest.param(
-            {"dcid:KEN": {"2023": 2.0, "2024": 8.0}}, False, "relative", 3.0, id="control"
+            {"dcid:KEN": {"2023": 2.0, "2024": 8.0}}, False, "relative", 300.0, id="control"
         ),
         # A measure not known to have dimension, such as a share, reads an absolute change.
         pytest.param({"dcid:KEN": {"2023": 2.0, "2024": 8.0}}, None, "absolute", 6.0, id="share"),

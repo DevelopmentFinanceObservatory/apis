@@ -46,7 +46,9 @@ class _ObservationServer:
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.url.path != _OBSERVATION_PATH:
-            return httpx.Response(200, json={"data": {}})
+            nodes = json.loads(request.content).get("nodes", [])
+            named = {"arcs": {"name": {"nodes": [{"value": "Named"}]}}}
+            return httpx.Response(200, json={"data": dict.fromkeys(nodes, named)})
         if request.method == "POST":
             if self.get_only:
                 return httpx.Response(403, json={"error": "POST is not allowed"})

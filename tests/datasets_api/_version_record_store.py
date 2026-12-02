@@ -332,6 +332,7 @@ _JSON_COLUMNS = frozenset(
         "summed_reporters",
         "output_profile",
         "body_profile",
+        "body_warnings",
         "role_columns",
         "series_conversions",
         "input_content_versions",
