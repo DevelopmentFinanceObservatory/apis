@@ -1,5 +1,5 @@
 """An answer offers the datasets the code index declares equivalent to its own
-(`code_index.types.MeasureEquivalence`, `region.dataset_offers`).
+(`code_index.types.Quantity`, `region.dataset_offers`).
 
 The fixture index declares the CRS, DAC1, DAC2a, DAC2b and IATI equivalent. Each test reads it
 under the release `test_iati_dataset` binds, whose IATI rows declare `financingExtender` with
@@ -270,12 +270,12 @@ def _families_on(dataset: str) -> list[IndexFamily]:
 
 
 def test_every_equivalent_dataset_shares_a_five_tuple_with_another():
-    """Each dataset of each declared equivalence publishes a family with an equivalent family
+    """Each dataset of each declared quantity publishes a family with an equivalent family
     on its five-tuple in the recorded index (`equivalent_families`)."""
     index = get_index()
-    assert index.measure_equivalences
-    for equivalence in index.measure_equivalences:
-        for dataset in equivalence.datasets:
+    assert index.quantities
+    for quantity in index.quantities:
+        for dataset in quantity.datasets:
             assert any(
                 equivalent_families(family, index=index) for family in _families_on(dataset)
             ), dataset
@@ -286,16 +286,17 @@ def _document() -> dict:
         return json.load(handle)
 
 
-def test_the_late_family_needs_the_declared_equivalence():
-    """IATI's gross disbursements answer after the CRS's years only while the index declares
-    the two equivalent."""
+def test_the_late_family_reads_no_quantity_declaration():
+    """IATI's gross disbursements answer after the CRS's years whether or not the index
+    declares a quantity holding both."""
     index = get_index()
     crs = index.family_by_dcid[_CRS_DISBURSEMENTS]
     assert [family.datasets for family in late_families_of(crs, index=index)] == [(_IATI,)]
 
-    undeclared = parse_index(_document(), source="fixture", equivalences=())
+    undeclared = parse_index(_document(), source="fixture", quantities=())
+    assert undeclared.quantities == ()
     crs = undeclared.family_by_dcid[_CRS_DISBURSEMENTS]
-    assert late_families_of(crs, index=undeclared) == ()
+    assert [family.datasets for family in late_families_of(crs, index=undeclared)] == [(_IATI,)]
 
 
 @pytest.mark.usefixtures("listing")

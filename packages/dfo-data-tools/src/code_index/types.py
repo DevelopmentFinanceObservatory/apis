@@ -177,6 +177,15 @@ class CodeSystemDeclaration:
     better than the measure partition's label does. IATI's transaction types share one gross
     disbursement partition, and an answer binding expenditure (type 4) is expenditure. The
     answer's measure label is then the code's short name (`CodeRow.short_name`).
+
+    `table_local` says the system's codes are one table's own bookkeeping, which no other
+    table's codes translate: IATI's transaction types. A code of it stays with its table.
+
+    `nested_within` pairs a code of the system with a code of the same system whose scope
+    holds it where the graph gives no `specializationOf` arc between them: DAC2a's
+    humanitarian aid (216) lies within its official development assistance (206). The
+    containment reader alone reads them (`CodeIndex.code_within`); the code rows' parents,
+    and every traversal of them, follow the graph.
     """
 
     code_system: str
@@ -190,6 +199,8 @@ class CodeSystemDeclaration:
     no_vocabulary_terms: tuple[str, ...] = ()
     house_case: HouseDefaultCase | None = None
     bound_code_names_measure: bool = False
+    table_local: bool = False
+    nested_within: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -479,9 +490,8 @@ class DatasetDeclaration:
     in the years the default tables have yet to publish: IATI's publishers report the
     current year while the CRS lags behind. When a part's pass ends with no observations on
     a default shape, its window starts after the last year that shape's family holds at any
-    place, and a family of the same five-tuple published only by tables declaring the field,
-    declared equivalent to the default's (`MeasureEquivalence`) and holding that family's
-    measure values holds a year of the window, a second pass resolves the part as a part
+    place, and a family of the same five-tuple published only by tables declaring the field
+    and holding that family's measure values holds a year of the window, a second pass resolves the part as a part
     naming those tables does. Its answer stands when it is definite, applies every value the
     question named on a property its shape declares and carries no departure that answers
     another question. It states `dataset_defaulted`, and `measure_not_applied` where its
@@ -584,23 +594,132 @@ class ComponentRecipe:
 
 
 @dataclass(frozen=True, slots=True)
-class MeasureEquivalence:
-    """Datasets whose families on a shared five-tuple measure the same quantity, though
-    their StatVars differ.
+class Quantity:
+    """One quantity several datasets publish, each in its own StatVars and codes.
 
-    `id` names the group and `datasets` lists two or more declared dataset ids. Two families
-    of one five-tuple whose datasets all sit in one group are equivalent. The CRS, DAC2a and
-    IATI each publish official flows to a recipient on the FinancialFlow amount five-tuple,
-    under their own codes. The families' constraint measure values, such as netting basis,
-    may still differ, and a reader that compares them says which measure it shows
-    (`search.engine.region.dataset_offers`, `search.engine.clients.graph.late_families_of`).
-    A dataset that measures the same quantity in another vocabulary is aligned at import.
+    A family of a five-tuple whose `stat_type` and `measurement_denominator` equal
+    `stat_type` and `denominator`, whose `measured_property` is one of
+    `measured_properties` and whose `population_type` is one of `population_types` measures
+    the quantity when every dataset publishing it is one of `datasets`. Official flows hold
+    `amount` and `grantEquivalent` over the CRS, DAC1, DAC2a, DAC2b and IATI: an answer
+    from one table states the figure another table holds for the same codes once its codes
+    are translated through the `Concept` rows (`CodeIndex.counterpart`).
 
-    The code index serves a group with the datasets it declares (`code_index.loader`), and
-    leaves out a group left with fewer than two."""
+    `caveats` maps a dataset to the machine codes every figure it gives for the quantity
+    carries, such as `overlapping_reporters` on IATI. `scopes` maps a dataset to the id of
+    the `Concept` its whole table lies within: DAC2a publishes official development
+    assistance alone and DAC2b official non-concessional flows alone, so a figure from either
+    covers that concept even where a question binds no flow type. A dataset `scopes` omits
+    covers every flow the quantity does.
+
+    The code index serves a quantity with the datasets it declares (`code_index.loader`),
+    and leaves out one left with fewer than two."""
 
     id: str
+    stat_type: str
+    denominator: str | None
+    measured_properties: tuple[str, ...]
+    population_types: tuple[str, ...]
     datasets: tuple[str, ...]
+    caveats: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    scopes: Mapping[str, str] = field(default_factory=dict)
+
+    def measures(
+        self,
+        *,
+        stat_type: str,
+        denominator: str | None,
+        measured_property: str,
+        population_type: str,
+    ) -> bool:
+        """Whether a five-tuple of these parts measures this quantity."""
+        return (
+            stat_type == self.stat_type
+            and denominator == self.denominator
+            and measured_property in self.measured_properties
+            and population_type in self.population_types
+        )
+
+
+ConceptRelation = Literal["exact", "narrower", "broader"]
+"""How a `ConceptMember`'s codes compare with the concept: the same scope, a part of it, or
+a scope holding it and more."""
+
+CONCEPT_RELATIONS: Final[frozenset[str]] = frozenset(get_args(ConceptRelation))
+
+CounterpartRelation = Literal["exact", "narrower", "broader", "overlapping"]
+"""How a target member's codes compare with the codes bound: `overlapping` where both
+members differ from the concept, so neither scope is known to hold the other."""
+
+
+@dataclass(frozen=True, slots=True)
+class MemberCodes:
+    """Codes of one code system that a `ConceptMember` binds together."""
+
+    code_system: str
+    codes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ConceptMember:
+    """The codes that state a concept in one table's vocabulary.
+
+    `codes` holds one entry per code system, and most members bind one system. DAC2a's ODA
+    grant (201) reads in the CRS as type of flow 10 together with type of finance 100, so its
+    CRS member binds two systems. An entry with several codes binds them as one set: the
+    CRS states humanitarian aid as purposes 720, 730 and 740. `relation` compares the
+    member's scope with the concept's."""
+
+    codes: tuple[MemberCodes, ...]
+    relation: ConceptRelation = "exact"
+
+    @property
+    def code_systems(self) -> frozenset[str]:
+        """The code systems the member binds."""
+        return frozenset(entry.code_system for entry in self.codes)
+
+    def bindings(self) -> dict[str, frozenset[str]]:
+        """The member's codes by code system."""
+        return {entry.code_system: frozenset(entry.codes) for entry in self.codes}
+
+
+@dataclass(frozen=True, slots=True)
+class Concept:
+    """One concept stated in several tables' codes, each code system stated once.
+
+    A binding of exactly one member's codes reads as the concept, and translates to the
+    member whose code systems a target table holds (`CodeIndex.counterpart`). `absent`
+    names the code systems that hold no counterpart: DAC2b publishes no official development
+    assistance, so `oda` lists `dac2bAidType`. A code system neither a member binds nor
+    `absent` names is undeclared for the concept. The export gives the codes of the members
+    binding one code with relation `exact` each other's labels and synonyms as synonyms
+    (`code_index.export._apply_concept_groups`)."""
+
+    id: str
+    members: tuple[ConceptMember, ...]
+    absent: tuple[str, ...] = ()
+
+
+CounterpartStatus = Literal["counterpart", "absent", "undeclared"]
+
+
+@dataclass(frozen=True, slots=True)
+class Counterpart:
+    """A target table's reading of codes bound in another table's vocabulary
+    (`CodeIndex.counterpart`).
+
+    `status` is `counterpart` where the concept the codes read as has a member the target
+    holds: `target` is that member, `source` the member the codes matched, and `relation`
+    compares the target member's scope with the bound codes'. It is `absent` where the
+    concept names a code system of the target in `Concept.absent`, and `undeclared` where
+    the codes read as no concept (`concept` is `None`) or the concept states nothing for
+    the target's code systems."""
+
+    status: CounterpartStatus
+    concept: Concept | None = None
+    source: ConceptMember | None = None
+    target: ConceptMember | None = None
+    relation: CounterpartRelation | None = None
 
 
 @dataclass(frozen=True, slots=True)

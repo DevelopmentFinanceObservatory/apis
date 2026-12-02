@@ -32,7 +32,7 @@ from code_index.declarations import (
     CODE_SHORT_NAMES,
     CODE_SYNONYMS,
     CODE_SYSTEMS,
-    CONCEPT_GROUPS,
+    CONCEPTS,
     DATASETS,
     DECLARED_MEASURE_VALUES,
     IMPLIED_VALUES,
@@ -46,6 +46,7 @@ from code_index.declarations import (
     PARTY_KIND_OVERRIDES,
     PARTY_TYPE_KINDS,
     PRIVATE_PROVIDERS,
+    QUANTITIES,
     SHAPE_SLOT_DEFAULTS,
     SLOT_PLAIN_NAMES,
     STAT_TYPE_WORDS,
@@ -69,6 +70,7 @@ from code_index.types import (
     KIND_CLASSES,
     AnyAxis,
     BroadReading,
+    Concept,
     DatasetDeclaration,
     DeclaredDefault,
     ImpliedValue,
@@ -82,6 +84,7 @@ from code_index.types import (
     PartyKind,
     PartyRow,
     PartyWord,
+    Quantity,
     ShapeSlotDefault,
     StatedWord,
     StatTypeWordDeclaration,
@@ -829,45 +832,128 @@ def _build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[s
     }
 
 
+def _synonym_groups(concepts: Sequence[Concept]) -> list[list[tuple[str, str]]]:
+    """Each concept's single-code `exact` members as `(code_system, dcid)` pairs: the codes
+    `_apply_concept_groups` gives each other's texts."""
+    return [
+        [
+            (member.codes[0].code_system, member.codes[0].codes[0])
+            for member in concept.members
+            if member.relation == "exact"
+            and len(member.codes) == 1
+            and len(member.codes[0].codes) == 1
+        ]
+        for concept in concepts
+    ]
+
+
+def _check_concepts(
+    codes: Sequence[dict], concepts: Sequence[Concept], exported_systems: Collection[str]
+) -> None:
+    """Raise `ExportRefused` where `concepts` contradict themselves or the exported codes.
+
+    A concept id is declared once. A concept states each code system once, by one member or
+    in `absent`, and a member binds each code system once and at least one code of each.
+    Two members of different concepts may not bind the same codes, since a binding reads as
+    one concept. A member naming a code of an exported system (`exported_systems`) must name
+    a code row of that system; a member of a system the export does not enumerate is not
+    checked."""
+    by_dcid = {row["dcid"]: row for row in codes}
+    ids = Counter(concept.id for concept in concepts)
+    if repeated := sorted(concept_id for concept_id, count in ids.items() if count > 1):
+        raise ExportRefused(f"concepts declared more than once: {repeated}")
+    owner: dict[frozenset[tuple[str, frozenset[str]]], str] = {}
+    for concept in concepts:
+        stated = [system for member in concept.members for system in member.code_systems]
+        stated.extend(concept.absent)
+        if len(set(stated)) != len(stated):
+            raise ExportRefused(
+                f"concept {concept.id!r} states a code system more than once: {sorted(stated)}"
+            )
+        for member in concept.members:
+            systems = [entry.code_system for entry in member.codes]
+            if not member.codes or len(set(systems)) != len(systems):
+                raise ExportRefused(
+                    f"concept {concept.id!r} has a member binding code systems {systems}"
+                )
+            key = frozenset(member.bindings().items())
+            if key in owner and owner[key] != concept.id:
+                raise ExportRefused(
+                    f"concepts {owner[key]!r} and {concept.id!r} both bind {sorted(systems)} "
+                    "to the same codes"
+                )
+            owner[key] = concept.id
+            for entry in member.codes:
+                if not entry.codes or len(set(entry.codes)) != len(entry.codes):
+                    raise ExportRefused(
+                        f"concept {concept.id!r} binds {entry.code_system} to {entry.codes!r}"
+                    )
+                if entry.code_system not in exported_systems:
+                    continue
+                missing = [
+                    dcid
+                    for dcid in entry.codes
+                    if dcid not in by_dcid or by_dcid[dcid]["code_system"] != entry.code_system
+                ]
+                if missing:
+                    raise ExportRefused(
+                        f"concept {concept.id!r} names codes the export holds no "
+                        f"{entry.code_system} row of: {missing}"
+                    )
+
+
 def _apply_concept_groups(
     codes: Sequence[dict],
-    groups: Sequence[Sequence[tuple[str, str]]],
+    concepts: Sequence[Concept],
     exported_systems: Collection[str],
 ) -> None:
-    """Give every code row of each of `groups` the union of the group's labels and synonyms
-    as its synonyms, its own label left out. A member of a code system the export does not
-    enumerate (`exported_systems`) is skipped.
+    """Give the code row of each single-code `exact` member of each of `concepts` the union of
+    those rows' labels and synonyms as its synonyms, its own label left out. A member of a code
+    system the export does not enumerate (`exported_systems`) is skipped.
 
     Raises:
-        ExportRefused: a code is in two groups, a group joins two codes of one code system, or
-            a group names a code of an exported system that the export holds no row of.
+        ExportRefused: `_check_concepts` refuses `concepts`.
     """
+    _check_concepts(codes, concepts, exported_systems)
     by_dcid = {row["dcid"]: row for row in codes}
-    repeated = sorted(
-        dcid
-        for dcid, count in Counter(dcid for group in groups for _system, dcid in group).items()
-        if count > 1
-    )
-    if repeated:
-        raise ExportRefused(f"concept groups name codes in more than one group: {repeated}")
-    for group in groups:
-        systems = [system for system, _dcid in group]
-        if len(set(systems)) != len(systems):
-            raise ExportRefused(f"concept group {group!r} joins two codes of one code system")
-        members = [(system, dcid) for system, dcid in group if system in exported_systems]
-        missing = [
-            dcid
-            for system, dcid in members
-            if dcid not in by_dcid or by_dcid[dcid]["code_system"] != system
-        ]
-        if missing:
-            raise ExportRefused(
-                f"concept group {group!r} names codes the export holds no row of: {missing}"
-            )
-        rows = [by_dcid[dcid] for _system, dcid in members]
+    for group in _synonym_groups(concepts):
+        rows = [by_dcid[dcid] for system, dcid in group if system in exported_systems]
         texts = {text for row in rows for text in (row["label"], *row["synonyms"])}
         for row in rows:
             row["synonyms"] = sorted(text for text in texts if text != row["label"])
+
+
+def _check_quantities(quantities: Sequence[Quantity], concepts: Sequence[Concept]) -> None:
+    """Raise `ExportRefused` where a quantity id repeats, a quantity names a dataset twice,
+    a dataset sits in two quantities, a caveat or scope names a dataset outside its quantity,
+    or a scope names no declared concept. The loader serves each quantity with the datasets
+    the index declares, so the export writes every dataset a quantity names."""
+    concept_ids = {concept.id for concept in concepts}
+    ids: set[str] = set()
+    grouped: set[str] = set()
+    for quantity in quantities:
+        members = quantity.datasets
+        if quantity.id in ids:
+            raise ExportRefused(f"quantity {quantity.id!r} is declared twice")
+        if len(set(members)) != len(members):
+            raise ExportRefused(f"quantity {quantity.id!r} names a dataset twice: {members}")
+        if shared := grouped & set(members):
+            raise ExportRefused(
+                f"quantity {quantity.id!r} repeats datasets {sorted(shared)} of another"
+            )
+        ids.add(quantity.id)
+        grouped.update(members)
+        outside = sorted({*quantity.caveats, *quantity.scopes} - set(members))
+        if outside:
+            raise ExportRefused(
+                f"quantity {quantity.id!r} gives caveats or scopes to datasets it does not "
+                f"name: {outside}"
+            )
+        unknown = sorted(set(quantity.scopes.values()) - concept_ids)
+        if unknown:
+            raise ExportRefused(
+                f"quantity {quantity.id!r} scopes datasets to undeclared concepts: {unknown}"
+            )
 
 
 type _MeasureNames = frozenset[tuple[str, str]]
@@ -1248,7 +1334,22 @@ def export_code_system(
         **({"house_case": config.house_case} if config.house_case is not None else {}),
         **({"bound_code_names_measure": True} if config.bound_code_names_measure else {}),
     }
+    _check_nested_within(config, rows_by_dcid)
     return declaration, rows
+
+
+def _check_nested_within(config: CodeSystemConfig, rows_by_dcid: Mapping[str, dict]) -> None:
+    """Raise `ExportRefused` where a `nested_within` pair of `config` names a code its system
+    does not enumerate, or pairs a code with itself."""
+    missing = sorted(
+        {code for pair in config.nested_within for code in pair if code not in rows_by_dcid}
+    )
+    if missing:
+        raise ExportRefused(
+            f"{config.code_system} nests codes {config.enum_dcid} does not enumerate: {missing}"
+        )
+    if looped := sorted(child for child, ancestor in config.nested_within if child == ancestor):
+        raise ExportRefused(f"{config.code_system} nests codes within themselves: {looped}")
 
 
 def _declared_default_to_dict(default: DeclaredDefault) -> dict:
@@ -2729,6 +2830,8 @@ def export_graph_blocks(
     variable_aliases: Mapping[str, str] = VARIABLE_ALIASES,
     stat_type_words: Sequence[StatTypeWordDeclaration] = STAT_TYPE_WORDS,
     whole_total_sets: Sequence[WholeTotalSet] = WHOLE_TOTAL_SETS,
+    quantities: Sequence[Quantity] = QUANTITIES,
+    concepts: Sequence[Concept] = CONCEPTS,
     source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
     units: Mapping[str, Mapping[str, Collection[str | None]]] = MappingProxyType({}),
     place_units: Mapping[str, Mapping[str, Collection[tuple[str, str | None]]]] = MappingProxyType(
@@ -2757,7 +2860,8 @@ def export_graph_blocks(
         declarations.append(declaration)
         codes.extend(rows)
         code_rows_by_system[config.code_system] = rows
-    _apply_concept_groups(codes, CONCEPT_GROUPS, code_rows_by_system.keys())
+    _apply_concept_groups(codes, concepts, code_rows_by_system.keys())
+    _check_quantities(quantities, concepts)
     declarations.sort(key=lambda d: d["code_system"])
     codes.sort(key=lambda row: row["dcid"])
     _validate_declared_defaults(code_systems, code_rows_by_system)
