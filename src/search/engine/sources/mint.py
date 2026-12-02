@@ -90,6 +90,7 @@ GreyReason = Literal[
     "measure_not_published",
     "facet_not_available",
     "no_data",
+    "mint_failed",
 ]
 """Why a dataset of the origin's quantity offers no request, in the order the mint checks:
 the part's source mentions exclude its table (`source_excluded`); the dataset publishes no
@@ -99,7 +100,8 @@ the dataset's code systems state no counterpart of (`no_counterpart`) or as no c
 stated for them (`not_declared`); the request named a measure value the dataset does not
 publish (`measure_not_published`); the request's facet pins, a unit, method or provenance,
 admit none of the series the dataset holds (`facet_not_available`); or the coverage snapshot
-holds no series of the minted identity (`no_data`)."""
+holds no series of the minted identity (`no_data`). A row whose mint raises greys
+`mint_failed`."""
 
 # The coverage role each flow axis reads.
 _COVERAGE_ROLE: Mapping[RoleAxis, Role] = {"destination": "recipient", "origin": "donor"}
@@ -176,8 +178,8 @@ def mint_sources(
     origin's own row posts the origin identity as it is. Every entry carries `origin`, so
     the part it rebuilds offers this same menu. The identities read the bound release's
     code index, and `coverage` is the request's snapshot. A row that fails to mint is
-    logged with its dataset and the origin's spec_id and left out, and the other rows
-    stand (`_row`)."""
+    logged with its dataset and the origin's spec_id and greys `mint_failed`, and the
+    other rows stand (`_row`)."""
     identity = origin.identity
     if not isinstance(identity.shape, IdentityShapeSchema):
         return ()
@@ -201,12 +203,13 @@ def mint_sources(
         excluded=excluded,
     )
     ranked = sorted(quantity.datasets, key=lambda dataset: (index.datasets[dataset].rank, dataset))
-    return tuple(row for dataset in ranked if (row := _row(context, dataset)) is not None)
+    return tuple(_row(context, dataset) for dataset in ranked)
 
 
-def _row(context: _Context, dataset: str) -> MintedSource | None:
+def _row(context: _Context, dataset: str) -> MintedSource:
     """`dataset`'s row: the origin's own (`_origin_row`) or one minted for it (`_mint`), and
-    None, logged, where minting it raises."""
+    greyed `mint_failed`, logged with the dataset and the origin's spec_id, where minting
+    it raises."""
     try:
         return _origin_row(context) if dataset == context.home else _mint(context, dataset)
     except Exception:
@@ -215,7 +218,7 @@ def _row(context: _Context, dataset: str) -> MintedSource | None:
             dataset,
             identity_spec_id(context.origin.identity),
         )
-        return None
+        return GreyedSource(dataset=dataset, reason="mint_failed", caveats=())
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,15 +13,16 @@ same-shape merge (`PartReading.entry`). A part's offered equivalent rows are als
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from pydantic import ValidationError
-
 from code_index.shared import get_index
 from search.engine.asked import part_asked
+from search.engine.deadline import _await_bounded
 from search.engine.envelope import now_ms, with_step_timing
 from search.engine.spec_id import identity_spec_id
 from search.models import (
@@ -45,7 +46,6 @@ from search.models import (
     ResubmitCandidatesEntry,
     ResubmitEntry,
     ResubmitIdentityEntry,
-    ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
     Spec,
     UnsupportedPart,
@@ -79,9 +79,7 @@ def response_with_sources(
     booked under `sources` in `diagnostics.timing_ms.by_step`. Reads coverage and scans the
     code index's rows, so callers run it off the event loop."""
     started = now_ms()
-    readings = [
-        part_reading(region, part) for region, part in zip(regions, response.parts, strict=True)
-    ]
+    readings = part_readings(regions, response.parts)
     parts = with_sources(
         list(response.parts), readings, echo=response.query_echo, coverage=coverage
     )
@@ -109,6 +107,44 @@ class PartReading:
     excluded: frozenset[str] = frozenset()
 
 
+async def listed_sources(
+    response: Resolution,
+    regions: Sequence[RegionResult],
+    *,
+    coverage: CoverageSnapshot,
+    deadline: float,
+    timed_out: bool = False,
+) -> Resolution:
+    """`response` with its sources (`response_with_sources`), listed off the event loop and
+    bounded by `deadline`, the request's monotonic deadline. A run that timed out, a
+    deadline already passed and a listing still running at the deadline leave `response`
+    unchanged, its parts listing none, since no work runs past the request's deadline."""
+    if timed_out or time.monotonic() >= deadline:
+        return response
+    try:
+        return await _await_bounded(
+            asyncio.to_thread(response_with_sources, response, regions, coverage=coverage),
+            deadline=deadline,
+        )
+    except TimeoutError:
+        logger.warning("the sources of %d part(s) ran past the deadline", len(response.parts))
+        return response
+
+
+def part_readings(regions: Sequence[RegionResult], parts: Sequence[Part]) -> list[PartReading]:
+    """Each of `parts`' readings (`part_reading`), from its region in `regions`, both in part
+    order. A part whose reading raises is logged with its index and reads as nothing: it
+    lists no sources, and no other part can post it, so they list none either."""
+    readings: list[PartReading] = []
+    for index, (region, part) in enumerate(zip(regions, parts, strict=True)):
+        try:
+            readings.append(part_reading(region, part))
+        except Exception:
+            logger.exception("the reading of part %d failed; it lists no sources", index)
+            readings.append(PartReading(origin=None, entry=None))
+    return readings
+
+
 def part_reading(region: RegionResult, part: Part) -> PartReading:
     """What `part`'s rows read (`PartReading`), from `part` and `region`, the part's own
     region before any same-shape merge.
@@ -119,9 +155,10 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
     part's assumptions and what its request asked (`asked.part_asked`), so an open role the
     refusal filled reads as filled (`mint._asked_open_roles`). None for every other part.
 
-    An origin the request bounds refuse, such as more than 500 publishers, is logged and
-    left out, so the part lists no sources and its entry posts no origin, which rebuilds the
-    part as its own origin, as it is here. An entry the bounds refuse is logged and None."""
+    An origin that fails to build, or that the request bounds refuse, such as more than 500
+    publishers, is logged and left out, so the part lists no sources and its entry posts no
+    origin, which rebuilds the part as its own origin, as it is here. An entry that fails or
+    that the bounds refuse is logged and None."""
     excluded = (
         frozenset(part.excluded_sources)
         if isinstance(part, DefinitePart)
@@ -139,16 +176,12 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
 
 
 def _guarded[T](build: Callable[[], T | None], *, what: str, part: Part) -> T | None:
-    """What `build` returns, or None, logged, where the request bounds refuse it."""
+    """What `build` returns, or None, logged, where it raises: the request bounds refuse
+    it, or it fails."""
     try:
         return build()
-    except ValidationError as exc:
-        logger.warning(
-            "the %s of part %r breaks the request bounds and is left out: %s",
-            what,
-            part.variable_text,
-            exc,
-        )
+    except Exception:
+        logger.exception("the %s of part %r is left out", what, part.variable_text)
         return None
 
 
@@ -195,9 +228,9 @@ def _part_entry(
     before any same-shape merge, with that Spec's groups, its assumptions, `origin` and
     `excluded`, so the door merges it again as it merged it here. A candidates part posts
     each reading it shows with its groups and `reading_assumptions`. A no_data or
-    unsupported part posts a parsed entry of its restatement, which keeps its refusal's
-    detail, and else a placeholder of its reason or code, a no_data one carrying `origin`
-    and `excluded`."""
+    unsupported part posts a placeholder of its reason or code, a no_data one carrying
+    `origin` and `excluded`, which the door restates with no read and no model call; a
+    parsed entry of its restatement would bind it again."""
     variable_text = part.variable_text or ""
     operations = list(part.operations)
     if isinstance(part, DefinitePart):
@@ -228,8 +261,6 @@ def _part_entry(
             separate=part.separate,
             operations=operations,
         )
-    if part.restatement is not None:
-        return ResubmitParsedEntry(part=part.restatement)
     if isinstance(part, NoDataPart):
         return ResubmitPlaceholderEntry(
             variable_text=variable_text,
@@ -295,7 +326,9 @@ def sources_of(
     """The `sources` of the part at `index` among `parts`, minted from its origin in
     `readings` against `coverage`, with each request echoing `echo`'s query (`_sources`). A
     trailing provenance facet_options event rebuilds a part's list through it once the
-    part's Spec holds those options (`enrichment._with_part_sources`)."""
+    part's Spec holds those options (`enrichment._with_part_sources`). Any exception while
+    listing, a request breaking the door's bounds included, is logged with the part's index
+    and its origin's spec_id, and the part lists none; the answer stands."""
     if len(readings) != len(parts):
         raise ValueError(f"{len(readings)} readings for {len(parts)} parts")
     raw_query = echo.raw_query
@@ -306,12 +339,11 @@ def sources_of(
         return []
     try:
         return _sources(parts, readings, index, raw_query=raw_query, coverage=coverage)
-    except ValidationError as exc:
-        logger.warning(
-            "the sources of part %d (origin %s) were dropped: %s",
+    except Exception:
+        logger.exception(
+            "the sources of part %d (origin %s) were dropped",
             index,
             identity_spec_id(origin.identity),
-            exc,
         )
         return []
 
@@ -330,7 +362,8 @@ def _sources(
     other part's entry (`PartReading.entry`) verbatim.
 
     Empty where another part has no entry, or where the mint fails as a whole, which is
-    logged. A request breaking the door's bounds raises `ValidationError`."""
+    logged. A request breaking the door's bounds raises `ValidationError`, which the caller
+    logs (`sources_of`)."""
     part = cast("DefinitePart | NoDataPart", parts[index])
     reading = readings[index]
     origin = cast("PartOrigin", reading.origin)
@@ -403,13 +436,16 @@ def _default_row(
 ) -> PartSource | None:
     """The row returning `part` from a same_series switch to the publisher its origin's
     election reads (`_same_series_pin`): the origin's identity with no provenance pin,
-    carrying the origin, so the publishers' election picks again. None for any other part.
-    A part whose question named a dataset lists no default row: its equivalent rows offer
-    every other dataset of its quantity, each as a minted identity. The caller leaves it out
+    carrying the origin, so the publishers' election picks again. None for any other part,
+    and for an origin pinning a provenance: a part whose question named a dataset lists no
+    default row, since its equivalent rows offer every other dataset of its quantity, each
+    as a minted identity. The caller leaves it out
     where another row posts the same identity, as the origin's own row does when the origin
     pins no provenance (`_posts_unpinned_origin`)."""
     origin = reading.origin
     if part.origin is None or origin is None or not _same_series_pin(origin, own.identity):
+        return None
+    if (origin.identity.facets or {}).get("provenance") is not None:
         return None
     entry = ResubmitIdentityEntry(
         variable_text=part.variable_text or "",

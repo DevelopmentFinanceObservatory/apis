@@ -182,8 +182,9 @@ class PartSource(StrictModel):
             "concept declared for the dataset), measure_not_published (the question named a "
             "measure value the dataset does not publish), facet_not_available (the "
             "answer's facet pins, a unit, method or provenance, admit none of the "
-            "dataset's series of the request) or no_data (no series of the request in the "
-            "coverage snapshot). Left out on an offered row"
+            "dataset's series of the request), no_data (no series of the request in the "
+            "coverage snapshot) or mint_failed (the row failed to build). Left out on an "
+            "offered row"
         ),
     )
     measure_label: str | None = Field(

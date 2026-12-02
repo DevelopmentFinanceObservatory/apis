@@ -18,6 +18,7 @@ from typing import cast
 
 from search.engine.assemble import definite_departures
 from search.engine.conjoin import BINDING_FOLDED
+from search.engine.deadline import _await_bounded
 from search.engine.departures import NO_ENTITY_WORDS, surviving_facts
 from search.engine.errors import GraphInfraError
 from search.engine.events import (
@@ -36,7 +37,7 @@ from search.engine.region import (
     _OptionProbeResult,
 )
 from search.engine.region.un_system import refused_places, refused_places_fact
-from search.engine.sources.wire import SOURCES_STEP, part_reading, sources_of
+from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
 from search.models import DefinitePart, FacetOptions, Resolution, Warning, omitted_observations
 from series_coverage.shared import CoverageSnapshot
 
@@ -262,12 +263,12 @@ async def _stream_slot_options(
                 )
                 for ev in events:
                     if isinstance(ev, FacetOptionsEvent) and ev.axis == "provenance":
-                        ev = await asyncio.to_thread(
-                            _with_part_sources,
+                        ev = await _bounded_part_sources(
                             ev,
                             response=response,
                             answered=answered,
                             coverage=coverage,
+                            deadline=deadline,
                         )
                     yield ev
     finally:
@@ -304,6 +305,38 @@ async def stream_place_options(
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+async def _bounded_part_sources(
+    event: FacetOptionsEvent,
+    *,
+    response: Resolution | None,
+    answered: Sequence[RegionResult],
+    coverage: CoverageSnapshot | None,
+    deadline: float,
+) -> FacetOptionsEvent:
+    """`event` with its parts' sources (`_with_part_sources`), rebuilt off the event loop
+    and bounded by `deadline`, the request's monotonic deadline. Unchanged once the deadline
+    has passed, where the rebuild runs past it, and where it raises, which is logged, so the
+    stream goes on."""
+    if time.monotonic() >= deadline:
+        return event
+    try:
+        return await _await_bounded(
+            asyncio.to_thread(
+                _with_part_sources,
+                event,
+                response=response,
+                answered=answered,
+                coverage=coverage,
+            ),
+            deadline=deadline,
+        )
+    except TimeoutError:
+        logger.warning("the sources of %s ran past the deadline", event.spec_id)
+    except Exception:
+        logger.exception("the sources of %s failed to rebuild", event.spec_id)
+    return event
+
+
 def _with_part_sources(
     event: FacetOptionsEvent,
     *,
@@ -314,7 +347,7 @@ def _with_part_sources(
     """`event`, a provenance facet_options event, carrying the complete `sources` of each
     definite part of `response` answering with its Spec, rebuilt with the event's options on
     that Spec (`sources.wire.sources_of`) from what each part's region gives
-    (`sources.wire.part_reading`), each read with the streamed options, so a part that is
+    (`sources.wire.part_readings`), each read with the streamed options, so a part that is
     its own origin carries them as its origin's publishers. Unchanged without a response
     or coverage, and where no
     part answers with the Spec. The time the rebuild took is logged under `sources`."""
@@ -340,7 +373,7 @@ def _with_part_sources(
         )
         parts[index] = part.model_copy(update={"spec": spec})
     started = time.monotonic()
-    readings = [part_reading(region, part) for region, part in zip(answered, parts, strict=True)]
+    readings = part_readings(answered, parts)
     sources = [
         PartSources(
             part_index=index,

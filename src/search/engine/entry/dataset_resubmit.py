@@ -138,7 +138,7 @@ from search.engine.region.sentence_events import answer_events, response_sentenc
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
-from search.engine.sources.wire import response_with_sources
+from search.engine.sources.wire import listed_sources
 from search.models import (
     BaseIdentity,
     DatasetResubmitInput,
@@ -783,8 +783,8 @@ async def handle(
             llm_usage=total_usage,
             echo=echo,
         )
-        response = await asyncio.to_thread(
-            response_with_sources, response, [region], coverage=params.coverage
+        response = await listed_sources(
+            response, [region], coverage=params.coverage, deadline=trailing_deadline
         )
         if not params.stream_option_coverage and not params.stream_observations:
             for ev in response_sentence_events(response):

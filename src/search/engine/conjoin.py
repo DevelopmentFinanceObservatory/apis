@@ -867,7 +867,7 @@ def assemble_region(
     ``llm_usage`` is summed by the caller across extract and bind calls. A
     supplied ``echo`` is used verbatim. Otherwise a raw-text echo is built
     from ``query``. For other entry paths, pass their prebuilt echo. The entry door lists
-    the part's sources on the response (`sources.wire.response_with_sources`).
+    the part's sources on the response (`sources.wire.listed_sources`).
 
     Skills are attached to the part and response. Missing indexes emit
     ``skills_index_unavailable``. A snapshot that may omit published skills
@@ -957,7 +957,7 @@ def combine_regions(
     ``llm_usage`` is summed by the caller. A supplied ``echo`` is used
     verbatim. Otherwise a raw-text echo is built from ``query``. Skills-index
     warnings are added once on the envelope. The entry door lists each part's sources on
-    the response (`sources.wire.response_with_sources`).
+    the response (`sources.wire.listed_sources`).
     """
     collapsed, residual_texts = collapse_same_shape(
         [r for r in regions if r.status == "definite"],

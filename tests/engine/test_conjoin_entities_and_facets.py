@@ -18,7 +18,6 @@ from search.engine.binders import GeminiBinder
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import BINDING_FOLDED, combine_regions
 from search.engine.enrichment import _reconcile_after_collapse
-from search.engine.entry import multi
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import now_ms
@@ -32,7 +31,7 @@ from search.engine.region.option_coverage import _facet_options, _maybe_build_fa
 from search.engine.region.relaunch import _relaunch_slot_options
 from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
-from search.engine.sources.wire import response_with_sources
+from search.engine.sources import wire
 from search.engine.spec_build import NamedGroup, build_spec
 from search.models import (
     BindingSet,
@@ -1106,9 +1105,10 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options(
 
     def _listing(response: Any, regions: Any, **kwargs: Any) -> Any:
         listed.append(len(response.parts))
-        return response_with_sources(response, regions, **kwargs)
+        return listing(response, regions, **kwargs)
 
-    monkeypatch.setattr(multi, "response_with_sources", _listing)
+    listing = wire.response_with_sources
+    monkeypatch.setattr(wire, "response_with_sources", _listing)
     r_a = _member("ValA", "sv_a", ("unit/USDollar", "unit/Euro"), 0)
     r_b = _member("ValB", "sv_b", ("unit/USDollar", "unit/Yen"), 1)
     params = EntryParams(

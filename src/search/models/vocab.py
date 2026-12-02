@@ -206,13 +206,15 @@ SourceGreyReason = Literal[
     "measure_not_published",
     "facet_not_available",
     "no_data",
+    "mint_failed",
 ]
 """Why a dataset of an answer's quantity offers no request, in the order they are checked:
 the question excludes its table; it publishes no figure on a side the answer binds a place or party on, or on a side the
 question asked to break down by member; a bound code reads as a concept its code systems
 declare absent, or as no concept declared for them; the question named a measure value it
 does not publish; the answer's facet pins (unit, method or provenance) admit none of its
-series; or it holds no series of the request."""
+series; or it holds no series of the request. A row that failed to build greys
+mint_failed."""
 AssumptionKind = Literal["name_corrected", "declared_default", "open_role", "place_scope"]
 """Every kind of value an answer fills that its request did not ask for (see
 `models.assumption.Assumption`), in the order a part's `assumptions` lists them. A closed

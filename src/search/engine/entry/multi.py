@@ -25,7 +25,7 @@ from search.engine.region.pipeline import merged_scope_choices
 from search.engine.region.result import any_degraded
 from search.engine.region.sentence_events import answer_events
 from search.engine.response_cache_flow import CacheScope
-from search.engine.sources.wire import response_with_sources
+from search.engine.sources.wire import listed_sources
 from search.models import QueryEcho, Warning
 
 
@@ -94,11 +94,13 @@ async def _stream_combined_regions(
             response, effective = await combine_call
         else:
             response, effective = await _await_bounded(combine_call, deadline=params.deadline)
-        # A timed-out fan-out spent its deadline, so its partial answer lists no sources.
-        if not timed_out:
-            response = await asyncio.to_thread(
-                response_with_sources, response, regions, coverage=params.coverage
-            )
+        response = await listed_sources(
+            response,
+            regions,
+            coverage=params.coverage,
+            deadline=params.deadline,
+            timed_out=timed_out,
+        )
 
         # A merged region is new, and a buffered one read its preview in the combine.
         answered_ids = {id(region) for region in regions}

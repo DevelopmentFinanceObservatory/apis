@@ -9,7 +9,9 @@ build parts by hand and mint each from a fixed menu.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any, cast
@@ -46,6 +48,7 @@ from search.models import (
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
+    ResubmitParsedEntry,
     SlotOption,
     SourceMention,
     Spec,
@@ -273,6 +276,30 @@ def test_a_switch_on_one_part_of_a_question_keeps_every_parts_rows():
     assert timing is not None and timing.by_step is not None and "sources" in timing.by_step
 
 
+def test_a_no_data_part_beside_a_clicked_part_comes_back_as_it_was():
+    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024" answers DAC2a's ODA, and the
+    graph recalls nothing for basic nutrition aid, so that part refuses with a restatement.
+    Each row of the ODA part posts the refusal as a placeholder, with no parsed entry that
+    would bind it again, and the click restates it with the same status and reason."""
+    llm = _DefaultSeatLLM("ODA", "basic nutrition aid", date=_IN_2024, entities=(_TO_KENYA,))
+    graph = _graph("ODA", _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)
+    oda, refused = _resolve(
+        "ODA to Kenya and basic nutrition aid to Kenya in 2024", llm, graph
+    ).parts
+    assert isinstance(oda, DefinitePart) and isinstance(refused, NoDataPart)
+    assert refused.restatement is not None
+    offered = [row for row in oda.sources if row.request is not None]
+    assert offered
+
+    for row in offered:
+        request = cast("DatasetResubmitInput", row.request)
+        assert not any(isinstance(entry, ResubmitParsedEntry) for entry in request.entries)
+        clicked = _respond(request)
+        assert isinstance(clicked[1], NoDataPart), row.key
+        assert clicked[1].no_data.reason == refused.no_data.reason, row.key
+        assert _menu(clicked[1]) == _menu(refused), row.key
+
+
 def test_the_origin_row_reproduces_the_first_answer_after_a_switch():
     """A switch to IATI rebuilds the part with its origin and lists the same rows, IATI
     current. The origin's own row then posts the first answer back, which lists the first
@@ -423,11 +450,12 @@ def _with_sources(parts: list[Part], own: Sequence[dict | None]) -> list[Part]:
 
 
 @pytest.mark.usefixtures("fixed_menu")
-def test_every_other_part_posts_the_entry_that_keeps_or_restates_its_answer():
+def test_every_other_part_posts_the_entry_that_reproduces_it_with_no_model_call():
     """A definite part of another spec posts its identity with its groups, operations,
     assumptions and origin; a part folded into this one posts the identity it was asked for
-    before the merge with its origin; a no_data part posts its restatement as a parsed
-    entry, and a placeholder with its operations when it has none."""
+    before the merge with its origin; a no_data or unsupported part posts a placeholder of
+    its reason or code with its operations, whether or not it has a restatement, so no row
+    of any part posts a parsed entry that would bind it again."""
     carried = _own_origin(_parts(_definite_payload("debt", _spec("s-debt", "debt")))[0])
     parts = _parts(
         _definite_payload("ODA", _spec("s-ODA")),
@@ -453,12 +481,23 @@ def test_every_other_part_posts_the_entry_that_keeps_or_restates_its_answer():
             "no_data": {"reason": "no_observations"},
             "operations": [_RANK],
         },
+        {
+            "status": "unsupported",
+            "variable_text": "GDP in PPP dollars",
+            "unsupported": {
+                "code": "unit_request_unsupported",
+                "pointer": "",
+                "detail": "no PPP dollars",
+                "definition": {},
+            },
+            "restatement": _HEALTH,
+        },
     )
     folded_own = PartOrigin(
         identity=BaseIdentity.model_validate(_identity("uganda")), entity_groups=None, asked=_ASKED
     )
 
-    built = _with_sources(parts, [None, None, _spec("s-uganda", "uganda"), None, None])
+    built = _with_sources(parts, [None, None, _spec("s-uganda", "uganda"), None, None, None])
 
     request = _row(built[0], _IATI).request
     assert request is not None and request.raw_query == _QUERY
@@ -483,7 +522,13 @@ def test_every_other_part_posts_the_entry_that_keeps_or_restates_its_answer():
                     "assumptions": [],
                     "origin": folded_own.model_dump(mode="json"),
                 },
-                {"entry_kind": "parsed", "part": _HEALTH},
+                {
+                    "entry_kind": "placeholder",
+                    "variable_text": "debt",
+                    "status": "no_data",
+                    "reason": "no_observations",
+                    "operations": [_RANK],
+                },
                 {
                     "entry_kind": "placeholder",
                     "variable_text": "grants",
@@ -491,13 +536,35 @@ def test_every_other_part_posts_the_entry_that_keeps_or_restates_its_answer():
                     "reason": "no_observations",
                     "operations": [_RANK],
                 },
+                {
+                    "entry_kind": "placeholder",
+                    "variable_text": "GDP in PPP dollars",
+                    "status": "unsupported",
+                    "code": "unit_request_unsupported",
+                },
             ],
             "raw_query": _QUERY,
         }
     )
     assert request == expected
     assert ResolveRequest.model_validate({"input": request.model_dump(mode="json")})
-    assert [bool(part.sources) for part in built] == [True, True, True, False, False]
+    assert [bool(getattr(part, "sources", None)) for part in built] == [
+        True,
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+    posted = [
+        entry
+        for part in built
+        for row in getattr(part, "sources", [])
+        if row.request is not None
+        for entry in row.request.entries
+    ]
+    assert posted
+    assert not any(isinstance(entry, ResubmitParsedEntry) for entry in posted)
 
 
 @pytest.mark.usefixtures("fixed_menu")
@@ -584,10 +651,9 @@ def test_a_streamed_provenance_event_carries_each_answering_parts_complete_sourc
             ]
         )
     )
+    reading = wire_module.part_reading
     monkeypatch.setattr(
-        enrichment,
-        "part_reading",
-        lambda _answered, part: wire_module.part_reading(_region(part), part),
+        wire_module, "part_reading", lambda _answered, part: reading(_region(part), part)
     )
     monkeypatch.setattr(
         wire_module, "mint_sources", lambda origin, **_: (_offer(origin, _IATI, home=False),)
@@ -972,6 +1038,120 @@ def test_a_part_whose_origin_breaks_the_bounds_lists_nothing_and_the_others_stan
     crowded_entry = request.entries[0]
     assert isinstance(crowded_entry, ResubmitIdentityEntry) and crowded_entry.origin is None
     assert crowded_entry.identity == parts[0].spec.definition.identity  # type: ignore[union-attr]
+
+
+@pytest.mark.usefixtures("fixed_menu")
+@pytest.mark.parametrize("at", ["reading", "listing"])
+def test_a_part_whose_sources_raise_lists_nothing_and_the_others_stand(
+    at: str, monkeypatch: pytest.MonkeyPatch
+):
+    """An error while reading one part's origin or listing its rows leaves that part's list
+    empty, logged, and the other part keeps its rows; the answer stands."""
+    parts = _parts(
+        _definite_payload("ODA", _spec("s-ODA")), _definite_payload("debt", _spec("s-debt", "debt"))
+    )
+
+    def fail(original):
+        def wrapped(*args, **kwargs):
+            part = args[1] if at == "reading" else args[0]
+            if part.variable_text == "ODA":
+                raise KeyError("injected")
+            return original(*args, **kwargs)
+
+        return wrapped
+
+    if at == "reading":
+        monkeypatch.setattr(wire_module, "_own_origin", fail(wire_module._own_origin))
+    else:
+        monkeypatch.setattr(wire_module, "_same_series", fail(wire_module._same_series))
+
+    built = _with_sources(parts, [None, None])
+
+    assert built[0].sources == []
+    assert _row(built[1], _IATI).request is not None
+
+
+def test_a_streamed_rebuild_that_raises_or_runs_past_the_deadline_leaves_the_event(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The provenance event's rebuild of its parts' sources, raising or past the deadline,
+    leaves the event as it came, so the stream goes on."""
+    event = FacetOptionsEvent(spec_id="s-gdp", axis="provenance", options=[], truncated=False)
+
+    def boom(*_args: object, **_kwargs: object) -> FacetOptionsEvent:
+        raise KeyError("injected")
+
+    monkeypatch.setattr(enrichment, "_with_part_sources", boom)
+
+    def rebuilt(deadline: float) -> FacetOptionsEvent:
+        return asyncio.run(
+            enrichment._bounded_part_sources(
+                event, response=None, answered=[], coverage=None, deadline=deadline
+            )
+        )
+
+    assert rebuilt(time.monotonic() + 5) is event
+    assert rebuilt(time.monotonic() - 1) is event
+
+
+@pytest.mark.parametrize("case", ["timed-out", "past-deadline", "runs-past", "in-time"])
+def test_sources_list_only_within_the_requests_deadline(case: str, monkeypatch: pytest.MonkeyPatch):
+    """A door lists sources only for a run that did not time out, before its deadline, and
+    stops waiting at the deadline, returning the response unlisted. The slow case sleeps
+    0.3 s in the listing thread."""
+    response = Resolution.model_validate(
+        base_response(parts=[_definite_payload("ODA", _spec("s-ODA"))])
+    )
+    listed = response.model_copy(
+        update={"query_echo": make_query_echo("listed", extract_skipped=False)}
+    )
+    calls: list[str] = []
+
+    def slow_listing(*_args: object, **_kwargs: object) -> Resolution:
+        calls.append(case)
+        if case == "runs-past":
+            time.sleep(0.3)
+        return listed
+
+    monkeypatch.setattr(wire_module, "response_with_sources", slow_listing)
+    deadline = time.monotonic() + {"past-deadline": -1.0, "runs-past": 0.05}.get(case, 5.0)
+
+    out = asyncio.run(
+        wire_module.listed_sources(
+            response,
+            [],
+            coverage=search_core.get_coverage_service().snapshot(),
+            deadline=deadline,
+            timed_out=case == "timed-out",
+        )
+    )
+
+    assert out is (listed if case == "in-time" else response)
+    assert calls == ([case] if case in ("runs-past", "in-time") else [])
+
+
+def test_an_origin_pinning_a_named_dataset_lists_no_default_row(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An origin whose question named the World Development Indicators pins its provenance,
+    so a same_series switch to Wikidata lists no default row that would drop the named
+    dataset."""
+    monkeypatch.setattr(wire_module, "mint_sources", lambda origin, **_: ())
+    origin = _switched_to_wikidata()
+    named = origin.model_copy(update={"identity": _pinned_identity(origin.identity, _WDI["ref"])})
+
+    (switched,) = _listed(
+        _population(
+            "s-pop-wikidata",
+            _WIKIDATA,
+            [_WIKIDATA],
+            identity=_pinned_identity(origin.identity, _WIKIDATA["ref"]),
+            origin=named.model_dump(mode="json"),
+        )
+    )
+
+    assert "default" not in [row.key for row in switched.sources]
+    assert _row(switched, _WDI["ref"]).request is not None
 
 
 @pytest.mark.parametrize("excluded", [[], [_DAC2A]], ids=["none", "dac2a"])

@@ -160,7 +160,7 @@ from search.engine.source_scope import (
     source_dictionary,
 )
 from search.engine.source_spans import read_sources, unclaimed_stretches, unclaimed_words
-from search.engine.sources.wire import response_with_sources
+from search.engine.sources.wire import listed_sources
 from search.engine.stated_scope import part_scope_intakes, without_scope_phrases
 from search.engine.studio_router import JevRead, RouteRecord, decide
 from search.engine.surface_resolution import corrected_surfaces, is_surface, named_dcids
@@ -1945,8 +1945,12 @@ async def _handle_single_variable(
         skills_index=params.skills_index,
         llm_usage=total_usage,
     )
-    response = await asyncio.to_thread(
-        response_with_sources, response, [answered], coverage=params.coverage
+    response = await listed_sources(
+        response,
+        [answered],
+        coverage=params.coverage,
+        deadline=params.deadline,
+        timed_out=out.timed_out,
     )
     for event in answer_events(response):
         yield event

@@ -646,8 +646,8 @@ def test_a_second_mint_reads_each_dataset_rows_from_the_memo(monkeypatch: pytest
 def test_a_row_that_fails_to_mint_leaves_the_others(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """IATI's row raising leaves it out and logs its dataset and the origin's spec_id; the
-    origin's own row and every other row stand."""
+    """IATI's row raising greys it `mint_failed` and logs its dataset and the origin's
+    spec_id; the origin's own row and every other row stand."""
     origin = _ORIGINS["oda-to-kenya"]()
     mint = mint_module._mint
 
@@ -660,7 +660,8 @@ def test_a_row_that_fails_to_mint_leaves_the_others(
 
     menu = _menu(origin)
 
-    assert [row.dataset for row in menu] == [_CRS, _DAC1, _DAC2A, _DAC2B]
+    assert [row.dataset for row in menu] == [_CRS, _DAC1, _DAC2A, _DAC2B, _IATI]
+    assert _greyed(menu)[_IATI] == "mint_failed"
     assert sorted(_offers(menu)) == [_DAC2A]
     (record,) = [r for r in caplog.records if r.name == mint_module.__name__]
     assert record.args == (_IATI, identity_spec_id(origin.identity))
