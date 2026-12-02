@@ -19,15 +19,19 @@ from code_index.shared import get_index
 from search.engine import core as search_core
 from search.engine import enrichment
 from search.engine.envelope import make_query_echo
-from search.engine.events import FacetOptionsEvent, serialize_sse
+from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
 from search.engine.extract import ExtractedEntity
+from search.engine.region import option_coverage
 from search.engine.sources import mint as mint_module
+from search.engine.sources import wire as wire_module
 from search.engine.sources.mint import MintedSource, SourceOffer
 from search.engine.sources.wire import with_sources
 from search.models import (
     BaseIdentity,
     DatasetResubmitInput,
     DefinitePart,
+    FacetOptions,
+    IdentityBindingValue,
     NoDataPart,
     Part,
     PartAsked,
@@ -41,11 +45,13 @@ from search.models import (
 )
 from tests.conftest import base_response, minimal_spec
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import offline_resolve
+from tests.engine._harness import make_request, offline_events, offline_resolve
 from tests.engine.test_iati_dataset import (
     _CRS,
+    _CRS_DISBURSEMENTS,
     _DAC2A,
     _DAC2A_NET_ODA,
+    _FCDO,
     _IATI,
     _IATI_DISBURSEMENTS,
     _UGA,
@@ -132,10 +138,15 @@ def _minted(part: DefinitePart) -> dict[str, SourceOffer]:
     return {row.dataset: row for row in menu if isinstance(row, SourceOffer)}
 
 
+def _rows(part: Part) -> list[tuple[str, str, bool]]:
+    """Each row's key, status and whether its measure differs from the origin's."""
+    return [(row.key, row.status, row.measure_differs) for row in part.sources]
+
+
 def _assert_every_request_answers_its_row(parts: list[DefinitePart], at: int) -> None:
     """Each offered row of the part at `at` with a request, posted unchanged, answers the
     Spec the mint names for it on the row's measure label, marks that row current, keeps
-    every other part's Spec and lists the same rows."""
+    every other part's Spec, and lists the same rows on every part."""
     part = parts[at]
     minted = _minted(part)
     offered = [row for row in part.sources if row.request is not None]
@@ -148,9 +159,7 @@ def _assert_every_request_answers_its_row(parts: list[DefinitePart], at: int) ->
         assert [p.spec.spec_id for i, p in enumerate(clicked) if i != at] == [
             p.spec.spec_id for i, p in enumerate(parts) if i != at
         ]
-        assert [(r.key, r.status) for r in clicked[at].sources] == [
-            (r.key, r.status) for r in part.sources
-        ]
+        assert [_rows(p) for p in clicked] == [_rows(p) for p in parts], row.key
         assert _row(clicked[at], row.key).current, row.key
 
 
@@ -187,12 +196,45 @@ def test_every_offered_row_of_a_two_part_answer_answers_its_spec_and_keeps_the_o
     for at in (0, 1):
         _assert_every_request_answers_its_row(parts, at)
     (request,) = (row.request for row in parts[0].sources if row.request is not None)
+    assert parts[1].asked is not None
     assert request.entries[1] == ResubmitIdentityEntry(
         variable_text="aid",
         identity=parts[1].spec.definition.identity,
         entity_groups=parts[1].spec.resolved.entity_groups,
         assumptions=parts[1].assumptions,
+        origin=PartOrigin(
+            identity=parts[1].spec.definition.identity,
+            entity_groups=parts[1].spec.resolved.entity_groups,
+            assumptions=parts[1].assumptions,
+            asked=parts[1].asked,
+        ),
     )
+
+
+def test_a_switch_on_one_part_of_a_question_keeps_every_parts_rows():
+    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024" answers DAC2a's ODA, its
+    measure elected, and the CRS's basic nutrition aid. A click on any offered row of
+    either part keeps every part's rows, IATI on the ODA part offered on its own measure
+    included, since the other part posts its origin."""
+    llm = _DefaultSeatLLM("ODA", "basic nutrition aid", date=_IN_2024, entities=(_TO_KENYA,))
+    graph = _graph(
+        "ODA",
+        _DAC2A_NET_ODA,
+        _IATI_DISBURSEMENTS,
+        also={"basic nutrition aid": (_CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS)},
+    )
+    response = _resolve("ODA to Kenya and basic nutrition aid to Kenya in 2024", llm, graph)
+    parts = _definite(response.parts)
+
+    assert [[row.key for row in part.sources if row.current] for part in parts] == [
+        [_DAC2A],
+        [_CRS],
+    ]
+    assert _row(parts[0], _IATI).measure_differs
+    for at in (0, 1):
+        _assert_every_request_answers_its_row(parts, at)
+    timing = response.diagnostics.timing_ms
+    assert timing is not None and timing.by_step is not None and "sources" in timing.by_step
 
 
 def test_the_origin_row_reproduces_the_first_answer_after_a_switch():
@@ -228,6 +270,8 @@ def test_a_no_observations_refusal_lists_the_sources_of_its_flagged_series():
     (part,) = response.parts
     assert isinstance(part, NoDataPart), part
     assert part.no_data.reason == "no_observations"
+    timing = response.diagnostics.timing_ms
+    assert timing is not None and timing.by_step is not None and "sources" in timing.by_step
 
     iati = _row(part, _IATI)
     assert iati.status == "offered" and iati.request is not None
@@ -308,7 +352,7 @@ def fixed_menu(monkeypatch: pytest.MonkeyPatch) -> list[PartOrigin]:
         seen.append(origin)
         return (_offer(origin, _DAC2A, home=True), _offer(origin, _IATI, home=False))
 
-    monkeypatch.setattr(mint_module, "mint_sources", mint)
+    monkeypatch.setattr(wire_module, "mint_sources", mint)
     return seen
 
 
@@ -419,16 +463,35 @@ def test_a_part_whose_folded_sibling_has_no_entry_lists_nothing():
     assert built[0].sources == []
 
 
+@pytest.mark.usefixtures("fixed_menu")
+@pytest.mark.parametrize("variable_text", [None, "x" * 201], ids=["none", "over-200"])
+def test_a_sibling_entry_breaking_the_doors_bounds_lists_nothing(variable_text: str | None):
+    """A part whose sibling's text an entry cannot post, none or over 200 characters, lists
+    no sources, and the parts stand, its own included."""
+    parts = _parts(
+        _definite_payload("ODA", _spec("s-ODA")),
+        _definite_payload(variable_text, _spec("s-debt", "debt")),
+    )
+
+    built = _with_sources(parts, [_own_origin(parts[0]), None])
+
+    assert [part.sources for part in built] == [[], []]
+    assert [part.model_dump(exclude={"sources"}) for part in built] == [
+        part.model_dump(exclude={"sources"}) for part in parts
+    ]
+
+
 def test_same_series_rows_project_the_provenance_facet_options(monkeypatch: pytest.MonkeyPatch):
     """The Spec's provenance facet options become same_series rows after the minted rows,
-    leaving out a publisher a minted row names. The answer's own provenance is current;
+    leaving out a publisher a minted row names, the minted IATI's member publisher the FCDO
+    included. The answer's own provenance is current;
     another posts the origin's identity with that provenance pinned, carrying the origin.
     Other facet axes stay in facet_options alone."""
     wdi = {"ref": "dataset/WDI", "label": "World Development Indicators"}
     weo = {"ref": "dataset/WEO", "label": "World Economic Outlook"}
     options = [
         {"value": {"ref": ref, "value_kind": "source"}}
-        for ref in (wdi, weo, {"ref": _IATI, "label": "IATI"})
+        for ref in (wdi, weo, {"ref": _IATI, "label": "IATI"}, {"ref": _FCDO, "label": "FCDO"})
     ]
     spec = _spec(
         "s-gdp",
@@ -442,7 +505,7 @@ def test_same_series_rows_project_the_provenance_facet_options(monkeypatch: pyte
     parts = _parts(_definite_payload("GDP", spec))
     origin = _own_origin(parts[0])
     monkeypatch.setattr(
-        mint_module, "mint_sources", lambda origin, **_: (_offer(origin, _IATI, home=False),)
+        wire_module, "mint_sources", lambda origin, **_: (_offer(origin, _IATI, home=False),)
     )
 
     (built,) = _with_sources(parts, [origin])
@@ -487,7 +550,7 @@ def test_a_streamed_provenance_event_carries_each_answering_parts_complete_sourc
     origins = {id(part): _own_origin(part) for part in response.parts}
     monkeypatch.setattr(enrichment, "sources_origin", lambda _region, part: origins[id(part)])
     monkeypatch.setattr(
-        mint_module, "mint_sources", lambda origin, **_: (_offer(origin, _IATI, home=False),)
+        wire_module, "mint_sources", lambda origin, **_: (_offer(origin, _IATI, home=False),)
     )
     event = FacetOptionsEvent(
         spec_id="s-gdp",
@@ -512,3 +575,67 @@ def test_a_streamed_provenance_event_carries_each_answering_parts_complete_sourc
         (weo["ref"], "same_series", False),
     ]
     assert "sources" not in json.loads(serialize_sse(event).split("data: ")[1])
+
+
+def test_on_sse_the_provenance_event_carries_the_list_with_its_same_series_rows(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Streamed with option coverage, "basic nutrition aid to Kenya in 2024" (the CRS) lists
+    its equivalent rows in the response and no same_series row, since its facet options
+    stream after it. The
+    provenance facet_options event carries part 0's complete list: the response's rows,
+    then the streamed publisher no equivalent row names, offered with a request that pins
+    it on the origin's identity."""
+    other = {"ref": "dataset/OtherPublisher", "label": "Other publisher"}
+    streamed = FacetOptions(
+        axis="provenance",
+        options=[
+            SlotOption(value={"ref": ref, "value_kind": "source"})
+            for ref in ({"ref": _CRS, "label": "OECD CRS"}, other)
+        ],
+        truncated=False,
+        source="observed",
+    )
+    monkeypatch.setattr(
+        option_coverage, "_maybe_build_facet_options", lambda *_a, **_k: ([streamed], None)
+    )
+    variable = "basic nutrition aid"
+    request = make_request(f"{variable} to Kenya in 2024").model_copy(
+        update={"response_options": ResolveOptions(include_option_coverage=True)}
+    )
+
+    events = offline_events(
+        request,
+        graph=_graph(variable, _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS),
+        llm=_DefaultSeatLLM(variable, date=_IN_2024, entities=(_TO_KENYA,)),
+        stream_slot_options=True,
+    )
+
+    (response,) = [event.response for event in events if isinstance(event, ResponseEvent)]
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart)
+    assert {row.kind for row in part.sources} == {"equivalent"}
+    (event,) = [
+        event
+        for event in events
+        if isinstance(event, FacetOptionsEvent) and event.axis == "provenance"
+    ]
+    assert event.spec_id == part.spec.spec_id
+    assert event.sources is not None
+    ((part_index, rows),) = [(entry.part_index, entry.sources) for entry in event.sources]
+    assert part_index == 0
+    assert rows[: len(part.sources)] == part.sources
+    (added,) = rows[len(part.sources) :]
+    assert (added.key, added.kind, added.current, added.status) == (
+        other["ref"],
+        "same_series",
+        False,
+        "offered",
+    )
+    assert added.request is not None
+    (entry,) = added.request.entries
+    assert isinstance(entry, ResubmitIdentityEntry)
+    assert entry.origin is not None
+    assert entry.identity.facets == {"provenance": IdentityBindingValue(ref=other["ref"])}
+    frame = json.loads(serialize_sse(event).split("data: ")[1])
+    assert frame["sources"][0]["sources"][-1]["key"] == other["ref"]

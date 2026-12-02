@@ -18,6 +18,8 @@ from search.engine.events import (
     StepEvent,
 )
 from search.models import (
+    CatalogueAnswer,
+    DeclinedAnswer,
     Diagnostics,
     EntryPath,
     Part,
@@ -80,9 +82,11 @@ def make_diagnostics(
     )
 
 
-def with_step_timing(response: ResolveResponse, step: str, ms: int) -> ResolveResponse:
+def with_step_timing[R: Resolution | CatalogueAnswer | DeclinedAnswer](
+    response: R, step: str, ms: int
+) -> R:
     """`response` with `ms` booked under `step` in the envelope's `timing_ms.by_step`, for
-    a step that ran before the handler that built the response. A response without
+    a step that ran outside the handler that built the response. A response without
     timing passes through."""
     timing = response.diagnostics.timing_ms
     if timing is None:

@@ -13,7 +13,7 @@ Uganda, each in 2022 to 2025.
 from __future__ import annotations
 
 import weakref
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 import pytest
 
@@ -22,6 +22,7 @@ from search.engine import core as search_core
 from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.engine.sources import mint as mint_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, mint_sources
+from search.engine.spec_id import identity_spec_id
 from search.models import (
     AskedMeasure,
     BaseIdentity,
@@ -115,10 +116,12 @@ def _coverage(_extender_release: None, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _graph(variable: str, *recalled: str) -> FakeGraph:
+def _graph(
+    variable: str, *recalled: str, also: Mapping[str, Sequence[str]] | None = None
+) -> FakeGraph:
     """A graph holding every StatVar of DAC2a and DAC2b and each of `_MEMBERS`, whose
-    recall returns `recalled` for `variable`, with Kenya, Uganda, the UK and France
-    resolving."""
+    recall returns `recalled` for `variable`, and the StatVars `also` maps each other
+    variable to for it, with Kenya, Uganda, the UK and France resolving."""
     index = get_index()
     held = {
         row.dcid for row in index.statvars if _DAC2A in row.datasets or _DAC2B in row.datasets
@@ -136,10 +139,11 @@ def _graph(variable: str, *recalled: str) -> FakeGraph:
             },
         },
         detect={
-            variable: {
-                "svs": list(recalled),
-                "cosine_scores": [0.9 - 0.05 * rank for rank in range(len(recalled))],
+            text: {
+                "svs": list(svs),
+                "cosine_scores": [0.9 - 0.05 * rank for rank in range(len(svs))],
             }
+            for text, svs in {variable: recalled, **(also or {})}.items()
         },
         resolve={"Kenya": _KEN, "Uganda": _UGA, "the UK": _GBR, "France": _FRA},
     )
@@ -348,9 +352,10 @@ _OFFERED = {
 @pytest.mark.parametrize("name", list(_ORIGINS))
 def test_every_offer_answers_the_spec_and_measure_it_names(name: str):
     """Each row offered for each origin, its entry posted unchanged through the
-    dataset_resubmit door, answers the row's spec_id on the row's measure label and carries
-    the origin back. The origin's own row answers the origin's Spec. Every dataset of the
-    quantity has a row, in serving order."""
+    dataset_resubmit door, answers the row's spec_id on the row's measure label, over the
+    row's years and with its series in the last of them, and carries the origin back. The
+    origin's own row answers the origin's Spec. Every dataset of the quantity has a row, in
+    serving order."""
     origin = _ORIGINS[name]()
     menu = _menu(origin)
     offers = _offers(menu)
@@ -361,6 +366,10 @@ def test_every_offer_answers_the_spec_and_measure_it_names(name: str):
         (clicked,) = _post(offer.entry)
         assert clicked.spec.spec_id == offer.spec_id, dataset
         assert clicked.spec.resolved.measure_label == offer.measure_label, dataset
+        download, headline = clicked.spec.resolved.download, clicked.spec.resolved.headline
+        assert download is not None and download.window is not None, dataset
+        assert (download.window.start_year, download.window.end_year) == offer.years, dataset
+        assert (None if headline is None else headline.series) == offer.series, dataset
         assert clicked.origin == origin, dataset
     (home,) = (offer for offer in offers.values() if offer.origin)
     assert home.spec_id == _post(home.entry)[0].spec.spec_id
@@ -369,13 +378,15 @@ def test_every_offer_answers_the_spec_and_measure_it_names(name: str):
 
 def test_humanitarian_aid_translates_between_the_crs_purposes_and_dac2a_216():
     """DAC2a states humanitarian aid as aid type 216 and the CRS as purposes 720, 730 and
-    740, in both directions. DAC1 publishes no recipient, so it greys on that role before
+    740, in both directions; the CRS's row for DAC2a's answer counts more than ODA. DAC1 publishes no recipient, so it greys on that role before
     its codes are read, and DAC2b declares no humanitarian aid."""
     from_dac2a = _menu(_posted_origin(_dac2a("DAC2aAidType216"), elected=_MEASURE))
     from_crs = _menu(_posted_origin(_crs_humanitarian(), elected=_MEASURE))
 
     assert _slots(_offers(from_dac2a)[_CRS])["crsPurpose"] == _HUMANITARIAN_PURPOSES
     assert _slots(_offers(from_crs)[_DAC2A])["dac2aAidType"] == "DAC2aAidType216"
+    # DAC2a holds ODA alone, and the CRS's humanitarian purposes count every flow.
+    assert _offers(from_dac2a)[_CRS].caveats == ("concept_broader",)
     for menu in (from_dac2a, from_crs):
         assert _greyed(menu)[_DAC1] == "role_not_published"
         assert _greyed(menu)[_DAC2B] == "no_counterpart"
@@ -468,3 +479,26 @@ def test_a_second_mint_reads_each_dataset_rows_from_the_memo(monkeypatch: pytest
     built.clear()
     assert _menu(origin) == first
     assert built == []
+
+
+def test_a_row_that_fails_to_mint_leaves_the_others(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """IATI's row raising leaves it out and logs its dataset and the origin's spec_id; the
+    origin's own row and every other row stand."""
+    origin = _ORIGINS["oda-to-kenya"]()
+    mint = mint_module._mint
+
+    def failing(context, target):
+        if target == _IATI:
+            raise ValueError("a defect minting IATI")
+        return mint(context, target)
+
+    monkeypatch.setattr(mint_module, "_mint", failing)
+
+    menu = _menu(origin)
+
+    assert [row.dataset for row in menu] == [_CRS, _DAC1, _DAC2A, _DAC2B]
+    assert sorted(_offers(menu)) == [_DAC2A]
+    (record,) = [r for r in caplog.records if r.name == mint_module.__name__]
+    assert record.args == (_IATI, identity_spec_id(origin.identity))

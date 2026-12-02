@@ -13,6 +13,7 @@ from collections.abc import Collection, Sequence
 
 from code_index.scope_conventions import NETTING_BASIS_SLOT, BasisMeasure
 from code_index.shared import get_measure_index
+from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS
 from search.models import (
     AskedMeasure,
     BaseIdentity,
@@ -29,13 +30,6 @@ from search.scope.basis import entry_measure
 from search.scope.state import ScopeState
 
 from .qualifier_match import QualifierMatch
-
-# The identity shape field each shape measure axis reads.
-_SHAPE_FIELDS = {
-    "populationType": "population_type",
-    "measuredProperty": "measured_property",
-    "measurementQualifier": "measurement_qualifier",
-}
 
 # Slot provenances that say the request's words bound the slot's value.
 _NAMED_PROVENANCES = frozenset({"text_recognized", "declared_grouping"})
@@ -138,7 +132,7 @@ def _measure_values(identity: BaseIdentity) -> list[tuple[str, str]]:
     values: list[tuple[str, str]] = []
     for axis in get_measure_index().axes:
         if axis.kind == "shape":
-            value = getattr(shape, _SHAPE_FIELDS[axis.axis], None)
+            value = getattr(shape, MEASURE_AXIS_SHAPE_FIELDS[axis.axis], None)
         else:
             value = slots.get(axis.axis)
         if isinstance(value, str):

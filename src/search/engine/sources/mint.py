@@ -16,6 +16,7 @@ bookkeeping (`CodeIndex.is_table_local`), IATI's transaction types, carries nowh
 
 from __future__ import annotations
 
+import logging
 import threading
 import weakref
 from collections.abc import Collection, Mapping, Sequence
@@ -29,15 +30,16 @@ from code_index.query import CodeIndex, IndexFamily
 from code_index.shared import get_index, get_measure_index
 from code_index.types import MeasureAxis, Quantity, StatVarRow
 from dfo_platform.roles import axis_for_role, role_key_axis
-from materialise.held_back import HELD_KINDS
-from search.engine.entry.dataset_entries import served_posted_identity
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import composite_table_identity
 from search.engine.region.resubmit import composite_mint
+from search.engine.region.resubmit_request import posted_date_request, served_posted_identity
 from search.engine.retrieval.bound_values import (
+    MEASURE_AXIS_SHAPE_FIELDS,
     MeasurePartition,
     elect_default_partition,
     identity_dataset,
+    measure_axis_value,
     served_members,
 )
 from search.engine.spec_build import measure_label_for_partition
@@ -67,6 +69,8 @@ from statvar_members import (
 )
 from statvar_members.enumerate import five_tuple_from_identity
 
+logger = logging.getLogger(__name__)
+
 GreyReason = Literal[
     "role_not_published", "no_counterpart", "not_declared", "measure_not_published", "no_data"
 ]
@@ -82,13 +86,6 @@ _COVERAGE_ROLE: Mapping[RoleAxis, Role] = {"destination": "recipient", "origin":
 
 # The role keys a posted entity group is keyed by.
 _ROLE_KEYS: Mapping[str, EntityRoleKey] = {key: key for key in get_args(EntityRoleKey)}
-
-# The identity shape field each shape measure axis reads.
-_SHAPE_FIELDS = {
-    "populationType": "population_type",
-    "measuredProperty": "measured_property",
-    "measurementQualifier": "measurement_qualifier",
-}
 
 # The election refusals a served-member read raises (`bound_values.served_members`).
 _MEMBER_REFUSALS = (
@@ -152,7 +149,9 @@ def mint_sources(
     other than the origin's mints its identity from the origin's (`_mint`), and the
     origin's own row posts the origin identity as it is. Every entry carries `origin`, so
     the part it rebuilds offers this same menu. The identities read the bound release's
-    code index, and `coverage` is the request's snapshot."""
+    code index, and `coverage` is the request's snapshot. A row that fails to mint is
+    logged with its dataset and the origin's spec_id and left out, and the other rows
+    stand (`_row`)."""
     identity = origin.identity
     if not isinstance(identity.shape, IdentityShapeSchema):
         return ()
@@ -175,9 +174,21 @@ def mint_sources(
         home=home,
     )
     ranked = sorted(quantity.datasets, key=lambda dataset: (index.datasets[dataset].rank, dataset))
-    return tuple(
-        _origin_row(context) if dataset == home else _mint(context, dataset) for dataset in ranked
-    )
+    return tuple(row for dataset in ranked if (row := _row(context, dataset)) is not None)
+
+
+def _row(context: _Context, dataset: str) -> MintedSource | None:
+    """`dataset`'s row: the origin's own (`_origin_row`) or one minted for it (`_mint`), and
+    None, logged, where minting it raises."""
+    try:
+        return _origin_row(context) if dataset == context.home else _mint(context, dataset)
+    except Exception:
+        logger.exception(
+            "the %s row of origin %s failed to mint",
+            dataset,
+            identity_spec_id(context.origin.identity),
+        )
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,7 +434,7 @@ def build_target_rows(index: CodeIndex, quantity: Quantity, dataset: str) -> Tar
     for position, row in enumerate(rows):
         for system, code in row.constraint_properties.items():
             by_code.setdefault(system, {}).setdefault(code, set()).add(position)
-        key = tuple((axis.axis, _axis_value(row, axis)) for axis in axes)
+        key = tuple((axis.axis, measure_axis_value(row, axis)) for axis in axes)
         by_partition.setdefault(key, set()).add(position)
         for role in row.observation_properties or ():
             if (axis := _flow_axis(axis_for_role(role))) is not None:
@@ -540,32 +551,45 @@ def _within(index: CodeIndex, inner: Collection[str], outer: Collection[str]) ->
 def _scope_caveat(
     context: _Context, target: str, bound: Mapping[str, frozenset[str]]
 ) -> str | None:
-    """`concept_narrower` where `target`'s whole table lies within a concept
-    (`Quantity.scopes`) that the origin's dataset does not, and the translated codes bind
-    none within it: DAC2a's figure for an IATI answer binding no flow type counts its
-    ODA alone."""
-    scope = context.quantity.scopes.get(target)
-    if scope is None or context.quantity.scopes.get(context.home) == scope:
+    """How `target`'s row compares with the origin's where either dataset's whole table lies
+    within a concept (`Quantity.scopes`) the other's does not, and the codes translated into
+    `target`, `bound`, bind none within it (`_binds_within`).
+
+    `concept_narrower` where `target`'s table is the scoped one: DAC2a's figure for an IATI
+    answer binding no flow type counts its ODA alone. `concept_broader` where the origin's
+    is: IATI's figure for a DAC2a answer counts every flow, ODA among them. Both at once, two
+    tables scoped to different concepts, is `concept_overlapping`."""
+    scopes = context.quantity.scopes
+    target_scope, home_scope = scopes.get(target), scopes.get(context.home)
+    if target_scope == home_scope:
         return None
-    concept = context.index.concept(scope)
+    narrower = target_scope is not None and not _binds_within(context, target, bound, target_scope)
+    broader = home_scope is not None and not _binds_within(context, target, bound, home_scope)
+    if narrower and broader:
+        return "concept_overlapping"
+    if narrower:
+        return "concept_narrower"
+    return "concept_broader" if broader else None
+
+
+def _binds_within(
+    context: _Context, target: str, bound: Mapping[str, frozenset[str]], concept_id: str
+) -> bool:
+    """Whether `bound` binds, on every code system of a member of concept `concept_id`
+    that `target` declares, codes lying within that member's. A concept the index does not
+    declare reads as bound within, so it adds no caveat."""
+    concept = context.index.concept(concept_id)
     if concept is None:
-        return None
+        return True
     held = context.index.code_systems_of(target)
-    for member in concept.members:
-        if not member.code_systems <= held:
-            continue
-        if all(
+    return any(
+        member.code_systems <= held
+        and all(
             system in bound and _within(context.index, bound[system], codes)
             for system, codes in member.bindings().items()
-        ):
-            return None
-    return "concept_narrower"
-
-
-def _axis_value(row: StatVarRow, axis: MeasureAxis) -> str | None:
-    if axis.kind == "shape":
-        return getattr(row, _SHAPE_FIELDS[axis.axis])
-    return row.constraint_properties.get(axis.axis)
+        )
+        for member in concept.members
+    )
 
 
 def _target_defaults(
@@ -696,7 +720,7 @@ def _document(
         if value is None:
             continue
         if axis.kind == "shape":
-            shape[_SHAPE_FIELDS[axis.axis]] = value
+            shape[MEASURE_AXIS_SHAPE_FIELDS[axis.axis]] = value
         else:
             slots.append({"property": axis.axis, "binding": {"state": "value", "ref": value}})
     window = (
@@ -729,7 +753,7 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
     (`members.canonical_identity`), pinned to `target` unless the index elects `target`
     for it unpinned, bound to the bilateral composite a fresh search reads it as
     (`provider.with_bilateral_default`), and with each open flow side bound to `target`'s
-    containing total as the door binds it (`dataset_entries.served_posted_identity`)."""
+    containing total as the door binds it (`resubmit_request.served_posted_identity`)."""
     index = context.index
     unpinned = _identity(index, document)
     if _dataset_of(index, unpinned) == target:
@@ -815,21 +839,23 @@ def _coverage(
     identity: BaseIdentity,
 ) -> tuple[tuple[int, int] | None, int | None]:
     """The first and last year `variables` under `bound` hold within `identity`'s window,
-    and the series held in the latest of them. A latest window reads each variable's
-    elected year (`CoverageIndex.elected_years`); a window with an end year counts the
-    years a read holds back (`HELD_KINDS`)."""
+    and the series held in the latest of them, with the window read as the door reads a
+    posted identity's (`resubmit_request.posted_date_request`): a latest window reads each
+    variable's elected year (`CoverageIndex.elected_years`), and a range the held-back
+    years its `include` names (`DateRequest.reads_held`)."""
     index = coverage.index
-    window = identity.requested_window
-    if window.kind == "latest":
+    request = posted_date_request(identity.requested_window)
+    if request is not None and request.latest:
         elected = index.elected_years(variables=variables, bound=bound)
         if not elected:
             return None, None
         head = index.headline(variables=variables, bound=bound, elected=elected)
         years = (min(elected.values()), max(elected.values()))
         return years, None if head is None else head.series
-    first = window.start_year if window.kind == "range" else None
-    last = window.end_year if window.kind == "range" else None
-    include = HELD_KINDS if last is not None else frozenset()
+    window = None if request is None else request.window
+    first = None if window is None else window.start_year
+    last = None if window is None else window.end_year
+    include = frozenset() if request is None else request.reads_held
     held = [
         year
         for year in index.years_held(variables=variables, bound=bound, include=include)

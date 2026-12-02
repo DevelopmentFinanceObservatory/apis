@@ -25,6 +25,7 @@ from search.engine.region.pipeline import merged_scope_choices
 from search.engine.region.result import any_degraded
 from search.engine.region.sentence_events import answer_events
 from search.engine.response_cache_flow import CacheScope
+from search.engine.sources.wire import response_with_sources
 from search.models import QueryEcho, Warning
 
 
@@ -87,13 +88,15 @@ async def _stream_combined_regions(
             ),
             scope_for=functools.partial(merged_scope_choices, coverage=params.coverage),
             preview_reads=preview_reads,
-            coverage=params.coverage,
         )
         # A timed-out fan-out still combines completed regions into its partial answer.
         if timed_out:
             response, effective = await combine_call
         else:
             response, effective = await _await_bounded(combine_call, deadline=params.deadline)
+        response = await asyncio.to_thread(
+            response_with_sources, response, regions, coverage=params.coverage
+        )
 
         # A merged region is new, and a buffered one read its preview in the combine.
         answered_ids = {id(region) for region in regions}

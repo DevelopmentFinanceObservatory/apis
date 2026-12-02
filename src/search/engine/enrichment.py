@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import cast
 
 from search.engine.assemble import definite_departures
-from search.engine.conjoin import BINDING_FOLDED, sources_origin
+from search.engine.conjoin import BINDING_FOLDED
 from search.engine.departures import NO_ENTITY_WORDS, surviving_facts
 from search.engine.errors import GraphInfraError
 from search.engine.events import (
@@ -36,7 +36,7 @@ from search.engine.region import (
     _OptionProbeResult,
 )
 from search.engine.region.un_system import refused_places, refused_places_fact
-from search.engine.sources.wire import sources_of
+from search.engine.sources.wire import SOURCES_STEP, sources_of, sources_origin
 from search.models import DefinitePart, FacetOptions, Resolution, Warning, omitted_observations
 from series_coverage.shared import CoverageSnapshot
 
@@ -314,8 +314,8 @@ def _with_part_sources(
     """`event`, a provenance facet_options event, carrying the complete `sources` of each
     definite part of `response` answering with its Spec, rebuilt with the event's options on
     that Spec (`sources.wire.sources_of`) from the origin each part's region gives
-    (`conjoin.sources_origin`). Unchanged without a response or coverage, and where no part
-    answers with the Spec."""
+    (`sources.wire.sources_origin`). Unchanged without a response or coverage, and where no
+    part answers with the Spec. The time the rebuild took is logged under `sources`."""
     if response is None or coverage is None or len(answered) != len(response.parts):
         return event
     parts = list(response.parts)
@@ -337,22 +337,25 @@ def _with_part_sources(
             update={"resolved": resolved.model_copy(update={"facet_options": facet_options})}
         )
         parts[index] = part.model_copy(update={"spec": spec})
+    started = time.monotonic()
     origins = [
         sources_origin(region, part) for region, part in zip(answered, response.parts, strict=True)
     ]
-    return event.model_copy(
-        update={
-            "sources": [
-                PartSources(
-                    part_index=index,
-                    sources=sources_of(
-                        parts, origins, index, echo=response.query_echo, coverage=coverage
-                    ),
-                )
-                for index in indices
-            ]
-        }
+    sources = [
+        PartSources(
+            part_index=index,
+            sources=sources_of(parts, origins, index, echo=response.query_echo, coverage=coverage),
+        )
+        for index in indices
+    ]
+    logger.info(
+        "%s of %d part(s) rebuilt for the provenance options of %s in %.0f ms",
+        SOURCES_STEP,
+        len(indices),
+        event.spec_id,
+        (time.monotonic() - started) * 1000,
     )
+    return event.model_copy(update={"sources": sources})
 
 
 @dataclass(frozen=True)

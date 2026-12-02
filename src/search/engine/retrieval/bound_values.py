@@ -259,11 +259,11 @@ def clear_family_memo() -> None:
     _index_family_cache.clear()
 
 
-# Which StatVarRow field a `kind="shape"` measure axis reads -- the only
-# translation `_measure_axis_value` needs between a `MeasureAxis.axis`
-# string and the row itself, since a `kind="constraint"` axis is already
-# its own key into `StatVarRow.constraint_properties`.
-_MEASURE_AXIS_SHAPE_FIELDS = {
+# Which StatVarRow field, and the IdentityShapeSchema field of the same name, a
+# `kind="shape"` measure axis reads -- the only translation `measure_axis_value` needs
+# between a `MeasureAxis.axis` string and the row itself, since a `kind="constraint"` axis
+# is already its own key into `StatVarRow.constraint_properties`.
+MEASURE_AXIS_SHAPE_FIELDS = {
     "populationType": "population_type",
     "measuredProperty": "measured_property",
     "measurementQualifier": "measurement_qualifier",
@@ -307,9 +307,12 @@ def label_for_partition(
     return label_for_pairs(partition.values, labels, held_codes=held)
 
 
-def _measure_axis_value(row: StatVarRow, axis: MeasureAxis) -> str | None:
+def measure_axis_value(row: StatVarRow, axis: MeasureAxis) -> str | None:
+    """`row`'s value on measure axis `axis`: its shape field for a shape axis
+    (`MEASURE_AXIS_SHAPE_FIELDS`), the code it binds for a constraint axis, None where it
+    binds none."""
     if axis.kind == "shape":
-        return getattr(row, _MEASURE_AXIS_SHAPE_FIELDS[axis.axis])
+        return getattr(row, MEASURE_AXIS_SHAPE_FIELDS[axis.axis])
     return row.constraint_properties.get(axis.axis)
 
 
@@ -353,7 +356,7 @@ def elect_default_partition(
     return MeasureElection(elected=elected, siblings=siblings)
 
 
-# ShapeDraft's counterpart to _MEASURE_AXIS_SHAPE_FIELDS above: the same
+# ShapeDraft's counterpart to MEASURE_AXIS_SHAPE_FIELDS above: the same
 # three axis names, read off ShapeDraft's own five-tuple fields instead of
 # StatVarRow's.
 _MEASURE_AXIS_DRAFT_FIELDS = {
@@ -362,7 +365,7 @@ _MEASURE_AXIS_DRAFT_FIELDS = {
     "measurementQualifier": "meas_qual_dcid",
 }
 
-# IdentityShapeSchema's counterpart to _MEASURE_AXIS_SHAPE_FIELDS and
+# IdentityShapeSchema's counterpart to MEASURE_AXIS_SHAPE_FIELDS and
 # _MEASURE_AXIS_DRAFT_FIELDS above: the same three axis names, read off
 # `mint_sibling_identity`'s own `elected.shape` five-tuple fields instead of
 # StatVarRow's or ShapeDraft's.
@@ -479,7 +482,7 @@ def _basis_values(
     """The values `basis` binds on the free axes among `axes`: its population type, its flow
     type and its netting basis where it binds one."""
     bound: dict[str, str | None] = {
-        axis: getattr(basis, field, None) for axis, field in _MEASURE_AXIS_SHAPE_FIELDS.items()
+        axis: getattr(basis, field, None) for axis, field in MEASURE_AXIS_SHAPE_FIELDS.items()
     }
     bound[basis.flow_type[0]] = basis.flow_type[1]
     bound[NETTING_BASIS_SLOT] = basis.netting_basis
@@ -499,7 +502,7 @@ def _rows_satisfy_all(
     passes when there is a row.
     """
     return any(
-        all(_measure_axis_value(row, axis) == value for axis, value in checks) for row in rows
+        all(measure_axis_value(row, axis) == value for axis, value in checks) for row in rows
     )
 
 
@@ -1033,7 +1036,7 @@ def _measure_family_partitions_uncached(
     axis_names = tuple(axis.axis for axis in axes)
     grouped: dict[tuple[str | None, ...], list[str]] = defaultdict(list)
     for row in rows:
-        grouped[tuple(_measure_axis_value(row, axis) for axis in axes)].append(row.dcid)
+        grouped[tuple(measure_axis_value(row, axis) for axis in axes)].append(row.dcid)
     return tuple(
         MeasurePartition(values=tuple(zip(axis_names, key, strict=True)), members=tuple(dcids))
         for key, dcids in grouped.items()
@@ -1459,7 +1462,7 @@ def mint_sibling_identity(
     )
 
     # Read through _MEASURE_AXIS_ELECTED_SHAPE_FIELDS for every declared
-    # `kind="shape"` axis, the same way `_measure_axis_value` and `_family_key`
+    # `kind="shape"` axis, the same way `measure_axis_value` and `_family_key`
     # read through their own two tables -- an axis the table does not name
     # raises KeyError here too, rather than being silently dropped. An axis
     # `axes` never declares at all keeps `elected_shape`'s own value, same as

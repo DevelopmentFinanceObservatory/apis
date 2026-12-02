@@ -2,9 +2,10 @@
 
 Each part's rows mint from its origin (`mint.mint_sources`), and a definite part's Spec adds
 the other publishers of its own StatVars (its provenance `facet_options`). A row's request
-posts every part of the response, so the rows are built once every part is
-(`conjoin.assemble_region`, `conjoin.combine_collapsed`): this part as the row's identity
-entry, carrying the origin, and every other part as the entry that keeps its answer.
+posts every part of the response, so the rows are built once every part is: the entry
+doors list them on the assembled response, off the event loop (`response_with_sources`),
+with this part as the row's identity entry, carrying the origin, and every other part as
+the entry that keeps its answer.
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ from typing import TYPE_CHECKING, cast
 from pydantic import ValidationError
 
 from code_index.shared import get_index
+from search.engine.asked import part_asked
+from search.engine.envelope import now_ms, with_step_timing
+from search.engine.spec_id import identity_spec_id
 from search.models import (
     _PARSED_MAX_RAW_QUERY_CHARS,
     BaseIdentity,
@@ -30,6 +34,7 @@ from search.models import (
     PartSource,
     PartSourceYears,
     QueryEcho,
+    Resolution,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitEntry,
@@ -40,10 +45,64 @@ from search.models import (
 )
 from series_coverage.shared import CoverageSnapshot
 
+from .mint import GreyedSource, MintedSource, mint_sources
+
 if TYPE_CHECKING:
-    from .mint import MintedSource
+    from search.engine.region import RegionResult
 
 logger = logging.getLogger(__name__)
+
+SOURCES_STEP = "sources"
+"""The `timing_ms.by_step` key booking the time a response's sources took to mint."""
+
+
+def response_with_sources(
+    response: Resolution, regions: Sequence[RegionResult], *, coverage: CoverageSnapshot
+) -> Resolution:
+    """`response` with each part's `sources` (`with_sources`), minted from the origin its
+    region in `regions`, given in part order, gives (`sources_origin`), and the time the
+    mint took booked under `sources` in `diagnostics.timing_ms.by_step`. Reads coverage
+    and scans the code index's rows, so callers run it off the event loop."""
+    started = now_ms()
+    origins = [
+        sources_origin(region, part) for region, part in zip(regions, response.parts, strict=True)
+    ]
+    parts = with_sources(list(response.parts), origins, echo=response.query_echo, coverage=coverage)
+    listed = response.model_copy(update={"parts": parts})
+    return with_step_timing(listed, SOURCES_STEP, now_ms() - started)
+
+
+def sources_origin(region: RegionResult, part: Part) -> PartOrigin | None:
+    """The first answer `part`'s sources mint from: the origin a dataset_resubmit identity
+    entry switched it from (`Part.origin`); a definite part's own answer, read from its
+    region's own Spec, since a same-shape merge gives the part the merged one; or a
+    no_observations refusal's flagged series, with what its request asked of its measure
+    and window (`asked.part_asked`). None for every other part."""
+    if part.origin is not None:
+        return part.origin
+    if isinstance(part, DefinitePart):
+        if part.asked is None:
+            return None
+        spec = region.specs[0] if region.specs else part.spec
+        return PartOrigin(
+            identity=spec.definition.identity,
+            entity_groups=_entity_groups(spec),
+            assumptions=part.assumptions,
+            asked=part.asked,
+        )
+    if (
+        not isinstance(part, NoDataPart)
+        or part.no_data.reason != "no_observations"
+        or (flagged := part.no_data.flagged_match) is None
+    ):
+        return None
+    return PartOrigin(
+        identity=flagged.definition.identity,
+        entity_groups=_entity_groups(flagged),
+        asked=part_asked(
+            flagged, named=region.named_measure, posted=region.posted_identity, origin=None
+        ),
+    )
 
 
 def with_sources(
@@ -51,14 +110,11 @@ def with_sources(
     origins: Sequence[PartOrigin | None],
     *,
     echo: QueryEcho,
-    coverage: CoverageSnapshot | None,
+    coverage: CoverageSnapshot,
 ) -> list[Part]:
     """`parts` with each definite or no_data part's `sources`, minted from its origin in
     `origins`, given in part order, against `coverage`, the request's snapshot (`_sources`).
-    A part with no rows passes through unchanged, and so does every part without
-    `coverage`."""
-    if coverage is None:
-        return parts
+    A part with no rows passes through unchanged."""
     built: list[Part] = []
     for index, part in enumerate(parts):
         rows = sources_of(parts, origins, index, echo=echo, coverage=coverage)
@@ -83,7 +139,19 @@ def sources_of(
     raw_query = echo.raw_query
     if raw_query is not None and len(raw_query) > _PARSED_MAX_RAW_QUERY_CHARS:
         raw_query = None
-    return _sources(parts, origins, index, raw_query=raw_query, coverage=coverage)
+    part, origin = parts[index], origins[index]
+    if not isinstance(part, DefinitePart | NoDataPart) or origin is None:
+        return []
+    try:
+        return _sources(parts, origins, index, raw_query=raw_query, coverage=coverage)
+    except ValidationError as exc:
+        logger.warning(
+            "the sources of part %d (origin %s) were dropped: %s",
+            index,
+            identity_spec_id(origin.identity),
+            exc,
+        )
+        return []
 
 
 def _sources(
@@ -94,15 +162,15 @@ def _sources(
     raw_query: str | None,
     coverage: CoverageSnapshot,
 ) -> list[PartSource]:
-    """The rows of the part at `index`: its origin's minted rows, then its Spec's other
-    publishers that no minted row names (`_same_series`).
+    """The rows of the part at `index`, a definite or no_data part with an origin: its
+    origin's minted rows, then its Spec's other publishers that no minted row names
+    (`_same_series`).
 
-    Empty where the part is neither definite nor no_data, has no origin, or a part sharing
-    its spec_id has no entry of its own (`_sibling_entry`). A failed mint, or a request
-    breaking the door's bounds, is logged and lists nothing."""
-    part, origin = parts[index], origins[index]
-    if not isinstance(part, DefinitePart | NoDataPart) or origin is None:
-        return []
+    Empty where a part sharing its spec_id has no entry of its own (`_sibling_entry`), or
+    where the mint fails as a whole, which is logged. A request breaking the door's bounds,
+    this part's or another part's entry, raises `ValidationError`."""
+    part = cast("DefinitePart | NoDataPart", parts[index])
+    origin = cast("PartOrigin", origins[index])
     siblings = {
         other: _sibling_entry(parts, origins, index, other)
         for other in range(len(parts))
@@ -110,9 +178,6 @@ def _sources(
     }
     if any(entry is None for entry in siblings.values()):
         return []
-    # The mint reads the region package, which imports `conjoin`, this module's caller.
-    from .mint import mint_sources
-
     try:
         minted = mint_sources(
             origin,
@@ -121,7 +186,11 @@ def _sources(
             coverage=coverage,
         )
     except Exception:
-        logger.exception("the sources of part %d failed to mint", index)
+        logger.exception(
+            "the sources of part %d (origin %s) failed to mint",
+            index,
+            identity_spec_id(origin.identity),
+        )
         return []
 
     def request(entry: ResubmitIdentityEntry) -> DatasetResubmitInput:
@@ -134,21 +203,17 @@ def _sources(
         return DatasetResubmitInput(entries=entries, raw_query=raw_query)
 
     answered = _answered_spec_id(part)
-    try:
-        rows = [_minted_row(row, part, answered, request=request) for row in minted]
-        if isinstance(part, DefinitePart):
-            rows.extend(
-                _same_series(
-                    part,
-                    origin,
-                    {row.key for row in rows},
-                    current=not any(row.current for row in rows),
-                    request=request,
-                )
+    rows = [_minted_row(row, part, answered, request=request) for row in minted]
+    if isinstance(part, DefinitePart):
+        rows.extend(
+            _same_series(
+                part,
+                origin,
+                {row.key for row in rows},
+                current=not any(row.current for row in rows),
+                request=request,
             )
-    except ValidationError as exc:
-        logger.warning("the sources of part %d were dropped: %s", index, exc)
-        return []
+        )
     return rows
 
 
@@ -171,8 +236,6 @@ def _minted_row(
     """The wire row of a minted row. An offer is current when it is the origin's own row of a
     part that is its own origin, or, on a part a switch rebuilt, when it answers the part's
     series (`answered`). A current or greyed row posts nothing."""
-    from .mint import GreyedSource
-
     label = get_index().datasets[row.dataset].label
     if isinstance(row, GreyedSource):
         return PartSource(
@@ -209,7 +272,8 @@ def _same_series(
     request: _Request,
 ) -> list[PartSource]:
     """One row per publisher of `part`'s StatVars its Spec's provenance facet options list
-    (`ResolvedSpec.facet_options`) that `named`, the minted rows' keys, leaves out. Its
+    (`ResolvedSpec.facet_options`) whose dataset (`CodeIndex.dataset_of`) `named`, the
+    minted rows' keys, leaves out, so a member publisher of a minted dataset adds none. Its
     request posts the answer's identity with that provenance pinned (`identity.facets`),
     carrying `origin`: the origin's own identity on a part that is its own origin, whose
     Spec can be a same-shape merge's, else the part's. Where `current`, no minted row being
@@ -220,13 +284,14 @@ def _same_series(
     identity = origin.identity if own else spec.definition.identity
     groups = origin.entity_groups if own else _entity_groups(spec)
     assumptions = origin.assumptions if own else part.assumptions
+    index = get_index()
     rows: list[PartSource] = []
     for options in spec.resolved.facet_options:
         if options.axis != "provenance":
             continue
         for option in options.options:
             ref = option.value.ref
-            if ref is None or ref.ref in named:
+            if ref is None or ref.ref in named or index.dataset_of(ref.ref) in named:
                 continue
             named.add(ref.ref)
             here = current and shown is not None and shown.ref == ref.ref
@@ -271,7 +336,8 @@ def _sibling_entry(
     when it has none to post.
 
     A definite part posts its identity with its groups, operations, assumptions and
-    origin, which keeps its answer. One sharing the row's part's spec_id folded into it,
+    origin, the one it carries or else its own in `origins`, which keeps its answer and
+    the menu its first answer lists. One sharing the row's part's spec_id folded into it,
     so its identity is the merged one and answers for that part's places too: it posts the
     identity it was asked for before the merge, its origin in `origins`, where it is its own
     origin, else a parsed entry of its restatement, and None without one. A candidates part
@@ -292,7 +358,7 @@ def _sibling_entry(
                 separate=sibling.separate,
                 operations=operations,
                 assumptions=list(sibling.assumptions),
-                origin=sibling.origin,
+                origin=sibling.origin or origins[other],
             )
         own = origins[other]
         if sibling.origin is None and own is not None:

@@ -10,12 +10,11 @@ This module makes no graph or LLM calls.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
 from origin_catalogue import current_catalogue
-from search.engine.asked import part_asked
 from search.engine.assemble import (
     build_candidates_part,
     build_definite_part,
@@ -41,7 +40,6 @@ from search.engine.same_shape import (
     fold_key,
 )
 from search.engine.source_scope import compile_part_sources
-from search.engine.sources.wire import with_sources
 from search.engine.unit.bind import unit_text_naming
 from search.engine.unit.conversion import conversion_unavailable_warning
 from search.models import (
@@ -49,17 +47,12 @@ from search.models import (
     AmbiguousEntityGroup,
     AmbiguousSourceCandidate,
     AmbiguousSourceGroup,
-    DefinitePart,
-    EntityGroup,
     EntityRefs,
-    EntityRoleKey,
     NoDataOption,
-    NoDataPart,
     NoDataReason,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    PartOrigin,
     Resolution,
     ResolvedQualifier,
     RoleAxis,
@@ -76,8 +69,7 @@ if TYPE_CHECKING:
     from search.engine.region.composite_answer import ComponentReads
     from search.engine.region.result import AmbiguousEntityCandidate as EngineCandidate
     from search.engine.region.result import AmbiguousSource
-    from search.models import GraphRef, Part, QueryEcho, Spec
-    from series_coverage.shared import CoverageSnapshot
+    from search.models import GraphRef, Part, QueryEcho
 
 # ---------------------------------------------------------------------------
 # Warning code and pinned severity/message
@@ -646,45 +638,6 @@ def _build_part(
     return part.model_copy(update={"origin": region.origin})
 
 
-def sources_origin(region: RegionResult, part: Part) -> PartOrigin | None:
-    """The first answer `part`'s sources mint from (`sources.wire.with_sources`): the origin
-    a dataset_resubmit identity entry switched it from (`Part.origin`); a definite part's own
-    answer, read from its region's own Spec, since a same-shape merge gives the part the
-    merged one; or a no_observations refusal's flagged series, with what its request asked
-    of its measure and window (`asked.part_asked`). None for every other part."""
-    if part.origin is not None:
-        return part.origin
-    if isinstance(part, DefinitePart):
-        if part.asked is None:
-            return None
-        spec = region.specs[0] if region.specs else part.spec
-        return PartOrigin(
-            identity=spec.definition.identity,
-            entity_groups=_entity_groups(spec),
-            assumptions=part.assumptions,
-            asked=part.asked,
-        )
-    if (
-        not isinstance(part, NoDataPart)
-        or part.no_data.reason != "no_observations"
-        or (flagged := part.no_data.flagged_match) is None
-    ):
-        return None
-    return PartOrigin(
-        identity=flagged.definition.identity,
-        entity_groups=_entity_groups(flagged),
-        asked=part_asked(
-            flagged, named=region.named_measure, posted=region.posted_identity, origin=None
-        ),
-    )
-
-
-def _entity_groups(spec: Spec) -> dict[EntityRoleKey, EntityGroup] | None:
-    """The groups `spec`'s roles were asked for as, keyed by the identity's role keys, as
-    an origin posts them."""
-    return cast("dict[EntityRoleKey, EntityGroup] | None", spec.resolved.entity_groups)
-
-
 def _status_part(
     region: RegionResult,
     *,
@@ -907,15 +860,13 @@ def assemble_region(
     llm_usage: dict | None = None,
     echo: QueryEcho | None = None,
     query: str = "",
-    coverage: CoverageSnapshot | None = None,
 ) -> Resolution:
     """Assemble one region into a one-part response.
 
     ``llm_usage`` is summed by the caller across extract and bind calls. A
     supplied ``echo`` is used verbatim. Otherwise a raw-text echo is built
-    from ``query``. For other entry paths, pass their prebuilt echo. The part lists its
-    sources (`sources.wire.with_sources`) minted against ``coverage``, the request's
-    snapshot, and none without one.
+    from ``query``. For other entry paths, pass their prebuilt echo. The entry door lists
+    the part's sources on the response (`sources.wire.response_with_sources`).
 
     Skills are attached to the part and response. Missing indexes emit
     ``skills_index_unavailable``. A snapshot that may omit published skills
@@ -956,9 +907,8 @@ def assemble_region(
         now_ms() - start_ms,
         llm_usage=llm_usage,
     )
-    parts = with_sources([part], [sources_origin(region, part)], echo=echo, coverage=coverage)
     return make_response(
-        echo, diag, parts, include_skills=include_skills, skills_index=skills_index
+        echo, diag, [part], include_skills=include_skills, skills_index=skills_index
     )
 
 
@@ -984,7 +934,6 @@ def combine_regions(
     facet_options_for: FacetOptionsReader | None = None,
     scope_for: ScopeReader | None = None,
     preview_reads: ComponentReads | None = None,
-    coverage: CoverageSnapshot | None = None,
 ) -> tuple[Resolution, list[RegionResult]]:
     """Combine regions into one response, with one part per input in query order.
 
@@ -1006,9 +955,8 @@ def combine_regions(
 
     ``llm_usage`` is summed by the caller. A supplied ``echo`` is used
     verbatim. Otherwise a raw-text echo is built from ``query``. Skills-index
-    warnings are added once on the envelope. Each part lists its sources
-    (`sources.wire.with_sources`) minted against ``coverage``, the request's snapshot, and
-    none without one.
+    warnings are added once on the envelope. The entry door lists each part's sources on
+    the response (`sources.wire.response_with_sources`).
     """
     collapsed, residual_texts = collapse_same_shape(
         [r for r in regions if r.status == "definite"],
@@ -1031,7 +979,6 @@ def combine_regions(
         llm_usage=llm_usage,
         echo=echo,
         query=query,
-        coverage=coverage,
     )
 
 
@@ -1050,7 +997,6 @@ def combine_collapsed(
     llm_usage: dict | None = None,
     echo: QueryEcho | None = None,
     query: str = "",
-    coverage: CoverageSnapshot | None = None,
 ) -> tuple[Resolution, list[RegionResult]]:
     """Combine `regions` into one response as `combine_regions` does, over `collapsed` and
     `residual_texts`, what `collapse_same_shape` returned for their definite regions."""
@@ -1107,11 +1053,10 @@ def combine_collapsed(
         now_ms() - start_ms,
         llm_usage=llm_usage,
     )
-    origins = [sources_origin(r, part) for r, part in zip(ordered, parts, strict=True)]
     response = make_response(
         echo,
         diag,
-        with_sources(parts, origins, echo=echo, coverage=coverage),
+        parts,
         include_skills=include_skills,
         skills_index=skills_index,
     )

@@ -45,7 +45,7 @@ from search.engine.region.grounding import (
 )
 from search.engine.region.refs import provenance_labels
 from search.engine.region.result import FacetAxisFilter
-from search.engine.region.whole_totals import containing_reading
+from search.engine.region.whole_totals import containing_reading, with_containing_total
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.retrieval.facts import read_constraints
 from search.engine.retrieval.whole_reading import plain_whole_set, whole_groups_over_identity
@@ -60,6 +60,7 @@ from search.models import (
     BindingValue,
     EntityGroup,
     EntityRoleKey,
+    Entry,
     FacetBasis,
     GraphRef,
     IdentityBinding,
@@ -86,7 +87,10 @@ from search.models import (
     TimeWindow,
     ValueKind,
 )
+from search.scope.provider import without_uncounted_inclusive
 from search.scope.region import without_residuals
+from search.scope.tables import ScopeFacts
+from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -408,8 +412,30 @@ def _rebind_source_slot(
     ]
 
 
+def served_posted_identity(
+    identity: BaseIdentity, entries: Sequence[Entry] | None, *, coverage: CoverageSnapshot
+) -> tuple[BaseIdentity, Sequence[Entry] | None]:
+    """A posted `identity` and its scope `entries` as a fresh search of the identity would
+    serve them, read alike for identity and candidate entries: each flow side the identity
+    leaves open binds its dataset's containing total where a fresh search would
+    (`whole_totals.with_containing_total`), and an inclusive composite whose providers a
+    fresh search would not offer the inclusive scope serves its bilateral line, with that
+    scope a carried entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
+    and scans families, so callers run it off the event loop."""
+    bound = with_containing_total(identity, coverage=coverage.index)
+    return without_uncounted_inclusive(
+        bound, entries, facts=ScopeFacts(index=get_index(), coverage=coverage)
+    )
+
+
 def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | None:
-    """Build the materialisation window from the identity's requested window.
+    """Build the materialisation window from the identity's requested window
+    (`posted_date_request`)."""
+    return posted_date_request(inp.identity.requested_window)
+
+
+def posted_date_request(window: IdentityWindow) -> DateRequest | None:
+    """The date request a posted identity's `window` reads, None for every year.
 
     An explicit `latest` sentinel resolves against the current latest year on
     each resubmit. A concrete range is applied directly, reading the held-back years its
@@ -417,7 +443,7 @@ def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | No
     (`DateRequest.posted_opt_in`), so Search answers under the spec_id posted, including
     once a partial year it names has completed; a window narrowed from it settles again.
     """
-    requested_window = _requested_window_from_identity(inp.identity.requested_window)
+    requested_window = _requested_window_from_identity(window)
     if requested_window == "latest":
         return DateRequest(window=None, latest=True)
     if requested_window is not None:
