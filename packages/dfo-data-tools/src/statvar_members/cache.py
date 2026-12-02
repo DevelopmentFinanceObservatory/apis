@@ -7,7 +7,9 @@ and the key of the generation stamp its reads belong to (`GenerationStamp.key`, 
 folds in the catalogue build). Entries key on that stamp key and the query, and expire
 by `graph_generation.ttu_from_stamp_key`, so a new graph generation or catalogue build
 walks afresh, and an unknown generation keeps its entries for the shorter unknown
-lifetime.
+lifetime. The origin catalogue's walk table can answer a walk's reads in place of the graph
+(`origin_catalogue.graph`); it belongs to the catalogue build and answers by the bound
+release's ingestion, so the stamp key and the release id every entry holds key it too.
 
 A call reads the request's graph release (`graph_release.context.current_release`), and
 raises when none is bound. A family the release holds

@@ -21,6 +21,14 @@ denominator, a role property's `rangeIncludes`, and the `subClassOf` chain
 of each type in that range (`origin_catalogue.arc_tables`). A node they
 hold empty reads as absent. The topic table holds our Topics' leaves.
 
+The walk table answers the two reads a member walk of one of the largest base families
+sends (`statvar_members.enumerate`): its reverse read, by the first page stored for that
+exact request (`Catalogue.walk_page`), and the `->*` arcs of that page's unlisted subjects
+(`Catalogue.walk_arcs`), which every reader of a node's arcs and existence serves as it
+serves the arc tables'. A release's or arc table's rows win over the walk table's, and a
+subject's names, label and types stay live. The walk table answers only while the bound
+release comes from the build's ingestion.
+
 A dcid the tables do not hold is out of their scope, not absent: it is read
 from its backend, as an unlisted base variable, an entity node or a UN unit
 is. So is a reverse read that names no series the UN tables hold: our
@@ -57,6 +65,7 @@ result on the caller's thread with the catalogue it read at entry.
 from __future__ import annotations
 
 import contextvars
+import logging
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -104,6 +113,8 @@ from origin_catalogue.frozen_arcs import serves_arcs
 from origin_catalogue.origins import DFO, UN_ID_PREFIX, UN_SYSTEM
 from origin_catalogue.un_mirror import UnArc, wire_arcs
 from origin_catalogue.unit_hold import UnitHold
+
+logger = logging.getLogger(__name__)
 
 UN_BASE_URL: Final[str] = "https://unsd-datacommons.gcp.un-icc.cloud/core/api"
 """The UN System Data Commons API root. It needs no token."""
@@ -300,6 +311,9 @@ def _table_entry(
     held = catalogue.held_arcs(dcid)
     if held is not None:
         return _HeldRows(held, absent_when_empty=True)
+    walked = catalogue.walk_arcs(dcid)
+    if walked is not None:
+        return _HeldRows(walked, absent_when_empty=True)
     leaves = catalogue.mixer_topic_leaves(dcid)
     if leaves is not None:
         return lambda: _topic_arcs(
@@ -316,7 +330,8 @@ def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | None | _Unmirrored:
     A UN variable's arcs are the ones the catalogue job copied, and a variable of an
     excluded series is absent, `None`. A node the arc tables hold has the arcs they hold, and
     one held empty is absent: every DFO variable, base variable and schema node, and every node
-    a resolver index names, among them our index's subjects the graph dropped. A topic, UN or ours,
+    a resolver index names, among them our index's subjects the graph dropped. A node only the
+    walk table holds has its walk rows (`Catalogue.walk_arcs`). A topic, UN or ours,
     has its type and its leaves as `relevantVariable` targets, and nothing else: a UN
     topic its admitted leaves, ours every leaf of the topic table. `_LIVE` for a dcid the
     tables do not hold."""
@@ -472,6 +487,36 @@ def _table_subjects(
         and wanted <= {(arc.property, arc.dcid) for arc in variable.arcs}
     ]
     return SubjectPage(dcids=tuple(held[:max_results]), truncated=len(held) > max_results)
+
+
+def _walk_subjects(
+    catalogue: Catalogue,
+    dcid: str,
+    *,
+    property: str,
+    filters: Mapping[str, str] | None,
+    max_results: int,
+) -> SubjectPage | None:
+    """The reverse read the walk table stores for exactly `dcid`, `property` and `filters`,
+    as `GraphClient.node_subjects` pages it: the stored page's first `max_results` subjects,
+    truncated when the stored read was or when it holds more. `None` when the table stores no
+    such read or `max_results` passes the stored cap, since the subjects past the cap are
+    unknown; that read goes to our mixer. One INFO line, `origin_catalogue.walk_page`, logs
+    each read served."""
+    page = catalogue.walk_page(dcid, property=property, filters=filters)
+    if page is None or max_results > page.cap:
+        return None
+    subjects = page.subjects[:max_results]
+    truncated = page.truncated or len(page.subjects) > max_results
+    logger.info(
+        "origin_catalogue.walk_page dcid=%s property=%s filters=%d subjects=%d truncated=%s",
+        dcid,
+        property,
+        len(filters or {}),
+        len(subjects),
+        truncated,
+    )
+    return SubjectPage(dcids=subjects, truncated=truncated)
 
 
 class UnGeneration:
@@ -772,7 +817,10 @@ class OriginGraphClient:
     ) -> SubjectPage:
         """A read naming a series the catalogue's UN tables hold, as the lead under
         `populationType` or as that filter's value, is answered from the tables
-        (`_table_subjects`) and sends the UN deployment nothing.
+        (`_table_subjects`) and sends the UN deployment nothing. A read for our mixer that the
+        catalogue's walk table stores, the same `dcid`, `property` and exactly the same
+        `filters`, is answered from the stored page (`_walk_subjects`) while `max_results` is
+        at most the page's cap, and sends our mixer nothing.
 
         Any other read routes on every name it carries: the lead, the property, and each filter's
         property and value. A subject holding an arc to a UN node lives only on the UN
@@ -789,6 +837,12 @@ class OriginGraphClient:
         backend = self._subjects_backend(catalogue, arcs)
         if backend is None:
             return SubjectPage(dcids=(), truncated=False)
+        if backend is self._ours:
+            stored = _walk_subjects(
+                catalogue, dcid, property=property, filters=filters, max_results=max_results
+            )
+            if stored is not None:
+                return stored
         return backend.node_subjects(
             dcid, property=property, filters=filters, max_results=max_results, deadline=deadline
         )
