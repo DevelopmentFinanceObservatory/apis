@@ -278,6 +278,8 @@
             }
           },
           "period_mode": "rolling",
+          "latest_periods": null,
+          "period_grain": null,
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -969,6 +971,8 @@
             }
           },
           "period_mode": "rolling",
+          "latest_periods": null,
+          "period_grain": null,
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -1446,6 +1450,8 @@
             }
           },
           "period_mode": "rolling",
+          "latest_periods": 2,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"

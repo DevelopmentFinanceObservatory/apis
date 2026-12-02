@@ -251,6 +251,19 @@ _PERIOD_MODE_DESCRIPTION = (
     "are fixed. Values and the series shown can change inside a fixed span"
 )
 
+_LATEST_PERIODS_DESCRIPTION = (
+    "how many periods the card draws when its window is the latest N periods: both window "
+    "sides relative, the end at offset 0, on a line chart, a period-mode bar chart or a table "
+    "that draws a value. It counts periods of `period_grain`, so a window from offset -4 to 0 "
+    "is 5. Null for any other card, including a window with a stated or omitted side, no "
+    "window, a stat card and an entity-mode bar chart"
+)
+
+_PERIOD_GRAIN_DESCRIPTION = (
+    "the grain of the periods `latest_periods` counts: year, month or day. Null exactly when "
+    "`latest_periods` is null"
+)
+
 
 class ChangedFieldModel(BaseModel):
     """One entry of `changed[]`. `prior` and `new` are present only for a
@@ -294,6 +307,10 @@ class WriteReplyResponse(BaseModel):
     )
     resolved_payload: dict[str, object] = Field(description=_RESOLVED_PAYLOAD_DESCRIPTION)
     period_mode: Literal["fixed", "rolling"] = Field(description=_PERIOD_MODE_DESCRIPTION)
+    latest_periods: int | None = Field(ge=1, description=_LATEST_PERIODS_DESCRIPTION)
+    period_grain: Literal["year", "month", "day"] | None = Field(
+        description=_PERIOD_GRAIN_DESCRIPTION
+    )
 
 
 class CreateReplyResponse(WriteReplyResponse):
@@ -354,6 +371,10 @@ class ComponentReadResponse(BaseModel):
     )
     resolved_payload: dict[str, object] = Field(description=_RESOLVED_PAYLOAD_DESCRIPTION)
     period_mode: Literal["fixed", "rolling"] = Field(description=_PERIOD_MODE_DESCRIPTION)
+    latest_periods: int | None = Field(ge=1, description=_LATEST_PERIODS_DESCRIPTION)
+    period_grain: Literal["year", "month", "day"] | None = Field(
+        description=_PERIOD_GRAIN_DESCRIPTION
+    )
     retention: RetentionModel | None = Field(
         default=None,
         description="how long the frame this reply draws can still be fetched, counted from "

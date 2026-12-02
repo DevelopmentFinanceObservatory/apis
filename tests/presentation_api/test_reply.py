@@ -25,7 +25,7 @@ def _reply(changed: tuple[ChangedField, ...]) -> WriteReply:
         changed=changed,
         fact_summary={},
         resolved_payload=_ENVELOPE,
-        period_mode="fixed",
+        period={"period_mode": "fixed", "latest_periods": None, "period_grain": None},
     )
 
 

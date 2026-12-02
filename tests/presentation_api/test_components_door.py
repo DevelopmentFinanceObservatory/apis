@@ -142,20 +142,25 @@ _LAST_FIVE = {
 _STATED = {"start": "2015", "end": "2024"}
 
 
+_PERIOD_KEYS = ("period_mode", "latest_periods", "period_grain")
+_ROLLING_FIVE = {"period_mode": "rolling", "latest_periods": 5, "period_grain": "year"}
+_FIXED = {"period_mode": "fixed", "latest_periods": None, "period_grain": None}
+
+
 @pytest.mark.parametrize(
-    ("created_window", "revised_window", "created_mode", "revised_mode"),
+    ("created_window", "revised_window", "created_period", "revised_period"),
     [
-        (_LAST_FIVE, _STATED, "rolling", "fixed"),
-        (_STATED, _LAST_FIVE, "fixed", "rolling"),
+        (_LAST_FIVE, _STATED, _ROLLING_FIVE, _FIXED),
+        (_STATED, _LAST_FIVE, _FIXED, _ROLLING_FIVE),
     ],
     ids=["rolling-then-fixed", "fixed-then-rolling"],
 )
-def test_create_and_revise_replies_state_the_period_mode_a_read_states(
+def test_create_and_revise_replies_state_the_period_members_a_read_states(
     client: TestClient,
     created_window: dict[str, object],
     revised_window: dict[str, object],
-    created_mode: str,
-    revised_mode: str,
+    created_period: dict[str, object],
+    revised_period: dict[str, object],
 ):
     created = _create(client, intent={**_LINE_CHART_INTENT, "window": created_window}).json()
     component_id = created["component_id"]
@@ -172,8 +177,11 @@ def test_create_and_revise_replies_state_the_period_mode_a_read_states(
         f"/api/presentation/components/{component_id}", params={"revision": 2}
     ).json()
 
-    assert (created["period_mode"], first_read["period_mode"]) == (created_mode, created_mode)
-    assert (revised["period_mode"], second_read["period_mode"]) == (revised_mode, revised_mode)
+    def period(body: dict[str, object]) -> dict[str, object]:
+        return {key: body[key] for key in _PERIOD_KEYS}
+
+    assert period(created) == period(first_read) == created_period
+    assert period(revised) == period(second_read) == revised_period
 
 
 def test_create_in_a_new_composition(client: TestClient):

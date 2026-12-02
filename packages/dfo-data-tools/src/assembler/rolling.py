@@ -22,21 +22,24 @@ A frame anchor's left-out series are named only when the select admits them
 Every refusal is a `RollingPeriodInvalid`, a `BindingInvalid` whose `code` names the cause.
 
 `period_mode` says whether the periods a stored revision draws stay put when its card is
-drawn on newer data (`"fixed"`) or can move with it (`"rolling"`).
+drawn on newer data (`"fixed"`) or can move with it (`"rolling"`). `period_fields` adds, for a
+card whose window is the latest N periods, that count and the periods' grain.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal, TypedDict, cast
 
 from dfo_frame_grammar import (
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
     FrameError,
     RollingError,
+    TimeGrain,
     latest_anchor,
+    parse_time_period,
     shift_period,
 )
 
@@ -51,16 +54,27 @@ __all__ = [
     "ROLLING_SPAN_FRAME",
     "ROLLING_WINDOW_INVERTED",
     "ROLLING_WINDOW_SIDE_OMITTED",
+    "PeriodFields",
     "PeriodMode",
     "ResolvedRolling",
     "RollingPeriodInvalid",
     "StoredSelect",
     "admitted_left_out",
+    "period_fields",
     "period_mode",
     "resolve_rolling",
 ]
 
 type PeriodMode = Literal["fixed", "rolling"]
+
+
+class PeriodFields(TypedDict):
+    """The period members a component write reply and a component read state."""
+
+    period_mode: PeriodMode
+    latest_periods: int | None
+    period_grain: TimeGrain | None
+
 
 _PERIODLESS_MEMBERS = frozenset({"note_narration", "source_card"})
 
@@ -277,6 +291,48 @@ def period_mode(*, intent: Mapping[str, object], component: Mapping[str, object]
     if drawn_end is None or drawn_end < cast(str, end):
         return "rolling"
     return "fixed"
+
+
+def period_fields(*, intent: Mapping[str, object], component: Mapping[str, object]) -> PeriodFields:
+    """`period_mode` of the stored `intent` and the minted `component`, with `latest_periods`
+    and `period_grain` for a card that draws every period of the latest N.
+
+    Both are set only when the card's `window` states both sides as relative periods, its end
+    at offset 0, and the card draws every period the window holds: a line chart, a period-mode
+    bar chart or a table with at least one value. `latest_periods` is then `1 - start.offset`,
+    since offsets count periods of the frame's own grain, and `period_grain` the grain of the
+    periods the card draws (`dfo_frame_grammar.TimeGrain`). Both are `None` for any other card,
+    including a window with a literal or omitted side, no window, a stat card, and an
+    entity-mode bar chart, which draws one period."""
+    span = _latest_span(intent=intent, component=component)
+    return {
+        "period_mode": period_mode(intent=intent, component=component),
+        "latest_periods": span[0] if span is not None else None,
+        "period_grain": span[1] if span is not None else None,
+    }
+
+
+def _latest_span(
+    *, intent: Mapping[str, object], component: Mapping[str, object]
+) -> tuple[int, TimeGrain] | None:
+    """The count and grain of the latest periods a card draws every period of, else `None`."""
+    member = intent.get("type")
+    if member in _PERIODLESS_MEMBERS or member == "stat_card":
+        return None
+    window = intent.get("window")
+    sides = cast("Mapping[str, object]", window) if isinstance(window, Mapping) else {}
+    start, end = sides.get("start"), sides.get("end")
+    if not (_is_relative(start) and _is_relative(end)):
+        return None
+    # The schema's `integer` admits an integral float.
+    start_offset = int(cast("Mapping[str, int | float]", start)["offset"])
+    end_offset = int(cast("Mapping[str, int | float]", end)["offset"])
+    if end_offset != 0 or _chosen_period(member=member, component=component)[0]:
+        return None
+    drawn_end = _drawn_end(component=component)
+    if drawn_end is None:
+        return None
+    return 1 - start_offset, parse_time_period(drawn_end).grain
 
 
 def _chosen_period(

@@ -27,6 +27,7 @@ from assembler.rolling import (
     ROLLING_WINDOW_INVERTED,
     ROLLING_WINDOW_SIDE_OMITTED,
     RollingPeriodInvalid,
+    period_fields,
     period_mode,
 )
 from assembler.testing import build_resolved_frame, malaria_ethiopia_resolved_frame
@@ -1142,6 +1143,123 @@ def _stored(member: str, **fields) -> dict[str, object]:
 )
 def test_period_mode_reads_whether_the_drawn_periods_stay_put(intent, component, expected):
     assert period_mode(intent=intent, component=component) == expected
+
+
+_MONTHS = {
+    "type": "line_chart",
+    "series": [
+        {
+            "id": "series_1",
+            "points": [{"period": "2024-01", "value": 1.0}, {"period": "2024-12", "value": 2.0}],
+        }
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("intent", "component", "latest_periods", "grain"),
+    [
+        pytest.param(
+            _stored("line_chart", window={"start": _back(-4), "end": _LATEST}),
+            _LINE,
+            5,
+            "year",
+            id="latest-five-years",
+        ),
+        pytest.param(
+            _stored("table", window={"start": _back(-4), "end": _LATEST}),
+            _drawn("table", through="2024"),
+            5,
+            "year",
+            id="table-latest-five-years",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": _back(-11), "end": _LATEST}),
+            _MONTHS,
+            12,
+            "month",
+            id="latest-twelve-months",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2015", "end": "2024"}),
+            _LINE,
+            None,
+            None,
+            id="literal-window",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2000", "end": "2030"}),
+            _drawn("line_chart", through="2023"),
+            None,
+            None,
+            id="literal-window-data-stops-early",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": "2015"}),
+            _LINE,
+            None,
+            None,
+            id="one-sided-window",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": _back(-4)}),
+            _LINE,
+            None,
+            None,
+            id="one-sided-relative-window",
+        ),
+        pytest.param(_stored("line_chart"), _LINE, None, None, id="no-window"),
+        pytest.param(
+            _stored("line_chart", window={"start": "2015", "end": _LATEST}),
+            _LINE,
+            None,
+            None,
+            id="literal-start-relative-end",
+        ),
+        pytest.param(
+            _stored("line_chart", window={"start": _back(-4), "end": _back(-1)}),
+            _LINE,
+            None,
+            None,
+            id="relative-end-before-latest",
+        ),
+        pytest.param(
+            _stored("bar_chart", window={"start": _back(-4), "end": _LATEST}),
+            _ENTITY_BARS,
+            None,
+            None,
+            id="entity-bars-draw-one-period",
+        ),
+        pytest.param(
+            _stored(
+                "stat_card",
+                window={"start": _back(-4), "end": _LATEST},
+                change={"basis": [_back(-1), _LATEST]},
+            ),
+            {"type": "stat_card", "period": "2024"},
+            None,
+            None,
+            id="stat-card-change",
+        ),
+        pytest.param(
+            {"type": "note_narration", "text": "A note."},
+            {"type": "note_narration"},
+            None,
+            None,
+            id="note",
+        ),
+    ],
+)
+def test_period_fields_count_a_window_of_the_latest_periods(
+    intent, component, latest_periods, grain
+):
+    fields = period_fields(intent=intent, component=component)
+
+    assert fields == {
+        "period_mode": period_mode(intent=intent, component=component),
+        "latest_periods": latest_periods,
+        "period_grain": grain,
+    }
 
 
 def test_a_stored_window_a_render_draws_again_states_its_period_mode(write):
