@@ -6458,6 +6458,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     t0 = now_ms()
     bind_result: _UniversalBindOutput
     _bind_usage: dict | None = None
+    jev_ms: int | None = None
     code = state.source_code
     bind_call = (
         _bind_on_code(state, request, policies=policies)
@@ -6480,6 +6481,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         try:
             decision, _bind_usage = await bind_task
             state.bind_decision = decision
+            jev_ms = decision.jev_ms
             bind_result = decision.output
         except LLMOutputRefused as exc:
             # The schema refuses a binding that names no value, so a model that answers
@@ -6531,7 +6533,15 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         if not bind_task.done():
             bind_task.cancel()
             await asyncio.gather(bind_task, return_exceptions=True)
-    state.timing["bind"] = now_ms() - t0
+    bind_ms = now_ms() - t0
+    # `bind` books the step's wall time less the bind call's Jev requests, which book apart
+    # as `jev_bind`, so a part's `total` counts each millisecond once. The step event
+    # reports the whole wall time.
+    if jev_ms is None:
+        state.timing.pop("jev_bind", None)
+    else:
+        state.timing["jev_bind"] = min(jev_ms, bind_ms)
+    state.timing["bind"] = bind_ms - state.timing.get("jev_bind", 0)
     # A call that broke the house-policy contract logs its breach in place of a decision.
     if breach is None:
         _log_bind_decision(state, None if refusal is not None else state.bind_decision)
@@ -6539,7 +6549,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         state.emit,
         state.variable_index,
         "bind",
-        ms=state.timing["bind"],
+        ms=bind_ms,
     )
     if breach is not None:
         # A binder that breaks the house-policy contract has an election nobody can

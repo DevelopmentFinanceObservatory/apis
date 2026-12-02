@@ -9,10 +9,13 @@ import re
 import threading
 from logging.handlers import BufferingHandler
 
+import httpx
 import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+from dc_graph import GraphClient
+from dc_graph.read_tally import UNPHASED
 from dfo_platform.build import build_commit
 from dfo_platform.request_deadline import bounded_deadline
 from search.engine.config import settings
@@ -1093,6 +1096,55 @@ def test_resolve_logs_one_line_with_caller_flags_transport_cache_and_timing(tran
     assert logged["timed_out"] is False
     assert logged["degraded_leg"] is False
     assert logged["query_hmac"] is None
+
+
+class _WiredGraph(FakeGraph):
+    """`FakeGraph` sending one request to a mock Data Commons for each arc and label read, so
+    the request's graph read tally counts at the transport."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sent: list[httpx.Request] = []
+        self._lock = threading.Lock()
+        self._wire = GraphClient(
+            base_url="http://graph.test", transport=httpx.MockTransport(self._answer)
+        )
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        with self._lock:
+            self.sent.append(request)
+        return httpx.Response(200, json={"data": {}})
+
+    def _send(self) -> None:
+        self._wire.post("/v2/node", {"nodes": ["x"], "property": "->name"})
+
+    def node_arcs_many(self, dcids, *args, **kwargs):
+        self._send()
+        return super().node_arcs_many(dcids, *args, **kwargs)
+
+    def node_labels_batch(self, dcids):
+        self._send()
+        return super().node_labels_batch(dcids)
+
+
+def test_resolve_line_tallies_the_graph_requests_each_leg_phase_sent():
+    """The `resolve` line counts every graph request the resolve sent, by the leg phase that
+    sent it, and sums them."""
+    graph = _WiredGraph()
+    with resolve_log_lines() as lines:
+        resp = make_client(graph=graph).post(
+            "/api/search/resolve",
+            json={"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}},
+        )
+    assert resp.status_code == 200
+
+    [logged] = lines
+    by_phase = logged["graph_by_phase"]
+    assert graph.sent
+    assert logged["graph_requests"] == len(graph.sent)
+    assert sum(reads["requests"] for reads in by_phase.values()) == len(graph.sent)
+    assert logged["graph_request_ms"] == sum(reads["request_ms"] for reads in by_phase.values())
+    assert set(by_phase) - {UNPHASED}
 
 
 def test_sse_pipeline_failure_logs_its_traceback_once(monkeypatch):

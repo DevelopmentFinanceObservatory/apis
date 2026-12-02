@@ -184,6 +184,8 @@ class FallbackBinder:
                 )
                 return result, call.usage
         result, usage = await self.fallback.bind(request, llm=llm)
+        if failure is not None and not inherited:
+            result = dataclasses.replace(result, jev_ms=failure.call.ms)
         log_binder_part(
             call="bind",
             binder=self.name,

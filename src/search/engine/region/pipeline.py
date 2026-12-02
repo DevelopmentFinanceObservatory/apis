@@ -1551,7 +1551,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
             for phase in _PHASES:
                 # Every `_PHASES` entry is a plain function, but `Callable` hides its `__name__`.
                 name = phase.__name__.removeprefix("_phase_")  # ty: ignore[unresolved-attribute]
-                enter_phase(f"{state.pool}:{name}")
+                enter_phase(name, pool=state.pool)
                 t0, booked_before = now_ms(), booked_ms(state)
                 try:
                     result = await phase(state)
@@ -1637,7 +1637,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
         raise AssertionError("_phase_outcome is terminal")
     finally:
         _cancel_queued_reads(state)
-        enter_phase(f"{state.pool}:end_related_reads")
+        enter_phase("end_related_reads", pool=state.pool)
         await _end_related_reads(state)
 
 

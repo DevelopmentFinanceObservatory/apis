@@ -45,6 +45,7 @@ from dc_graph.errors import (
     ReadErrorFactory,
 )
 from dc_graph.presence import presence_is_checked
+from dc_graph.read_tally import note_answered, note_sent
 from dc_graph.visible_arcs import dfo_visible
 from dfo_platform.cloud_run_auth import cloud_run_auth
 from dfo_platform.executor import submit_with_context
@@ -61,6 +62,9 @@ _TOKEN_HEADER = "x-graph-token"
 # The request extension `_count_request` stamps with the `perf_counter` time it sent the request,
 # a clock kept apart from the `time.monotonic` deadlines.
 _SENT_AT = "dfo_sent_at"
+# The request extension `_count_request` stamps with the read tally and phase it counted the
+# request on (`read_tally.note_sent`), for `_log_response` to add its time to.
+_TALLIED = "dfo_read_tally"
 NODE_PATH: Final[str] = "/v2/node"
 _OBSERVATION_PATH = "/v2/observation"
 _RESOLVE_PATH = "/v2/resolve"
@@ -308,17 +312,22 @@ class FacetDefaultPolicy:
 
 def _count_request(request: httpx.Request) -> None:
     """Count each request this client sends, retries included, on the calling door's timings
-    as `graph_requests`, and note when it was sent for `_log_response`."""
+    as `graph_requests` and on the bound read tally (`read_tally`), and note when it was sent
+    for `_log_response`."""
     count("graph_requests")
+    request.extensions[_TALLIED] = note_sent()
     request.extensions[_SENT_AT] = perf_counter()
 
 
 def _log_response(response: httpx.Response) -> None:
     """Log each response with its method, path, status and the milliseconds from sending the
     request to its response headers, retries each on their own line. The line is DEBUG, or
-    WARNING with the threshold when the response took longer than `_SLOW_RESPONSE_SECONDS`."""
+    WARNING with the threshold when the response took longer than `_SLOW_RESPONSE_SECONDS`.
+    The milliseconds also add to the read tally `_count_request` counted the request on."""
     request = response.request
     elapsed_ms = (perf_counter() - request.extensions[_SENT_AT]) * 1000
+    if (tallied := request.extensions.get(_TALLIED)) is not None:
+        note_answered(tallied, elapsed_ms)
     threshold_ms = _SLOW_RESPONSE_SECONDS * 1000
     if elapsed_ms > threshold_ms:
         logger.warning(
