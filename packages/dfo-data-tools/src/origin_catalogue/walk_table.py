@@ -2,7 +2,7 @@
 reads and the `->*` arcs of the subjects on them that no other arc table holds.
 
 The member walk (`statvar_members.enumerate`) of a base family reads the first
-`CANDIDATE_CAP` subjects of its reverse request (`statvar_members.enumerate.reverse_request`
+`CANDIDATE_CAP` subjects of its reverse request (`statvar_members.reverse.reverse_request`
 with no slot bound), then the `->*` arcs of each subject. Most subjects of the largest
 families are variables the build does not list, withheld ones among them, so a cold walk
 reads them from our mixer. This stage stores both reads in the build:
@@ -25,7 +25,13 @@ reads them from our mixer. This stage stores both reads in the build:
 5. Deadline: families are read in descending order of their unlisted subjects. A family
    whose page, arcs or labels fail to read or pass `deadline` is left out whole, page and
    rows, and the build publishes. A partial table is correct: a request or a dcid the build
-   lacks reads live.
+   lacks reads live. Each family left out logs one WARNING line,
+   `origin_catalogue_walk_family_left_out` followed by a JSON object naming the request
+   (`dcid`, `property`, `filters`), the `stage` (`page`, `arcs` or `deadline`), and the
+   error's `error_type` and `detail`.
+6. Budget: `walk_without` takes families out of a read table, page and the rows only they
+   need, and `budget_order` gives the order the job takes them out in when a build passes
+   the serving memory budget (`origin_catalogue.job.fit_walk_to_budget`).
 
 The `walk` table stays out of `ArcTables.arcs`, so it changes no family summary, no
 `Catalogue.held_arcs` answer and no reader of a listed variable.
@@ -33,9 +39,11 @@ The `walk` table stays out of `ArcTables.arcs`, so it changes no family summary,
 
 from __future__ import annotations
 
+import json
+import logging
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -55,6 +63,8 @@ from origin_catalogue.origins import UN_ID_PREFIX
 from origin_catalogue.schema import WalkRequest, WalkSelection
 from origin_catalogue.un_mirror import UnArc
 from statvar_members import CANDIDATE_CAP, FiveTuple, reverse_request
+
+logger = logging.getLogger(__name__)
 
 SELECTED_UNLISTED: Final[int] = 50
 """A family is selected when its page holds more subjects than this that no arc table
@@ -176,7 +186,7 @@ def read_walk_table(
     stored: dict[WalkRequest, WalkPage] = {}
     for request in sorted(pages, key=lambda request: (-len(pages[request][1]), request)):
         page, unlisted = pages[request]
-        if reads.hold(unlisted):
+        if reads.hold(request, unlisted):
             stored[request] = WalkPage(
                 subjects=tuple(page.dcids), truncated=page.truncated, cap=CANDIDATE_CAP
             )
@@ -227,7 +237,8 @@ def _read_pages(
                 max_results=CANDIDATE_CAP,
                 deadline=deadline,
             )
-        except GraphReadError:
+        except GraphReadError as exc:
+            _log_left_out(request, stage="page", error=exc)
             return None
         return page, _unlisted(tables, page)
 
@@ -246,7 +257,8 @@ def _read_pages(
 
 class _WalkReads:
     """The `walk` table as families are added to it (`hold`): the rows of every node held
-    so far, sharing the rows of `tables`, and the labels of the nodes only they name."""
+    so far and the labels of the nodes only they name. The builder holds the `walk` table
+    alone, so `build` shares `tables`' other tables and rows."""
 
     def __init__(
         self,
@@ -262,26 +274,30 @@ class _WalkReads:
         self._carried_rows = carried_rows
         self._carried_labels = carried_labels
         self._deadline = deadline
-        self._builder = ArcTablesBuilder.holding(tables)
+        self._builder = ArcTablesBuilder()
         self._walk = self._builder.table("walk")
         self._labels: dict[str, str | None] = {}
         self.rows_read = 0
         self.rows_carried = 0
         self.labels_read = 0
 
-    def hold(self, subjects: Sequence[str]) -> bool:
-        """Holds `subjects` in the `walk` table with the denominators their arcs name and
-        the labels of the nodes only their rows name. Returns whether every read landed; a
-        family whose read failed or passed the deadline holds nothing it added."""
+    def hold(self, request: WalkRequest, subjects: Sequence[str]) -> bool:
+        """Holds `subjects`, the unlisted subjects of `request`'s page, in the `walk` table
+        with the denominators their arcs name and the labels of the nodes only their rows
+        name. Returns whether every read landed; a family whose read failed or passed the
+        deadline holds nothing it added, counts nothing, and logs its request."""
+        if self._deadline is not None and time.monotonic() >= self._deadline:
+            _log_left_out(request, stage="deadline", error=None)
+            return False
         added: list[str] = []
         labelled: list[str] = []
+        counts = _Counts()
+        stage = "arcs"
         try:
-            if self._deadline is not None and time.monotonic() >= self._deadline:
-                return False
             frontier = [subject for subject in dict.fromkeys(subjects) if subject not in self._walk]
             while frontier:
                 start = len(added)
-                self._read(frontier, added)
+                self._read(frontier, added, counts)
                 frontier = sorted(
                     {
                         arc.dcid
@@ -293,16 +309,21 @@ class _WalkReads:
                         and arc.dcid not in self._walk
                     }
                 )
-            self._label(added, labelled)
-        except GraphReadError:
+            stage = "labels"
+            self._label(added, labelled, counts)
+        except GraphReadError as exc:
             for node in added:
                 self._builder.remove("walk", node)
             for target in labelled:
                 del self._labels[target]
+            _log_left_out(request, stage=stage, error=exc)
             return False
+        self.rows_read += counts.rows_read
+        self.rows_carried += counts.rows_carried
+        self.labels_read += counts.labels_read
         return True
 
-    def _read(self, nodes: Sequence[str], added: list[str]) -> None:
+    def _read(self, nodes: Sequence[str], added: list[str], counts: _Counts) -> None:
         fresh: list[str] = []
         for node in nodes:
             rows = self._carried_rows.get(node)
@@ -311,13 +332,13 @@ class _WalkReads:
                 continue
             self._builder.add_rows("walk", node, rows)
             added.append(node)
-            self.rows_carried += 1
+            counts.rows_carried += 1
         for node, arcs in iter_node_arcs(self._graph, fresh, deadline=self._deadline):
             self._builder.add("walk", node, arcs)
             added.append(node)
-            self.rows_read += 1
+            counts.rows_read += 1
 
-    def _label(self, nodes: Sequence[str], labelled: list[str]) -> None:
+    def _label(self, nodes: Sequence[str], labelled: list[str], counts: _Counts) -> None:
         targets = sorted(
             {
                 arc.dcid
@@ -336,13 +357,97 @@ class _WalkReads:
             else:
                 fresh.append(target)
         for target, label in iter_node_labels(self._graph, fresh, deadline=self._deadline):
-            self._labels[target] = label
+            self._labels[target] = None if label is None else self._builder.string(label)
             labelled.append(target)
-            self.labels_read += 1
+            counts.labels_read += 1
 
     def build(self) -> ArcTables:
-        """The arc tables with the `walk` table held so far."""
-        return self._builder.build(labels={**self._tables.labels, **self._labels})
+        """`tables` with the `walk` table held so far, sharing `tables`' `dfo`, `base` and
+        `schema` mappings. Raises `ArcTablesError` for tables breaking `ArcTables`'
+        invariants."""
+        walk = self._builder.table("walk")
+        labels = {**self._tables.labels, **self._labels}
+        return ArcTables(
+            dfo=self._tables.dfo,
+            base=self._tables.base,
+            schema=self._tables.schema,
+            walk={node: walk[node] for node in sorted(walk)},
+            labels={node: labels[node] for node in sorted(labels)},
+        )
+
+
+@dataclass(slots=True)
+class _Counts:
+    """One family's reads, added to `_WalkReads`' counts once the family is held."""
+
+    rows_read: int = 0
+    rows_carried: int = 0
+    labels_read: int = 0
+
+
+def _log_left_out(request: WalkRequest, *, stage: str, error: GraphReadError | None) -> None:
+    """Logs the WARNING line naming a family the stage leaves out (module docstring, 5)."""
+    logger.warning(
+        "origin_catalogue_walk_family_left_out %s",
+        json.dumps(
+            {
+                "dcid": request.dcid,
+                "property": request.property,
+                "filters": dict(request.filters),
+                "stage": stage,
+                "error_type": "DeadlinePassed" if error is None else type(error).__name__,
+                "detail": "the walk stage's deadline passed" if error is None else str(error),
+            }
+        ),
+    )
+
+
+def budget_order(pages: WalkPages, arcs: ArcTables) -> list[WalkRequest]:
+    """The stored requests in the order the job takes them out to fit the memory budget:
+    ascending by the subjects of their page the `walk` table holds, then by request, so the
+    family whose cold walk the table saves most goes last."""
+    return sorted(
+        pages.pages,
+        key=lambda request: (
+            sum(subject in arcs.walk for subject in pages.pages[request].subjects),
+            request,
+        ),
+    )
+
+
+def walk_without(
+    arcs: ArcTables, pages: WalkPages, drop: Collection[WalkRequest]
+) -> tuple[ArcTables, WalkPages]:
+    """`arcs` and `pages` without the families of `drop`: their pages, and every `walk` node
+    and label no kept family needs. A kept family needs the subjects of its page the `walk`
+    table holds, every `walk` node their `DENOMINATOR_PROPERTY` arcs reach, and the labels
+    of the nodes only those rows name."""
+    kept = {request: page for request, page in pages.pages.items() if request not in drop}
+    needed: set[str] = set()
+    frontier = [
+        subject for page in kept.values() for subject in page.subjects if subject in arcs.walk
+    ]
+    while frontier:
+        node = frontier.pop()
+        if node in needed:
+            continue
+        needed.add(node)
+        frontier.extend(
+            arc.dcid
+            for arc in arcs.walk[node]
+            if arc.property == DENOMINATOR_PROPERTY
+            and arc.dcid is not None
+            and arc.dcid in arcs.walk
+        )
+    walk = {node: rows for node, rows in arcs.walk.items() if node in needed}
+    named = {arc.dcid for rows in walk.values() for arc in rows if arc.dcid is not None}
+    labels = {
+        node: label for node, label in arcs.labels.items() if node in arcs.targets or node in named
+    }
+    return (
+        ArcTables(dfo=arcs.dfo, base=arcs.base, schema=arcs.schema, walk=walk, labels=labels),
+        WalkPages(pages=kept, ingestion=pages.ingestion),
+    )
 
 
 class _Counted:
@@ -380,6 +485,8 @@ __all__ = [
     "SELECTED_UNLISTED",
     "WalkGraph",
     "WalkTable",
+    "budget_order",
     "family_requests",
     "read_walk_table",
+    "walk_without",
 ]

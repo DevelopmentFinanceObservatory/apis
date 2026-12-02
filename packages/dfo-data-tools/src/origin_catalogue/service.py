@@ -23,7 +23,11 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_platform.singleton import RefCountedSingleton
-from origin_catalogue.artifact import load_catalogue, read_published_pointer
+from origin_catalogue.artifact import (
+    DEFAULT_MAX_RESIDENT_BYTES,
+    load_catalogue,
+    read_published_pointer,
+)
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.context import current_build_id
 
@@ -31,16 +35,6 @@ logger = logging.getLogger(__name__)
 
 _ARTIFACT_URI_ENV_VAR = "ORIGIN_CATALOGUE_URI"
 DEFAULT_RECHECK_SECONDS = 300.0
-DEFAULT_MAX_RESIDENT_BYTES = 384 * 1024 * 1024
-"""The memory budget for one loaded build, against the size its manifest records for its
-tables, its UN tables and its arc tables together. The dfo-dev apis service runs one process
-in a 4 GiB container. Loading a build adds about 1.52 times its recorded size to the resident
-set (a format-5 build of the dev data records 202 MiB and adds 297 to 317 MiB on macOS), and
-two builds are resident during a swap. The composed app with the Search and graph surfaces
-starts at about 1,170 MiB without the catalogue. A build at the budget then needs
-1,170 + 2 x 1.52 x 384 = about 2,340 MiB, which leaves about 1.7 GiB for the Datasets
-surface, whose start the 1,170 MiB leaves out, and a coverage index reload."""
-
 # Logs the first reload failure and each tenth consecutive failure.
 _FAILURE_LOG_EVERY_N = 10
 

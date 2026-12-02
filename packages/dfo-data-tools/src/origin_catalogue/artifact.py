@@ -78,7 +78,7 @@ tables' shape:
 `walk_pages.parquet` holds the walk pages (`arc_tables.WalkPages`): one row
 per stored walk request, `dcid`, `property` and `filters` (a list of
 `property` and `value` pairs sorted by property) as
-`statvar_members.enumerate.reverse_request` forms them, `subjects` in the
+`statvar_members.reverse.reverse_request` forms them, `subjects` in the
 graph's order, `truncated` and `cap`. Every subject of a page that is not a UN
 dcid is held by an arc table.
 
@@ -204,6 +204,19 @@ from origin_catalogue.un_mirror import (
 )
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_MAX_RESIDENT_BYTES = 384 * 1024 * 1024
+"""The memory budget for one loaded build, against the size its manifest records for its
+tables, its UN tables, its arc tables, its family tables and its walk pages together
+(`budget_bytes`). The serving loader refuses a build past it, and the job takes walk
+families out of a build until it fits (`origin_catalogue.job.fit_walk_to_budget`). The
+dfo-dev apis service runs one process in a 4 GiB container. Loading a build adds about 1.52
+times its recorded size to the resident set (a format-5 build of the dev data records
+202 MiB and adds 297 to 317 MiB on macOS), and two builds are resident during a swap. The
+composed app with the Search and graph surfaces starts at about 1,170 MiB without the
+catalogue. A build at the budget then needs 1,170 + 2 x 1.52 x 384 = about 2,340 MiB, which
+leaves about 1.7 GiB for the Datasets surface, whose start the 1,170 MiB leaves out, and a
+coverage index reload."""
 
 _PARQUET_COMPRESSION = "zstd"
 
@@ -488,6 +501,17 @@ def encode_build(
         ingestion=ingestion,
     )
     return EncodedBuild(manifest=manifest, files=files)
+
+
+def arc_resident_bytes(arcs: ArcTables, walk_pages: WalkPages) -> int:
+    """The bytes `encode_build` records for `arcs` and `walk_pages`, `arc_tables.resident_bytes`
+    plus `walk_pages.resident_bytes`: each encoded, decoded and measured as it does, one at a
+    time. The other parts of a manifest do not read the `walk` table, so a build's total
+    changes by what this changes when only the walk families change."""
+    label = "arc tables being measured"
+    arc_bytes = resident_bytes(decode_arc_tables(_encode_arc_tables(arcs), label=label))
+    walk_files = {WALK_PAGES_FILE: _encode_walk_pages(walk_pages)}
+    return arc_bytes + resident_bytes(decode_walk_pages(walk_files, label=label))
 
 
 def _checked_un_bytes(files: Mapping[str, bytes], un_mirror: UnMirror, *, label: str) -> int:
@@ -1061,6 +1085,18 @@ def load_tables(
     return manifest, _tables_from(prefix, manifest, _read_files(prefix, manifest, _FILES))
 
 
+def budget_bytes(manifest: CatalogueManifest) -> int:
+    """The bytes the loader checks against `max_resident_bytes`: the manifest's five
+    `resident_bytes` together."""
+    return (
+        manifest.resident_bytes
+        + manifest.un_mirror.resident_bytes
+        + manifest.arc_tables.resident_bytes
+        + manifest.families.resident_bytes
+        + manifest.walk_pages.resident_bytes
+    )
+
+
 def _read_build_manifest(
     base_uri: str, *, max_resident_bytes: int | None
 ) -> tuple[str, CatalogueManifest]:
@@ -1080,13 +1116,7 @@ def _read_build_manifest(
             f"{pointer.identity!r}, but the manifest at {prefix!r} carries build "
             f"{manifest.build_id!r} identity {manifest.identity!r}"
         )
-    needed = (
-        manifest.resident_bytes
-        + manifest.un_mirror.resident_bytes
-        + manifest.arc_tables.resident_bytes
-        + manifest.families.resident_bytes
-        + manifest.walk_pages.resident_bytes
-    )
+    needed = budget_bytes(manifest)
     if max_resident_bytes is not None and needed > max_resident_bytes:
         raise CatalogueTooLargeError(
             f"catalogue build {manifest.build_id!r} needs {needed} bytes in memory "
@@ -1939,10 +1969,13 @@ def _origin(value: object) -> DataCommons:
 
 
 __all__ = [
+    "DEFAULT_MAX_RESIDENT_BYTES",
     "BuildUnTables",
     "CatalogueArtifactError",
     "CatalogueTooLargeError",
     "EncodedBuild",
+    "arc_resident_bytes",
+    "budget_bytes",
     "decode_arc_tables",
     "decode_family_tables",
     "decode_un_mirror",
