@@ -90,8 +90,9 @@ in what a `latest` read of several StatVars served: each member its own year, wh
 serves one year for the read. A schema-3 head of such a read whose members served several
 years rebuilds on its recorded years (`refreshed_dependencies`,
 `datasets_api.current._serves_mixed_latest_years`), and any other schema-3 head holds the
-frame the materialiser writes now, so it reads as stored and a revision writing schema 3
-beside one writing schema 4 rebuilds no head it has no cause to."""
+frame the materialiser writes now, so it reads as stored. A revision that reads schema 3
+alone still reads a schema-4 fingerprint as changed, and rebuilds that head while both
+revisions serve."""
 
 # The JSON list fields of `Dependencies.as_json`, each with its entry's key and value names.
 _PAIR_FIELDS: tuple[tuple[str, str, str], ...] = (
