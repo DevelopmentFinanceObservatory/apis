@@ -419,6 +419,44 @@ def _quantity_denominators(state: ResolveState, shapes: Sequence[ShapeDraft]) ->
     ]
 
 
+def _quantity_request(
+    state: ResolveState, *, denominators: Sequence[GraphRef], bind_variable: str
+) -> QuantityRequest:
+    """The part's quantity read over `denominators`, with `bind_variable` the phrase the
+    bind call reads (`_bind_variable`)."""
+    return QuantityRequest(
+        variable=_quantity_phrase(state),
+        denominators=denominators,
+        bind_variable=bind_variable,
+        query_text=state.query_text or state.role_query,
+        part=state.variable_index,
+        pool=state.pool,
+    )
+
+
+def start_quantity_read(state: ResolveState) -> None:
+    """Send the part's Jev quantity read before recall (`FallbackBinder.start_quantity`),
+    over no denominators, as the part reads its quantity when its admissible shapes divide
+    by none. Every field the request reads is fixed before recall, save the denominators
+    and, for a part whose text is only its series code (`_only_code`), the phrase the bind
+    reads, so such a part sends none. The part's own read takes the answer only when its
+    request is equal (`_read_stated_quantity`). A binder with no Jev path sends none."""
+    binder = state.binder
+    if isinstance(binder, FallbackBinder) and _only_code(state) is None:
+        binder.start_quantity(
+            _quantity_request(state, denominators=[], bind_variable=state.variable)
+        )
+
+
+def drop_quantity_read(state: ResolveState) -> dict | None:
+    """Drop the part's early quantity read (`start_quantity_read`) when no read took it,
+    and return its usage when Jev answered it, which the part's answer books."""
+    binder = state.binder
+    if isinstance(binder, FallbackBinder):
+        return binder.drop_quantity(state.variable_index)
+    return None
+
+
 async def _read_stated_quantity(
     state: ResolveState, shapes: Sequence[ShapeDraft], *, reads: list[_QuantityRead] | None = None
 ) -> RegionResult | None:
@@ -443,13 +481,8 @@ async def _read_stated_quantity(
     if state.code_pinned:
         return None
     denominators = _quantity_denominators(state, shapes)
-    request = QuantityRequest(
-        variable=_quantity_phrase(state),
-        denominators=denominators,
-        bind_variable=_bind_variable(state, shapes),
-        query_text=state.query_text or state.role_query,
-        part=state.variable_index,
-        pool=state.pool,
+    request = _quantity_request(
+        state, denominators=denominators, bind_variable=_bind_variable(state, shapes)
     )
     earlier = next((read for read in reads or () if read.request == request), None)
     if earlier is not None:

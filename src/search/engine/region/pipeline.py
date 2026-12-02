@@ -91,7 +91,9 @@ from search.engine.region.phase_rank_bind import (
     _admitted_qualifier_phrases,
     _phase_bind,
     _phase_prune_and_rank,
+    drop_quantity_read,
     exclusion_records,
+    start_quantity_read,
 )
 from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
@@ -471,10 +473,13 @@ async def resolve_variable(
                 if carried is not None:
                     carry(carried, consulted=carried_consulted)
                 with recording_un_blocked_places() as un_blocked:
-                    enter_phase("recall")
-                    with scoped_reads(allowed):
-                        await _phase_recall(state)
+                    # The quantity read runs beside recall and the shape step, and the
+                    # part's own read takes its answer when it asks the same request.
+                    start_quantity_read(state)
                     try:
+                        enter_phase("recall")
+                        with scoped_reads(allowed):
+                            await _phase_recall(state)
                         result = _within_source_code(
                             _excluded_from_the_place(await _run_phases(state), state), state
                         )
@@ -520,8 +525,13 @@ async def resolve_variable(
                             enter_phase("dataset_offers")
                             result = _with_dataset_offers(result, state)
                     finally:
+                        early_usage = drop_quantity_read(state)
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
+                if early_usage is not None:
+                    result = dataclasses.replace(
+                        result, llm_usage=sum_usage(result.llm_usage, early_usage)
+                    )
                 result = with_un_unavailable_warning(result, un_blocked)
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
                 # only a subject-only no-data answer (`withheld.elected_series`). A party
