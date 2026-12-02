@@ -3982,8 +3982,12 @@ def compute_analysis(
 # on the frame file's link holds (`derived_facts_stamp`), and a stored body is a hit only while
 # that record stands against the request's roots, so every stored answer misses once and its
 # recompute writes the record. Format 11 carries `warnings` (`analysis_warnings`) and keys the
-# overlap policy of the request's roots (`request_policy`).
-ANSWER_FORMAT = "analysis_answer/11"
+# overlap policy of the request's roots (`request_policy`). Format 12 states a summed rank's
+# `pooled_parties` (`dfo_analysis_engine.engine.rank.RankResult`). The format is a member of
+# every request key and of the derived facts stamp (`derived_facts_stamp`), so every stored
+# answer, of every verb, misses once and is computed again, and every derived frame's move
+# facts record is written again under the new stamp.
+ANSWER_FORMAT = "analysis_answer/12"
 
 
 def _keyed_tree(node: object) -> object:
