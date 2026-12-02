@@ -11,9 +11,12 @@ purpose.
 Declared policy: `change="relative"` (the default) computes
 `growth_rate = (value_end - value_start) / value_start`, the total
 percentage change across the window -- a plainer, directly
-sanity-checkable number, not a compound annual rate. `change="absolute"`
-computes `value_end - value_start` directly, the change in the input's own
-unit. Both read only the entity's rows in `window_start` and `window_end`.
+sanity-checkable number, not a compound annual rate. Each output row states
+it in per cent (`growth_rate` x 100) under
+`dfo_analysis_engine.unit_refs.PERCENT_UNIT`, as `share_of` states a share,
+so every reader formats it by its unit. `change="absolute"` computes
+`value_end - value_start` directly, the change in the input's own unit, on
+the row as computed. Both read only the entity's rows in `window_start` and `window_end`.
 An entity with a row in each is computed, whatever years between them it
 lacks; those interior gaps lower its `realised_coverage_fraction` and add a
 warning counting the entities that have them. An entity missing either
@@ -31,9 +34,10 @@ any division is attempted, checked explicitly and not caught after a
 complex number. An absolute change over the same base is defined
 (subtraction, unlike division, does not break at zero or across a sign
 crossing), so that exclusion does not apply there. Either mode excludes an
-entity whose computed value overflows to a non-finite float as
-`non_finite`. The call refuses (`GrowthNonFiniteResultError`) only when
-every entity holding both endpoints is excluded this way.
+entity whose value, a relative change counted in per cent, overflows to a
+non-finite float as `non_finite`. The call refuses
+(`GrowthNonFiniteResultError`) only when every entity holding both endpoints
+is excluded this way.
 
 Each output row's `time_period` is the window as a span,
 `span_label([window_start, window_end])` (`2018/2022`), so two growth results
@@ -49,7 +53,7 @@ from itertools import pairwise
 from typing import Literal, cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame, array_kernel
+from dfo_frame_grammar import Frame, array_kernel, unit_cell_array
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -86,6 +90,7 @@ from dfo_analysis_engine.engine.common import (
     validate_entity_columns,
 )
 from dfo_analysis_engine.time_grain import span_label
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 
 
 class GrowthEndpointsMissingError(Exception):
@@ -172,11 +177,11 @@ class EntityGrowth:
     identity -- the same "never trust row position" discipline
     `dfo_analysis_engine.engine.aggregate.GroupSummary` follows.
 
-    `growth_rate` is a relative rate (a dimensionless fraction) under
-    `change="relative"`, and an absolute change in the input's own unit
-    under `change="absolute"` -- the field keeps its established name across
-    both, since which reading applies is `GrowthResult.change`'s own job to
-    state, not a second field's.
+    `growth_rate` is a relative rate (a dimensionless fraction, which the
+    output row states x 100 in per cent) under `change="relative"`, and an
+    absolute change in the input's own unit under `change="absolute"` -- the
+    field keeps its established name across both, since which reading applies
+    is `GrowthResult.change`'s own job to state, not a second field's.
 
     `realised_coverage_fraction` is the share of the window's calendar years
     this entity has a row in. It is below 1.0 when the entity lacks interior
@@ -394,7 +399,9 @@ def run_growth(
             # sign-crossing base, so the relative-only check above does not
             # apply here.
             growth_rate = value_end - value_start
-        if not math.isfinite(growth_rate):
+        # A relative change is checked as the row states it, in per cent, which overflows
+        # where a fraction near the float range would not.
+        if not math.isfinite(growth_rate * 100.0 if change == "relative" else growth_rate):
             non_finite.append(index)
             continue
         # Normalised here, at the engine boundary, not left to the digest's
@@ -448,7 +455,13 @@ def run_growth(
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
         STAT_VAR_COLUMN: repeated(stat_var, count),
         TIME_PERIOD_COLUMN: repeated(span_label([window_start, window_end]), count),
-        VALUE_COLUMN: pa.array([growth.growth_rate for growth in entity_growths], pa.float64()),
+        VALUE_COLUMN: pa.array(
+            [
+                growth.growth_rate * 100.0 if change == "relative" else growth.growth_rate
+                for growth in entity_growths
+            ],
+            pa.float64(),
+        ),
         **{column: groups.keys.column(column).take(computed) for column in entity_by},
         **facet_columns(resolved.facet_selections, count=count),
         # A growth row reads its two endpoint rows alone, so it keeps the members they name.
@@ -461,15 +474,18 @@ def run_growth(
             )
         ),
     }
-    # A relative growth rate is a unit-less fraction, and a missing `unit`
-    # column builds as nulls. `resolved.unit` still selected which input rows
-    # this entity's `value_start`/`value_end` were read from; it just doesn't
-    # denominate the ratio those two values produced. An absolute change
-    # keeps the input's own unit -- it is that unit's own value, subtracted
-    # -- which is `None` too when the input itself was unitless (a prior
-    # relative-growth result), and `Percent` over a share_of result.
-    if change == "absolute":
-        columns[UNIT_COLUMN] = unit_column(computed_rows, count=count)
+    # A relative change is in per cent, whatever unit the input held:
+    # `resolved.unit` selected which input rows this entity's
+    # `value_start`/`value_end` were read from, and the ratio of those two
+    # values cancels it. An absolute change keeps the input's own unit -- it
+    # is that unit's own value, subtracted -- so it is `Percent` over a
+    # relative-growth or share_of result, read as percentage points, and
+    # `None` over an input with no unit.
+    columns[UNIT_COLUMN] = (
+        unit_cell_array(PERCENT_UNIT, count)
+        if change == "relative"
+        else unit_column(computed_rows, count=count)
+    )
     output_frame, reporter_cells = reported(
         frame_keeping_role_types(columns, role_keys=entity_by, source=frame)
     )

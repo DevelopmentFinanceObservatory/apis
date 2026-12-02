@@ -223,7 +223,9 @@ def _growth(op_spec: GrowthOpSpec, result: GrowthResult, *, trace: _CallTrace, r
             ),
             *left_out_from_exclusions(result.exclusions, row_reasons=("unit_unbound",)),
         ],
-        unit=step_unit(result.resolved_unit if result.change == "absolute" else None, ratio=ratio),
+        unit=step_unit(
+            result.resolved_unit if result.change == "absolute" else PERCENT_UNIT, ratio=ratio
+        ),
     )
 
 

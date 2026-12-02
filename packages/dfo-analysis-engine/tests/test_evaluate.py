@@ -29,7 +29,7 @@ from dfo_analysis_engine.evaluate import (
     evaluate,
     latest_period_of,
 )
-from dfo_analysis_engine.execution_identity import current_execution_identity
+from dfo_analysis_engine.execution_identity import ENGINE_VERSION, current_execution_identity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import (
     canonicalize_op_spec,
@@ -172,7 +172,7 @@ def test_a_summary_states_the_verbs_counts_as_json() -> None:
     assert summary["right_dropped_key_count"] == 0
     assert summary["time"] == {"kind": "observation"}
     assert "frame" not in summary["bounded"]
-    assert summary["execution_identity"]["engine_version"] == "0.9.1"
+    assert summary["execution_identity"]["engine_version"] == ENGINE_VERSION
 
 
 def _reporter_years(cells: list[tuple[str, str, float]], *, stat_var: str = "dcid:Oda") -> Frame:
