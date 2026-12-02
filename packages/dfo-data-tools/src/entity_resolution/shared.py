@@ -311,7 +311,18 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
     """The pack of `entities` and the curated aliases, a resolver over it and the geo modules,
     its alias index and the group wordings, built on `executor`'s worker. Logs
     `entity_pack_curated_unheld` at WARNING for curated aliases whose dcid `entities` lacks,
-    which the pack leaves out."""
+    which the pack leaves out. Logs `entity_pack_built` with the milliseconds of each step
+    (`build_ms_by_step`) and the wall and process CPU seconds of the whole build."""
+    wall_started, cpu_started = time.monotonic(), time.process_time()
+    step_ms: dict[str, float] = {}
+    step_started = time.perf_counter()
+
+    def mark(step: str) -> None:
+        nonlocal step_started
+        now = time.perf_counter()
+        step_ms[step] = round((now - step_started) * 1000, 1)
+        step_started = now
+
     curated_aliases = pack.curated_aliases()
     if unheld := pack.dangling_curated(entities.records, curated_aliases):
         log_event(
@@ -321,14 +332,18 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
             entities_digest=entities.digest,
             dcids=unheld,
         )
+    mark("curated_aliases")
     pack_dir = pack.build_pack(records=entities.records, curated=curated_aliases)
+    mark("pack")
     try:
         alias_index = pack.build_alias_index(records=entities.records, curated=curated_aliases)
         pack.names_of(entities)
+        mark("alias_index")
         register_module(pack.MODULE_ID, pack_dir)
         resolver = Resolver.lite(
             module_ids=list(MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, cache_size=0
         )
+        mark("resolver")
     except BaseException:
         shutil.rmtree(pack_dir, ignore_errors=True)
         raise
@@ -352,6 +367,7 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
     except BaseException:
         _discard(resolver, pack_dir)
         raise
+    mark("group_wordings")
     logger.info(
         "group wordings ready in %.2f s: %d aliases, %d skipped, %d unnamed names",
         time.monotonic() - started,
@@ -363,6 +379,15 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
         logger.debug(
             "group wording left out %r of %s: %s", unnamed.name, unnamed.group, unnamed.reason
         )
+    log_event(
+        logger,
+        logging.INFO,
+        "entity_pack_built",
+        entities_digest=entities.digest,
+        build_seconds=round(time.monotonic() - wall_started, 3),
+        build_cpu_seconds=round(time.process_time() - cpu_started, 3),
+        build_ms_by_step=step_ms,
+    )
     return ResolverPack(
         digest=entities.digest,
         resolver=resolver,

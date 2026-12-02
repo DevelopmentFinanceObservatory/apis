@@ -21,7 +21,9 @@ and logs `graph_release_recheck_failed`. A release refused for what its bytes ho
 later rechecks skip it while the pointer names it, so they download nothing and enter no
 guard. Any other failure, such as an unreachable bucket, is retried at the next recheck. A
 swap logs `graph_release_swapped` with the time spent entering the guards, the time spent
-building, and the process's memory after the build. A guard that takes longer than
+building (wall and process CPU, and the milliseconds each view, the origin view and each
+`before_serve` callback took), and the process's memory after the build. The first load logs
+`graph_release_opened` with the same build fields. A guard that takes longer than
 `_DRAIN_WARNING_SECONDS` to enter logs `graph_release_drain_slow` at each multiple of it.
 
 Parts live in one `local_dir` by content hash, so consecutive releases share
@@ -56,6 +58,7 @@ releases' views (`series_coverage.shared.ReleaseCoverage.serves`).
 from __future__ import annotations
 
 import concurrent.futures
+import contextvars
 import ctypes
 import logging
 import os
@@ -147,6 +150,31 @@ def _peak_rss_bytes() -> int:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
+# The view build records its steps here, so `build_release_views` keeps its signature and a
+# caller that does not collect timings pays nothing.
+_build_ms: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
+    "graph_release_build_ms", default=None
+)
+
+
+@contextmanager
+def _timed(name: str, into: dict[str, float] | None = None) -> Iterator[None]:
+    """Adds the milliseconds the block takes to `into`, or to the dict `_release` collects
+    into, under `name`."""
+    target = into if into is not None else _build_ms.get()
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        if target is not None:
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            target[name] = round(target.get(name, 0.0) + elapsed_ms, 1)
+
+
+def _callback_name(callback: Callable[[Release], None]) -> str:
+    return getattr(callback, "__qualname__", None) or type(callback).__qualname__
+
+
 @contextmanager
 def _warn_while_draining(*, served: str, pointer: str) -> Iterator[None]:
     """Logs `graph_release_drain_slow` each `_DRAIN_WARNING_SECONDS` the block runs."""
@@ -203,10 +231,15 @@ def build_release_views(loaded: LoadedRelease) -> ReleaseViews:
     `destination_population_unavailable` for each population that does not hold every
     destination coverage serves, or whose variables' recipients coverage cannot list. The release still serves: the composites reading that
     population refuse until a release places every destination."""
-    code_index, measure_index = release_code_indexes(loaded)
-    coverage = release_coverage_index(loaded)
-    entities = release_entities(loaded)
-    for unclassified in population_check(code_index, coverage).unclassified.values():
+    with _timed("code_and_measure_index"):
+        code_index, measure_index = release_code_indexes(loaded)
+    with _timed("coverage"):
+        coverage = release_coverage_index(loaded)
+    with _timed("entities"):
+        entities = release_entities(loaded)
+    with _timed("population_check"):
+        unavailable = population_check(code_index, coverage).unclassified
+    for unclassified in unavailable.values():
         log_event(
             logger,
             logging.ERROR,
@@ -366,10 +399,23 @@ class ReleaseService:
         # Written and read under the load lock.
         self._refused: _Refusal | None = None
         # `snapshot()` reads this reference lock-free. The GIL makes its assignment atomic.
-        self._served = _Served(
-            release=self._release(self._load(release_id=None)), checked_at=clock()
-        )
+        loaded = self._load(release_id=None)
+        build_ms: dict[str, float] = {}
+        wall_started, cpu_started = time.monotonic(), time.process_time()
+        release = self._release(loaded, build_ms=build_ms)
+        self._served = _Served(release=release, checked_at=clock())
         _return_freed_memory()
+        log_event(
+            logger,
+            logging.INFO,
+            "graph_release_opened",
+            release_id=release.release_id,
+            build_seconds=round(time.monotonic() - wall_started, 3),
+            build_cpu_seconds=round(time.process_time() - cpu_started, 3),
+            build_ms_by_view=build_ms,
+            rss_bytes=_rss_bytes(),
+            peak_rss_bytes=_peak_rss_bytes(),
+        )
 
     def snapshot(self) -> Release:
         """The served release, without waiting for I/O. Starts a due pointer
@@ -445,15 +491,20 @@ class ReleaseService:
             self._files.hold(loaded.file_names)
         return loaded
 
-    def _release(self, loaded: LoadedRelease) -> Release:
-        """`loaded` with its views, holding its files until the release dies."""
+    def _release(self, loaded: LoadedRelease, *, build_ms: dict[str, float]) -> Release:
+        """`loaded` with its views, holding its files until the release dies. Adds the
+        milliseconds each view and the origin view took to `build_ms`."""
         names = loaded.file_names
+        token = _build_ms.set(build_ms)
         try:
             views = build_release_views(loaded)
-            origin = release_origin(loaded)
+            with _timed("origin"):
+                origin = release_origin(loaded)
         except Exception:
             self._files.drop(names)
             raise
+        finally:
+            _build_ms.reset(token)
         release = Release(loaded=loaded, views=views, origin=origin, service=self)
         weakref.finalize(release, self._files.drop, names)
         return release
@@ -519,12 +570,16 @@ class ReleaseService:
                         self._files.drop(loaded.file_names)
                         raise
                     build_started = time.monotonic()
+                    cpu_started = time.process_time()
+                    build_ms: dict[str, float] = {}
                     # The views build inside the guards, so they are never resident beside a
                     # frame.
-                    release = self._release(loaded)
+                    release = self._release(loaded, build_ms=build_ms)
                     for prepare in preparers:
-                        prepare(release)
+                        with _timed(f"before_serve:{_callback_name(prepare)}", build_ms):
+                            prepare(release)
                     build_seconds = time.monotonic() - build_started
+                    build_cpu_seconds = time.process_time() - cpu_started
                     self._served = _Served(release=release, checked_at=self._clock())
                     self._refused = None
                     del served
@@ -537,6 +592,8 @@ class ReleaseService:
                     to_release_id=release.release_id,
                     drain_seconds=round(build_started - drain_started, 3),
                     build_seconds=round(build_seconds, 3),
+                    build_cpu_seconds=round(build_cpu_seconds, 3),
+                    build_ms_by_view=build_ms,
                     rss_bytes=_rss_bytes(),
                     peak_rss_bytes=_peak_rss_bytes(),
                 )

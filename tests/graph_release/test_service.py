@@ -114,6 +114,10 @@ def _service(
     )
 
 
+def _prepare_pack(release: object) -> None:
+    """A `before_serve` callback with a stable qualified name."""
+
+
 def _recheck(service: ReleaseService, clock: _Clock) -> Release:
     """Moves the clock past the interval, runs the recheck it starts, and
     returns the release served after it."""
@@ -527,11 +531,17 @@ class TestRefusal:
             yield
 
         service.register_swap_guard(slow_drain)
+        service.before_serve(_prepare_pack)
         second = build_test_release(root, tables=_other_tables())
 
         assert _recheck(service, clock).release_id == second.release_id
 
         [swapped] = _events(caplog, "graph_release_swapped")
+        # Views are stubbed in this class, so the steps left are the origin view and the callback.
+        build_ms = swapped["build_ms_by_view"]
+        assert isinstance(build_ms, dict)
+        assert set(build_ms) == {"origin", f"before_serve:{_prepare_pack.__qualname__}"}
+        assert isinstance(swapped["build_cpu_seconds"], float)
         assert swapped["from_release_id"] == first.release_id
         assert swapped["to_release_id"] == second.release_id
         assert isinstance(swapped["drain_seconds"], float) and swapped["drain_seconds"] >= 0.3
@@ -549,12 +559,25 @@ class TestRefusal:
 
 class TestViews:
     def test_the_views_and_the_origin_view_are_built_as_a_release_opens(
-        self, root: str, local_dir: Path
+        self, root: str, local_dir: Path, caplog: pytest.LogCaptureFixture
     ):
         manifest = build_view_release(root)
 
+        caplog.set_level(logging.INFO, logger=service_module.__name__)
         release = _service(root, local_dir, clock=_Clock()).snapshot()
 
+        [opened] = _events(caplog, "graph_release_opened")
+        assert opened["release_id"] == manifest.release_id
+        assert isinstance(opened["build_ms_by_view"], dict)
+        assert set(opened["build_ms_by_view"]) == {
+            "code_and_measure_index",
+            "coverage",
+            "entities",
+            "population_check",
+            "origin",
+        }
+        assert isinstance(opened["build_cpu_seconds"], float)
+        assert isinstance(opened["peak_rss_bytes"], int)
         assert release.views.code_index.stamp.coverage_build == manifest.release_id
         assert release.views.measure_index.axes
         assert release.views.coverage.num_rows > 0

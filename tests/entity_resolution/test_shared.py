@@ -218,7 +218,22 @@ def test_follow_swaps_prepares_each_release_before_the_service_serves_it(tmp_pat
             callbacks.append(callback)
             return lambda: callbacks.remove(callback)
 
-    shared = acquire_shared(cache_dir=tmp_path)
+    with caplog.at_level(logging.INFO, logger=shared_module.__name__):
+        shared = acquire_shared(cache_dir=tmp_path)
+    # The first pack is built by `acquire_shared`, with one entry per build step.
+    [first_build] = [
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, "json_fields", {})).get("event") == "entity_pack_built"
+    ]
+    assert set(first_build["build_ms_by_step"]) == {
+        "curated_aliases",
+        "pack",
+        "alias_index",
+        "resolver",
+        "group_wordings",
+    }
+    assert isinstance(first_build["build_cpu_seconds"], float)
     try:
         stop = follow_swaps(shared, _Service())
         (callback,) = callbacks
