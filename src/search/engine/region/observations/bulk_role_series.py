@@ -975,6 +975,7 @@ def _read_and_assemble(
         # narrowed series read crossed this call's shared deadline.
         return _bulk_fetch_timed_out(sv_dcids, "series", facet_id=best.facet_id)
 
+    read_points = pair_points
     if latest:
         at_latest = _at_member_latest(plan, pair_points, undated=fell_back)
         if short := sorted(
@@ -1032,7 +1033,7 @@ def _read_and_assemble(
         estimated=served.estimated,
         served_years=None if plan.served_years is None else plan.served_years.years,
     )
-    if fell_back and (counted := served_latest(plan, kept)) is not None:
+    if fell_back and (counted := served_latest(plan, kept, read=read_points)) is not None:
         # The read fell back to another year than the one its headline states.
         observations = observations.stating_served_latest(counted)
     return observations, warning

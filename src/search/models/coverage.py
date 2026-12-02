@@ -184,6 +184,17 @@ class HeadlineYear(StrictModel):
     )
 
 
+class MissingYear(StrictModel):
+    """The series a `latest` answer holds that have no value in the year its headline
+    counts: how many, and the oldest and newest of their own latest years. A series with a
+    gap at that year and newer values counts too, so `end_year` can pass the headline's
+    year."""
+
+    series: int = Field(description="how many series hold no value in the headline's year")
+    start_year: int = Field(description="the oldest of those series' own latest years")
+    end_year: int = Field(description="the newest of those series' own latest years")
+
+
 class Headline(StrictModel):
     """The exact, one-year summary of a role-bearing answer's own served
     population: the year `CoverageIndex.headline` (series_coverage) heads the
@@ -266,6 +277,18 @@ class Headline(StrictModel):
             "the earlier years count whether or not `named_window` reaches them. A year with "
             "no data is kept with zero counts. The list stops at the first year the coverage "
             "artifact represents, so it can hold fewer than three entries"
+        ),
+    )
+
+    missing_year: MissingYear | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "for a latest window, the series the answer holds with no value in `year` and "
+            "the span of their own latest years, so '2023 is the latest year with data for "
+            "294 of 535 series; 241 others end between 2015 and 2022' can be stated. Counted "
+            "from the coverage index, or from the read when it served the newest period "
+            "across it. Absent when every series holds `year` and for a named window"
         ),
     )
 

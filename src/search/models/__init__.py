@@ -19,6 +19,7 @@ from .coverage import (
     Headline,
     HeadlineYear,
     HeldBack,
+    MissingYear,
     ReportedShare,
     coverage_is_empty,
 )
@@ -420,6 +421,7 @@ __all__ = [
     "LedgerStep",
     "MeasureAxisValue",
     "MembersNotStated",
+    "MissingYear",
     "NearestRealSpec",
     "NoData",
     "NoDataCategory",

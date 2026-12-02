@@ -334,14 +334,22 @@ def _minted_points(result: MaterialisationResult) -> set[tuple[str, str, str, st
     [pytest.param("discovered_pair", id="per-pair"), pytest.param("discovered_bulk", id="bulk")],
 )
 @pytest.mark.parametrize(
-    ("ends", "reads", "year", "elected"),
+    ("ends", "reads", "year", "elected", "missing"),
     [
-        pytest.param({_TOTAL: (2024, 2024, 2023, 2023, 2022)}, None, 2023, 2023, id="one-variable"),
+        pytest.param(
+            {_TOTAL: (2024, 2024, 2023, 2023, 2022)},
+            None,
+            2023,
+            2023,
+            (1, 2022, 2022),
+            id="one-variable",
+        ),
         pytest.param(
             {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2024, 2023, 2023, 2023, 2023)},
             None,
             2024,
             2024,
+            (5, 2023, 2023),
             id="a-part-electing-an-earlier-year",
         ),
         pytest.param(
@@ -349,6 +357,7 @@ def _minted_points(result: MaterialisationResult) -> set[tuple[str, str, str, st
             None,
             2023,
             2023,
+            None,
             id="a-family-electing-below-its-newest-member",
         ),
         pytest.param(
@@ -356,6 +365,7 @@ def _minted_points(result: MaterialisationResult) -> set[tuple[str, str, str, st
             {_TOTAL: (2023, 2023, 2023, 2023, 2023), _PART: (2022, 2022, 2022, 2022, 2022)},
             2023,
             2024,
+            (5, 2022, 2022),
             id="no-member-holding-the-elected-year",
         ),
     ],
@@ -366,6 +376,7 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     reads: dict[str, tuple[int, ...]] | None,
     year: int,
     elected: int,
+    missing: tuple[int, int, int] | None,
     search_settings,
 ) -> None:
     """A `latest` read serves one period for the whole read: the year the coverage index
@@ -382,7 +393,12 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     elects, would be 2024. Where SDMX holds the total to 2023 and the part to 2022, no
     member holds the elected 2024, so the read serves the newest period across it, the
     total's 2023, and the part serves nothing; the headline states 2023 and the total's
-    five series, as the mint's rows do."""
+    five series, as the mint's rows do.
+
+    The headline also states the series with no value in its year and the span of their own
+    latest years (`missing_year`): from the coverage index for a read serving the elected
+    year, and from the read itself for one that fell back, whose `LATEST` read returned each
+    series' newest period, since the index holds years SDMX does not."""
     search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
     world = World(
         route=route,
@@ -430,6 +446,10 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
         "creditor": len({creditor for _sv, creditor, _debtor, _date in expected}),
         "debtor": 1,
     }
+    stated = predicted.missing_year
+    assert (
+        None if stated is None else (stated.series, stated.start_year, stated.end_year)
+    ) == missing
 
 
 @pytest.mark.parametrize(

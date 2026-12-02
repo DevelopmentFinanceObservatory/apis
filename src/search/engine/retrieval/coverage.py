@@ -57,6 +57,7 @@ from search.models import (
     CoverageExact,
     Headline,
     HeadlineYear,
+    MissingYear,
     TimeWindow,
 )
 from series_coverage.coverage_types import COVERAGE_ROLE_AXES, SeriesSelection
@@ -482,4 +483,11 @@ def headline_from_coverage_index(
             )
             for counted in result.recent_years
         ],
+        missing_year=None
+        if result.missing is None
+        else MissingYear(
+            series=result.missing.series,
+            start_year=result.missing.start_year,
+            end_year=result.missing.end_year,
+        ),
     )

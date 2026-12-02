@@ -1214,6 +1214,9 @@ class _PairFetchOutcome:
     # Planned series a `latest` read returned no point for at their StatVar's latest period
     # (`_at_latest_periods`): coverage and SDMX disagree, so they are not served.
     short_of_latest_pairs: int = 0
+    # Under `latest`, when the read served the newest period across it, each series' own
+    # newest period before the read kept that one, None for a series holding no row.
+    newest_periods: Mapping[_SeriesKey, str | None] = field(default_factory=dict)
 
 
 def _collect_pair_results(
@@ -1273,6 +1276,7 @@ def _collect_pair_results(
     unfiltered_empty_pairs = 0
     plan_mismatched_pairs = 0
     prepared_reads: list[tuple[_Dispatch, PreparedPreview]] = []
+    newest_by_series: dict[_SeriesKey, str | None] = {}
 
     futures = [
         submit_with_context(
@@ -1406,6 +1410,15 @@ def _collect_pair_results(
                 fell_back,
             )
         period = elected if elected is not None else newest
+        if elected is None:
+            # The read serves the newest period across it, so each series' own newest period
+            # is what states the ones the period leaves out (`read_plan.served_latest`).
+            for dispatch, prepared in prepared_reads:
+                periods = prepared.series_latest_periods(dispatch.open_roles)
+                for s in dispatch.series:
+                    by_role = dict(s.role_tuple)
+                    own = periods.get(tuple(by_role[role] for role in dispatch.open_roles))
+                    newest_by_series[(s.stat_var, s.role_tuple)] = own
         finish_futures = [
             submit_with_context(pool, _finish_preview_one, prepared, time_period=period)
             for _dispatch, prepared in prepared_reads
@@ -1448,6 +1461,7 @@ def _collect_pair_results(
         conversion_rejected_cause=conversion_rejected_cause,
         unfiltered_empty_pairs=unfiltered_empty_pairs,
         plan_mismatched_pairs=plan_mismatched_pairs,
+        newest_periods=newest_by_series,
     )
 
 
@@ -1921,7 +1935,13 @@ def _fetch_pair_observations(
     )
     # A read that fell back serves another year than the one its headline states.
     fell_back = served_latest(
-        plan, {key: read.points for key, read in outcome.pair_results.items()}
+        plan,
+        {key: read.points for key, read in outcome.pair_results.items()},
+        read={
+            key: [(period,)]
+            for key, period in pool_result.newest_periods.items()
+            if period is not None
+        },
     )
     if fell_back is not None:
         observations = observations.stating_served_latest(fell_back)
@@ -1982,7 +2002,8 @@ def _restated_headline(
     read, `served`, in place of the year its plan elected: that year and its served series and
     role counts, as a mint of the Spec serves them, beside the coverage index's counts of the
     three years ending at it (`retrieval.coverage.headline_from_coverage_index`, each member
-    electing the served year)."""
+    electing the served year). The series without that year are those the read returned
+    (`ServedLatest.missing`), since the coverage index holds years the read did not find."""
     assert plan.roles is not None
     counted = headline_from_coverage_index(
         coverage_index,
@@ -2009,6 +2030,7 @@ def _restated_headline(
         series=year.series,
         role_counts=year.role_counts,
         recent_years=recent,
+        missing_year=served.missing,
     )
 
 

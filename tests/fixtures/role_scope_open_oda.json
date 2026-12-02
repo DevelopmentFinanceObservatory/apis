@@ -727,7 +727,7 @@
       "total_population": 6179,
       "unshipped_obs": 0
     },
-    "sha256": "49f51c58ae33357f063c8142d925b7bd5347b67ed658545012141943427a83fe",
+    "sha256": "f2230d2a300e070e5a5ce930cd415355e2f07bedd659f80b8e96ae7d5626963c",
     "summary": {
       "candidate_count": 3913,
       "coverage": {
@@ -760,6 +760,11 @@
         "role_name": "financingRecipient"
       },
       "headline": {
+        "missing_year": {
+          "end_year": 2023,
+          "series": 20997,
+          "start_year": 1973
+        },
         "named_window": null,
         "observations": 6179,
         "recent_years": [
@@ -825,7 +830,7 @@
       "total_population": 6179,
       "unshipped_obs": 0
     },
-    "sha256": "d0849333a942010e45e9044f28c677749fac8664d62c48350b6833220b9f3803",
+    "sha256": "18b7a9e59405df791e4fc5aa1d29b8ffce09da4c90616157a08198548f578f82",
     "summary": {
       "candidate_count": 3913,
       "coverage": {
@@ -857,6 +862,11 @@
         "role_name": "financingProvider"
       },
       "headline": {
+        "missing_year": {
+          "end_year": 2023,
+          "series": 20997,
+          "start_year": 1973
+        },
         "named_window": null,
         "observations": 6179,
         "recent_years": [

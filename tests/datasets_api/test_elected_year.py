@@ -483,6 +483,43 @@ def test_a_latest_head_that_records_no_election_holds_when_the_index_elects_none
     assert "rebuild_reason" not in fields
 
 
+@pytest.mark.parametrize(
+    ("indexed", "missing"),
+    [
+        pytest.param(
+            _MALAWI,
+            {"series": 1, "start_year": 2023, "end_year": 2023},
+            id="a-donor-ending-before-the-year",
+        ),
+        pytest.param(_ALL_REPORT_2025, None, id="every-donor-holding-the-year"),
+    ],
+)
+def test_a_latest_version_states_the_series_without_its_year(
+    version_store, indexed, missing: dict[str, int] | None
+):
+    """Of the donors to Malawi, eight hold 2024, the year a `latest` frame serves, and the
+    ninth ends in 2023, so the frame's coverage states one series without the year, its
+    latest year 2023. When every donor reports 2025, the frame serves 2025 and states none."""
+    rig = _Rig(version_store, indexed={_AID: indexed})
+
+    minted, _ = rig.mint()
+
+    coverage = minted.model_dump(mode="json")["coverage"]
+    assert coverage.get("missing_year") == missing
+
+
+def test_a_named_year_version_states_no_series_without_its_year(version_store):
+    """A frame of the named year 2025 states the year members a `latest` frame would, but
+    serves 2025, so it states no series missing the year a `latest` frame serves."""
+    rig = _Rig(version_store, indexed={_AID: _MALAWI})
+
+    minted, _ = rig.mint(_YEAR_2025)
+
+    coverage = minted.model_dump(mode="json")["coverage"]
+    assert coverage["elected_year"] == 2024
+    assert "missing_year" not in coverage
+
+
 def test_a_head_states_the_year_coverage_its_run_recorded_when_the_index_moves(version_store):
     """Within the recheck window the head serves 2024 while the index now elects 2025."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})

@@ -15,7 +15,7 @@ import pytest
 
 import series_coverage.index as coverage_index_module
 from origin_catalogue import bound_catalogue
-from series_coverage.coverage_types import ServedExtent
+from series_coverage.coverage_types import MissingYear, ServedExtent
 from series_coverage.index import (
     BoundRoles,
     CoverageIndex,
@@ -923,6 +923,49 @@ def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_va
         (2024, 11, {"donor": 6, "recipient": 1}),
     ]
     assert extent == ServedExtent(rows=10, series=10, first_year=2024, last_year=2025)
+
+
+def test_a_latest_headline_states_the_series_without_its_year_and_their_latest_years() -> None:
+    """The variable elects 2024, which nine of eleven donors hold. Two hold 2023 at the
+    latest, a third ends in 2022 and a fourth in 2019, so four series have no value in 2024
+    and end between 2019 and 2023. Donor 0 also holds a series of another facet ending in
+    2020, which counts for nothing: its other facet holds 2024 for the same series."""
+    rows = [
+        *_donor_rows(_WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}),
+        (_WINDOW_SV, _WINDOW_FACET, _donor(11), KEN, [2021, 2022]),
+        (_WINDOW_SV, _WINDOW_FACET, _donor(12), KEN, [2019]),
+        (_WINDOW_SV, "facet/other", _donor(0), KEN, [2020]),
+    ]
+    idx = _election_index(rows)
+
+    elected = idx.elected_years(variables=[_WINDOW_SV])
+    headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
+
+    assert elected == {_WINDOW_SV: 2024}
+    assert headline is not None
+    assert (headline.year, headline.series) == (2024, 9)
+    assert headline.missing == MissingYear(series=4, start_year=2019, end_year=2023)
+
+
+def test_a_latest_headline_states_no_series_without_its_year_when_every_series_holds_it() -> None:
+    """Every series holds 2024, the year the read serves, so none is missing it."""
+    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 3, 2023: 3}))
+
+    headline = idx.headline(variables=[_WINDOW_SV], elected={_WINDOW_SV: 2024})
+
+    assert headline is not None
+    assert (headline.year, headline.missing) == (2024, None)
+
+
+def test_a_window_headline_states_no_series_without_its_year() -> None:
+    """A read of a window serves every year in it, so its headline states no series
+    missing its latest year, whatever series end earlier."""
+    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 3, 2023: 5}))
+
+    headline = idx.headline(variables=[_WINDOW_SV])
+
+    assert headline is not None
+    assert (headline.year, headline.missing) == (2024, None)
 
 
 @pytest.mark.parametrize("offset", [0, 1])

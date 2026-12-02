@@ -50,6 +50,7 @@ from series_coverage.coverage_types import (
     FacetCoverage,
     FacetSpan,
     Headline,
+    MissingYear,
     Role,
     SeriesSelection,
     ServedExtent,
@@ -1776,6 +1777,30 @@ class CoverageIndex:
             series=counted.series,
             role_counts=counted.role_counts,
             recent_years=recent_years,
+            missing=None if elected is None else self._missing_year(rows, masks, counted.year),
+        )
+
+    def _missing_year(self, rows: pa.Table, masks: np.ndarray, year: int) -> MissingYear | None:
+        """The series of `rows`, each a `(variable, recipient, donor)` key over every facet
+        holding it, with no value in `year`, and the span of their own latest years. None
+        when every series holds `year`. `masks` is `rows`' `(rows, mask_words)` year-mask
+        matrix."""
+        rows = rows.combine_chunks()
+        keys = np.stack(
+            [_codes(rows[column]) for column in (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)],
+            axis=1,
+        )
+        _, series = np.unique(keys, axis=0, return_inverse=True)
+        series = series.reshape(-1)
+        order = np.argsort(series, kind="stable")
+        starts = np.flatnonzero(np.r_[True, np.diff(series[order]) != 0])
+        held = np.bitwise_or.reduceat(masks[order], starts, axis=0)
+        lacking = held[~self._year_only(held, year).any(axis=1) & held.any(axis=1)]
+        if not len(lacking):
+            return None
+        latest = _year_bounds(lacking, self._horizon)[1]
+        return MissingYear(
+            series=len(lacking), start_year=int(latest.min()), end_year=int(latest.max())
         )
 
     def _elected_count(

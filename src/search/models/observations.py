@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 from .base import StrictModel
-from .coverage import Headline
+from .coverage import Headline, MissingYear
 from .grammar import DataCommonsRef, ProvenanceRef, SourceRef
 from .vocab import EntityRoleKey, ObservationsOmissionReason, PartyKind, PreviewOrder
 
@@ -376,11 +376,14 @@ class ServedLatest:
     """The year of the one period a `latest` preview served after it fell back, no read
     holding the year its plan elected, with the series holding it and each graph role's
     distinct dcids among them, counted over every series the reads returned
-    (`observations.fetch.served_latest`)."""
+    (`observations.fetch.served_latest`). `missing` states the series the reads returned
+    with no point in that year and the span of their newest periods' years, None when every
+    one holds it."""
 
     year: int
     series: int
     role_counts: Mapping[str, int]
+    missing: MissingYear | None = None
 
 
 class SpecObservations(StrictModel):

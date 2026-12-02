@@ -98,6 +98,18 @@ class YearCount:
 
 
 @dataclass(frozen=True, slots=True)
+class MissingYear:
+    """The series a `latest` read counts that hold no value in the year it serves: how many,
+    and the oldest and newest of their own latest years. A series is a `(variable,
+    recipient, donor)` key, so one holding the year under any facet holds it. A series with
+    a gap at the year and newer values counts, and its latest year is after the year."""
+
+    series: int
+    start_year: int
+    end_year: int
+
+
+@dataclass(frozen=True, slots=True)
 class Headline:
     """Counts for the year a `latest` read serves, or for a requested year window.
 
@@ -120,6 +132,9 @@ class Headline:
     year. The list stops at the index's epoch year, so it holds one or two
     entries within two years of it.
     The earlier years are counted whether or not a requested window reaches them.
+
+    `missing` states, for a `latest` read, the counted series holding no value in `year`
+    (`MissingYear`), None when every one holds it and for a requested window.
     """
 
     year: int
@@ -127,6 +142,7 @@ class Headline:
     series: int
     role_counts: Mapping[Role, int]
     recent_years: tuple[YearCount, ...]
+    missing: MissingYear | None = None
 
 
 @dataclass(frozen=True, slots=True)

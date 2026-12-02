@@ -60,7 +60,13 @@ from materialise.reshape import TableLike
 from materialise.series_conversion import SeriesConversion, SeriesKey
 from materialise.statistics import SeriesStatisticsFile
 from materialise.trace import UNKNOWN_FAMILY, ManifestTrace, StatedFamily
-from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
+from materialise.window import (
+    Coverage,
+    LatestYear,
+    ReadSeries,
+    RequestedWindow,
+    latest_periods,
+)
 from origin_catalogue import note_un_unserved
 from statvar_members import MemberFamily
 
@@ -299,6 +305,18 @@ class PreparedPreview:
     def selections(self) -> Mapping[str, FacetSelection]:
         """Selected facets, for a caller validating its planned dispatch group."""
         return self._prepared.selections
+
+    def series_latest_periods(self, roles: Sequence[str]) -> dict[tuple[str, ...], str]:
+        """Each series' newest retained period, keyed by its dcids on `roles`, role columns
+        of the read: one series keyed `()` when `roles` is empty. A series retaining no row
+        is absent."""
+        table = self._prepared.table
+        columns = [table[role].to_pylist() for role in roles]
+        periods = table["TIME_PERIOD"].to_pylist()
+        return latest_periods(
+            (tuple(str(column[row]) for column in columns), period)
+            for row, period in enumerate(periods)
+        )
 
 
 def materialise_group(

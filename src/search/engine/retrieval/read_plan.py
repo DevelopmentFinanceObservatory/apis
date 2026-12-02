@@ -80,7 +80,7 @@ from search.engine.retrieval.facet_election import (
     select_role_candidate,
     window_of,
 )
-from search.models import HeldKind, ServedLatest, TimeWindow, in_window
+from search.models import HeldKind, MissingYear, ServedLatest, TimeWindow, in_window
 from search.observations import PreviewMode, preview_mode
 from search.scope_window import read_range as _read_range
 from search.scope_window import role_read_years
@@ -573,13 +573,20 @@ def year_of(date: str | None) -> int | None:
 def served_latest(
     plan: ReadPlan,
     served: Mapping[tuple[str, tuple[tuple[str, str], ...]], Sequence[tuple[object, ...]]],
+    *,
+    read: Mapping[tuple[str, tuple[tuple[str, str], ...]], Sequence[tuple[object, ...]]],
 ) -> ServedLatest | None:
     """What a `latest` preview of role-bearing `plan` served when it fell back: the year of
     the one period its `served` series hold, each keyed by StatVar and role tuple with its
     points dated first, the series count, and each of the plan's graph roles' distinct
     dcids among them, as a mint of the Spec serving that period counts its rows. None when
     the plan elected no year, serves nothing, or serves the year it elected, which its
-    headline states already (`retrieval.coverage.answer_headline`)."""
+    headline states already (`retrieval.coverage.answer_headline`).
+
+    `read` holds every series the fallback read returned, before it kept the one period,
+    each at its newest period. The series among them with no point in the served year,
+    and the span of their own newest years, are the ones a headline of that year leaves
+    out (`ServedLatest.missing`)."""
     elected = next(iter((plan.elected_years or {}).values()), None)
     if plan.years != "latest" or plan.roles is None or elected is None or not served:
         return None
@@ -592,10 +599,18 @@ def served_latest(
         for role, dcid in role_tuple:
             if role in roles and dcid != ABSENT_ENTITY:
                 by_role.setdefault(role, set()).add(dcid)
+    newest: list[int] = []
+    for points in read.values():
+        held = {held for point in points if (held := year_of(str(point[0]))) is not None}
+        if held and year not in held:
+            newest.append(max(held))
     return ServedLatest(
         year=year,
         series=len(served),
         role_counts={role: len(dcids) for role, dcids in by_role.items()},
+        missing=MissingYear(series=len(newest), start_year=min(newest), end_year=max(newest))
+        if newest
+        else None,
     )
 
 

@@ -72,6 +72,7 @@ from datasets_api.manifest_models import (
     HeldBack,
     IncompleteAfter,
     Manifest,
+    MissingYearCoverage,
     OutputOptionsModel,
     ReleaseModel,
     ReportedShare,
@@ -794,6 +795,10 @@ def year_members(
     states nothing, and neither do StatVars the index elects no year for, as those of a
     facet finer than a year.
 
+    Under `latest`, `missing_year` counts the series read that hold no value in the year
+    the frame serves, with the span of their own latest years (`CoverageIndex.headline`'s
+    `missing`), and is `None` when every series holds it. A named year states none.
+
     `recent_years` is `CoverageIndex.headline`'s three calendar years, newest first, up to
     the index's build year, and `elected_year` the newest year a request's StatVar elected.
     `fullest_year` counts the year holding the most series of the ten ending at the newest
@@ -918,6 +923,13 @@ def year_members(
         "recent_years": [_entry(count) for count in recent],
         "elected_year": max(elected.values()),
         "fullest_year": _entry(fullest) if fullest is not None else None,
+        "missing_year": MissingYearCoverage(
+            series=headline.missing.series,
+            start_year=headline.missing.start_year,
+            end_year=headline.missing.end_year,
+        )
+        if latest and headline is not None and headline.missing is not None
+        else None,
     }
 
 
