@@ -190,6 +190,7 @@ def test_a_card_counts_the_reporting_organisations_of_the_rows_it_draws(
 _COMPUTED_REF = FrameRef(spec_id="ops_" + "e" * 32, content_version="ocv_" + "f" * 32)
 
 
+@pytest.mark.parametrize("frame_ref", [_COMPUTED_REF, _FRAME_REF], ids=["computed", "dataset"])
 @pytest.mark.parametrize(
     ("select", "counted"),
     [
@@ -205,17 +206,18 @@ _COMPUTED_REF = FrameRef(spec_id="ops_" + "e" * 32, content_version="ocv_" + "f"
         ),
     ],
 )
-def test_a_computed_card_drawing_a_row_that_shows_no_reporter_keeps_the_version_count(
-    release, select, counted
+def test_a_card_drawing_a_row_that_shows_no_reporter_keeps_the_version_count(
+    release, frame_ref, select, counted
 ):
-    """Ethiopia's rows of a computed frame set North's figures beside South's, as a compare's
-    rows do, so their column shows no reporter, and the stored frame cannot say which they
-    read: a card drawing them keeps the version's count. Kenya's rows show North, read
-    alone."""
+    """Ethiopia's rows show no reporter, so the stored frame cannot say which reporters they
+    read: a card drawing them keeps the version's count. On a computed frame such a row sets
+    North's figures beside South's, as a compare's rows do. On a dataset collapse it is a total
+    whose rows differ in reporter, or hold rows that name none, so its cell is null
+    (`materialise.groupby_codes`). Kenya's rows show North, read alone."""
     facts = _facts(
         release=release,
         frame=_reported_frame(
-            {"country/ETH": None, "country/KEN": "provenance/North"}, frame_ref=_COMPUTED_REF
+            {"country/ETH": None, "country/KEN": "provenance/North"}, frame_ref=frame_ref
         ),
         intent={"type": "line_chart", "select": select},
     )

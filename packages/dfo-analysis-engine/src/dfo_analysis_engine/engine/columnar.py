@@ -532,6 +532,35 @@ def _section(cells: pa.Array, separator: str) -> pa.Array:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _DistinctCells:
+    """Reporter cells read once per distinct value: `values`, each distinct cell, and
+    `indices`, per cell the position of its value in `values`, null for a null cell. A frame of
+    millions of rows holds a few thousand distinct cells, so each cell's text is parsed on
+    `values` and taken back to the cells (`per_cell`). `reads` says whether some cell names
+    reporters beside the member it shows (`_carries_reads`)."""
+
+    values: pa.Array
+    indices: pa.Array
+    reads: bool
+
+    @classmethod
+    def of(cls, cells: pa.Array) -> _DistinctCells:
+        encoded = cast(
+            "pa.DictionaryArray",
+            cells if pa.types.is_dictionary(cells.type) else cells.dictionary_encode(),
+        )
+        values = encoded.dictionary
+        if not pa.types.is_string(values.type):
+            values = array_kernel("cast", values, pa.string())
+        return cls(values=values, indices=encoded.indices, reads=_carries_reads(values))
+
+    def per_cell(self, parsed: pa.Array, *, where: pa.Array | None = None) -> pa.Array:
+        """`parsed`, one entry per distinct value, as one entry per cell, of the cells `where`
+        marks when given."""
+        return parsed.take(self.indices if where is None else self.indices.filter(where))
+
+
 def _owned_names(owners: pa.Array, names: pa.Array) -> tuple[pa.Array, pa.Array]:
     """`names`, a list per cell, flattened, beside the owner of the cell each came from, empty
     names dropped."""
@@ -548,8 +577,14 @@ def _joined_per_owner(owners: pa.Array, names: pa.Array, count: int) -> tuple[pa
         pa.table({"owner": owners, "name": names})
         .group_by(["owner", "name"], use_threads=False)
         .aggregate([])
-        .sort_by([("owner", "ascending"), ("name", "ascending")])
     )
+    return _joined_pairs(pairs, count)
+
+
+def _joined_pairs(pairs: pa.Table, count: int) -> tuple[pa.Array, pa.Array]:
+    """The names of each of `count` owners in `pairs`, distinct `owner` and `name` rows,
+    sorted and joined by `REPORTER_SEPARATOR`, and how many each holds."""
+    pairs = pairs.sort_by([("owner", "ascending"), ("name", "ascending")])
     per_owner = pairs.group_by("owner", use_threads=False).aggregate([("name", "count")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
     counts = array_kernel(
         "fill_null",
@@ -590,8 +625,9 @@ def _combined(
     zeros = pa.repeat(pa.scalar(0, pa.int64()), count)
     if not count:
         return GroupCells(cells=pa.array([], type=pa.string()), reporters=zeros)
-    reads = _carries_reads(cells)
-    shown = _shown(cells) if reads else cells
+    distinct_cells = _DistinctCells.of(cells)
+    reads = distinct_cells.reads
+    shown = distinct_cells.per_cell(_shown(distinct_cells.values)) if reads else cells
     distinct = (
         pa.table({"owner": owners, "shown": shown})
         .group_by("owner", use_threads=False)
@@ -612,7 +648,12 @@ def _combined(
     # Each value's read reporters: those a cell names after `READ_SEPARATOR`, and the member a
     # cell naming none shows, where it overlaps.
     plain = (
-        array_kernel("invert", array_kernel("match_substring", cells, pattern=READ_SEPARATOR))
+        distinct_cells.per_cell(
+            array_kernel(
+                "invert",
+                array_kernel("match_substring", distinct_cells.values, pattern=READ_SEPARATOR),
+            )
+        )
         if reads
         else pa.repeat(pa.scalar(True), len(cells))
     )
@@ -627,7 +668,8 @@ def _combined(
         if reading is not None:
             carried = array_kernel("and", carried, reading)
         read_owners, read_names = _owned_names(
-            owners.filter(carried), _section(cells.filter(carried), READ_SEPARATOR)
+            owners.filter(carried),
+            distinct_cells.per_cell(_section(distinct_cells.values, READ_SEPARATOR), where=carried),
         )
         owner_parts.append(read_owners)
         member_parts.append(read_names)
@@ -650,12 +692,21 @@ def _combined(
         ),
         out_shown,
     )
+    if not reads and reading is None:
+        # Every member a plain cell names is the one it shows, which `known` holds when every
+        # cell is read, so no value is read beside another reporter.
+        return GroupCells(
+            cells=added,
+            reporters=zeros
+            if adding is None
+            else array_kernel("if_else", adding, read_counts, pa.scalar(0, pa.int64())),
+            sets=sets,
+        )
     framed, framed_counts = _framed(
         owners,
-        cells,
+        distinct_cells,
         shown=shown,
         overlapping_shown=overlapping_shown,
-        reads=reads,
         known=pa.table(
             {
                 "owner": pa.concat_arrays(
@@ -689,11 +740,10 @@ def _combined(
 
 def _framed(
     owners: pa.Array,
-    cells: pa.Array,
+    cells: _DistinctCells,
     *,
     shown: pa.Array,
     overlapping_shown: pa.Array,
-    reads: bool,
     known: pa.Table,
     count: int,
 ) -> tuple[pa.Array, pa.Array]:
@@ -703,16 +753,34 @@ def _framed(
     whether the value adds it or not (`FRAMED_SEPARATOR`)."""
     owner_parts = [owners.filter(overlapping_shown)]
     name_parts = [shown.filter(overlapping_shown)]
-    if reads:
+    if cells.reads:
         for separator in (READ_SEPARATOR, FRAMED_SEPARATOR):
-            named_owners, named = _owned_names(owners, _section(cells, separator))
+            named_owners, named = _owned_names(
+                owners, cells.per_cell(_section(cells.values, separator))
+            )
             owner_parts.append(named_owners)
             name_parts.append(named)
-    every = pa.table({"owner": pa.concat_arrays(owner_parts), "name": pa.concat_arrays(name_parts)})
-    beyond = every.join(known, keys=["owner", "name"], join_type="left anti", use_threads=False)
-    return _joined_per_owner(
-        beyond.column("owner").combine_chunks(), beyond.column("name").combine_chunks(), count
+    named = sum(len(part) for part in owner_parts)
+    # One pass over the names each value is known by and those it names: a pair any known row
+    # holds is left out.
+    pairs = (
+        pa.table(
+            {
+                "owner": pa.concat_arrays([*owner_parts, known.column("owner").combine_chunks()]),
+                "name": pa.concat_arrays([*name_parts, known.column("name").combine_chunks()]),
+                "known": pa.concat_arrays(
+                    [
+                        pa.repeat(pa.scalar(False), named),
+                        pa.repeat(pa.scalar(True), known.num_rows),
+                    ]
+                ),
+            }
+        )
+        .group_by(["owner", "name"], use_threads=False)
+        .aggregate([("known", "any")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
     )
+    beyond = pairs.filter(array_kernel("invert", pairs.column("known_any").combine_chunks()))
+    return _joined_pairs(beyond.select(["owner", "name"]), count)
 
 
 def reporters_summed(counts: pa.Array | None) -> int:

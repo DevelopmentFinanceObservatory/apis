@@ -92,7 +92,11 @@ from datasets_api.versions import (
     link_digest,
     unlinked_state,
 )
-from datasets_api.warnings import DATASETS_WARNING_CATALOGUE, REPORTER_CODES
+from datasets_api.warnings import (
+    DATASETS_WARNING_CATALOGUE,
+    REPORTER_CODES,
+    served_reporter_verdict,
+)
 from dc_graph import GraphReadError
 from description.citation import citation_line, figures_processed
 from dfo_platform.roles import FlowFamily, axis_for_role, role_wording
@@ -1410,7 +1414,7 @@ def _stored_manifest_fields(stored: StoredVersion) -> dict[str, object]:
         "coverage": facts.coverage,
         "citation": facts.citation,
         "trace": facts.trace,
-        "warnings": facts.warnings,
+        "warnings": served_reporter_verdict(facts.warnings),
         "series_count": facts.series_count,
         "series_coverage_stamp": facts.series_coverage_stamp,
     }

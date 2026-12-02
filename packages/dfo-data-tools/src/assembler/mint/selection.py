@@ -139,15 +139,11 @@ def selection_facts(
                 bound_series,
                 drawn_periods=drawn_periods,
                 overlapping=resolved_frame.overlapping_reporters,
-                computed=resolved_frame.frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX),
             )
             if REPORTING_ORGANISATION_COLUMN in frame_columns
             else None
         ),
     )
-
-
-_DERIVED_SPEC_PREFIX = "ops_"  # a computed frame's spec id
 
 
 def _drawn_reporters(
@@ -156,17 +152,20 @@ def _drawn_reporters(
     *,
     drawn_periods: Mapping[str, Collection[str]],
     overlapping: frozenset[str],
-    computed: bool,
 ) -> int | None:
     """How many members of `overlapping`, the overlap policy's reporters, the `reporting_
     organisation` cells of the rows the card draws name: each series' rows at the valued
     points of `bound_series` among its `drawn_periods`, counted by the rule every serving
     point counts by (`dfo_analysis_engine.engine.columnar.named_reporters`).
 
-    `None`, keeping the version's count, when the frame is `computed` and a drawn row shows no
-    reporter. Such a row's value reads several reporters, as a compare's row sets one side's
-    figure beside the other's, and the stored frame's column shows only the reporter every row
-    behind a value shares, so it cannot say which the row read."""
+    `None`, keeping the version's count, when a drawn row shows no reporter: the stored frame's
+    column shows only the reporter every row behind a value shares, so it cannot say which the
+    row read. On a computed frame such a row's value reads several reporters, as a compare's
+    row sets one side's figure beside the other's. On a dataset collapse it is a total whose
+    rows differ in reporter, a row naming none counting as one
+    (`materialise.groupby_codes`), which can add a reporter's rows to rows naming none, so the
+    version can warn over it while its cell is null. A frame whose version states no
+    `reporters_combined` has no count for this to keep."""
     cells: list[str] = []
     for resolved, bound in zip(series, bound_series, strict=True):
         drawn = drawn_periods.get(bound.id, ())
@@ -176,7 +175,7 @@ def _drawn_reporters(
             if point.get("value") is not None and point["period"] in drawn
         }
         drawn_rows = [row for row in resolved.rows if row.get(TIME_PERIOD_COLUMN) in periods]
-        if computed and any(row.get(REPORTING_ORGANISATION_COLUMN) is None for row in drawn_rows):
+        if any(row.get(REPORTING_ORGANISATION_COLUMN) is None for row in drawn_rows):
             return None
         cells.extend(
             cast("str", row[REPORTING_ORGANISATION_COLUMN])

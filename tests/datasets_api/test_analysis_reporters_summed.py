@@ -170,6 +170,13 @@ def _run_warnings(stores: Stores, result: Any) -> list[RunWarnings]:
         spec_id=ref.spec_id, content_version=ref.content_version
     )
     assert stored is not None
+    # The rows-only read every computed frame's load takes gives the same rows.
+    assert (
+        stores.recipe_store.read_run_warnings(
+            spec_id=ref.spec_id, content_version=ref.content_version
+        )
+        == stored[1]
+    )
     return stored[1]
 
 
@@ -1422,11 +1429,12 @@ def test_a_republish_of_a_run_s_pair_is_accepted_with_or_without_its_reporter_co
     )
 
 
-def test_a_client_s_posted_reporters_summed_gives_way_to_the_run_row() -> None:
+def test_a_client_s_posted_reporters_summed_is_refused_and_the_run_row_decides() -> None:
     """A client publishes a frame of two reporters side by side first, its steps claiming the
-    last step summed them. The run of the same tree then raises `reporters_combined`, and the
-    description states what the run row states: the combined count, and no `reporters_summed`
-    caveat or step flag, since only the warnings decide whether the frame sums reporters."""
+    last step summed them. The door refuses the flag, which only a run states, and records
+    nothing. The run of the same tree then raises `reporters_combined`, and the description
+    states what the run row states: the combined count, and no `reporters_summed` caveat or
+    step flag."""
     learned_store = FakeVersionRecordDatasetStore()
     learned = _apart_rank_client(learned_store)
     _tree, member, raw = _ranked(learned)
@@ -1437,7 +1445,8 @@ def test_a_client_s_posted_reporters_summed_gives_way_to_the_run_row() -> None:
     tree, _member, minted = _ranked(client, run=False)
     assert minted == raw
     published = client.post("/api/datasets/frames/publish", json=body, headers=_AUTH)
-    assert published.status_code == 200, published.text
+    assert published.status_code == 400, published.text
+    assert published.json()["pointer"] == f"/steps/{len(posted) - 1}/reporters_summed"
     rerun = client.post("/api/datasets/analysis", json={"tree": tree})
     assert rerun.status_code == 200, rerun.text
     assert rerun.json()["ref"]["members"] == [member]
@@ -1446,6 +1455,27 @@ def test_a_client_s_posted_reporters_summed_gives_way_to_the_run_row() -> None:
         [("reporters_combined", 2)],
         [(None, None), (None, 2)],
     )
+
+
+def test_a_republish_of_a_summed_run_s_described_steps_is_accepted() -> None:
+    """A run sums two reporters and its record flags the sum. A client republishing the steps
+    the description serves, flag included, is accepted: the record holds its steps, so the
+    posted ones are compared as wording and the run row still decides."""
+    store = FakeVersionRecordDatasetStore()
+    client = _split_instance(
+        store, _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+    )
+    _tree, member = _summed_run(client)
+    steps = _posted_steps(store, member, last={"reporters_summed": True})
+
+    published = client.post(
+        "/api/datasets/frames/publish",
+        json=_publish_body(client, store, member, steps, role_keys=()),
+        headers=_AUTH,
+    )
+
+    assert published.status_code == 200, published.text
+    assert _reporter_facts(client, member)[0] == [("reporters_summed", None)]
 
 
 def _split_instance(

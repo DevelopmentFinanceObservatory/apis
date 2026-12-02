@@ -456,6 +456,12 @@ class RecipeReader(Protocol):
         `None` when the pair holds no recipe, and so no row."""
         ...
 
+    def read_run_warnings(self, *, spec_id: str, content_version: str) -> list[RunWarnings]:
+        """Return every run warning row of the pair, ordered as `read_recipe_with_warnings`
+        orders them, reading no recipe body; none when no run of it raised a warning or the pair
+        holds no recipe, since a row needs its pair's recipe."""
+        ...
+
 
 class RecipeStore(RecipeReader, Protocol):
     def normalised(self, record: RecipeRecord) -> NormalisedRecipe:
@@ -1247,14 +1253,7 @@ class LiveRecipeStore:
             with self._store.transaction() as tx:
                 recipe = tx.fetch_one(_READ_RECIPE, (spec_id, content_version))
                 if recipe is not None:
-                    rows = tx.fetch_all(
-                        "SELECT policy_key, overlapping_reporters, summed_reporters, warnings, "
-                        "reporting_organisation_count, reporting_organisation_count_of "
-                        "FROM datasets.frame_run_warning "
-                        "WHERE subject_id = %s AND content_version = %s "
-                        "ORDER BY recorded_at, policy_key",
-                        (spec_id, content_version),
-                    )
+                    rows = tx.fetch_all(_READ_RUN_WARNINGS, (spec_id, content_version))
         except Exception as exc:
             failure = (
                 f"reading the recipe and run warnings of spec_id {spec_id!r} content_version "
@@ -1266,18 +1265,25 @@ class LiveRecipeStore:
         if recipe is None:
             return None
         return _recipe_record(recipe, spec_id=spec_id, content_version=content_version), [
-            RunWarnings(
-                policy_key=cast(str, row["policy_key"]),
-                overlapping_reporters=frozenset(cast(list[str], row["overlapping_reporters"])),
-                summed_reporters=_stored_sets(row["summed_reporters"]),
-                warnings=_read_warnings(
-                    cast(list[Mapping[str, object]], row["warnings"]),
-                    count=cast("int | None", row["reporting_organisation_count"]),
-                    count_of=cast("str | None", row["reporting_organisation_count_of"]),
-                ),
-            )
-            for row in rows
+            _run_warnings(row) for row in rows
         ]
+
+    def read_run_warnings(self, *, spec_id: str, content_version: str) -> list[RunWarnings]:
+        failure: str | None = None
+        sqlstate: str | None = None
+        rows: list[Mapping[str, object]] = []
+        try:
+            with self._store.transaction() as tx:
+                rows = tx.fetch_all(_READ_RUN_WARNINGS, (spec_id, content_version))
+        except Exception as exc:
+            failure = (
+                f"reading the run warnings of spec_id {spec_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        return [_run_warnings(row) for row in rows]
 
     def read_replay(self, *, replay_key: str) -> ReplayedFrame | None:
         row = self._fetch_one(
@@ -1394,6 +1400,31 @@ class LiveRecipeStore:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         return row
+
+
+_READ_RUN_WARNINGS = (
+    "SELECT policy_key, overlapping_reporters, summed_reporters, warnings, "
+    "reporting_organisation_count, reporting_organisation_count_of "
+    "FROM datasets.frame_run_warning "
+    "WHERE subject_id = %s AND content_version = %s "
+    "ORDER BY recorded_at, policy_key"
+)
+"""Every run warning row of one pair, oldest `recorded_at` first, then by `policy_key`. The
+table's key leads with the pair, so the read touches the pair's rows alone."""
+
+
+def _run_warnings(row: Mapping[str, object]) -> RunWarnings:
+    """A `_READ_RUN_WARNINGS` row as `RunWarnings`."""
+    return RunWarnings(
+        policy_key=cast(str, row["policy_key"]),
+        overlapping_reporters=frozenset(cast(list[str], row["overlapping_reporters"])),
+        summed_reporters=_stored_sets(row["summed_reporters"]),
+        warnings=_read_warnings(
+            cast(list[Mapping[str, object]], row["warnings"]),
+            count=cast("int | None", row["reporting_organisation_count"]),
+            count_of=cast("str | None", row["reporting_organisation_count_of"]),
+        ),
+    )
 
 
 _DIVERGENCE_CONSTRAINT_IDS = {

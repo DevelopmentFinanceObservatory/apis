@@ -4090,7 +4090,8 @@ def test_a_cached_frame_s_record_follows_its_version_s_stored_warnings(
 def test_a_cached_computed_frame_s_record_follows_its_serving_run_row():
     """A run writes a warning row for a computed frame after a card loaded and cached it. The
     next load states the `reporters_combined` caveat and the last step's count the row gives,
-    from the cached record, with no frame fetched again."""
+    from the cached record, with no frame fetched again. It reads the pair's run warning rows
+    alone, never the recipe body, which a cache hit holds no use for."""
     recipes = _FakeRecipeReader()
     store, frame_ref, _, _ = _computed_frame_store(
         rows=_ZAMBIA_GROWTH_ROWS,
@@ -4121,6 +4122,7 @@ def test_a_cached_computed_frame_s_record_follows_its_serving_run_row():
             warnings=(_COMBINED_TWO,),
         )
     ]
+    recipe_reads, warning_reads = recipes.reads, recipes.warning_reads
 
     resolved = store.load(frame_ref=frame_ref)
 
@@ -4130,6 +4132,7 @@ def test_a_cached_computed_frame_s_record_follows_its_serving_run_row():
         MISSING,
         2,
     ]
+    assert (recipes.reads, recipes.warning_reads) == (recipe_reads, warning_reads + 1)
 
 
 def test_an_unsettled_card_with_a_reporter_warning_keeps_its_words_through_a_recheck():
@@ -4164,7 +4167,7 @@ def test_an_unsettled_card_with_a_reporter_warning_keeps_its_words_through_a_rec
         )
     ]
     first = store.load(frame_ref=frame_ref)
-    reads = (graph.calls, list(graph.node_arcs_many_calls), recipes.reads)
+    reads = (graph.calls, list(graph.node_arcs_many_calls), recipes.warning_reads)
     clock.pass_recheck()
 
     again = store.load(frame_ref=frame_ref)
@@ -4172,7 +4175,7 @@ def test_an_unsettled_card_with_a_reporter_warning_keeps_its_words_through_a_rec
     assert first.description_record is not None and again.description_record is not None
     assert again.description_record.caveats == [CaveatFact(kind="reporters_combined", count=2)]
     assert (graph.calls, graph.node_arcs_many_calls) == reads[:2]
-    assert recipes.reads > reads[2]
+    assert recipes.warning_reads > reads[2]
 
 
 _SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "summed"}
@@ -4980,12 +4983,14 @@ def test_cache_put_does_not_double_count_bytes_on_a_same_key_overwrite():
 
 
 class _FakeRecipeReader:
-    """Holds recipes by frame pair and counts reads."""
+    """Holds recipes by frame pair and counts reads, of a recipe in `reads` and of run warning
+    rows alone in `warning_reads`."""
 
     def __init__(self) -> None:
         self.recipes: dict[tuple[str, str], RecipeRecord] = {}
         self.run_warnings: dict[tuple[str, str], list[RunWarnings]] = {}
         self.reads = 0
+        self.warning_reads = 0
 
     def put(
         self,
@@ -5013,6 +5018,10 @@ class _FakeRecipeReader:
         if recipe is None:
             return None
         return recipe, list(self.run_warnings.get((spec_id, content_version), []))
+
+    def read_run_warnings(self, *, spec_id: str, content_version: str) -> list[RunWarnings]:
+        self.warning_reads += 1
+        return list(self.run_warnings.get((spec_id, content_version), []))
 
 
 _CHAD = {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/TCD"}

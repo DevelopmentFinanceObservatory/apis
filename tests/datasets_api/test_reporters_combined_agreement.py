@@ -24,7 +24,12 @@ from assembler.ports import FrameRef
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.analysis import overlap_policy_key
 from datasets_api.description_store import LiveDescriptionStore
-from datasets_api.maintenance import run_backfill_reporters_combined
+from datasets_api.maintenance import (
+    ReportersCombinedOutcome,
+    _frame_reporters,
+    _Transfer,
+    run_backfill_reporters_combined,
+)
 from datasets_api.render import stored_frame_location
 from datasets_api.reporter_counts import overlapping_reporters
 from datasets_api.warnings import reporters_combined_message
@@ -226,6 +231,33 @@ def test_every_read_of_a_version_states_the_verdict_it_stores(
         assert _manifest_verdict(minted["warnings"]) == verdict
 
     assert _read_everywhere(rig, spec_id, minted["content_version"]) == [verdict] * 3
+
+
+@pytest.mark.parametrize("combined_first", [True, False], ids=["combined-first", "summed-first"])
+def test_a_version_storing_both_reporter_codes_states_reporters_summed_on_every_read(
+    combined_first: bool,
+) -> None:
+    """An older revision's collapse copies its base's `reporters_combined` beside the
+    `reporters_summed` its own sum raises. `reporters_summed` says a value adds several
+    reporters, which `reporters_combined` says no value does, so every read states the sum's
+    verdict alone, in whichever order the row stores the two."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT,))
+    rig = _rig(_TWO_MEMBERS, absent_zero=False)
+    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **_SUM})
+    content_version = minted["content_version"]
+    warnings, _body = _stored_warnings(rig, spec_id, content_version)
+    (summed,) = [w for w in warnings if w["code"] == "reporters_summed"]
+    combined = {
+        "code": "reporters_combined",
+        "severity": "warn",
+        "message": reporters_combined_message(2),
+        "reporting_organisation_count": 2,
+    }
+    others = [w for w in warnings if w["code"] not in _REPORTER_CODES]
+    pair = [combined, summed] if combined_first else [summed, combined]
+    _store_warnings(rig, spec_id, content_version, [*others, *pair], policy_key=_rig_policy(rig))
+
+    assert _read_everywhere(rig, spec_id, content_version) == [[("reporters_summed", None)]] * 3
 
 
 def _policy_stamp(rig: _Rig, spec_id: str, content_version: str) -> str | None:
@@ -451,14 +483,15 @@ def test_a_rerun_under_another_policy_recounts_a_stored_reporters_combined(
         pytest.param(_FOUR, (_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT), False, id="summed"),
     ],
 )
-def test_the_backfill_leaves_every_derived_version_and_counts_it(
+def test_the_backfill_never_selects_a_collapse(
     declared: _Declared,
     recipients: tuple[str, ...],
     stripped: bool,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A collapse's stored frame cannot give its verdict, so the run reads no derived version's
-    frame and writes none, under any policy: each is counted under `derived_left`. A collapse
+    """A collapse's stored frame cannot give its verdict, so the run's selection passes over
+    every version recorded as a collapse (`frame_summed`), under any policy and on every run:
+    it reads no artifact or version state for one, writes none and logs none. A collapse
     minted before the count states no reporter verdict until it is minted again."""
     spec_id, sidecar = _ledger_spec(recipients=recipients)
     rig = _rig(declared, absent_zero=True)
@@ -470,22 +503,20 @@ def test_the_backfill_leaves_every_derived_version_and_counts_it(
 
     assert _policy_stamp(rig, spec_id, content_version) == (None if stripped else _rig_policy(rig))
 
-    lines = _backfill_lines(
-        rig,
-        dry_run=False,
-        capsys=capsys,
-        code_index=_ledger_code_index(replace(declared, overlapping=False), absent_zero=True),
-    )
+    for _run in range(2):
+        lines = _backfill_lines(
+            rig,
+            dry_run=False,
+            capsys=capsys,
+            code_index=_ledger_code_index(replace(declared, overlapping=False), absent_zero=True),
+        )
 
-    [counts] = [line for line in lines if line["event"] == "datasets_reporters_combined_backfilled"]
-    assert counts["derived_left"] == 1
-    assert [
-        (line["severity"], line["reason"])
-        for line in lines
-        if line["event"] == "datasets_reporters_combined_backfill_skipped"
-        and line["content_version"] == content_version
-    ] == [("INFO", "derived_left")]
-    assert _stored_warnings(rig, spec_id, content_version) == before
+        [counts] = [
+            line for line in lines if line["event"] == "datasets_reporters_combined_backfilled"
+        ]
+        assert counts["derived_left"] == 0
+        assert [line for line in lines if line.get("content_version") == content_version] == []
+        assert _stored_warnings(rig, spec_id, content_version) == before
 
 
 @pytest.mark.parametrize(
@@ -598,6 +629,114 @@ def test_the_backfill_passes_over_a_row_stamped_with_the_current_policy(
 
     assert (counts["added"], counts["unchanged"], counts["frame_bytes"]) == (0, 0, 0)
     assert _stored_warnings(rig, spec_id, content_version) == before
+
+
+def test_the_backfill_never_selects_a_row_holding_reporters_summed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A count of a stored frame cannot restate a `reporters_summed` verdict, so the run's
+    selection passes over a row holding it, unstamped, on every run, with no frame or state
+    read and no line."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    rig = _rig(_APART, absent_zero=True)
+    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    content_version = minted["content_version"]
+    warnings, _body = _stored_warnings(rig, spec_id, content_version)
+    summed = {"code": "reporters_summed", "severity": "warn", "message": "summed"}
+    _store_warnings(
+        rig,
+        spec_id,
+        content_version,
+        [*(w for w in warnings if w["code"] not in _REPORTER_CODES), summed],
+        policy_key=overlap_policy_key({_NORTH}),
+    )
+    before = _stored_warnings(rig, spec_id, content_version)
+    rig.artifacts.refusing = True
+
+    for _run in range(2):
+        lines = _backfill_lines(rig, dry_run=False, capsys=capsys)
+
+        assert [line for line in lines if line.get("content_version") == content_version] == []
+        assert _stored_warnings(rig, spec_id, content_version) == before
+
+
+def test_the_backfill_stamps_a_row_whose_warnings_column_is_null(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A row recorded before its body held `warnings` has a NULL `warnings` column, which the
+    run reads as no warning: it gets its verdict and the stamp, and a second run reads nothing."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    rig = _rig(_APART, absent_zero=True)
+    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    content_version = minted["content_version"]
+    with rig.store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT immutable_body FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (spec_id, content_version),
+        )
+        assert row is not None
+        body = {k: v for k, v in cast("dict", row["immutable_body"]).items() if k != "warnings"}
+        tx.execute(
+            "UPDATE datasets.version_record SET warnings = NULL, immutable_body = %s, "
+            "reporter_policy_key = NULL WHERE subject_id = %s AND content_version = %s",
+            (json.dumps(body), spec_id, content_version),
+        )
+
+    counts = _backfilled(rig, dry_run=False, capsys=capsys)
+
+    assert (counts["added"], counts["changed_under_run"]) == (1, 0)
+    with rig.store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT warnings FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (spec_id, content_version),
+        )
+    assert row is not None
+    assert _reporter_codes(row["warnings"]) == _COMBINED_TWO
+    assert _policy_stamp(rig, spec_id, content_version) == _rig_policy(rig)
+    again = _backfilled(rig, dry_run=False, capsys=capsys)
+    assert (again["added"], again["unchanged"], again["frame_bytes"]) == (0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("past_budget", "counted"),
+    [
+        pytest.param(
+            True, ReportersCombinedOutcome.PAST_DECODE_BUDGET, id="larger-than-the-budget"
+        ),
+        pytest.param(False, 2, id="control-within-it"),
+    ],
+)
+def test_a_frame_whose_record_counts_no_rows_is_judged_by_its_size_before_any_fetch(
+    past_budget: bool, counted: object
+) -> None:
+    """A canonical frame whose record counts no rows gives its row count only from its bytes,
+    which the store serves whole: one larger than the job's ledger is left before its bytes
+    are fetched, so the run never holds more than the ledger."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    rig = _rig(_APART, absent_zero=True)
+    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    location = stored_frame_location(
+        LiveSnapshotReader(store=rig.store, facts_stamp=EVERY_FACTS_ROW).read_artifact_locations(
+            spec_id, minted["content_version"]
+        )
+    )
+    assert location is not None
+    rig.artifacts.refusing = past_budget
+    transfer = _Transfer()
+
+    found = _frame_reporters(
+        location,
+        artifact_store=rig.artifacts,
+        overlapping=overlapping_reporters(_ledger_code_index(_APART, absent_zero=True)),
+        budget=location.size_bytes - 1 if past_budget else 1 << 30,
+        recorded_rows=None,
+        transfer=transfer,
+    )
+
+    assert found == counted
+    assert transfer.frame_bytes == (0 if past_budget else location.size_bytes)
 
 
 def test_the_backfill_leaves_a_version_whose_frame_names_one_reporter(

@@ -77,6 +77,20 @@ def with_verdict_in_place(
     return [*kept[:at], *verdict, *kept[at:]]
 
 
+def served_reporter_verdict(
+    warnings: Sequence[Mapping[str, object]],
+) -> list[Mapping[str, object]]:
+    """Stored `warnings` as a read serves them, holding at most one reporter warning: a
+    `REPORTERS_COMBINED` beside a `REPORTERS_SUMMED` is left out, wherever either sits.
+    `REPORTERS_SUMMED` says a value of the frame adds several reporting organisations, which
+    `REPORTERS_COMBINED` says no value does, so the sum's verdict holds. An older revision's
+    collapse stores both when it copies its base version's `REPORTERS_COMBINED` beside the
+    `REPORTERS_SUMMED` its own sum raises (`manifest.collapsed_head_manifest`)."""
+    if not any(warning.get("code") == REPORTERS_SUMMED for warning in warnings):
+        return list(warnings)
+    return [warning for warning in warnings if warning.get("code") != REPORTERS_COMBINED]
+
+
 def reporters_combined_message(count: int) -> str:
     """The `REPORTERS_COMBINED` message for a frame holding the rows of `count` reporting
     organisations, the figure its `reporting_organisation_count` states."""

@@ -52,7 +52,8 @@ different list for a chained derivation, so the steps are not checked against it
 `continue_series` step states the fact a continuation is read from, so its `params` must hold
 `method`, a non-empty string, and `periods`, two strings, the first and last period the
 continuing series supplies. A step's `reporters_combined` is dropped, since a read states it
-from the frame's serving run row. The byte bound
+from the frame's serving run row; the door refuses a posted `reporters_summed` its record would
+store (`doors.publish._refuse_posted_reporters_summed`). The byte bound
 is the kit's own. The count bound is `description.steps.MAX_COMPUTED_STEPS`, the kit's 64 less the
 two steps a card drawn from the frame adds, so the card's description stays within the kit's
 bound. The largest chain the nine
