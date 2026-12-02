@@ -20,6 +20,7 @@ from .envelope import Diagnostics, QueryEcho, Timing, Warning
 from .grammar import GraphRef, SentenceToken
 from .outcomes import CandidateSet, NoData
 from .request import (
+    _MAX_EXCLUDED_SOURCES,
     _OPERATIONS_DESCRIPTION,
     DatasetResubmitInput,
     Operation,
@@ -303,6 +304,19 @@ class DefinitePart(_PartBase):
             "whose question named no source or series code and that carries a "
             "restatement, and not when a part folded into this one carries none. Left "
             "out when empty"
+        ),
+    )
+    excluded_sources: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        max_length=_MAX_EXCLUDED_SOURCES,
+        description=(
+            "the provenances this part's sources exclude that a declared composite reads "
+            "as a component table, sorted. A scope option binding such a composite is "
+            "unavailable with source_excluded. A client posting this part's identity, or "
+            "a scope switch over it, as a dataset_resubmit identity entry echoes them as "
+            "the entry's excluded_sources, so the switch offers what this part offered. "
+            "Left out when empty"
         ),
     )
 

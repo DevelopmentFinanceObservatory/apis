@@ -143,11 +143,17 @@ def fold_key(region: RegionResult) -> tuple[object, ...]:
 
     Regions fold when they share a five-tuple (`five_tuple_key`). A region compared with
     the others (`RegionResult.separate`) keys on its own position, so it never folds and
-    no other region folds into it. `collapse_same_shape` and the combiner's grouping
-    (`conjoin._group_definite_regions`) both group by this key.
+    no other region folds into it. A region whose part excludes sources
+    (`RegionResult.excluded_sources`) folds only with regions excluding the same ones, since a
+    merged scope reads one set of exclusions (`PartFacts.excluded`), and a part that excludes
+    a composite's table must not be offered it beside one that does not.
+    `collapse_same_shape` and the combiner's grouping (`conjoin._group_definite_regions`) both
+    group by this key.
     """
     if region.separate:
         return ("separate", region.earliest_index)
+    if region.excluded_sources:
+        return ("excluding", tuple(sorted(region.excluded_sources)), five_tuple_key(region.spec))
     return five_tuple_key(region.spec)
 
 

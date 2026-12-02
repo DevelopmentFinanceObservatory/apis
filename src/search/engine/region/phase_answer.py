@@ -944,6 +944,7 @@ def _decide_answer_scope(
         state.reading,
         selection=state.scope_selection,
         operations=state.operations,
+        excluded=state.excluded_sources,
         coverage=state.coverage,
         catalogue=state.request_catalogue,
     )
@@ -1468,6 +1469,7 @@ async def finished_scope(
             read_within=read_within,
             selection=state.scope_selection,
             operations=state.operations,
+            excluded=state.excluded_sources,
             coverage=state.coverage,
         )
     if decision is not None:
