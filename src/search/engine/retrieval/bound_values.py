@@ -3418,8 +3418,16 @@ class RoleClassWalks:
         | MembershipTooBroadError
     ):
         resubmit = self._resubmit
+        started = time.monotonic()
+
+        def failed(
+            reason: str, exc: Exception | None = None
+        ) -> MembershipResolution[WalkedFamily | None]:
+            _log_failed_walk(query, reason, started=started, exc=exc)
+            return _WALK_FAILED
+
         if resubmit is None:
-            bound = time.monotonic() + _ROLE_CLASS_WALK_BUDGET_S
+            bound = started + _ROLE_CLASS_WALK_BUDGET_S
             if deadline is not None:
                 bound = min(bound, deadline)
         else:
@@ -3455,15 +3463,16 @@ class RoleClassWalks:
                     f"{exc.count} StatVars are consistent with this identity, exceeding the "
                     f"{exc.member_cap}-member cap"
                 )
-            return _WALK_FAILED
+            return failed("too_large", exc)
         except MemberQueryUnanchored as exc:
             if resubmit is not None:
                 return FamilyNotResolvableError(str(exc))
-            return _WALK_FAILED
+            return failed("unanchored", exc)
         except (GraphReadError, GraphInfraError, TimeoutError) as exc:
             if resubmit is None:
                 note_lost_read("member walk", exc)
-                return _WALK_FAILED
+                timed_out = isinstance(exc, (GraphDeadlineExceededError, TimeoutError))
+                return failed("budget" if timed_out else "read_failure", exc)
             if isinstance(exc, GraphDeadlineExceededError):
                 raise TimeoutError(f"the member walk's graph read timed out: {exc}") from exc
             if isinstance(exc, GraphReadError):
@@ -3475,7 +3484,7 @@ class RoleClassWalks:
                     f"more than {group.candidate_cap} StatVars match this identity's "
                     "five-tuple and bound values"
                 )
-            return _WALK_FAILED
+            return failed("truncated")
         if not group.members and not group.candidates_considered and not group.truncated:
             # The reverse read under the query holds no candidate, and the mint walks that
             # read alone, with no seed, so it serves no member for the identity whatever a
@@ -3487,7 +3496,7 @@ class RoleClassWalks:
                 f"{list(group.undismissed_candidates)}"
             )
         if group.undismissed_candidates:
-            return _WALK_FAILED
+            return failed("undismissed")
         if not group.members:
             return _WALK_FOUND_NONE
         authority = (
@@ -3501,6 +3510,22 @@ class RoleClassWalks:
             WalkedFamily(group=group, bound=bound),
             authority,
         )
+
+
+def _log_failed_walk(
+    query: FamilyQuery, reason: str, *, started: float, exc: Exception | None
+) -> None:
+    """Log the WARNING line of a first answer's walk that settled nothing, which leaves the
+    answer `membership_unverified`. `reason` is ``budget`` (a read past the walk's bound),
+    ``read_failure``, ``undismissed`` (a candidate the reads left unsettled),
+    ``truncated`` (a cut without proof), ``too_large`` or ``unanchored``."""
+    logger.warning(
+        "role_class_walk_failed reason=%s elapsed_ms=%d error=%s five_tuple=%r",
+        reason,
+        round((time.monotonic() - started) * 1000),
+        "-" if exc is None else type(exc).__name__,
+        query.five_tuple,
+    )
 
 
 class _HeldRefusal(NamedTuple):
