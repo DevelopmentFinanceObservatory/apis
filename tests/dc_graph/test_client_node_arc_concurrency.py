@@ -205,7 +205,7 @@ def test_labels_and_types_batch_take_no_node_arc_slot(monkeypatch) -> None:
         prop = payload["property"]
 
         def _arcs(d: str) -> dict:
-            if prop == "->name":
+            if prop == "->[name]":
                 return {"name": {"nodes": [{"value": f"label/{d}"}]}}
             return {"typeOf": {"nodes": [{"dcid": f"type/{d}"}]}}
 

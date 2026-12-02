@@ -623,6 +623,9 @@ class _RivalLinksAfterTheCollapsedInsert:
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         return self._delegate.write_version(write, trace_id=trace_id)
 
+    def record_rendering_names(self, names) -> None:
+        self._delegate.record_rendering_names(names)
+
 
 def test_a_head_hit_collapse_whose_label_read_failed_lists_the_bundle_a_concurrent_hit_linked(
     version_store, monkeypatch: pytest.MonkeyPatch

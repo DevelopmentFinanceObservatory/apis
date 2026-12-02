@@ -548,6 +548,7 @@ def _flagged_scope(state: ResolveState, answer: AnswerIdentity) -> ReadScope:
             reading,
             selection=state.scope_selection,
             operations=state.operations,
+            excluded=state.excluded_sources,
             coverage=state.coverage,
             catalogue=state.request_catalogue,
         )
@@ -593,7 +594,11 @@ def _flagged_reading(state: ResolveState) -> ReadingDecision | None:
         state.place,
         date_request=state.date_request,
         selection=state.scope_selection,
-        facts=ElectionFacts(coverage=state.coverage, operations=state.operations),
+        facts=ElectionFacts(
+            coverage=state.coverage,
+            operations=state.operations,
+            excluded=state.excluded_sources,
+        ),
     )
 
 

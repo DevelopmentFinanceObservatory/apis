@@ -45,6 +45,7 @@ from search.engine.region.source_choice import (
     idle_exclusion_warnings,
     parties_counted,
     with_idle_exclusions,
+    with_withheld_composites,
 )
 from search.engine.retrieval.bound_values import identity_query, shape_for_part, shape_query
 from search.engine.role_text import DoorRole
@@ -70,6 +71,7 @@ from search.models import (
     OptionsRequest,
     ParsedInput,
     ParsedPart,
+    PartScope,
     ResolvedQualifier,
     ResolveRequest,
     SeriesFacetRef,
@@ -878,32 +880,48 @@ def _index_shape(provenance: str) -> ShapeDraft:
 # on: "aid to Uganda, excluding the World Bank" and "health aid to Malawi not counting the
 # Global Fund" recall OECD tables alone; "ODA to Kenya excluding the CRS" recalls a CRS
 # shape; "education aid to Kenya excluding ONE Imputed Multilateral Sectors" recalls CRS
-# shapes and a base shape of unknown publishers, and no imputed shape.
+# shapes and a base shape of unknown publishers, and no imputed shape. Each row then says
+# whether the answer's scope choices offered a composite the exclusion withheld: the same
+# question asked of a named donor's total is offered the CRS inclusive composite, which
+# reads the imputed table, so the exclusion is applied there and silent
+# (`source_choice.with_withheld_composites`).
 _EXCLUSIONS = [
-    ("World Bank", [_CRS, _DAC2A], True),
-    ("Global Fund", [_CRS], True),
-    ("CRS", [_CRS, _DAC2A], False),
-    ("Imputed multilateral sectors", [_CRS, None], True),
-    ("Imputed multilateral sectors", [_CRS, _IMPUTED], False),
+    ("World Bank", [_CRS, _DAC2A], False, True),
+    ("Global Fund", [_CRS], False, True),
+    ("CRS", [_CRS, _DAC2A], False, False),
+    ("Imputed multilateral sectors", [_CRS, None], False, True),
+    ("Imputed multilateral sectors", [_CRS, None], True, False),
+    ("Imputed multilateral sectors", [_CRS, _IMPUTED], False, False),
     # The World Bank may publish a base shape whose publishers are unknown.
-    ("World Bank", [_CRS, None], False),
+    ("World Bank", [_CRS, None], False, False),
     # Words naming no admitted source stand for no provenance, so they always warn.
-    ("Gavi", [_CRS, None], True),
+    ("Gavi", [_CRS, None], False, True),
 ]
 
 
+def _withholding(table: str) -> PartScope:
+    """Scope choices whose provider option is withheld as reading the excluded `table`."""
+    availability = SimpleNamespace(code="source_excluded", detail={"source": table})
+    option = SimpleNamespace(availability=availability)
+    return cast(PartScope, SimpleNamespace(choices=[SimpleNamespace(options=[option])]))
+
+
 @pytest.mark.parametrize(
-    ("words", "publishers", "warns"),
+    ("words", "publishers", "withheld", "warns"),
     _EXCLUSIONS,
-    ids=[f"{words}-{'warns' if warns else 'silent'}" for words, _p, warns in _EXCLUSIONS],
+    ids=[
+        f"{words}-{'withheld-' if withheld else ''}{'warns' if warns else 'silent'}"
+        for words, _p, withheld, warns in _EXCLUSIONS
+    ],
 )
 def test_an_exclusion_publishing_none_of_the_recalled_shapes_warns_and_is_never_named(
-    bind_catalogue, words, publishers, warns
+    bind_catalogue, words, publishers, withheld, warns
 ):
     """An excluding mention whose provenances publish none of the part's recalled shapes
     removes nothing, so the part warns `query_qualifier_dropped` quoting its words, and no
     refusal names it as a source that limited the answer. One that publishes a recalled
-    shape, or may publish a shape of unknown publishers, is silent and named."""
+    shape, or may publish a shape of unknown publishers, is silent and named, and so is one
+    that withheld a composite the answer's scope choices offer."""
     bind_catalogue(_EXCLUSION_CATALOGUE)
     scope = compile_sources(
         [SourceMention(text=words, polarity="exclude")],
@@ -915,6 +933,7 @@ def test_an_exclusion_publishing_none_of_the_recalled_shapes_warns_and_is_never_
 
     marked = with_idle_exclusions(scope, shapes)
     assert marked is not None
+    marked = with_withheld_composites(marked, [_withholding(_IMPUTED) if withheld else None])
     warnings = idle_exclusion_warnings(marked)
 
     assert [w.code for w in warnings] == (["query_qualifier_dropped"] if warns else [])

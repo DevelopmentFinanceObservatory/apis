@@ -4,7 +4,8 @@ A part's source mentions compile into a `SourceScope` before the pipeline runs
 (`search.engine.source_scope`). This module holds what the pipeline reads from it. That is
 the unbound-qualifier records that name the scope's sources in a refusal (`scope_records`),
 the mark and warning of an excluding mention that removes nothing (`with_idle_exclusions`,
-`idle_exclusion_warnings`) and of an including mention that serves nothing of the answer
+`idle_exclusion_warnings`, lifted where the mention withheld a composite the part was offered,
+`with_withheld_composites`) and of an including mention that serves nothing of the answer
 (`with_idle_inclusions`, `idle_inclusion_warnings`), and whether the scope allows a
 provenance of the UN System Data Commons (`allows_un_system`). It also decides, before a
 part's pass, whether the part reads each organisation its query names as its source or as a
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -53,6 +54,7 @@ from search.engine.source_scope import (
     SourceRefusal,
     SourceScope,
     normalise_source_text,
+    read_provenances,
     source_label,
 )
 from search.heading.departure_fact import PartyReason
@@ -60,6 +62,7 @@ from search.models import (
     GraphRef,
     IdentityBindingSet,
     IdentityBindingValue,
+    PartScope,
     ResolvedQualifier,
     SourceMention,
     Spec,
@@ -118,7 +121,8 @@ def with_idle_exclusions(
     removes nothing. Any other mention removes nothing when the provenances it stands for
     (`SourceScope.expansions`) may publish none of `shapes` (`_may_publish`): candidacy
     then keeps every shape it would keep without the mention, and no read of them meets a
-    facet of those provenances."""
+    facet of those provenances. The mark stands unless the mention withholds a composite
+    the part is offered (`with_withheld_composites`), which only the answer's scope shows."""
     if scope is None:
         return None
     index = get_index()
@@ -132,6 +136,29 @@ def with_idle_exclusions(
         and not any(_may_publish(shape, expansion, index, catalogue) for shape in shapes)
     )
     return dataclasses.replace(scope, idle=idle)
+
+
+def with_withheld_composites(scope: SourceScope, stated: Iterable[PartScope | None]) -> SourceScope:
+    """`scope` with no idle mark on an excluding mention that withheld a composite the part
+    was offered: an option of the scope choices the part states (`stated`) is unavailable
+    as `source_excluded`, naming a table one of whose members (`source_scope.read_provenances`)
+    the mention removes (`SourceScope.removed`). The mention removed no recalled shape
+    (`with_idle_exclusions`), but it changed what the part may read, so it is applied. A
+    mention that could withhold a composite the part was not offered stays idle."""
+    index = get_index()
+    tables = {
+        option.availability.detail["source"]
+        for choices in stated
+        if choices is not None
+        for choice in choices.choices
+        for option in choice.options
+        if option.availability.code == "source_excluded"
+    }
+    if not tables or not scope.idle:
+        return scope
+    members = read_provenances(tables, code_index=index)
+    applied = frozenset(position for position in scope.idle if scope.removed(position) & members)
+    return dataclasses.replace(scope, idle=scope.idle - applied) if applied else scope
 
 
 def idle_exclusion_warnings(scope: SourceScope | None) -> list[Warning]:

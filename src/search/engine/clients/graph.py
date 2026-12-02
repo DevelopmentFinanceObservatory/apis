@@ -208,25 +208,9 @@ def default_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[Index
     return index.default_families_on(family.five_tuple, family_measure_values(family, index=index))
 
 
-def equivalent_families(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFamily, ...]:
-    """The other families of `family`'s five-tuple whose every dataset the code index
-    declares equivalent to one of `family`'s (`CodeIndex.equivalent_datasets`,
-    `code_index.types.MeasureEquivalence`), in serving order. On the FinancialFlow amount
-    five-tuple, DAC2a's family has the CRS's, DAC1's, DAC2b's and IATI's. A family no
-    dataset publishes has none."""
-    equivalent = frozenset().union(
-        *(index.equivalent_datasets(dataset) for dataset in family.datasets)
-    )
-    return tuple(
-        other
-        for other in index.families_by_five_tuple.get(family.five_tuple, ())
-        if other is not family and other.datasets and set(other.datasets) <= equivalent
-    )
-
-
 def late_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFamily, ...]:
-    """The families equivalent to `family` (`equivalent_families`) every dataset of which
-    declares `default_after_others` and among whose default families `family` is
+    """The other families of `family`'s five-tuple every dataset of which declares
+    `default_after_others` and among whose default families `family` is
     (`default_families_of`), in serving order. They are the tables that answer `family`'s
     question for the years after its datasets' last. On the CRS flows' five-tuple, IATI's gross
     disbursements are the late family of the CRS, DAC1, DAC2a and DAC2b families, each of
@@ -238,8 +222,10 @@ def late_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFam
 
     return tuple(
         other
-        for other in equivalent_families(family, index=index)
-        if all(late(dataset) for dataset in other.datasets)
+        for other in index.families_by_five_tuple.get(family.five_tuple, ())
+        if other is not family
+        and other.datasets
+        and all(late(dataset) for dataset in other.datasets)
         and family in default_families_of(other, index=index)
     )
 
@@ -978,20 +964,23 @@ class EngineGraphClient(Protocol):
         ...
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        """Fetch confirmed display labels in one ``POST /v2/node``.
+        """Fetch confirmed display labels in one ``POST /v2/node``, and one more for the dcids it
+        leaves without a name (``dc_graph.GraphClient.node_labels_batch``).
 
-        Omit missing nodes. Use the release's code index label when available, which strips the
-        graph name's parenthetical code-system suffix. Otherwise return the graph name.
-        Transport and HTTP failures raise ``GraphInfraError``.
+        Omit nodes the graph holds no name for. Use the release's code index label when
+        available, which strips the graph name's parenthetical code-system suffix. Otherwise
+        return the graph name. Transport and HTTP failures, and a dcid both reads leave out of
+        the response, raise ``GraphInfraError``.
         """
         ...
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
         """Fetch every distinct ``->typeOf`` dcid of each node, in the graph's order, in one
-        ``POST /v2/node``.
+        ``POST /v2/node``, and one more for the dcids it leaves without a type.
 
         Omit missing and type-less nodes. Reads share a cache with ``node_type``, the first.
-        Transport and HTTP failures raise ``GraphInfraError``.
+        Transport and HTTP failures, and a dcid both reads leave out of the response, raise
+        ``GraphInfraError``.
         """
         ...
 

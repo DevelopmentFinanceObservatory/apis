@@ -124,7 +124,11 @@ def _elect_and_decide(
                 state.place,
                 date_request=state.date_request,
                 selection=copy.deepcopy(state.scope_selection),
-                facts=ElectionFacts(coverage=state.coverage, operations=state.operations),
+                facts=ElectionFacts(
+                    coverage=state.coverage,
+                    operations=state.operations,
+                    excluded=state.excluded_sources,
+                ),
             )
         )
         return task(state)
@@ -779,6 +783,7 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
         stream_observations=False,
         scope_selection=ScopeState(),
         operations=(),
+        excluded_sources=frozenset(),
         unit_request=None,
         unit_facet_filter=None,
         code_unit=None,
@@ -873,7 +878,7 @@ def test_a_reversed_window_elects_no_reading(
             empty_place_context(),
             date_request=None,
             selection=ScopeState(),
-            facts=ElectionFacts(coverage=cast(Any, None), operations=()),
+            facts=ElectionFacts(coverage=cast(Any, None), operations=(), excluded=frozenset()),
         )
 
     if raises:
@@ -983,7 +988,9 @@ def test_a_part_whose_dataset_fixes_the_aid_type_elects_the_bilateral_composite(
         state.place,
         date_request=state.date_request,
         selection=ScopeState(),
-        facts=ElectionFacts(coverage=state.coverage, operations=state.operations),
+        facts=ElectionFacts(
+            coverage=state.coverage, operations=state.operations, excluded=state.excluded_sources
+        ),
     )
 
     assert elected is not None and elected.table is not None
@@ -1006,7 +1013,9 @@ def test_the_elections_of_one_part_s_reads_share_one_set_of_scope_facts(
         return choose(identity, selection, facts)
 
     monkeypatch.setattr(reading, "choose_provider", choosing)
-    facts = ElectionFacts(coverage=state.coverage, operations=state.operations)
+    facts = ElectionFacts(
+        coverage=state.coverage, operations=state.operations, excluded=state.excluded_sources
+    )
     node, members = state.place, dataclasses.replace(state.place)
 
     for bindings in (list(state.bindings), list(state.bindings)):

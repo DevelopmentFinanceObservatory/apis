@@ -17,20 +17,24 @@ from code_index.types import (
     BroadReading,
     ComponentRecipe,
     CompositeDeclaration,
+    Concept,
+    ConceptMember,
+    ConceptRelation,
     DatasetDeclaration,
     DeclaredDefault,
     HouseDefaultCase,
     ImpliedValue,
     MeasureAxis,
     MeasureClassDeclaration,
-    MeasureEquivalence,
     MeasurePartitionLabel,
+    MemberCodes,
     NationalCurrency,
     NotedWord,
     PartlyStatedValue,
     PartyClass,
     PartyKind,
     PartyWord,
+    Quantity,
     ShapeSlotDefault,
     StatedWord,
     StatTypeWordDeclaration,
@@ -104,6 +108,12 @@ class CodeSystemConfig:
     exports with `code` `None` and must carry no `classificationCode`, and every other value of
     the system must carry one. `declared_parents` lists the parent codes DFO declares where the
     graph holds none (`DeclaredParent`). Each exports uncoded.
+
+    `table_local` and `nested_within` reach the declaration when the index loads
+    (`code_index.loader.parse_index`, `CodeSystemDeclaration.table_local`,
+    `CodeSystemDeclaration.nested_within`), so a deploy changes them without a new release. The
+    export and the loader refuse a `nested_within` pair naming a code the system does not
+    hold.
     """
 
     code_system: str
@@ -121,6 +131,8 @@ class CodeSystemConfig:
     classification_codes: bool = True
     uncoded: frozenset[str] = frozenset()
     declared_parents: tuple[DeclaredParent, ...] = ()
+    table_local: bool = False
+    nested_within: tuple[tuple[str, str], ...] = ()
 
 
 CRS = "provenance/OECDCreditorReportingSystem"
@@ -284,6 +296,12 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
                 note="The answer covers official development assistance of every aid type.",
             ),
         ),
+        # Grants, loans, technical co-operation, developmental food aid, humanitarian aid
+        # and debt relief are components of total ODA. The graph gives grants and loans
+        # their parent arc and leaves the other four flat.
+        nested_within=tuple(
+            (f"DAC2aAidType{code}", DAC2A_TOTAL_ODA) for code in (201, 207, 213, 216, 218, 255)
+        ),
     ),
     # DAC1 aid types nest totals over their parts ("bilateral ODA" under "ODA"), and memo items
     # repeat amounts already counted elsewhere, so siblings neither sum nor exclude the parent.
@@ -375,6 +393,8 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_IATI,),
         plain_name="transaction type",
+        # A transaction type is IATI's record of the step a flow took, and only IATI codes it.
+        table_local=True,
         # The types share the CRS measure partitions, so the partition label would call
         # expenditure "gross disbursements". A bound type names the measure by its short name.
         bound_code_names_measure=True,
@@ -631,14 +651,21 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
 )
 
 
-# The datasets whose flow families on a shared five-tuple measure the same quantity
-# (`MeasureEquivalence`). The CRS, DAC1, DAC2a and DAC2b are the OECD's reports of official
-# flows, and IATI's publishers report the same flows transaction by transaction under the CRS
-# codes. An answer from one offers the question again within each other that holds the years it
-# asks for at the places it names (`search.engine.region.dataset_offers`), and IATI answers
-# after the OECD tables' last year (`DatasetDeclaration.default_after_others`).
-MEASURE_EQUIVALENCES: tuple[MeasureEquivalence, ...] = (
-    MeasureEquivalence(id="officialFlows", datasets=(CRS, DAC1, DAC2A, _DAC2B, _IATI)),
+# The quantities several datasets publish (`Quantity`). The CRS, DAC1, DAC2a and DAC2b are the
+# OECD's reports of official flows, and IATI's publishers report the same flows transaction by
+# transaction under the CRS codes, each publisher filing its own account. DAC2a publishes
+# official development assistance alone, and DAC2b official non-concessional flows alone.
+QUANTITIES: tuple[Quantity, ...] = (
+    Quantity(
+        id="official_flows",
+        stat_type="measuredValue",
+        denominator=None,
+        measured_properties=("amount", "grantEquivalent"),
+        population_types=("FinancialFlow", "FinancialObligation"),
+        datasets=(CRS, DAC1, DAC2A, _DAC2B, _IATI),
+        caveats={_IATI: ("overlapping_reporters",)},
+        scopes={DAC2A: "oda", _DAC2B: "official_non_concessional_flows"},
+    ),
 )
 
 
@@ -1427,77 +1454,216 @@ MEASURE_WORD_SYNONYMS_KEPT: frozenset[str] = frozenset(
     }
 )
 
-# Codes of different tables that name one concept, at one scope. The export gives every code
-# of a group the union of the group's labels and synonyms as its synonyms
-# (`_apply_concept_groups`), less the measure words they hold (`_strip_measure_words`). The
-# five-tuple family election compares the query phrases each table's codes read
-# (`search.engine.retrieval.bound_values.elect_five_tuple_family`), so a table whose code
-# misses a text another table's code of the same concept reads loses every question naming it.
-# Each code is named with its code system. A group joins codes of different code systems only;
-# a parent and its child name different scopes and belong to no group together.
-CONCEPT_GROUPS: tuple[tuple[tuple[str, str], ...], ...] = (
-    (
-        ("crsTypeOfFlow", "CRSTypeOfFlow10"),
-        ("dac1AidType", DAC1_TOTAL_ODA),
-        ("dac2aAidType", "DAC2aAidType206"),
+
+def _member(
+    *codes: tuple[str, tuple[str, ...]], relation: ConceptRelation = "exact"
+) -> ConceptMember:
+    """A `ConceptMember` binding each `(code_system, codes)` of `codes`."""
+    return ConceptMember(
+        codes=tuple(MemberCodes(code_system=system, codes=values) for system, values in codes),
+        relation=relation,
+    )
+
+
+def _one(code_system: str, *codes: str, relation: ConceptRelation = "exact") -> ConceptMember:
+    """A `ConceptMember` binding `codes` of one code system."""
+    return _member((code_system, codes), relation=relation)
+
+
+_DAC_AID_TYPES = ("dac1AidType", "dac2aAidType", "dac2bAidType")
+
+# Concepts the tables state in their own codes (`Concept`), each code system once. A question's
+# bound codes translate through them from one table's vocabulary to another's
+# (`CodeIndex.counterpart`). The export gives the codes of each concept's single-code `exact`
+# members the union of their labels and synonyms as synonyms (`_apply_concept_groups`), less
+# the measure words they hold (`_strip_measure_words`). The five-tuple family election compares
+# the query phrases each table's codes read
+# (`search.engine.retrieval.bound_values.elect_five_tuple_family`), so a table whose code misses
+# a text another table's code of the same concept reads loses every question naming it.
+#
+# DAC2a's and DAC1's aid types break nothing down by sector, so each CRS sector concept states
+# the three DAC systems absent. A DAC2a component of ODA bound beside the ODA type of flow keeps
+# the component (`CodeSystemConfig.nested_within`).
+CONCEPTS: tuple[Concept, ...] = (
+    Concept(
+        id="oda",
+        members=(
+            _one("crsTypeOfFlow", "CRSTypeOfFlow10"),
+            _one("dac1AidType", DAC1_TOTAL_ODA),
+            _one("dac2aAidType", DAC2A_TOTAL_ODA),
+        ),
+        absent=("dac2bAidType",),
     ),
-    (
-        ("crsPurpose", "CRSPurposeCode520"),
-        ("dac2aAidType", "DAC2aAidType213"),
+    # DAC2a's grants (201) hold its debt forgiveness grants (212), which the CRS files under
+    # the debt-relief finance types, so the CRS's ODA grants are narrower. Its loans and other
+    # long-term capital (218) hold rescheduled debt (214) and equity (217). The CRS member
+    # names loans, debt instruments, mezzanine finance and equity, and leaves rescheduling
+    # under debt relief. DAC1 reports grants and loans split into bilateral and multilateral
+    # lines with no total, so it states no counterpart of either.
+    Concept(
+        id="oda_grants",
+        members=(
+            _member(
+                ("crsTypeOfFlow", ("CRSTypeOfFlow10",)),
+                ("crsTypeOfFinance", ("CRSTypeOfFinance100",)),
+                relation="narrower",
+            ),
+            _one("dac2aAidType", "DAC2aAidType201"),
+        ),
+        absent=("dac1AidType", "dac2bAidType"),
     ),
-    (
-        ("crsPurpose", "CRSPurposeCode700"),
-        ("dac2aAidType", "DAC2aAidType216"),
+    Concept(
+        id="oda_loans",
+        members=(
+            _member(
+                ("crsTypeOfFlow", ("CRSTypeOfFlow10",)),
+                (
+                    "crsTypeOfFinance",
+                    (
+                        "CRSTypeOfFinance400",
+                        "CRSTypeOfFinance420",
+                        "CRSTypeOfFinance430",
+                        "CRSTypeOfFinance500",
+                    ),
+                ),
+                relation="narrower",
+            ),
+            _one("dac2aAidType", "DAC2aAidType218"),
+        ),
+        absent=("dac1AidType", "dac2bAidType"),
     ),
-    (
-        ("crsPurpose", "CRSPurposeCode930"),
-        ("dac1AidType", "DAC1AidType1820"),
+    # The CRS binds humanitarian aid as the three purposes under 700, which its StatVars
+    # carry. DAC1 holds humanitarian aid only for the West Bank and Gaza Strip.
+    Concept(
+        id="humanitarian_aid",
+        members=(
+            _one("crsPurpose", "CRSPurposeCode720", "CRSPurposeCode730", "CRSPurposeCode740"),
+            _one("dac2aAidType", "DAC2aAidType216"),
+        ),
+        absent=("dac1AidType", "dac2bAidType"),
     ),
-    (
-        ("crsTypeOfFlow", "CRSTypeOfFlow21"),
-        ("dac1AidType", "DAC1AidType200"),
-        ("dac2bAidType", "DAC2bAidType972"),
+    # DAC1's food aid line is relief food aid, a humanitarian flow.
+    Concept(
+        id="developmental_food_aid",
+        members=(
+            _one("crsPurpose", "CRSPurposeCode520"),
+            _one("dac2aAidType", "DAC2aAidType213"),
+        ),
+        absent=("dac1AidType", "dac2bAidType"),
     ),
-    (
-        ("crsTypeOfFlow", "CRSTypeOfFlow22"),
-        ("dac1AidType", "DAC1AidType3000"),
-        ("dac2bAidType", "DAC2bAidType292"),
+    Concept(
+        id="refugees_in_donor",
+        members=(
+            _one("crsPurpose", "CRSPurposeCode930"),
+            _one("dac1AidType", "DAC1AidType1820"),
+        ),
     ),
-    (
-        ("crsTypeOfFlow", "CRSTypeOfFlow36"),
-        ("dac1AidType", "DAC1AidType340"),
+    # DAC2a holds official development assistance alone.
+    Concept(
+        id="non_export_credit_oof",
+        members=(
+            _one("crsTypeOfFlow", "CRSTypeOfFlow21"),
+            _one("dac1AidType", "DAC1AidType200"),
+            _one("dac2bAidType", "DAC2bAidType972"),
+        ),
+        absent=("dac2aAidType",),
     ),
-    (
-        ("crsTypeOfFinance", "CRSTypeOfFinance310"),
-        ("dac2aAidType", "DAC2aAidType210"),
+    Concept(
+        id="export_credits",
+        members=(
+            _one("crsTypeOfFlow", "CRSTypeOfFlow22"),
+            _one("dac1AidType", "DAC1AidType3000"),
+            _one("dac2bAidType", "DAC2bAidType292"),
+        ),
+        absent=("dac2aAidType",),
     ),
-    (
-        ("crsTypeOfFinance", "CRSTypeOfFinance311"),
-        ("dac2aAidType", "DAC2aAidType211"),
+    # DAC2b's official non-concessional flows (296) hold other official flows, export credits
+    # and private sector instrument flows (260). The CRS and DAC1 members leave out the last.
+    Concept(
+        id="official_non_concessional_flows",
+        members=(
+            _one("crsTypeOfFlow", "CRSTypeOfFlow21", "CRSTypeOfFlow22", relation="narrower"),
+            _one("dac1AidType", "DAC1AidType200", "DAC1AidType3000", relation="narrower"),
+            _one("dac2bAidType", "DAC2bAidType296"),
+        ),
+        absent=("dac2aAidType",),
     ),
-    (
-        ("crsPurpose", "CRSPurposeCode910"),
-        ("dac1AidType", "DAC1AidType1700"),
+    Concept(
+        id="private_fdi",
+        members=(
+            _one("crsTypeOfFlow", "CRSTypeOfFlow36"),
+            _one("dac1AidType", "DAC1AidType340"),
+        ),
     ),
-    (
-        ("crsPurpose", "CRSPurposeCode99820"),
-        ("dac1AidType", "DAC1AidType1810"),
+    Concept(
+        id="capital_subscription_deposit",
+        members=(
+            _one("crsTypeOfFinance", "CRSTypeOfFinance310"),
+            _one("dac2aAidType", "DAC2aAidType210"),
+        ),
     ),
-    (
-        ("dac1AidType", "DAC1AidType1902"),
-        ("dac2aAidType", "DAC2aAidType207"),
+    Concept(
+        id="capital_subscription_encashment",
+        members=(
+            _one("crsTypeOfFinance", "CRSTypeOfFinance311"),
+            _one("dac2aAidType", "DAC2aAidType211"),
+        ),
     ),
-    (
-        ("dac1AidType", "DAC1AidType1600"),
-        ("dac2aAidType", "DAC2aAidType255"),
+    Concept(
+        id="administrative_costs",
+        members=(
+            _one("crsPurpose", "CRSPurposeCode910"),
+            _one("dac1AidType", "DAC1AidType1700"),
+        ),
     ),
-    (
-        ("dac1AidType", "DAC1AidType3102"),
-        ("dac2bAidType", "DAC2bAidType295"),
+    Concept(
+        id="development_awareness",
+        members=(
+            _one("crsPurpose", "CRSPurposeCode99820"),
+            _one("dac1AidType", "DAC1AidType1810"),
+        ),
     ),
-    (
-        ("dac1AidType", "DAC1AidType1020"),
-        ("dac2bAidType", "DAC2bAidType298"),
+    Concept(
+        id="technical_cooperation",
+        members=(
+            _one("dac1AidType", "DAC1AidType1902"),
+            _one("dac2aAidType", "DAC2aAidType207"),
+        ),
+    ),
+    # The CRS's action relating to debt (purpose 600) adds debt management and swaps to the
+    # forgiveness, rescheduling and buy-backs the DAC tables count as debt relief.
+    Concept(
+        id="debt_relief",
+        members=(
+            _one("crsPurpose", "CRSPurposeCode600", relation="broader"),
+            _one("dac1AidType", "DAC1AidType1600"),
+            _one("dac2aAidType", "DAC2aAidType255"),
+        ),
+        absent=("dac2bAidType",),
+    ),
+    Concept(
+        id="debt_relief_offset_export_credits",
+        members=(
+            _one("dac1AidType", "DAC1AidType3102"),
+            _one("dac2bAidType", "DAC2bAidType295"),
+        ),
+    ),
+    Concept(
+        id="debt_relief_offset_oof",
+        members=(
+            _one("dac1AidType", "DAC1AidType1020"),
+            _one("dac2bAidType", "DAC2bAidType298"),
+        ),
+    ),
+    *(
+        Concept(id=concept, members=(_one("crsPurpose", *codes),), absent=_DAC_AID_TYPES)
+        for concept, codes in (
+            ("education", ("CRSPurposeCode110",)),
+            ("health", ("CRSPurposeCode120", "CRSPurposeCode130")),
+            ("water_and_sanitation", ("CRSPurposeCode140",)),
+            ("energy", ("CRSPurposeCode230",)),
+            ("agriculture", ("CRSPurposeCode311",)),
+        )
     ),
 )
 

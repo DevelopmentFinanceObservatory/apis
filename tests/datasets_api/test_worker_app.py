@@ -35,6 +35,7 @@ from datasets_api.operations.worker_app import (
 )
 from datasets_api.publish_models import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from datasets_api.versions import NullVersionRecordWriter
 from dc_sdmx import SdmxClient
 from materialise.graph import GraphReader
 from materialise.trace import UNKNOWN_FAMILY
@@ -1001,6 +1002,7 @@ class TestFinalAttempt:
                 settings=DatasetsBuildSettings(),
                 enrichment_digest="digest",
                 serving_basis=lambda: TEST_BASIS,
+                version_writer=NullVersionRecordWriter(),
                 code_index=get_index(),
             )
             polled.append(resource.operation.status)

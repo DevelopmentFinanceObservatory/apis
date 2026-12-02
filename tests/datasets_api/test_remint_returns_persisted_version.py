@@ -561,6 +561,9 @@ class _RaceObservingWriter:
         self.written.append(written)
         return written
 
+    def record_rendering_names(self, names) -> None:
+        self._delegate.record_rendering_names(names)
+
 
 # One version write, which found the winner's record.
 _FOUND_THE_WINNER = [False]

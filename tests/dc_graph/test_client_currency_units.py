@@ -47,7 +47,7 @@ def test_currency_units_two_hop_shape_and_result(monkeypatch) -> None:
         if payload["property"] == "<-typeOf":
             assert payload["nodes"] == ["CurrencyUnit", "Currency"]
             return _typeof_body(["CurrencyUSD", "CurrencyEUR"])
-        assert payload["property"] == "->iso4217AlphaCode"
+        assert payload["property"] == "->[iso4217AlphaCode]"
         assert payload["nodes"] == ["CurrencyUSD", "CurrencyEUR"]
         return _iso_body({"CurrencyUSD": ["USD"], "CurrencyEUR": ["EUR"]})
 
@@ -215,7 +215,7 @@ def test_currency_units_paginates_both_hops_via_next_token(monkeypatch) -> None:
                 }
             assert payload["nextToken"] == "typeof-page-2"
             return _typeof_body(["CurrencyEUR"])
-        assert payload["property"] == "->iso4217AlphaCode"
+        assert payload["property"] == "->[iso4217AlphaCode]"
         assert payload["nodes"] == ["CurrencyUSD", "CurrencyEUR"]
         if payload.get("nextToken") is None:
             return {
@@ -324,4 +324,4 @@ def test_currency_units_stops_paging_at_the_deadline(monkeypatch, expires_after,
 
     seen.clear()
     assert client.currency_units() == _with_pinned({"CurrencyUSD": "USD", "CurrencyEUR": "EUR"})
-    assert seen == ["<-typeOf", "<-typeOf", "->iso4217AlphaCode"]
+    assert seen == ["<-typeOf", "<-typeOf", "->[iso4217AlphaCode]"]
