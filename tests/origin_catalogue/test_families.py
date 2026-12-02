@@ -219,7 +219,10 @@ def test_a_family_only_the_un_tables_hold_is_theirs_and_absent_with_the_origin_o
 
 
 def _merge_summaries_oracle(first: FamilySummary, second: FamilySummary) -> FamilySummary:
-    """The list-scanning merge `merge_summaries` replaced."""
+    """`first` and `second` merged by scanning lists: members concatenated, each property's
+    values in first-seen order without repeats, the shared values both agree on, the first
+    total found, and `un_only` when both are. `merge_summaries` must return the same
+    summary, in the same property order."""
     values = {prop: list(found) for prop, found in first.values.items()}
     for prop, found in second.values.items():
         seen = values.setdefault(prop, [])
