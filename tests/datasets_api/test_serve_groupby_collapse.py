@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import cast
@@ -26,6 +27,7 @@ import materialise.generation as generation_module
 from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.types import StatVarRow
+from datasets_api import reporter_counts
 from datasets_api.description_store import read_description
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
 from description.facts import CaveatFact
@@ -1039,13 +1041,20 @@ def test_a_frame_of_two_reporting_organisations_side_by_side_warns_reporters_com
     ids=["raw", "summed"],
 )
 @pytest.mark.parametrize("stored", ["none", "stale"])
-def test_a_version_recorded_without_its_reporter_count_warns_on_read(options: dict, stored: str):
+def test_a_version_recorded_without_its_reporter_count_warns_on_read(
+    options: dict, stored: str, monkeypatch: pytest.MonkeyPatch
+):
     """A version recorded before versions counted their reporting organisations stores no
     `reporters_combined`, or one counting another number. Every read counts the rows its own
-    frame holds, so a snapshot read and a repeat mint warn as the first mint did, once."""
+    frame holds, so a snapshot read and a repeat mint warn as the first mint did, once. The
+    snapshot read fetches the stored frame by range and never whole."""
+    monkeypatch.setattr(reporter_counts, "_counts", OrderedDict())
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     store = FakeVersionRecordDatasetStore()
-    client = _ledger_client(declared=_APART, absent_zero=True, version_store=store)
+    artifacts = _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+    client = _ledger_client(
+        declared=_APART, absent_zero=True, version_store=store, artifact_store=artifacts
+    )
     first = _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
     content_version = first["content_version"]
     stale = {
@@ -1068,10 +1077,14 @@ def test_a_version_recorded_without_its_reporter_count_warns_on_read(options: di
             (json.dumps([*kept, stale] if stored == "stale" else kept), spec_id, content_version),
         )
 
+    gets_before = len(artifacts.gets)
     snapshot = client.get(f"/api/datasets/{spec_id}/{content_version}")
+    snapshot_gets = artifacts.gets[gets_before:]
     again = _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
 
     assert snapshot.status_code == 200, snapshot.text
+    assert snapshot_gets == []
+    assert artifacts.ranged_reads
     assert _reporter_warnings(first) == [
         {
             "code": "reporters_combined",

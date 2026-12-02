@@ -9,9 +9,10 @@ import copy
 import logging
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import BinaryIO
 
 import pytest
 
@@ -365,6 +366,9 @@ class _DeferredRecordingView:
 
     def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
         return self._store.get(artifact_digest=artifact_digest, tier=tier)
+
+    def open_range(self, *, artifact_digest: str, tier: Tier) -> AbstractContextManager[BinaryIO]:
+        return self._store.open_range(artifact_digest=artifact_digest, tier=tier)
 
     def signed_location_url(
         self,

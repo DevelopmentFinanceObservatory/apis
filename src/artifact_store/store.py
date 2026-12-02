@@ -29,7 +29,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, BinaryIO, Protocol, cast, runtime_checkable
 
 from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
@@ -84,6 +84,10 @@ soon-to-expire staging object as an orphan. The working bucket's own
 1-day age-based lifecycle rule on this prefix is what actually deletes a
 staged object afterward -- neither this module nor the runtime identity it
 executes under holds a delete grant on either bucket."""
+
+
+RANGE_READ_CHUNK_BYTES = 256 * 1024
+"""The fewest bytes one ranged read of `ArtifactStore.open_range` fetches."""
 
 
 class Tier(StrEnum):
@@ -225,6 +229,17 @@ class ArtifactStore(Protocol):
         Raises `ArtifactNotFoundError` if the location or object is missing,
         `ArtifactLocationDriftError` if the location's bucket is not the
         tier's, or `ArtifactIntegrityError` if the bytes hash to another digest.
+        """
+        ...
+
+    def open_range(self, *, artifact_digest: str, tier: Tier) -> AbstractContextManager[BinaryIO]:
+        """A seekable reader of the object the inventory location names, each read fetching
+        only its own byte range (`RANGE_READ_CHUNK_BYTES` at least), for a reader that needs a
+        part of a large object, such as one column of a Parquet frame. The bytes read are not
+        verified against the digest, which only the whole object hashes to.
+
+        Raises `ArtifactNotFoundError` if the location or object is missing, and
+        `ArtifactLocationDriftError` if the location's bucket is not the tier's.
         """
         ...
 
@@ -887,6 +902,24 @@ class LiveArtifactStore:
                 digest=artifact_digest, tier=tier, computed_digest=computed_digest
             )
         return data
+
+    @contextmanager
+    def open_range(self, *, artifact_digest: str, tier: Tier) -> Generator[BinaryIO, None, None]:
+        """Open the object the location names for ranged reads (`ArtifactStore.open_range`).
+        A metadata read confirms the object and its size first."""
+        location = self._inventory.get_location(artifact_digest, tier=tier)
+        if location is None:
+            raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
+        self._check_bucket(
+            location.bucket, object_name=location.object_name, digest=artifact_digest, tier=tier
+        )
+        blob = self._client.bucket(location.bucket).blob(location.object_name)
+        try:
+            blob.reload()
+        except NotFound:
+            raise ArtifactNotFoundError(digest=artifact_digest, tier=tier) from None
+        with fileio.BlobReader(blob, chunk_size=RANGE_READ_CHUNK_BYTES) as reader:
+            yield cast("BinaryIO", reader)
 
     def location(self, digest: str, *, tier: Tier) -> ArtifactLocation | None:
         return self._inventory.get_location(digest, tier=tier)

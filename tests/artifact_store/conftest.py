@@ -357,17 +357,34 @@ class FakeGCSBlob:
         data = self._bucket.objects.get(self.name)
         return len(data) if data is not None else None
 
-    def download_as_bytes(self) -> bytes:
+    def reload(self, **_options: object) -> None:
+        """Read the object's metadata, raising `NotFound` when it is absent."""
         from google.api_core.exceptions import NotFound
 
-        self._bucket.downloads.append(self.name)
+        if self.name not in self._bucket.objects:
+            raise NotFound(f"object {self.name!r} not found in bucket {self._bucket.name!r}")
+
+    def download_as_bytes(
+        self, start: int | None = None, end: int | None = None, **_options: object
+    ) -> bytes:
+        """The object's bytes, or with `start` the range from it to `end`, inclusive, as GCS
+        serves a ranged read. A whole read is recorded in `downloads`, a ranged one in
+        `ranged_downloads`."""
+        from google.api_core.exceptions import NotFound
+
+        if start is None and end is None:
+            self._bucket.downloads.append(self.name)
+        else:
+            self._bucket.ranged_downloads.append((self.name, start or 0, end))
         data = self._bucket.objects.get(self.name)
         pinned = self._pinned_generation
         if data is None or (
             pinned is not None and self._bucket.generations.get(self.name) != pinned
         ):
             raise NotFound(f"object {self.name!r} not found in bucket {self._bucket.name!r}")
-        return data
+        if start is None and end is None:
+            return data
+        return data[start or 0 : None if end is None else end + 1]
 
     def open(
         self,
@@ -523,6 +540,7 @@ class FakeGCSBucket:
         self.corrupt_next_rewrite = False
         # Every `download_as_bytes` of an object in this bucket.
         self.downloads: list[str] = []
+        self.ranged_downloads: list[tuple[str, int, int | None]] = []
         self._next_generation = 1
 
     def _land(self, name: str, data: bytes) -> None:

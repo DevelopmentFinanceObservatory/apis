@@ -42,8 +42,24 @@ class _BufferedSink(io.BytesIO):
         return self._result
 
 
+class _RangedReader(io.BytesIO):
+    """An object's bytes read by range: each `read` appends its `(offset, length)` to
+    `ranges`, as a ranged GET would request them."""
+
+    def __init__(self, data: bytes, ranges: list[tuple[int, int]]) -> None:
+        super().__init__(data)
+        self._ranges = ranges
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        start = self.tell()
+        data = super().read(size)
+        self._ranges.append((start, len(data)))
+        return data
+
+
 class FakeArtifactStore:
-    """Store bytes by digest and tier, with fake URLs resolved by `fetch`. `gets` records reads.
+    """Store bytes by digest and tier, with fake URLs resolved by `fetch`. `gets` records reads,
+    and `ranged_reads` the byte ranges read through `open_range`, by digest.
 
     Signed response type and disposition are recorded per tier and digest, and `signings` records
     each signing call's digest, tier, object name and ttl. No GCS signing occurs.
@@ -54,6 +70,7 @@ class FakeArtifactStore:
         self.signed_headers: dict[tuple[Tier, str], tuple[str, str]] = {}
         self.signings: list[tuple[str, Tier, str, timedelta]] = []
         self.gets: list[tuple[str, Tier]] = []
+        self.ranged_reads: dict[str, list[tuple[int, int]]] = {}
         self.locations: list[tuple[str, Tier]] = []
 
     def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
@@ -83,6 +100,15 @@ class FakeArtifactStore:
         if key not in self._objects:
             raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
         return self._objects[key]
+
+    @contextmanager
+    def open_range(self, *, artifact_digest: str, tier: Tier) -> Generator[io.BytesIO, None, None]:
+        """The stored bytes behind a reader recording each range read in `ranged_reads`."""
+        key = (artifact_digest, tier.value)
+        if key not in self._objects:
+            raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
+        ranges = self.ranged_reads.setdefault(artifact_digest, [])
+        yield _RangedReader(self._objects[key], ranges)
 
     copy_lands_within = CopyBounds().lands_within
 

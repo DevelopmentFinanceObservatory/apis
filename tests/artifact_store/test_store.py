@@ -17,6 +17,7 @@ from artifact_store.errors import (
 )
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
 from artifact_store.store import (
+    RANGE_READ_CHUNK_BYTES,
     CopyBounds,
     ExistsRead,
     LiveArtifactStore,
@@ -183,6 +184,38 @@ def test_get_raises_not_found_for_a_digest_never_written():
 
     assert excinfo.value.digest == "sha256:neverwritten"
     assert excinfo.value.tier == Tier.working
+
+
+def test_open_range_fetches_the_ranges_read_and_never_the_whole_object():
+    client = FakeGCSClient()
+    store = _store(client, RecordingArtifactInventory())
+    data = bytes(range(256)) * 4096
+    written = store.put(data, tier=Tier.working)
+    bucket = client.bucket(_BUCKETS[Tier.working])
+
+    with store.open_range(artifact_digest=written.digest, tier=Tier.working) as reader:
+        reader.seek(700_000)
+        read = reader.read(10)
+
+    assert read == data[700_000:700_010]
+    assert bucket.downloads == []
+    assert [(start, end) for _, start, end in bucket.ranged_downloads] == [
+        (700_000, 700_000 + RANGE_READ_CHUNK_BYTES)
+    ]
+
+
+@pytest.mark.parametrize("recorded", [False, True], ids=["no-location", "object-gone"])
+def test_open_range_raises_not_found_for_a_missing_object(recorded: bool):
+    client = FakeGCSClient()
+    store = _store(client, RecordingArtifactInventory())
+    digest = store.put(b"gone", tier=Tier.working).digest if recorded else "sha256:never"
+    client.bucket(_BUCKETS[Tier.working]).objects.clear()
+
+    with (
+        pytest.raises(ArtifactNotFoundError),
+        store.open_range(artifact_digest=digest, tier=Tier.working),
+    ):
+        pass
 
 
 def test_get_reads_the_object_the_inventory_location_names():

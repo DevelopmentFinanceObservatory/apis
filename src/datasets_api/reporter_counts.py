@@ -3,7 +3,8 @@ rows set side by side, and states the version's reporter warning from that count
 
 A version's frame is fixed by its content version, so the count is read once per process for
 each content version and overlap policy (`FrameReporters`), from the `reporting_organisation`
-column of the version's stored frame alone. The rows counted are those whose reporter is a
+column chunks of the version's stored canonical frame alone, through ranged reads
+(`artifact_store.ArtifactStore.open_range`), never the whole object. The rows counted are those whose reporter is a
 member provenance of a dataset the serving code index declares
 `members_report_overlapping_accounts` for (`overlapping_reporters`), the set an analysis run
 counts under, through the one rule the engine counts by
@@ -13,7 +14,7 @@ A read states `reporters_combined` from that count and drops any the version sto
 (`manifest.served_reporter_warnings`), so a version recorded before versions counted their reporters,
 or under another policy, warns as its rows do. A stored `reporters_summed`, the verdict its
 collapse recorded on the values it added, stands and serves alone. A read that finds no stored
-frame to count keeps the stored warnings.
+canonical frame to count keeps the stored warnings.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Final
+from typing import BinaryIO, Final
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -33,11 +34,10 @@ from code_index.members import reports_overlapping_accounts
 from dataset_store.snapshot import ManifestFacts, ServableVersion, StoredArtifactLocation
 from datasets_api.manifest import trace_datasets
 from datasets_api.render import is_canonical_frame_rendering, reporter_warnings
-from datasets_api.store_errors import StoredFrameUnreadable, read_stored_frame
 from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
 from materialise.codes import MaterialisationWarning
-from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE, Frame
+from materialise.formats import Frame
 
 __all__ = [
     "FrameReporters",
@@ -134,54 +134,43 @@ class FrameReporters:
             if key in _counts:
                 _counts.move_to_end(key)
                 return _counts[key]
-        cells = self._reporter_cells([*stored.servable, *stored.aged_out])
-        if cells is None:
+        named = self._named([*stored.servable, *stored.aged_out])
+        if named is None:
             return None
-        count = len(named_reporters(cells, self._overlapping))
+        count = len(named)
         with _counts_lock:
             _counts[key] = count
             while len(_counts) > _COUNTS_KEPT:
                 _counts.popitem(last=False)
         return count
 
-    def _reporter_cells(
-        self, locations: Sequence[StoredArtifactLocation]
-    ) -> pa.ChunkedArray | pa.Array | None:
-        """The `reporting_organisation` column of the first stored frame among `locations`
-        that reads, an empty column for a frame holding none, or `None` when none reads. A
-        canonical frame is read for that one column."""
-        frames = sorted(
-            (
-                link
-                for link in locations
-                if is_canonical_frame_rendering(link.rendering)
-                or link.media_type == FRAME1_MEDIA_TYPE
-            ),
-            key=lambda link: not is_canonical_frame_rendering(link.rendering),
-        )
-        for link in frames:
-            try:
-                data = self._store.get(artifact_digest=link.artifact_digest, tier=Tier(link.tier))
-            except ArtifactStoreError:
+    def _named(self, locations: Sequence[StoredArtifactLocation]) -> frozenset[str] | None:
+        """The members of the overlap policy the rows of the first canonical frame among
+        `locations` that reads name, none for a frame holding no `reporting_organisation`
+        column, or `None` when none reads. A frame1 document holds its columns row by row, so
+        it is not read and a version holding only one keeps its stored warnings."""
+        for link in locations:
+            if not is_canonical_frame_rendering(link.rendering):
                 continue
             try:
-                return _reporter_column(data, link)
-            except (StoredFrameUnreadable, pa.ArrowException):
+                with self._store.open_range(
+                    artifact_digest=link.artifact_digest, tier=Tier(link.tier)
+                ) as reader:
+                    return _named_in(reader, self._overlapping)
+            except (ArtifactStoreError, OSError, pa.ArrowException):
                 continue
         return None
 
 
-def _reporter_column(data: bytes, link: StoredArtifactLocation) -> pa.ChunkedArray | pa.Array:
-    """The `reporting_organisation` column of the stored frame `data` at `link`, empty when the
-    frame holds none."""
-    if link.media_type == CANONICAL_FRAME_MEDIA_TYPE:
-        source = pa.BufferReader(data)
-        if REPORTING_ORGANISATION_COLUMN not in pq.read_schema(source).names:
-            return pa.array([], pa.string())
-        return pq.read_table(pa.BufferReader(data), columns=[REPORTING_ORGANISATION_COLUMN])[
-            REPORTING_ORGANISATION_COLUMN
-        ]
-    table = read_stored_frame(data, media_type=link.media_type, digest=link.artifact_digest).table
-    if REPORTING_ORGANISATION_COLUMN not in table.column_names:
-        return pa.array([], pa.string())
-    return table[REPORTING_ORGANISATION_COLUMN]
+def _named_in(reader: BinaryIO, overlapping: frozenset[str]) -> frozenset[str]:
+    """The members of `overlapping` the `reporting_organisation` column of the Parquet frame
+    `reader` holds names, read one row group at a time: the footer and that column's chunks are
+    the only byte ranges requested, and one row group's chunk the most held at once."""
+    frame = pq.ParquetFile(reader, pre_buffer=False)
+    if REPORTING_ORGANISATION_COLUMN not in frame.schema_arrow.names:
+        return frozenset()
+    named: set[str] = set()
+    for group in range(frame.num_row_groups):
+        cells = frame.read_row_group(group, columns=[REPORTING_ORGANISATION_COLUMN])
+        named.update(named_reporters(cells[REPORTING_ORGANISATION_COLUMN], overlapping))
+    return frozenset(named)
