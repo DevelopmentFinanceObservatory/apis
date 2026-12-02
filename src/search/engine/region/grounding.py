@@ -12,7 +12,7 @@ import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from code_index import LevelOption
 from code_index.members import offers_slot
@@ -136,6 +136,18 @@ logger = logging.getLogger(__name__)
 # role_scope_defaulted_message spells out this many bound entity labels at most.
 # Longer lists collapse to a count.
 _ROLE_SCOPE_MAX_NAMED_LABELS = 3
+
+# A request runs at most `SEARCH_MAX_VARIABLE_CONCURRENCY` (8) parts at once, and each part
+# holds one worker for its label read, so 16 workers serve two requests at full fan-out.
+_LABEL_WORKERS: Final[int] = 16
+_LABEL_POOL: Final = ThreadPoolExecutor(
+    max_workers=_LABEL_WORKERS, thread_name_prefix="grounding-labels"
+)
+"""Threads that run, process-wide, an answer's label reads beside its entity types read
+(`_ground_answer_lookup`). A label read still queued when the types read returns is
+cancelled and made on the calling thread, so a busy pool costs no more than the reads made
+one after the other. The offline engine tests replace it with one that runs each read as it
+is submitted (`tests/engine/conftest.py`)."""
 
 type EntityRoleBindings = list[tuple[str, EntityRoleKey]]
 type EntityRoles = Mapping[str, EntityRoleKey] | EntityRoleBindings
@@ -764,20 +776,22 @@ def _ground_answer_lookup(
     prov_dcids = citable_source_ids(cited_facets(plan))
     name_dcids.update(answer_facet_dcids(plan, unit_request))
 
+    def read_labels() -> dict[str, str]:
+        read = graph.node_labels_batch(list(name_dcids))
+        read.update(provenance_labels(prov_dcids, graph, deadline=None))
+        return read
+
     # The entities' types are known before any label returns, so their read runs beside
     # the label read.
     entity_dcids = list(dict.fromkeys(dcid for dcid, _role in resolved_role_bindings))
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="grounding-types") as pool:
-        types_future = (
-            submit_with_context(pool, graph.node_types_batch, entity_dcids)
-            if entity_dcids
-            else None
-        )
-        labels = graph.node_labels_batch(list(name_dcids))
-        labels.update(provenance_labels(prov_dcids, graph, deadline=None))
-    node_types = {
-        dcid: types[0] for dcid, types in (types_future.result() if types_future else {}).items()
-    }
+    if entity_dcids:
+        labels_future = submit_with_context(_LABEL_POOL, read_labels)
+        entity_types = graph.node_types_batch(entity_dcids)
+        labels = read_labels() if labels_future.cancel() else labels_future.result()
+    else:
+        entity_types = {}
+        labels = read_labels()
+    node_types = {dcid: types[0] for dcid, types in entity_types.items()}
     # Fill graph label misses from the release's code index.
     code_index = get_index()
     for dcid in name_dcids:

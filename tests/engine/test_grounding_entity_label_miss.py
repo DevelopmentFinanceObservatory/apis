@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -78,8 +79,10 @@ class _TypesBeforeLabelsGraph(FakeGraph):
         return super().node_labels_batch(dcids)
 
 
-def test_entity_types_are_read_beside_the_label_read():
+def test_entity_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPatch):
     """The types of the bound entities are requested while the label read is in flight."""
+    pool = ThreadPoolExecutor(max_workers=1)
+    monkeypatch.setattr(grounding_module, "_LABEL_POOL", pool)
     graph = _TypesBeforeLabelsGraph(
         nodes={"country/USA": {"label": "United States", "type": "Country"}}
     )
@@ -92,6 +95,7 @@ def test_entity_types_are_read_beside_the_label_read():
         graph=graph,
         open_axes=frozenset(),
     )
+    pool.shutdown()
 
     assert graph.first_label_read_saw_types_requested is True
     assert result[5][0][2].ref == "Country"
