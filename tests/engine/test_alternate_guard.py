@@ -42,6 +42,7 @@ from search.engine.region.requirements import judge, meets_stray_values
 from search.engine.region.state import Requirement, ValueRule, unapplied_departure
 from search.engine.shape import ShapeDraft
 from search.models import GraphRef, ResolvedQualifier
+from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -711,6 +712,14 @@ def test_read_denominators_reads_statvar_denominators_in_one_batch():
         "Area_Land": DenominatorRead(kind="area", name=None, pairs=(("measuredProperty", "area"),)),
         "Unloaded": DenominatorRead(kind="unknown", name=None),
     }
+
+
+def test_read_denominators_names_a_denominator_a_lone_every_arc_read_leaves_unnamed():
+    """The dev mixer leaves the `name` arc of some named nodes out of a `->*` read naming one
+    dcid; a denominator read alone through the graph client still carries its name."""
+    graph = lone_name_client({_GNI: "Gross national income"})
+
+    assert read_denominators([_GNI], graph=graph)[_GNI].name == "Gross national income"
 
 
 def test_read_denominators_skips_the_read_with_no_statvar_denominator():

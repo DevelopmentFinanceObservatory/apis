@@ -23,6 +23,11 @@ import sys
 from pathlib import Path
 
 from dc_graph.client import GraphClient
+from origin_catalogue.graph import (
+    DUPLICATE_LONE_NODE_READS_ENV,
+    UN_DUPLICATE_LONE_NODE_READS_ENV,
+    duplicate_lone_node_reads_from_env,
+)
 
 _FIXTURE = Path(__file__).resolve().parent.parent / "tests/fixtures/per_n_units.json"
 _UN_BASE = "https://unsd-datacommons.gcp.un-icc.cloud/core/api"
@@ -47,8 +52,20 @@ def main() -> int:
         return 1
     token = os.environ.get("SEARCH_GRAPH_TOKEN") or None
     with (
-        GraphClient(base_url=f"{base.rstrip('/')}/core/api", token=token) as graph,
-        GraphClient(base_url=_UN_BASE, user_agent="dfo-apis") as un_graph,
+        GraphClient(
+            base_url=f"{base.rstrip('/')}/core/api",
+            token=token,
+            duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(
+                DUPLICATE_LONE_NODE_READS_ENV
+            ),
+        ) as graph,
+        GraphClient(
+            base_url=_UN_BASE,
+            user_agent="dfo-apis",
+            duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(
+                UN_DUPLICATE_LONE_NODE_READS_ENV
+            ),
+        ) as un_graph,
     ):
         members = {
             **_labelled_members(graph, "UnitOfMeasure"),
