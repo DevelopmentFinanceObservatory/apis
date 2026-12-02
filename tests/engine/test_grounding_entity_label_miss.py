@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
 
 import pytest
 
@@ -55,6 +56,44 @@ def test_label_miss_keeps_entity_with_dcid_echo_label():
     by_dcid = {er.ref: er for _rd, er, _etr in entity_objects_data}
     assert by_dcid["country/USA"].label == "United States"
     assert by_dcid["country/ZZZ"].label == "country/ZZZ"
+
+
+class _TypesBeforeLabelsGraph(FakeGraph):
+    """Holds the first label read until the types read arrives, so a label read that
+    starts before the types read is issued times out."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.types_requested = threading.Event()
+        self.first_label_read_saw_types_requested: bool | None = None
+
+    def node_types_batch(self, dcids):
+        self.types_requested.set()
+        return super().node_types_batch(dcids)
+
+    def node_labels_batch(self, dcids):
+        if self.first_label_read_saw_types_requested is None:
+            self.first_label_read_saw_types_requested = self.types_requested.wait(timeout=2)
+        return super().node_labels_batch(dcids)
+
+
+def test_entity_types_are_read_beside_the_label_read():
+    """The types of the bound entities are requested while the label read is in flight."""
+    graph = _TypesBeforeLabelsGraph(
+        nodes={"country/USA": {"label": "United States", "type": "Country"}}
+    )
+
+    result = _ground_answer(
+        SHAPE_DRAFT,
+        bindings=[],
+        sv_dcids=[],
+        roles={"country/USA": "observationAbout"},
+        graph=graph,
+        open_axes=frozenset(),
+    )
+
+    assert graph.first_label_read_saw_types_requested is True
+    assert result[5][0][2].ref == "Country"
 
 
 def test_label_miss_keeps_every_served_stat_var_with_a_dcid_echo_label():
