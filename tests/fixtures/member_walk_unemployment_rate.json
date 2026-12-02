@@ -1,0 +1,1477 @@
+{
+ "extra_candidates": [
+  "UnemploymentRate_Person",
+  "UnemploymentRate_Person_15To65Years",
+  "UnemploymentRate_Person_Male",
+  "UnemploymentRate_Person_Female",
+  "UnemploymentRate_Person_Urban",
+  "UnemploymentRate_Person_Urban_Male",
+  "UnemploymentRate_Person_Rural",
+  "UnemploymentRate_Person_Urban_Female",
+  "UnemploymentRate_Person_Rural_Male",
+  "UnemploymentRate_Person_Rural_Female"
+ ],
+ "five_tuple": {
+  "denominator_unresolved": false,
+  "measured_property": "unemploymentRate",
+  "measurement_denominator": null,
+  "measurement_qualifier": null,
+  "population_type": "Person",
+  "stat_type": "measuredValue"
+ },
+ "open_role_keys": [],
+ "readings": {
+  "climatePolicyObjective": "not_declared",
+  "crsCooperationModality": "not_declared",
+  "crsPurpose": "not_declared",
+  "crsTypeOfFinance": "not_declared",
+  "crsTypeOfFlow": "not_declared",
+  "dac1AidType": "not_declared",
+  "dac2aAidType": "not_declared",
+  "dac2bAidType": "not_declared",
+  "iatiTransactionType": "not_declared"
+ },
+ "reads": [
+  {
+   "dcid": "unemploymentRate",
+   "dcids": [
+    "UnemploymentRate_Person",
+    "UnemploymentRate_Person_15OrMoreYears_InLaborForce",
+    "UnemploymentRate_Person_15To19Years",
+    "UnemploymentRate_Person_15To19Years_Female",
+    "UnemploymentRate_Person_15To19Years_Male",
+    "UnemploymentRate_Person_15To24Years",
+    "UnemploymentRate_Person_15To24Years_Female",
+    "UnemploymentRate_Person_15To24Years_Male",
+    "UnemploymentRate_Person_15To29Years",
+    "UnemploymentRate_Person_15To29Years_Female",
+    "UnemploymentRate_Person_15To29Years_Male",
+    "UnemploymentRate_Person_15To59Year",
+    "UnemploymentRate_Person_15To64Years",
+    "UnemploymentRate_Person_15To64Years_Female",
+    "UnemploymentRate_Person_15To64Years_Male",
+    "UnemploymentRate_Person_15To65Years",
+    "UnemploymentRate_Person_15To65Years_Female",
+    "UnemploymentRate_Person_15To65Years_Male",
+    "UnemploymentRate_Person_20To29Years",
+    "UnemploymentRate_Person_20To29Years_Female",
+    "UnemploymentRate_Person_20To29Years_Male",
+    "UnemploymentRate_Person_25To74Years",
+    "UnemploymentRate_Person_25To74Years_Female",
+    "UnemploymentRate_Person_25To74Years_Male",
+    "UnemploymentRate_Person_30To39Years",
+    "UnemploymentRate_Person_30To39Years_Female",
+    "UnemploymentRate_Person_30To39Years_Male",
+    "UnemploymentRate_Person_40To49Years",
+    "UnemploymentRate_Person_40To49Years_Female",
+    "UnemploymentRate_Person_40To49Years_Male",
+    "UnemploymentRate_Person_50To59Years",
+    "UnemploymentRate_Person_50To59Years_Female",
+    "UnemploymentRate_Person_50To59Years_Male",
+    "UnemploymentRate_Person_60OrMoreYears",
+    "UnemploymentRate_Person_60OrMoreYears_Female",
+    "UnemploymentRate_Person_60OrMoreYears_Male",
+    "UnemploymentRate_Person_Female",
+    "UnemploymentRate_Person_Male",
+    "UnemploymentRate_Person_Rural",
+    "UnemploymentRate_Person_Rural_Female",
+    "UnemploymentRate_Person_Rural_Male",
+    "UnemploymentRate_Person_Upto25Years",
+    "UnemploymentRate_Person_Upto25Years_Female",
+    "UnemploymentRate_Person_Upto25Years_Male",
+    "UnemploymentRate_Person_Urban",
+    "UnemploymentRate_Person_Urban_Female",
+    "UnemploymentRate_Person_Urban_Male"
+   ],
+   "filters": {
+    "populationType": "Person",
+    "statType": "measuredValue"
+   },
+   "kind": "subjects",
+   "max_results": 4000,
+   "property": "measuredProperty",
+   "truncated": false
+  },
+  {
+   "arcs": {
+    "UnemploymentRate_Person": {
+     "age": [],
+     "constraintProperties": [],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15OrMoreYears_InLaborForce": {
+     "age": [
+      "Years15Onwards"
+     ],
+     "constraintProperties": [
+      "age",
+      "employmentStatus"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To19Years": {
+     "age": [
+      "Years15To19"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To19Years_Female": {
+     "age": [
+      "Years15To19"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To19Years_Male": {
+     "age": [
+      "Years15To19"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To24Years": {
+     "age": [
+      "Years15To24"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To24Years_Female": {
+     "age": [
+      "Years15To24"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To24Years_Male": {
+     "age": [
+      "Years15To24"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To29Years": {
+     "age": [
+      "Years15To29"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To29Years_Female": {
+     "age": [
+      "Years15To29"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To29Years_Male": {
+     "age": [
+      "Years15To29"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To59Year": {
+     "age": [
+      "Years15To59"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To64Years": {
+     "age": [
+      "Years15To64"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To64Years_Female": {
+     "age": [
+      "Years15To64"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To64Years_Male": {
+     "age": [
+      "Years15To64"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To65Years": {
+     "age": [
+      "Years15To65"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To65Years_Female": {
+     "age": [
+      "Years15To65"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_15To65Years_Male": {
+     "age": [
+      "Years15To65"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_20To29Years": {
+     "age": [
+      "Years20To29"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_20To29Years_Female": {
+     "age": [
+      "Years20To29"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_20To29Years_Male": {
+     "age": [
+      "Years20To29"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_25To74Years": {
+     "age": [
+      "Years25To74"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_25To74Years_Female": {
+     "age": [
+      "Years25To74"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_25To74Years_Male": {
+     "age": [
+      "Years25To74"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_30To39Years": {
+     "age": [
+      "Years30To39"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_30To39Years_Female": {
+     "age": [
+      "Years30To39"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_30To39Years_Male": {
+     "age": [
+      "Years30To39"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_40To49Years": {
+     "age": [
+      "Years40To49"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_40To49Years_Female": {
+     "age": [
+      "Years40To49"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_40To49Years_Male": {
+     "age": [
+      "Years40To49"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_50To59Years": {
+     "age": [
+      "Years50To59"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_50To59Years_Female": {
+     "age": [
+      "Years50To59"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_50To59Years_Male": {
+     "age": [
+      "Years50To59"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_60OrMoreYears": {
+     "age": [
+      "Years60Onwards"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_60OrMoreYears_Female": {
+     "age": [
+      "Years60Onwards"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_60OrMoreYears_Male": {
+     "age": [
+      "Years60Onwards"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Female": {
+     "age": [],
+     "constraintProperties": [
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Male": {
+     "age": [],
+     "constraintProperties": [
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Rural": {
+     "age": [],
+     "constraintProperties": [
+      "placeOfResidenceClassification"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [
+      "Rural"
+     ],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Rural_Female": {
+     "age": [],
+     "constraintProperties": [
+      "gender",
+      "placeOfResidenceClassification"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [
+      "Rural"
+     ],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Rural_Male": {
+     "age": [],
+     "constraintProperties": [
+      "gender",
+      "placeOfResidenceClassification"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [
+      "Rural"
+     ],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Upto25Years": {
+     "age": [
+      "YearsUpto25"
+     ],
+     "constraintProperties": [
+      "age"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Upto25Years_Female": {
+     "age": [
+      "YearsUpto25"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Upto25Years_Male": {
+     "age": [
+      "YearsUpto25"
+     ],
+     "constraintProperties": [
+      "age",
+      "gender"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Urban": {
+     "age": [],
+     "constraintProperties": [
+      "placeOfResidenceClassification"
+     ],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [
+      "Urban"
+     ],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Urban_Female": {
+     "age": [],
+     "constraintProperties": [
+      "gender",
+      "placeOfResidenceClassification"
+     ],
+     "gender": [
+      "Female"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [
+      "Urban"
+     ],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    },
+    "UnemploymentRate_Person_Urban_Male": {
+     "age": [],
+     "constraintProperties": [
+      "gender",
+      "placeOfResidenceClassification"
+     ],
+     "gender": [
+      "Male"
+     ],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [
+      "Urban"
+     ],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    }
+   },
+   "dcids": [
+    "UnemploymentRate_Person",
+    "UnemploymentRate_Person_15OrMoreYears_InLaborForce",
+    "UnemploymentRate_Person_15To19Years",
+    "UnemploymentRate_Person_15To19Years_Female",
+    "UnemploymentRate_Person_15To19Years_Male",
+    "UnemploymentRate_Person_15To24Years",
+    "UnemploymentRate_Person_15To24Years_Female",
+    "UnemploymentRate_Person_15To24Years_Male",
+    "UnemploymentRate_Person_15To29Years",
+    "UnemploymentRate_Person_15To29Years_Female",
+    "UnemploymentRate_Person_15To29Years_Male",
+    "UnemploymentRate_Person_15To59Year",
+    "UnemploymentRate_Person_15To64Years",
+    "UnemploymentRate_Person_15To64Years_Female",
+    "UnemploymentRate_Person_15To64Years_Male",
+    "UnemploymentRate_Person_15To65Years",
+    "UnemploymentRate_Person_15To65Years_Female",
+    "UnemploymentRate_Person_15To65Years_Male",
+    "UnemploymentRate_Person_20To29Years",
+    "UnemploymentRate_Person_20To29Years_Female",
+    "UnemploymentRate_Person_20To29Years_Male",
+    "UnemploymentRate_Person_25To74Years",
+    "UnemploymentRate_Person_25To74Years_Female",
+    "UnemploymentRate_Person_25To74Years_Male",
+    "UnemploymentRate_Person_30To39Years",
+    "UnemploymentRate_Person_30To39Years_Female",
+    "UnemploymentRate_Person_30To39Years_Male",
+    "UnemploymentRate_Person_40To49Years",
+    "UnemploymentRate_Person_40To49Years_Female",
+    "UnemploymentRate_Person_40To49Years_Male",
+    "UnemploymentRate_Person_50To59Years",
+    "UnemploymentRate_Person_50To59Years_Female",
+    "UnemploymentRate_Person_50To59Years_Male",
+    "UnemploymentRate_Person_60OrMoreYears",
+    "UnemploymentRate_Person_60OrMoreYears_Female",
+    "UnemploymentRate_Person_60OrMoreYears_Male",
+    "UnemploymentRate_Person_Female",
+    "UnemploymentRate_Person_Male",
+    "UnemploymentRate_Person_Rural",
+    "UnemploymentRate_Person_Rural_Female",
+    "UnemploymentRate_Person_Rural_Male",
+    "UnemploymentRate_Person_Upto25Years",
+    "UnemploymentRate_Person_Upto25Years_Female",
+    "UnemploymentRate_Person_Upto25Years_Male",
+    "UnemploymentRate_Person_Urban",
+    "UnemploymentRate_Person_Urban_Female",
+    "UnemploymentRate_Person_Urban_Male"
+   ],
+   "individual_probe_budget": null,
+   "kind": "arcs",
+   "properties": [
+    "populationType",
+    "measuredProperty",
+    "statType",
+    "measurementQualifier",
+    "measurementDenominator",
+    "constraintProperties",
+    "observationProperties",
+    "typeOf",
+    "age",
+    "gender",
+    "placeOfResidenceClassification"
+   ]
+  },
+  {
+   "arcs": {
+    "UnemploymentRate_Person": {
+     "age": [],
+     "constraintProperties": [],
+     "gender": [],
+     "measuredProperty": [
+      "unemploymentRate"
+     ],
+     "measurementDenominator": [],
+     "measurementQualifier": [],
+     "observationProperties": [],
+     "placeOfResidenceClassification": [],
+     "populationType": [
+      "Person"
+     ],
+     "statType": [
+      "measuredValue"
+     ],
+     "typeOf": [
+      "StatisticalVariable"
+     ]
+    }
+   },
+   "dcids": [
+    "UnemploymentRate_Person"
+   ],
+   "individual_probe_budget": null,
+   "kind": "arcs",
+   "properties": [
+    "populationType",
+    "measuredProperty",
+    "statType",
+    "measurementQualifier",
+    "measurementDenominator",
+    "constraintProperties",
+    "observationProperties",
+    "typeOf",
+    "age",
+    "gender",
+    "placeOfResidenceClassification"
+   ]
+  }
+ ],
+ "role_keys": [
+  "observationAbout"
+ ],
+ "slots": {
+  "age": [
+   "unbound"
+  ],
+  "gender": [
+   "unbound"
+  ],
+  "placeOfResidenceClassification": [
+   "unbound"
+  ]
+ }
+}
