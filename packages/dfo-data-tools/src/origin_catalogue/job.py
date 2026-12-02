@@ -184,9 +184,12 @@ from origin_catalogue.catalogue import (
 )
 from origin_catalogue.enumerate import EnumerationError, build_base_tables
 from origin_catalogue.graph import (
+    DUPLICATE_LONE_NODE_READS_ENV,
     UN_BASE_URL,
     UN_BASE_URL_ENV,
+    UN_DUPLICATE_LONE_NODE_READS_ENV,
     UN_OBSERVATION_GET_URL_BUDGET_BYTES,
+    duplicate_lone_node_reads_from_env,
 )
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM, DataCommons
 from origin_catalogue.registry import (
@@ -2081,12 +2084,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         token=settings.graph_token,
         timeout=settings.graph_timeout_seconds,
         user_agent=_USER_AGENT,
+        duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(DUPLICATE_LONE_NODE_READS_ENV),
     )
     un_graph = GraphClient(
         base_url=settings.un_base_url,
         timeout=settings.graph_timeout_seconds,
         user_agent=_USER_AGENT,
         observation_get_url_budget_bytes=UN_OBSERVATION_GET_URL_BUDGET_BYTES,
+        duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(
+            UN_DUPLICATE_LONE_NODE_READS_ENV
+        ),
     )
     un_site = UnSiteClient(
         site_url=settings.un_site_url,

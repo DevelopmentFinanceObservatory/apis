@@ -9,6 +9,7 @@ from __future__ import annotations
 from dc_graph.client import (
     CURRENCY_UNIT_OF_MEASURE_ISO_CODES,
     DEFAULT_FACET_ARCS,
+    NAME_ARC,
     NODE_PATH,
     UNRESOLVED_NODE,
     ArcSubject,
@@ -58,6 +59,7 @@ __all__ = [
     "DEFAULT_FACET_ARCS",
     "IMPORT_ADDED_CONSTRAINT_PROPERTIES",
     "MIXER_BLOCKED_PREDICATES",
+    "NAME_ARC",
     "NODE_PATH",
     "UNRESOLVED_NODE",
     "ArcSubject",

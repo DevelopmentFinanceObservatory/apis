@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TypeGuard, cast, get_args
 
-from code_index.declarations import COMPOSITES
+from code_index.declarations import COMPOSITES, MEASURE_EQUIVALENCES
 from code_index.query import CodeIndex, DuplicateDcid, fold_text, partly_stated_five_tuples
 from code_index.tokens import tokenize
 from code_index.types import (
@@ -31,6 +31,7 @@ from code_index.types import (
     IndexStamp,
     MeasureAxis,
     MeasureClassDeclaration,
+    MeasureEquivalence,
     MeasureIndex,
     MeasurePartitionLabel,
     MeasureValueRow,
@@ -119,6 +120,7 @@ def parse_index(
     *,
     source: object = "<document>",
     composites: Sequence[CompositeDeclaration] = COMPOSITES,
+    equivalences: Sequence[MeasureEquivalence] = MEASURE_EQUIVALENCES,
 ) -> CodeIndex:
     """Parses and validates a `CodeIndex` export document. `source` names it in errors.
 
@@ -156,7 +158,9 @@ def parse_index(
     totals covering the same class on one dataset and axis, and a whole total set its members
     contradict (`_check_whole_totals`). A party without
     a `whole` key is no whole total. The index serves each of `composites` whose component
-    tables it declares, and refuses one `_check_composites` refuses. A code row without a
+    tables it declares, and refuses one `_check_composites` refuses. It serves each of
+    `equivalences` with the datasets it declares, and refuses a malformed one
+    (`_check_equivalences`). A code row without a
     `definition` carries none, as does a measure value or measure label in `parse_measure_axes`.
     A code row or measure label without `also_called` has none."""
     try:
@@ -194,6 +198,7 @@ def parse_index(
     _check_partly_stated_values(partly_stated_values, [*statvars, *listed_statvars])
     _check_implied_values(implied_values, declarations, codes, [*statvars, *listed_statvars])
     served_composites = _check_composites(composites, datasets, statvars)
+    served_equivalences = _check_equivalences(equivalences, datasets)
     return CodeIndex(
         stamp=stamp,
         declarations=declarations,
@@ -216,7 +221,42 @@ def parse_index(
         value_parents=value_parents,
         whole_total_sets=whole_total_sets,
         composites=served_composites,
+        measure_equivalences=served_equivalences,
     )
+
+
+def _check_equivalences(
+    equivalences: Sequence[MeasureEquivalence], datasets: Sequence[DatasetDeclaration]
+) -> tuple[MeasureEquivalence, ...]:
+    """`equivalences`, each with only the datasets `datasets` declares, less any left with
+    fewer than two.
+
+    Raises `IndexFormatError` for a group declaring fewer than two datasets or one dataset
+    twice, and for two groups sharing an id or a dataset. A release that drops a dataset
+    loads, with the dataset left out of its group."""
+    declared = {dataset.id for dataset in datasets}
+    ids: set[str] = set()
+    grouped: set[str] = set()
+    served: list[MeasureEquivalence] = []
+    for equivalence in equivalences:
+        members = equivalence.datasets
+        if len(set(members)) < 2 or len(set(members)) != len(members):
+            raise IndexFormatError(
+                f"measure equivalence {equivalence.id!r} declares datasets {list(members)!r}"
+            )
+        if equivalence.id in ids:
+            raise IndexFormatError(f"measure equivalence {equivalence.id!r} is declared twice")
+        if shared := grouped & set(members):
+            raise IndexFormatError(
+                f"measure equivalence {equivalence.id!r} repeats datasets {sorted(shared)!r} "
+                "of another group"
+            )
+        ids.add(equivalence.id)
+        grouped.update(members)
+        kept = tuple(dataset for dataset in members if dataset in declared)
+        if len(kept) >= 2:
+            served.append(MeasureEquivalence(id=equivalence.id, datasets=kept))
+    return tuple(served)
 
 
 def _check_composites(

@@ -18,7 +18,7 @@ def test_graph_client_satisfies_graph_lookup_protocol() -> None:
 
 def test_node_arcs_many_single_property_request_shape(monkeypatch) -> None:
     def fake_post(self, path, payload, *, deadline=None):
-        assert payload == {"nodes": ["country/KEN"], "property": "->typeOf"}
+        assert payload == {"nodes": ["country/KEN"], "property": "->[typeOf]"}
 
         return {"data": {"country/KEN": {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}}}
 

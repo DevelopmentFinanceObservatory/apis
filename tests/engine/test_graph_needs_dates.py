@@ -122,24 +122,31 @@ def test_node_label_cache_deduplicates_http_calls(monkeypatch) -> None:
     assert call_count == 1, f"Expected 1 post call but got {call_count}"
 
 
-def test_node_label_none_result_not_cached(monkeypatch) -> None:
-    """A None-returning dcid is not cached; a second call re-issues the HTTP call."""
+@pytest.mark.parametrize(
+    ("answer", "posts"),
+    [
+        pytest.param({"absent/NODE": {}}, 1, id="absent-entry-cached"),
+        pytest.param({}, 4, id="left-out-retried-and-uncached"),
+    ],
+)
+def test_node_label_caches_an_absent_node_and_rereads_a_left_out_one(
+    monkeypatch, answer, posts
+) -> None:
+    """An empty entry is an absent node: `None`, cached, so the second call sends nothing. A
+    dcid the read leaves out is retried once, then `None` uncached, so each call sends two."""
     call_count = 0
 
     def fake_post(self, path, payload, *, deadline=None):
         nonlocal call_count
         call_count += 1
-        return {"data": {}}  # absent node
+        return {"data": answer}
 
     monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
-    result1 = client.node_label("absent/NODE")
-    result2 = client.node_label("absent/NODE")
-
-    assert result1 is None
-    assert result2 is None
-    assert call_count == 2, f"Absent node must not be cached; expected 2 calls, got {call_count}"
+    assert client.node_label("absent/NODE") is None
+    assert client.node_label("absent/NODE") is None
+    assert call_count == posts
 
 
 def test_node_label_cache_separate_dcids_each_hit_once(monkeypatch) -> None:

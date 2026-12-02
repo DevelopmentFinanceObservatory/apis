@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 import scripts.survey_unresolved_arcs as m
+from dc_graph import NODE_PATH
 from scripts.survey_unresolved_arcs import (
     classify_arc,
     format_report,
@@ -214,6 +215,7 @@ class _StubReverseGraph:
         self._client = _StubReverseGraphTransport(self)
 
     def _post(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        assert url == NODE_PATH
         self.calls.append((url, payload))
         if payload["property"] == "<-typeOf":
             return self._pages[payload.get("nextToken")]

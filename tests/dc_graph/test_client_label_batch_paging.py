@@ -210,19 +210,17 @@ def test_node_types_batch_chunk_continuation_recovers_by_halving(monkeypatch) ->
 
 
 def test_node_types_batch_no_type_of_arc_omitted_without_error_or_retry(monkeypatch) -> None:
-    calls: list[list[str]] = []
+    calls: list[tuple[str, list[str]]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
-        calls.append(list(payload["nodes"]))
+        calls.append((payload["property"], list(payload["nodes"])))
         return {"data": {"a/1": {"arcs": {}}}}
 
     monkeypatch.setattr(GraphClient, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=2)
 
-    result = client.node_types_batch(["a/1"])
-
-    assert result == {}
-    assert len(calls) == 1
+    assert client.node_types_batch(["a/1"]) == {}
+    assert calls == [("->[typeOf]", ["a/1"])]
 
 
 def test_node_types_batch_preserves_input_order_across_chunks_and_cache_warm_state(
