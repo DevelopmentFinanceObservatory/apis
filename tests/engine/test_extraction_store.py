@@ -411,6 +411,7 @@ _WHOLE_LIST = _list_read(("excluding data from the CRS and DAC2a", ("CRS", "DAC2
 @pytest.mark.parametrize(
     ("second", "agreed"),
     [
+        # A span with its article names the same mention.
         pytest.param(
             _list_read(("excluding data from the CRS and DAC2a", ("the CRS", "DAC2a"))),
             True,
@@ -450,7 +451,8 @@ def test_exclusion_read_samples_agree_when_they_compile_alike(
     monkeypatch, tmp_path, second, agreed
 ):
     """Two samples agree when they blank the same words and leave out the same sources from
-    them, however they name the sources."""
+    them under the same mention words, less the articles and data words around a source's
+    name, whatever English names they give the sources."""
     catalogue = load_catalogue(stage_fixture(_EVAL_CATALOGUE, tmp_path))
     llm, _ = _llm(
         monkeypatch,

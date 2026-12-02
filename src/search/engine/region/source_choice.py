@@ -26,9 +26,8 @@ from code_index.composites import provenance_datasets
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import WholeMarker
-from dfo_platform.columns import UNKNOWN_ROLE_NOUN
 from dfo_platform.roles import role_key_axis
-from materialise.roles import RoleAxis, axis_noun, roles_by_axis
+from materialise.roles import RoleAxis, roles_by_axis
 from origin_catalogue import UN_SYSTEM, Catalogue, current_catalogue, scoped_reads
 from search.engine.clients.graph import DetectedSV, EngineGraphClient
 from search.engine.departures import (
@@ -854,19 +853,6 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
                 counted.append(axis)
                 break
     return tuple(axis for axis in ("origin", "destination") if axis in counted)
-
-
-def party_role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[str, ...]:
-    """The noun of the role `spec`'s data declare on each of `axes`, as its frame column is
-    named (`CodeIndex.declared_role_noun`: "provider" for DAC2a, "creditor" for IDS), else
-    the axis's generic noun (`materialise.roles.axis_noun`)."""
-    index = get_index()
-    datasets = served_datasets(spec)
-    return tuple(
-        axis_noun(axis) if noun == UNKNOWN_ROLE_NOUN else noun
-        for axis in axes
-        if (noun := index.declared_role_noun(datasets, axis))
-    )
 
 
 def _marker_holds(marker: WholeMarker, spec: Spec) -> bool:

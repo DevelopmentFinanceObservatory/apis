@@ -2197,7 +2197,7 @@ _SHORT_STRETCHES = [
         "excluding data",
         [_src("CRS", publisher=True)],
         "ODA to Nigeria in 2022 ; from the ;",
-        ["excluding data"],
+        ["excluding data … CRS"],
         [_out("CRS")],
         id="the-item-past-the-phrase",
     ),
@@ -2206,7 +2206,7 @@ _SHORT_STRETCHES = [
         "excluding data",
         [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
         "ODA to Nigeria ; from the ; and ; in 2022",
-        ["excluding data"],
+        ["excluding data … CRS … DAC2a"],
         [_out("CRS"), _out("DAC2a")],
         id="each-item-of-a-list",
     ),
@@ -2216,7 +2216,7 @@ _SHORT_STRETCHES = [
         "excluding loans",
         [_other("loans"), _org("World Bank")],
         "aid ; to Kenya from the ;",
-        ["excluding loans"],
+        ["excluding loans … World Bank"],
         [_out("World Bank")],
         id="a-place-between",
     ),
@@ -2226,7 +2226,7 @@ _SHORT_STRETCHES = [
         "sauf un financement",
         [_other("financement"), _org("UN", "United Nations")],
         "APD au Kenya ; de l';",
-        ["sauf un financement"],
+        ["sauf un financement … UN"],
         [_out("UN")],
         id="a-span-in-its-own-case",
     ),
@@ -2246,7 +2246,7 @@ _SHORT_STRETCHES = [
         "excluding data",
         [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
         "ODA to Nigeria ; from the ; and ; from ;",
-        ["excluding data"],
+        ["excluding data … CRS", "excluding data … DAC2a"],
         [_out("CRS"), _out("DAC2a")],
         id="two-occurrences",
     ),
@@ -2255,7 +2255,7 @@ _SHORT_STRETCHES = [
         "excluding data",
         [_src("CRS", publisher=True)],
         "ODA to Nigeria ; in 2020 and ; from the ;",
-        ["excluding data"],
+        ["excluding data", "excluding data … CRS"],
         [_out("CRS")],
         id="an-item-past-the-next-occurrence",
     ),
@@ -2265,18 +2265,38 @@ _SHORT_STRETCHES = [
         "excluding the OECD",
         [_org("OECD"), _src("DAC2a")],
         "ODA to Kenya ;; ; data for Kenya",
-        ["excluding the OECD"],
+        ["excluding the OECD … DAC2a"],
         [_out("OECD"), _out("DAC2a")],
         id="past-a-semicolon",
     ),
+    # A span that starts inside the phrase blanks through its end, less a trailing label run.
     pytest.param(
         "ODA to Nigeria excluding debt data from the CRS",
         "excluding debt data",
         [_other("debt data from the CRS")],
         "ODA to Nigeria ;",
-        ["excluding debt data"],
+        ["excluding debt data from the CRS"],
         [],
-        id="a-longer-thing",
+        id="a-span-running-past-the-phrase",
+    ),
+    pytest.param(
+        "health ODA excluding malaria control ODA",
+        "excluding malaria control",
+        [_other("malaria control ODA")],
+        "health ODA ; ODA",
+        ["excluding malaria control"],
+        [],
+        id="a-measure-word-past-the-phrase",
+    ),
+    # A span is found in any case; the query's words decide whether it names a source.
+    pytest.param(
+        "ODA to Kenya excluding world bank data",
+        "excluding world bank data",
+        [_org("World Bank", publisher=True)],
+        "ODA to Kenya ;",
+        ["excluding world bank data"],
+        [_out("world bank")],
+        id="a-name-in-lower-case",
     ),
 ]
 
@@ -2886,10 +2906,33 @@ _DOOR_ROWS = [
         [],
         id="an-english-name-with-data-words",
     ),
+    # A span or name is read less the English words around a source's name.
+    pytest.param(
+        "ODA to Nigeria excluding the CRS database",
+        _read(("excluding the CRS database", [_src("the CRS database")])),
+        ["Nigeria"],
+        [_out("CRS")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="a-span-with-a-data-word",
+    ),
+    pytest.param(
+        "AOD au Nigeria sans le SNPC",
+        _read(("sans le SNPC", [_src("le SNPC", "the Creditor Reporting System")])),
+        ["Nigeria"],
+        [_out("Creditor Reporting System")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="a-span-with-a-french-article",
+    ),
     # A short name counts in capitals alone, so the French article names no source.
     pytest.param(
         "AOD au Nigeria sauf un don",
-        _read(("sauf un don", [_other("don"), _org("un")])),
+        _read(("sauf un don", [_other("don"), _org("un", "United Nations")])),
         ["Nigeria"],
         [],
         [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
@@ -2909,6 +2952,22 @@ _DOOR_ROWS = [
         [],
         [_NINE[-1]],
         id="a-ninth-source",
+    ),
+    pytest.param(
+        f"ODA to Nigeria excluding {', '.join(_NINE[:-1])} and le BIT",
+        _read(
+            (
+                f"excluding {', '.join(_NINE[:-1])} and le BIT",
+                [*(_src(n) for n in _NINE[:-1]), _src("le BIT", "ILO")],
+            )
+        ),
+        ["Nigeria"],
+        [_out(name) for name in _NINE[:8]],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        ["le BIT"],
+        id="a-ninth-source-in-its-own-words",
     ),
 ]
 
@@ -2941,9 +3000,12 @@ def test_raw_door_reads_each_stretch_once_for_scope_and_warnings(
 
     _assert_scope(scope, mentions)
     assert _named_as_party(response, ids, mentions) == named
-    assert [w.message for w in response.diagnostics.warnings] == [
-        f'The requested qualifier "{phrase}" was not applied.' for phrase in disclosed
+    assert [w.code for w in response.diagnostics.warnings] == [
+        "query_qualifier_dropped" for _ in disclosed
     ]
+    assert [
+        d.asked for d in response.parts[0].departures if d.code == "measure_not_applied"
+    ] == disclosed
 
 
 def test_an_idle_organisation_exclusion_warns_only_that_it_removed_nothing(
@@ -2995,7 +3057,7 @@ def test_an_organisation_warning_quotes_the_phrase_up_to_the_qualifier_cap(
 
     (warning,) = [w for w in response.parts[0].warnings if w.spec_id is not None]
     assert len(phrase) > cap
-    assert f'"{phrase[:cap]}"' in warning.message
+    assert warning.params is not None and warning.params["exclusion"] == phrase[:cap]
 
 
 # Each row: a query and the reads a model may return for it, cut short, whole, or as
@@ -3137,15 +3199,17 @@ def _named_as_party(
     response: Resolution, ids: Sequence[str], mentions: Sequence[SourceMention]
 ) -> list[tuple[int, list[str]]]:
     """The part warnings of `response` that name an organisation as a party, as the position
-    in `ids` of the reading each stands under and the excluded `mentions` it names after the
-    stretch it quotes."""
+    in `ids` of the reading each stands under and the organisations its `params` name, each
+    one of the excluded `mentions`."""
     (part,) = response.parts
-    excluded = [m.text for m in mentions if m.polarity == "exclude"]
-    return [
-        (ids.index(w.spec_id), [text for text in excluded if text in w.message.rsplit('"')[-1]])
+    excluded = {m.text for m in mentions if m.polarity == "exclude"}
+    named = [
+        (ids.index(w.spec_id), list(cast(list[str], w.params["organisations"])))
         for w in part.warnings
-        if w.code == "query_qualifier_dropped" and w.spec_id is not None
+        if w.code == "query_qualifier_dropped" and w.spec_id is not None and w.params
     ]
+    assert all(set(names) <= excluded for _, names in named)
+    return named
 
 
 @pytest.mark.parametrize(

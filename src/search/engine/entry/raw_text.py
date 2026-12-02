@@ -23,7 +23,7 @@ from code_index.shared import get_index
 from code_index.tokens import word_tokens
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_platform.build import build_commit
-from dfo_platform.columns import plural_noun
+from dfo_platform.roles import RoleNoun, role_wording
 from dfo_platform.trace import get_trace_id
 from entity_resolution import Admission, EntityResolver, Resolved
 from entity_resolution.pack import organisations_named
@@ -130,11 +130,7 @@ from search.engine.region.result import (
     with_entity_words,
 )
 from search.engine.region.sentence_events import answer_events
-from search.engine.region.source_choice import (
-    ContestedOrganisation,
-    parties_counted,
-    party_role_nouns,
-)
+from search.engine.region.source_choice import ContestedOrganisation, parties_counted
 from search.engine.region.state import (
     PartExclusions,
     exclusion_requirements,
@@ -152,7 +148,6 @@ from search.engine.source_scan import (
     SourceHit,
     SourceScan,
     code_spans,
-    english_source_name,
     find_organisations,
     scan_sources,
     source_phrases,
@@ -186,6 +181,7 @@ from search.models import (
     Warning,
 )
 from search.render.assumptions import NameCorrection
+from search.render.heading import heading_for
 from search.render.no_data import alternate_preserves_bound_role
 from search.scope.state import ScopeIntake
 
@@ -1189,57 +1185,70 @@ class _OrganisationExclusion:
     them as parties to the flow, whatever else it leaves out: "excluding the World Bank"
     and "excluding debt relief and the World Bank", where "excluding data from the World
     Bank" names the publisher alone (`ExcludedSource.organisation`,
-    `ExcludedSource.publisher`). `organisations` holds each such source with the parties
-    the entity pack stores for it (`organisations_named`, read on its English name, else
-    its span less a leading "the"): IDA and IBRD for the World Bank. Search excludes no party
+    `ExcludedSource.publisher`). `organisations` holds each such source the entity pack
+    stores parties for (`ExcludedSource.parties`): IDA and IBRD for the World Bank. Search
+    excludes no party
     (C170a), so a reading that counts one of them on a flow axis
     (`source_choice.parties_counted`) still holds the organisation in that role. `targets`
     are the positions in `unique` of the measures the stretch qualifies."""
 
     stretch: LeftOut
-    organisations: tuple[tuple[ExcludedSource, frozenset[str]], ...]
+    organisations: tuple[ExcludedSource, ...]
     targets: tuple[int, ...]
 
     def warnings(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> list[Warning]:
         """One `query_qualifier_dropped` warning for each of `specs` that counts one of
         `organisations` as a party where the part's source scope left it out as a source
         (`_left_out_by`), under its `spec_id`, naming only those organisations, each with the
-        role the reading counts it in. An exclusion that removed nothing already warns that
-        it was not applied (`source_choice.idle_exclusion_warnings`, or the disclosure of a
-        source the part's cap dropped), so it raises no second warning here."""
+        role the reading counts it in, worded for the reading's flow family (`_role_nouns`).
+        Its `params` carry the quoted stretch (`exclusion`), the organisations
+        (`organisations`) and, in their order, each one's roles, " or "-joined (`roles`). An
+        exclusion that removed nothing already warns that it was not applied
+        (`source_choice.idle_exclusion_warnings`, or the disclosure of a source the part's
+        cap dropped), so it raises no second warning here."""
         found: list[Warning] = []
         for spec in specs:
             counted = [
                 (source, nouns)
-                for source, parties in self.organisations
+                for source in self.organisations
                 if _left_out_by(scope, source)
-                and (nouns := party_role_nouns(spec, parties_counted(spec, parties)))
+                and (nouns := _role_nouns(spec, parties_counted(spec, source.parties)))
             ]
             if counted:
                 found.append(self._warning(counted, spec))
         return found
 
     def _warning(
-        self, counted: Sequence[tuple[ExcludedSource, tuple[str, ...]]], spec: Spec
+        self, counted: Sequence[tuple[ExcludedSource, tuple[RoleNoun, ...]]], spec: Spec
     ) -> Warning:
         phrase = self.stretch.phrase[: settings().max_dropped_qualifier_length]
         names = " and ".join(source.text for source, _ in counted)
-        nouns = list(dict.fromkeys(noun for _, roles in counted for noun in roles))
-        role = " or ".join(nouns)
+        roles = " or ".join(dict.fromkeys(noun.plural for _, nouns in counted for noun in nouns))
         each = " and ".join(
-            f"{source.text} among its {' or '.join(plural_noun(noun) for noun in roles)}"
-            for source, roles in counted
+            f"{source.text} among its {' or '.join(noun.plural for noun in nouns)}"
+            for source, nouns in counted
         )
         return Warning(
             code=QUERY_QUALIFIER_DROPPED,
             severity="degraded",
             message=(
-                f'The requested exclusion "{phrase}" left out {names} as a source of data, '
-                f"not as a {role}: this answer counts {each}, and search does not leave out "
-                f"a {role}."
+                f'The requested exclusion "{phrase}" left out {names} as a source of data '
+                f"only: this answer counts {each}, and search does not leave out {roles}."
             ),
             spec_id=spec.spec_id,
+            params={
+                "exclusion": phrase,
+                "organisations": [source.text for source, _ in counted],
+                "roles": [" or ".join(noun.singular for noun in nouns) for _, nouns in counted],
+            },
         )
+
+
+def _role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[RoleNoun, ...]:
+    """The noun of each of `axes` in `spec`'s flow family (`dfo_platform.roles.role_wording`),
+    as its `open_role` assumptions name it: a creditor in a debt answer, a provider in aid."""
+    wording = role_wording(heading_for(spec).heading.family)
+    return tuple(wording.noun(axis) for axis in axes)
 
 
 def _left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:
@@ -1269,14 +1278,9 @@ def _organisation_exclusions(
         if not stretch.at:
             continue
         organisations = tuple(
-            (source, parties)
+            source
             for source in stretch.sources
-            if source.organisation
-            and not source.publisher
-            and (
-                parties := organisations_named(english_source_name(source.name))
-                or organisations_named(normalise_source_text(source.span))
-            )
+            if source.organisation and not source.publisher and source.parties
         )
         if organisations:
             found.append(_OrganisationExclusion(stretch, organisations, qualified))

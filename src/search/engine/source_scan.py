@@ -549,8 +549,9 @@ class SourceScan:
     measures each qualifies, read from the clause each of its blanks lies in
     (`_stretch_attach`), every measure for a stretch with no blank. `dropped_sources` holds
     each source a stretch leaves out that a measure's full mentions could not hold, as a
-    stretch of its own words, with the positions of the measures that dropped it, so the
-    answer discloses that source and not the stretch's other sources, which apply. `hit_mentions` runs parallel to `hits`: for
+    stretch of the words the query writes for it (`ExcludedSource.span`), with the
+    positions of the measures that dropped it, so the answer discloses that source and not
+    the stretch's other sources, which apply. `hit_mentions` runs parallel to `hits`: for
     each measure a hit's mention qualifies, by its position, the position of that mention in
     the measure's `per_measure`, which hits of one wording and polarity share. A measure
     whose mentions were full when the hit came holds none of it."""
@@ -596,6 +597,8 @@ def scan_sources(
         parties=parties,
     )
     owners: dict[int, int] = {}
+    # The words the query writes for each excluded source's hit, which a disclosure quotes.
+    written: dict[int, str] = {}
     stretch_targets: list[tuple[int, ...]] = []
     for position, stretch in enumerate(left_out):
         if not stretch.at:
@@ -607,20 +610,21 @@ def scan_sources(
             targets.update(attached_to)
             for source in stretch.sources:
                 owners[len(hits)] = position
+                written[len(hits)] = source.span
                 hits.append(SourceHit(at, at + 1, source.text, "exclude", attached_to))
         stretch_targets.append(tuple(sorted(targets)))
     order = sorted(range(len(hits)), key=lambda i: hits[i].start)
     attached: list[dict[tuple[str, str], SourceMention]] = [{} for _ in measures]
     read: list[SourceHit] = []
     hit_mentions: list[dict[int, int]] = []
-    # Each source of a stretch that a measure's mentions could not hold, by its words, with
-    # the stretch it came from and the measures that dropped it.
+    # Each source of a stretch that a measure's mentions could not hold, by the words the
+    # query writes for it, with the stretch it came from and the measures that dropped it.
     dropped: dict[str, tuple[int, set[int]]] = {}
     for i in order:
         hit = hits[i]
         if len(hit.text) > _PARSED_MAX_SOURCE_MENTION_CHARS:
             if i in owners:
-                dropped.setdefault(hit.text, (owners[i], set()))[1].update(hit.targets)
+                dropped.setdefault(written[i], (owners[i], set()))[1].update(hit.targets)
             continue
         read.append(hit)
         key = (normalise_source_text(hit.text), hit.polarity)
@@ -632,7 +636,7 @@ def scan_sources(
             if key in bucket:
                 mentions[position] = list(bucket).index(key)
             elif i in owners:
-                dropped.setdefault(hit.text, (owners[i], set()))[1].add(position)
+                dropped.setdefault(written[i], (owners[i], set()))[1].add(position)
         hit_mentions.append(mentions)
     occurrences = _entity_occurrences(entity_spans, _words(query))
     source_entities = frozenset(

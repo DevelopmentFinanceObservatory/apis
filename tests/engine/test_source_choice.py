@@ -15,6 +15,7 @@ import pytest
 
 from code_index.scope_conventions import BASIS_MEASURES
 from code_index.shared import get_index
+from dfo_platform.roles import role_wording
 from origin_catalogue import BASE, UN_SYSTEM, Catalogue, DatasetRef, ProvenanceRow, SourceRef
 from origin_catalogue.context import current_source_scope
 from search.engine.clients.graph import (
@@ -44,7 +45,6 @@ from search.engine.region.source_choice import (
     allows_un_system,
     idle_exclusion_warnings,
     parties_counted,
-    party_role_nouns,
     with_idle_exclusions,
     with_withheld_composites,
 )
@@ -1006,6 +1006,11 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     another donor, no donor, or IDA with no data served for it counts neither and says
     nothing."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
+    monkeypatch.setattr(
+        raw_text,
+        "heading_for",
+        lambda _spec: SimpleNamespace(heading=SimpleNamespace(family="aid")),
+    )
     spec = SimpleNamespace(
         spec_id="spec_a",
         resolved=SimpleNamespace(
@@ -1024,8 +1029,9 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
         ("dc/s/WorldBank",),
         organisation=True,
         publisher=False,
+        parties=parties,
     )
-    excluded = raw_text._OrganisationExclusion(stretch, ((world_bank, parties),), (0,))
+    excluded = raw_text._OrganisationExclusion(stretch, (world_bank,), (0,))
     scope = _excluding_scope("World Bank")
 
     warnings = excluded.warnings([cast(Spec, spec)], scope=scope)
@@ -1037,25 +1043,25 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
 
 
 @pytest.mark.parametrize(
-    ("declared", "nouns"),
+    ("family", "nouns"),
     [
-        pytest.param({"origin": "creditor"}, ("creditor", "recipient"), id="declared"),
-        pytest.param({}, ("provider", "recipient"), id="none-declared"),
+        pytest.param("debt_service", ("creditor", "debtor"), id="debt"),
+        pytest.param("aid", ("provider", "recipient"), id="aid"),
+        pytest.param(None, ("provider", "recipient"), id="no-family"),
     ],
 )
-def test_a_party_takes_the_role_noun_its_answer_declares(monkeypatch, declared, nouns):
-    """A party counted on an axis is named by the role the answer's data declare there, as
-    its frame column is: a creditor in a debt answer, else the axis's generic noun."""
-    monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({_DAC2A}))
+def test_a_party_takes_the_role_noun_of_its_answers_flow_family(monkeypatch, family, nouns):
+    """A party counted on an axis is named by the role of the answer's flow family, as its
+    `open_role` assumptions are: a creditor in a debt answer, else a provider."""
     monkeypatch.setattr(
-        source_choice_module,
-        "get_index",
-        lambda: SimpleNamespace(
-            declared_role_noun=lambda _datasets, axis: declared.get(axis, "entity")
-        ),
+        raw_text,
+        "heading_for",
+        lambda _spec: SimpleNamespace(heading=SimpleNamespace(family=family)),
     )
 
-    assert party_role_nouns(cast(Spec, None), ("origin", "destination")) == nouns
+    named = raw_text._role_nouns(cast(Spec, None), ("origin", "destination"))
+
+    assert tuple(noun.singular for noun in named) == nouns
 
 
 def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeypatch):
@@ -1065,15 +1071,18 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
     monkeypatch.setattr(raw_text, "parties_counted", lambda _spec, parties: axes[min(parties)])
     monkeypatch.setattr(
         raw_text,
-        "party_role_nouns",
-        lambda _spec, counted: tuple(
-            {"origin": "provider", "destination": "recipient"}[a] for a in counted
-        ),
+        "_role_nouns",
+        lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
     )
     sources = tuple(
-        (
-            ExcludedSource(name, name, name, (f"dc/s/{name}",), organisation=True, publisher=False),
-            frozenset({name}),
+        ExcludedSource(
+            name,
+            name,
+            name,
+            (f"dc/s/{name}",),
+            organisation=True,
+            publisher=False,
+            parties=frozenset({name}),
         )
         for name in axes
     )
@@ -1091,8 +1100,12 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
 
     (warning,) = excluded.warnings([cast(Spec, SimpleNamespace(spec_id="spec_a"))], scope=scope)
 
-    assert "World Bank among its providers and IMF among its recipients" in warning.message
-    assert "providers or recipients" not in warning.message
+    assert warning.params == {
+        "exclusion": phrase,
+        "organisations": ["World Bank", "IMF"],
+        "roles": ["provider", "recipient"],
+    }
+    assert warning.message.endswith("search does not leave out providers or recipients.")
 
 
 def _excluding_scope(words: str, *, idle: bool = False) -> SourceScope:

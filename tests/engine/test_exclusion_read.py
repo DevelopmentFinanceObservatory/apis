@@ -381,6 +381,29 @@ def test_a_stretch_is_judged_on_the_words_its_blank_removed(query, left_out, run
     } == runs
 
 
+def test_a_stretch_is_judged_on_the_items_it_blanks_past_its_phrase():
+    """An item written past the phrase is blanked, so the stretch states and judges it."""
+    query = "ODA to Kenya excluding, in 2020, loans"
+    reading = admit_exclusions(query, _read("excluding", left_out=("loans",)))
+    (requirements,) = exclusion_requirements([list(reading.left_out)], variables=["ODA"])
+
+    assert reading.text == "ODA to Kenya ;, in 2020, ;"
+    assert {
+        (excluded_run(r.rule), getattr(r.rule, "property_dcid", None) or r.rule.code.property_dcid)
+        for r in requirements
+    } == {("loans", "crsTypeOfFinance")}
+
+
+def test_one_stretch_written_in_two_cases_is_one_record():
+    """A phrase the query writes twice in two cases leaves out one stretch, quoted as first
+    written, with a blank at each occurrence."""
+    query = "ODA to Kenya Excluding loans and OOF to Uganda excluding loans"
+    reading = admit_exclusions(query, _read("excluding loans"))
+
+    (stretch,) = reading.left_out
+    assert (stretch.phrase, len(stretch.at)) == ("Excluding loans", 2)
+
+
 @pytest.mark.parametrize(
     "left_out",
     [
