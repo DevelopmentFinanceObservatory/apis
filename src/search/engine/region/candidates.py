@@ -389,16 +389,17 @@ def _materialise_alt_shapes(
     coverage: CoverageSnapshot,
     selection: ScopeState,
     operations: Sequence[Operation],
+    excluded: frozenset[str],
     over_bound: list[_Alternate] | None = None,
 ) -> _AlternatesRead:
     """Materialise alternates (`walk_alternate`), each in its own place context.
 
     Each read elects its provider reading first, at the place it tries, under the part's
-    provider entries `selection` and `operations`, and reads the composite the reading names
-    within its population, as the elected shape's read does (`reading.ElectedReads`). The
-    alternates' elections share one set of scope facts (`reading.ElectionFacts`). The
-    candidate carries the election of the place it
-    settled on (`_Candidate.reading`), and a reading whose composite refuses its table read
+    provider entries `selection`, `operations` and the member provenances its source
+    mentions exclude (`excluded`), and reads the composite the reading names within its
+    population, as the elected shape's read does (`reading.ElectedReads`). The alternates'
+    elections share one set of scope facts (`reading.ElectionFacts`). The candidate carries
+    the election of the place it settled on (`_Candidate.reading`), and a reading whose composite refuses its table read
     reads nothing, so the alternate is dropped as one without data.
 
     ``places`` holds each alternate's places, in ``alternates`` order, for the shape the
@@ -484,7 +485,7 @@ def _materialise_alt_shapes(
         )
 
     results: list[_Candidate] = []
-    facts = ElectionFacts(coverage=coverage, operations=operations)
+    facts = ElectionFacts(coverage=coverage, operations=operations, excluded=excluded)
     for alternate, unsettled, record in readable:
         with recording_degraded_reads(into=record):
             bindings = list(alternate.bindings)

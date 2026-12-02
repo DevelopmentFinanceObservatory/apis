@@ -95,6 +95,10 @@ _RESUBMIT_MAX_ASSUMPTIONS = 67
 # Four scope axes, each with one explicit entry and the carried entries of earlier parts:
 # a bound well past the four entries one part applies.
 _RESUBMIT_MAX_SCOPE_ENTRIES = 16
+# The member provenances of every component table of the declared composites, the most a
+# part's excluded_sources holds (`scope.composite.composite_exclusions`). A test pins the
+# relation.
+_MAX_EXCLUDED_SOURCES = 32
 # The choices a conversation carries: one per axis, and on the sector axis one per concept
 # asked for, the same bound a resubmitted part's scope entries hold.
 _PARSED_MAX_CARRIED_ENTRIES = 16
@@ -307,6 +311,10 @@ class ParsedEntity(StrictModel):
 
 
 def _is_false(value: bool) -> bool:
+    return not value
+
+
+def _is_empty_list(value: list[object]) -> bool:
     return not value
 
 
@@ -781,6 +789,18 @@ class ResubmitIdentityEntry(StrictModel):
         ),
     )
 
+    excluded_sources: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty_list,
+        max_length=_MAX_EXCLUDED_SOURCES,
+        description=(
+            "the excluded_sources of the part this entry rebuilds, echoed as the response "
+            "gave them: the provenances its sources exclude that a declared composite reads "
+            "as a component table. A scope option binding such a composite is unavailable "
+            "with source_excluded, and an identity binding one is served the table it "
+            "stacks on, as the part's own search served it. [], the default, excludes none"
+        ),
+    )
     scope_entries: list[Entry] | None = Field(
         default=None,
         max_length=_RESUBMIT_MAX_SCOPE_ENTRIES,

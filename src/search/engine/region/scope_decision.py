@@ -97,12 +97,14 @@ def answer_scope_facts(
     facets: Mapping[str, ResolvedFacet],
     sources: Iterable[ProvenanceRef],
     operations: Sequence[Operation],
+    excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeFacts:
     """What the axis rules read of the part an answer stating `entity_groups`, `facets`
     and `sources` answers: the bound release's code index, `coverage`, the part's
-    `operations`, the groups its roles stand for and the datasets it is served from
-    (`departures.datasets_served`)."""
+    `operations`, the groups its roles stand for, the datasets it is served from
+    (`departures.datasets_served`) and the member provenances its source mentions exclude
+    (`excluded`)."""
     return ScopeFacts(
         index=get_index(),
         coverage=coverage,
@@ -110,12 +112,17 @@ def answer_scope_facts(
             operations=tuple(operations),
             entity_groups=entity_groups,
             datasets=tuple(sorted(datasets_served(facets, sources))),
+            excluded=excluded,
         ),
     )
 
 
 def scope_facts(
-    spec: Spec, *, operations: Sequence[Operation], coverage: CoverageSnapshot
+    spec: Spec,
+    *,
+    operations: Sequence[Operation],
+    excluded: frozenset[str],
+    coverage: CoverageSnapshot,
 ) -> ScopeFacts:
     """What the axis rules read of the part `spec` answers (`answer_scope_facts`)."""
     return answer_scope_facts(
@@ -123,6 +130,7 @@ def scope_facts(
         facets=spec.resolved.facets,
         sources=spec.resolved.trace.resolved_sources,
         operations=operations,
+        excluded=excluded,
         coverage=coverage,
     )
 
@@ -132,6 +140,7 @@ def decide_spec_scope(
     *,
     selection: ScopeState,
     operations: Sequence[Operation],
+    excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeDecision:
     """The scope the finished answer `spec` states (`decide_scope`), over the facts it
@@ -140,7 +149,7 @@ def decide_spec_scope(
         spec.spec_id,
         spec.definition.identity,
         selection=selection,
-        facts=scope_facts(spec, operations=operations, coverage=coverage),
+        facts=scope_facts(spec, operations=operations, excluded=excluded, coverage=coverage),
     )
 
 
@@ -151,6 +160,7 @@ def guarded_scope_decision(
     identity: BaseIdentity,
     selection: ScopeState,
     operations: Sequence[Operation],
+    excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeDecision:
     """The decision `decide` makes for the answer `spec_id` of `identity`, or, when it
@@ -174,7 +184,12 @@ def guarded_scope_decision(
     except Exception as exc:
         note_undecided(spec_id, exc)
     facts = answer_scope_facts(
-        entity_groups={}, facets={}, sources=(), operations=operations, coverage=coverage
+        entity_groups={},
+        facets={},
+        sources=(),
+        operations=operations,
+        excluded=excluded,
+        coverage=coverage,
     )
     choice = undecided_choice(identity, selection=selection, facts=facts, subject=spec_id)
     return build_part_scope(identity, choice, spec_id=spec_id, facts=facts)
@@ -262,6 +277,7 @@ def decide_after_read(
     read_within: bool,
     selection: ScopeState,
     operations: Sequence[Operation],
+    excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeDecision | None:
     """The scope the finished answer `spec` states where no decision made before its read
@@ -290,7 +306,7 @@ def decide_after_read(
         return None
     try:
         decision = decide_spec_scope(
-            spec, selection=selection, operations=operations, coverage=coverage
+            spec, selection=selection, operations=operations, excluded=excluded, coverage=coverage
         )
     except Exception as exc:
         logger.error(
@@ -314,7 +330,12 @@ def decide_after_read(
     if minted or read_within:
         return None
     facts = answer_scope_facts(
-        entity_groups={}, facets={}, sources=(), operations=operations, coverage=coverage
+        entity_groups={},
+        facets={},
+        sources=(),
+        operations=operations,
+        excluded=excluded,
+        coverage=coverage,
     )
     identity = spec.definition.identity
     choice = undecided_choice(identity, selection=selection, facts=facts, subject=spec.spec_id)

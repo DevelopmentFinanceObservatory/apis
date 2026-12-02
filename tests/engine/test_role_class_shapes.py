@@ -3100,6 +3100,7 @@ def test_an_alternate_whose_values_no_member_holds_together_is_dropped():
         coverage=_one_role_coverage(_RELAX_NODES, _RELAX_OBS),
         selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
     )
 
     assert (read.candidates, read.blocking) == ([], None)
