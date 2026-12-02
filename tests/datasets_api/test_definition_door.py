@@ -295,6 +295,9 @@ class _RaisingVersionRecordWriter:
     def write_version(self, write, *, trace_id: str | None = None) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
+    def record_rendering_names(self, names) -> None:
+        raise DatasetsStoreUnavailable("exemplar diagnostics")
+
 
 def test_retrieval_wire_maps_a_version_writer_store_failure_to_retryable_503():
     """Retrieval maps a failing version write to a retryable 503."""
