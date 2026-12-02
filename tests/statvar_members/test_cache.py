@@ -234,7 +234,7 @@ class _PageCountingReader(FakeMemberArcReader):
         ({"slots": {"gender": ("value", "Male")}}, 3),
         ({"slots": {"gender": ("unbound",), "age": ("unbound",)}}, 4),
         ({"stamp_key": "rev2"}, 4),
-        ({"source_key": "other", "readings": {"gender": "not_declared"}}, 2),
+        ({"source_key": "other"}, 2),
     ],
     ids=[
         "readings",
@@ -256,7 +256,8 @@ def test_a_stored_page_serves_its_family_s_other_queries_without_a_page_read(
     """A page read depends on the five-tuple, the `value` filters, the properties read, the
     generation and the reader's backends, so a query differing in anything else walks over the
     stored page: its reverse read and page batch read are not repeated, and its group is the one
-    a live walk finds."""
+    a live walk finds. A reader of other backends (`source_key`) shares neither the page nor
+    the group, so it reads its own page."""
     reader = _PageCountingReader()
     enumerator = MemberEnumerator()
     _kenya(enumerator, reader)

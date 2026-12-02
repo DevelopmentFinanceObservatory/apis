@@ -129,6 +129,7 @@ type _CacheKey = tuple[
     tuple[str, ...],
     frozenset[str],
     frozenset[str],
+    str,
 ]
 
 type _PageKey = tuple[str, str, FiveTuple, frozenset[tuple[str, str]], tuple[str, ...], int, str]
@@ -494,7 +495,8 @@ class MemberEnumerator:
 
         `stamp_key` is the `GenerationStamp.key` of `graph`'s reads. The cache key holds it, the
         bound release's id (`_served_walk`), the five-tuple, slots, readings,
-        `subject_ceiling`, extra candidates, and bound and open role keys. `deadline`
+        `subject_ceiling`, extra candidates, bound and open role keys, and `graph`'s
+        `source_key`, so readers of one stamp that read different backends share no group. `deadline`
         bounds the walk's first page and `full_read_deadline`, which defaults to `deadline` and
         stays out of the key, its full read. The later of the two, narrowed by the bound
         request deadline (`bounded_deadline`), bounds any wait for another call's walk of the
@@ -520,6 +522,7 @@ class MemberEnumerator:
             tuple(extra_candidates),
             frozenset(role_keys),
             frozenset(open_role_keys),
+            source_key,
         )
         label = _five_tuple_label(five_tuple)
         cached = self._cached(key)
