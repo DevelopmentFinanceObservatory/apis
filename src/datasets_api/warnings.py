@@ -6,15 +6,17 @@ version hashes this catalogue, so wording and severity changes affect it.
 A new manifest raises `enrichment_unavailable`, `withheld_by_registry`, `un_system_unavailable`,
 `currency_unmapped_omitted` and `deflator_missing_omitted` (the last two from `materialise`), and
 a group-by collapse summing rows of several reporting organisations raises `reporters_summed`,
-and one whose frame holds the rows of several of them with no value adding two raises
-`reporters_combined` (`datasets_api.groupby.ReporterCheck`).
+and a raw frame or a collapse holding the rows of several of them with no value adding two
+raises `reporters_combined` (`datasets_api.render.FramedReporters`,
+`datasets_api.groupby.ReporterCheck`).
 `origin_catalogue_stale` goes to the manifest's `diagnostics`. `facet_default_selected`,
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`datasets_api.description_record`), and nothing raises `revision_unavailable`. Those
 four stay catalogued because stored manifests serve them: a snapshot read replays the warnings
 a version was minted with. `reporters_summed` stays a warning, and the description of the
 version also states it as a caveat on the step that summed (`Step.reporters_summed`).
-`reporters_combined` stays a warning alone.
+`reporters_combined` stays a warning too, and the description states it as a caveat naming the
+whole frame, with its count.
 
 The `materialise` package keeps its warning catalogue independent, except that
 `enrichment_unavailable` takes its title and detail from `materialise.reshape`, which raises it.
@@ -45,10 +47,10 @@ def reporters_summed_message() -> str:
 
 
 REPORTERS_COMBINED = "reporters_combined"
-"""The warning a group-by collapse raises when its frame holds rows that two or more reporting
-organisations of a dataset declaring `members_report_overlapping_accounts` filed and no total
-adds the rows of two of them, which `REPORTERS_SUMMED` would state
-(`datasets_api.groupby.ReporterCheck`)."""
+"""The warning a raw frame or a group-by collapse raises when it holds rows that two or more
+reporting organisations of a dataset declaring `members_report_overlapping_accounts` filed and
+no total adds the rows of two of them, which `REPORTERS_SUMMED` would state
+(`datasets_api.render.FramedReporters`, `datasets_api.groupby.ReporterCheck`)."""
 
 
 def reporters_combined_message(count: int) -> str:

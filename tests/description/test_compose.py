@@ -14,8 +14,10 @@ import pytest
 
 from code_index import CodeIndex
 from description import blocks as description_blocks
+from description.caveats_text import reporters_combined_text
 from description.compose import change_step, describe_card, describe_version
 from description.facts import (
+    SCHEMA_VERSION,
     CaveatFact,
     DescriptionRecord,
     DimensionFacts,
@@ -383,6 +385,20 @@ def test_reporters_summed_sentence_is_the_kit_vectors() -> None:
     assert served == {"kind": "reporters_summed", "step": "s3", "text": kit[-1]["text"]}
 
 
+def test_reporters_combined_sentence_is_the_kit_vectors() -> None:
+    """The frame-wide caveat names nothing and counts the reporting organisations; one served
+    without a count says "several"."""
+    record = _quotient_record().model_copy(
+        update={"caveats": [CaveatFact(kind="reporters_combined", count=2)]}
+    )
+    kit = _kit_vector("description-caveat-reporters-combined")["caveats"]
+
+    (served,) = _describe_version(record)["caveats"]
+
+    assert served == {"kind": "reporters_combined", "count": 2, "text": kit[-1]["text"]}
+    assert "from several reporting organisations" in reporters_combined_text(None)
+
+
 def test_coverage_gap_reads_its_steps_single_reason() -> None:
     (served,) = _describe_version(_growth_record())["caveats"]
 
@@ -468,6 +484,18 @@ _HELD_RECIPIENTS = ["country/FRA", "country/KEN", "country/NGA", "country/ETH"]
             [],
             id="a-whole-gap-on-a-variable-the-card-does-not-draw-is-left-out",
         ),
+        pytest.param(
+            CaveatFact(kind="reporters_combined", count=3),
+            _HELD_RECIPIENTS,
+            [([], [], 3)],
+            id="a-card-drawing-every-recipient-keeps-the-reporters-count",
+        ),
+        pytest.param(
+            CaveatFact(kind="reporters_combined", count=3),
+            ["country/ZWE"],
+            [([], [], None)],
+            id="a-card-drawing-part-serves-the-reporters-uncounted",
+        ),
     ],
 )
 def test_card_caveat_names_only_the_places_it_draws(
@@ -482,6 +510,7 @@ def test_card_caveat_names_only_the_places_it_draws(
         variables=_variables(_WORKED_DIMENSIONS),
         caveats=[caveat],
         series=_series(entities_by_role=[RoleCount(role="recipient", entities=4)]),
+        schema_version=SCHEMA_VERSION,
     )
     selection = _selection(
         *(

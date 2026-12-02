@@ -210,6 +210,21 @@ def warning_model(warning: Mapping[str, object]) -> WarningModel:
 _REPORTER_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
 
 
+def merged_warnings(
+    warnings: Sequence[WarningModel], extra: Sequence[WarningModel], *, recounted: bool
+) -> list[WarningModel]:
+    """`warnings`, a version's, then `extra`, a rendering's, with one verdict on reporting
+    organisations (`reporters_summed` or `reporters_combined`). A collapse counts the reporters
+    of its own frame (`recounted`, `groupby.ReporterCheck`), so the version's reporter warning
+    gives way to the collapse's, or to none when the collapse finds fewer than two. A rendering
+    of the version's own frame keeps the version's and drops one it raised again."""
+    if recounted:
+        warnings = [warning for warning in warnings if warning.code not in _REPORTER_CODES]
+    elif any(warning.code in _REPORTER_CODES for warning in warnings):
+        extra = [warning for warning in extra if warning.code not in _REPORTER_CODES]
+    return [*warnings, *extra]
+
+
 def reshape_warning_models(warnings: Sequence[Mapping[str, object]]) -> tuple[WarningModel, ...]:
     """Formats reshape warnings from this surface's catalogue.
 
@@ -1631,9 +1646,10 @@ def collapsed_head_manifest(
     fresh materialisation.
 
     Updates content version, row count and the dimension counts the derived frame counts anew,
-    series count, artifacts, output options, and warnings. A party-totals cut adds the totals it
-    left out to the trace (`party_totals.TRACE_KEY`), and a collapse rewrites the citation line
-    for its sum (`collapsed_citation`). The cited sources, the rest of the trace, definition and
+    series count, artifacts, output options, and warnings (`merged_warnings`, under which a
+    collapse's own reporter warning replaces the raw version's). A party-totals cut adds the
+    totals it left out to the trace (`party_totals.TRACE_KEY`), and a collapse rewrites the
+    citation line for its sum (`collapsed_citation`). The cited sources, the rest of the trace, definition and
     `prepared_at` remain unchanged because a derived version preserves provenance and scope and
     renders from the raw version's record.
     """
@@ -1662,7 +1678,9 @@ def collapsed_head_manifest(
             "coverage": coverage,
             "trace": trace,
             "series_count": series_count,
-            "warnings": list(manifest.warnings) + list(extra_warnings),
+            "warnings": merged_warnings(
+                manifest.warnings, extra_warnings, recounted=derived.summed
+            ),
             "artifacts": [artifact, statistics_artifact],
             "output_options": output_options,
         }

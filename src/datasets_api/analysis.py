@@ -308,7 +308,12 @@ from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
 from dfo_analysis_engine.calls import CarriedFacts, admit, facts_stand
-from dfo_analysis_engine.engine.columnar import distinct, distinct_sets, no_sets
+from dfo_analysis_engine.engine.columnar import (
+    REPORTER_SEPARATOR,
+    distinct,
+    distinct_sets,
+    no_sets,
+)
 from dfo_analysis_engine.evaluate import (
     EvaluatedStep,
     Evaluation,
@@ -1390,6 +1395,21 @@ def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) ->
     )
 
 
+def _combined_under(codes: CodeIndex | None, root: ResolvedRoot) -> ResolvedRoot:
+    """`root` with its `reporters_combined` only while `codes`, the serving code index, declares
+    overlapping accounts for a dataset it reads rows from (`request_policy`'s rule): a version's
+    stored warning names no reporter, so the run's policy decides whether it holds."""
+    if not root.reporters_combined:
+        return root
+    if codes is None:
+        held = False
+    elif root.datasets is None:
+        held = bool(overlapping_reporters(codes))
+    else:
+        held = any(reports_overlapping_accounts(codes, dataset) for dataset in root.datasets)
+    return root if held else replace(root, reporters_combined=0)
+
+
 def overlap_policy_key(reporters: Iterable[str]) -> str:
     """The key of an overlap policy: the sha256 of the canonical JSON of `reporters` sorted, the
     `overlapping_reporters` a run evaluates under. A run's answer (`request_key`) and its
@@ -1414,10 +1434,7 @@ def analysis_warnings(
     most any root holds: no step of the tree adds two of them, so the frame's figures stay
     those of several reporters that must not be added together. `reporters_summed` already
     says the frame holds several, so the tree raises one of the two."""
-    summed = any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
-        root.reporters_summed for root in roots
-    )
-    if not summed:
+    if not _tree_sums_reporters(evaluation, roots):
         return _combined_warnings(roots)
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
     top = min(evaluation.steps, key=lambda step: step.node, default=None)
@@ -1430,6 +1447,17 @@ def analysis_warnings(
             reporting_organisation_count=count,
         )
     ]
+
+
+def _tree_sums_reporters(
+    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
+) -> bool:
+    """Whether a value of `evaluation` adds the rows of two or more reporting organisations, in
+    a step (`EvaluatedStep.reporters_summed`) or a root version's own sum
+    (`ResolvedRoot.reporters_summed`)."""
+    return any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
+        root.reporters_summed for root in roots
+    )
 
 
 def _combined_warnings(roots: Sequence[ResolvedRoot]) -> list[WarningModel]:
@@ -1459,8 +1487,9 @@ def summed_evidence(
     naming two members of one set warns of that value, so a stored warning row holds under it
     (`derived.frame_warnings`). The row stores them within its budget
     (`recipe_store.stored_summed_reporters`). A tree raising `reporters_combined` has no step
-    adding two reporters, so it rests on none and its row warns under every policy, as a root's
-    stored warning does."""
+    adding two reporters; its row rests on the run's whole overlap policy as one set
+    (`_run_warnings`), so it warns under a policy naming two of those reporters and under no
+    policy declaring none."""
     if any(root.reporters_summed for root in roots):
         return no_sets()
     return distinct_sets(
@@ -2599,7 +2628,10 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
     value of it adds the rows of two or more reporting organisations of an overlapping-accounts
     dataset: a call's step whose `EvaluatedStep.reporters_summed` is 2 or more, and a root's
     `retrieve` step whose version's own sum warns so (`ResolvedRoot.reporters_summed`), the
-    facts `analysis_warnings` reads. A list over `MAX_STEPS`, or still over
+    facts `analysis_warnings` reads. A tree whose steps and roots add no two reporters states
+    `reporters_combined` on each root's `retrieve` step whose version warns that its frame sets
+    two or more side by side (`ResolvedRoot.reporters_combined`), as `analysis_warnings` raises
+    `reporters_combined`. A list over `MAX_STEPS`, or still over
     the kit's bounds with no coverage left, or holding a step the engine could not build
     (`EvaluatedStep.step` `None`), is logged and gives `None`, which publishes the frame without
     steps."""
@@ -2612,6 +2644,7 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
         )
         return None
     calls = iter(evaluation.steps)
+    combined = not _tree_sums_reporters(evaluation, roots)
     ids: dict[tuple[str, str], str] = {}
     steps: list[dict[str, Any]] = []
 
@@ -2640,6 +2673,8 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
                 }
             if root.reporters_summed:
                 retrieve["reporters_summed"] = True
+            if combined and root.reporters_combined >= 2:
+                retrieve["reporters_combined"] = root.reporters_combined
             return emit(node["frame"], retrieve)
         call = next(calls)
         # Every step was built: a `None` step returned above.
@@ -3175,12 +3210,15 @@ def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
         raise RunWarningsRefused(
             spec_id=ref.spec_id, content_version=ref.content_version, constraint=constraint
         )
+    evidence = (
+        pa.array([REPORTER_SEPARATOR.join(sorted(computed.overlapping))], pa.string())
+        if warnings[0].code == REPORTERS_COMBINED
+        else summed_evidence(computed.evaluation, computed.roots)
+    )
     return RunWarnings(
         policy_key=overlap_policy_key(computed.overlapping),
         overlapping_reporters=computed.overlapping,
-        summed_reporters=stored_summed_reporters(
-            summed_evidence(computed.evaluation, computed.roots)
-        ),
+        summed_reporters=stored_summed_reporters(evidence),
         warnings=dumped,
     )
 
@@ -4094,6 +4132,7 @@ def prepare_analysis(
         working, roots = _read_anchors_only(working, roots)
         resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
         working, resolved = merged_roots(working, resolved, roots)
+        resolved = [_combined_under(source.code_index, root) for root in resolved]
     latest = request.latest is True
     with phase("request_key"):
         key = request_key(

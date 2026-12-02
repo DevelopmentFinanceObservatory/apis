@@ -1308,7 +1308,7 @@ _WARNING_ROWS = [
     ("withheld_by_registry", "caveat", "caveats.coverage_gap"),
     ("un_system_unavailable", "caveat", "caveats.coverage_gap"),
     ("reporters_summed", "caveat", "caveats.reporters_summed"),
-    ("reporters_combined", "warning", "warnings"),
+    ("reporters_combined", "caveat", "caveats.reporters_combined"),
     ("coverage_below_scope", "warning", "warnings"),
     ("empty_result", "warning", "warnings"),
     ("enrichment_unavailable", "warning", "warnings"),

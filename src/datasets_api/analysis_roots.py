@@ -172,7 +172,12 @@ from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.groupby import adds_stat_vars, recorded_stat_var_bound, selected_contributors
-from datasets_api.manifest import provenance_refs_of, source_refs_of, stored_output_profile
+from datasets_api.manifest import (
+    merged_warnings,
+    provenance_refs_of,
+    source_refs_of,
+    stored_output_profile,
+)
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CoverageModel,
@@ -2253,6 +2258,13 @@ class LiveRootSource:
             source = _UnstoredFrame(unstored.frame)
         else:
             source = _LocatedFrame(location)
+        # The version's own reporter warning holds for the rendering unless a collapse
+        # counted its frame's reporters anew (`merged_warnings`).
+        warnings = merged_warnings(
+            stored.warnings,
+            unstored.warnings,
+            recounted="groupby" in options and unstored.content_version != content_version,
+        )
         root = _root(
             spec_id=spec_id,
             content_version=unstored.content_version,
@@ -2266,8 +2278,8 @@ class LiveRootSource:
             facts_unread=unstored.artifact is not None and refill_due(unstored.artifact),
             # A root rendered in memory is priced by its plan with no groups before it renders
             # (`analysis._verification_ask`), so it bounds none.
-            reporters_summed=root_reporters_summed(unstored.warnings),
-            reporters_combined=root_reporters_combined(unstored.warnings),
+            reporters_summed=root_reporters_summed(warnings),
+            reporters_combined=root_reporters_combined(warnings),
             trace=stored.trace,
         )
         if "groupby" not in options or unstored.content_version == content_version:

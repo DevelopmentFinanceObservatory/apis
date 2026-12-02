@@ -482,11 +482,20 @@ _COMBINED = [
 ]
 
 
-def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_combined() -> None:
-    """North files Kenya's row and South Uganda's. The root's groupby by recipient sums no two
-    reporters' rows, so its version warns `reporters_combined` alone, and a rank over it adds
+@pytest.mark.parametrize(
+    "rendering",
+    [{"columns": [], "groupby": {"by": ["recipient"], "op": "sum"}}, {"columns": []}],
+    ids=["stated-sum", "implied-sum"],
+)
+def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_combined(
+    rendering: dict[str, Any],
+) -> None:
+    """North files Kenya's row and South Uganda's. The root's groupby by recipient, stated or
+    implied by a rank naming no `stat_var`, sums no two reporters' rows, so its version warns
+    `reporters_combined` alone, and a rank over it adds
     nothing across reporters: the answer and its derived manifest, which reads the run warning
-    row, carry the root's warning with its count."""
+    row, carry the root's warning with its count, and the published description counts them
+    on the root's `retrieve` step with a caveat naming it."""
     store = FakeVersionRecordDatasetStore()
     client = _ledger_client(
         declared=_APART,
@@ -497,11 +506,7 @@ def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_co
     )
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
-    root = {
-        "spec_id": spec_id,
-        "content_version": raw["content_version"],
-        "rendering": {"columns": [], "groupby": {"by": ["recipient"], "op": "sum"}},
-    }
+    root = {"spec_id": spec_id, "content_version": raw["content_version"], "rendering": rendering}
     tree = {
         "verb": "rank",
         "arguments": {"rank_by": ["recipient"], "aggregation": "sum"},
@@ -515,6 +520,46 @@ def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_co
     (member,) = response.json()["ref"]["members"]
     path = f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
     assert client.get(path).json()["warnings"] == _COMBINED
+    with store.transaction() as tx:
+        record = read_description(
+            tx, id=member["spec"]["spec_id"], content_version=member["content_version"]
+        )
+    assert record is not None and record.steps is not None
+    (retrieve,) = [one for one in record.steps if one.op == "retrieve"]
+    assert retrieve.reporters_combined == 2
+    assert record.caveats == [CaveatFact(kind="reporters_combined", step=retrieve.id, count=2)]
+
+
+def test_a_filter_over_a_raw_frame_of_two_reporters_inherits_reporters_combined() -> None:
+    """A filter keeps the raw root's StatVars, so the root stays the raw version, whose mint
+    counted North and South side by side, and the answer carries its warning."""
+    store = FakeVersionRecordDatasetStore()
+    client = _ledger_client(
+        declared=_APART,
+        absent_zero=True,
+        version_store=store,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    root = {"spec_id": spec_id, "content_version": raw["content_version"]}
+    tree = {
+        "verb": "filter",
+        "arguments": {
+            "predicates": [
+                {"kind": "ordered_threshold", "column": "time_period", "op": "gte", "value": "2000"}
+            ]
+        },
+        "inputs": {"data": root},
+    }
+
+    response = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert response.status_code == 200, response.text
+    (member,) = response.json()["ref"]["members"]
+    assert [read["rendering"].get("groupby") for read in member["roots"]] == [None]
+    assert response.json()["warnings"] == _COMBINED
 
 
 def test_a_served_root_that_selects_columns_reads_its_reporters_and_records_the_posted_list(

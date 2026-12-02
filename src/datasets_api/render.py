@@ -1029,6 +1029,44 @@ def _reshape_groupby_collapse(
     return _Collapsed(table=current, decode_plan=decode_plan, collapse=collapse_info)
 
 
+class FramedReporters:
+    """The reporting organisations a raw frame's rows name, counted chunk by chunk as the frame
+    streams (`tap`), of the rows whose `provenance` is a dataset of `index` declaring
+    `members_report_overlapping_accounts`, so a raw version warns as a collapse does when it
+    sets the figures of two or more of them side by side (`reporter_warnings`). A frame with no
+    `reporting_organisation` column, or none of whose rows such a dataset serves, counts none.
+    The organisations are kept as a set of strings, one per publisher."""
+
+    def __init__(self, index: CodeIndex) -> None:
+        self._datasets = pa.array(
+            sorted(
+                dataset
+                for dataset in index.datasets
+                if reports_overlapping_accounts(index, dataset)
+            ),
+            pa.string(),
+        )
+        self._reporters: set[str] = set()
+
+    def tap(self, frames: Iterable[Frame]) -> Iterator[Frame]:
+        """`frames`, each noted as it passes."""
+        for frame in frames:
+            self._note(frame.table)
+            yield frame
+
+    def _note(self, table: pa.Table) -> None:
+        if len(self._datasets) == 0 or REPORTING_ORGANISATION_COLUMN not in table.column_names:
+            return
+        declared = pc.is_in(table.column(PROVENANCE_COLUMN), value_set=self._datasets)
+        reporters = pc.unique(table.column(REPORTING_ORGANISATION_COLUMN).filter(declared))
+        self._reporters.update(cast("list[str]", reporters.drop_null().to_pylist()))
+
+    def warnings(self) -> list[MaterialisationWarning]:
+        """The frame's reporter warning, `reporters_combined` when the frames noted so far name
+        two or more reporting organisations, else none. A raw frame adds no rows together."""
+        return reporter_warnings(summed=0, framed=len(self._reporters))
+
+
 def reporter_warnings(*, summed: int, framed: int) -> list[MaterialisationWarning]:
     """The reporter warning of a collapse whose totals adding two or more reporting
     organisations name `summed` of them and whose frame holds the rows of `framed`:

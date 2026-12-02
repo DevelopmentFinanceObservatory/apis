@@ -62,7 +62,7 @@ from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from datasets_api.groupby import selected_contributors
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.versions import VersionRecord
-from datasets_api.warnings import REPORTERS_SUMMED
+from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
 from description.facts import (
     Basis,
     Builds,
@@ -149,7 +149,7 @@ WARNING_DESTINATIONS: Mapping[str, WarningRoute] = {
     "withheld_by_registry": WarningRoute("caveat", "caveats.coverage_gap"),
     "un_system_unavailable": WarningRoute("caveat", "caveats.coverage_gap"),
     "reporters_summed": WarningRoute("caveat", "caveats.reporters_summed"),
-    "reporters_combined": WarningRoute("warning", "warnings"),
+    "reporters_combined": WarningRoute("caveat", "caveats.reporters_combined"),
     "coverage_below_scope": WarningRoute("warning", "warnings"),
     "empty_result": WarningRoute("warning", "warnings"),
     "enrichment_unavailable": WarningRoute("warning", "warnings"),
@@ -173,6 +173,7 @@ _CONVERT_OP = "convert"
 _CONVERT_POLICY = "convert_by_rate_and_deflator"
 _CONTINUE_SERIES_POLICY = "continue_with_source_estimates"
 _RETRIEVE_OP = "retrieve"
+_COMBINED = "reporters_combined"
 
 # `materialise.facets` names this reason when a deployment's default policy picks one of
 # several candidates that disagree; an unopposed fallback is no choice.
@@ -233,17 +234,20 @@ def mint_record(
     steps = mint_steps(
         trace=trace, definition=facts.definition, deflation_basis=shared_deflation_basis(series)
     )
+    caveats = [*_mint_caveats(facts, steps), *_combined_caveats(facts.warnings)]
     return DescriptionRecord(
         id=version.subject_id,
         content_version=version.content_version,
-        schema_version=lowest_schema_version(variables=variables, series=series, steps=steps),
+        schema_version=lowest_schema_version(
+            variables=variables, series=series, steps=steps, caveats=caveats
+        ),
         basis="mint",
         index_stamp=_index_stamp(code_index) if variables.dimensions is not None else None,
         variables=variables,
         computed=None,
         series=series,
         steps=steps,
-        caveats=_mint_caveats(facts, steps),
+        caveats=caveats,
         evidence=Evidence(
             prepared=facts.prepared_at.date(),
             title=bounded_text(title),
@@ -333,7 +337,9 @@ def _collapsed(
     the trace, stating `reporters_summed` (`collapse_steps`), and where the base's steps are
     unknown the sum is the step known to follow them. Its caveats are the base's as they hold
     for the sum, then the `reporters_summed` caveat the sum step gives (`_step_caveats`). Any
-    other keeps the base's steps and caveats."""
+    other keeps the base's steps and caveats. A `summed` version counted its frame's reporting
+    organisations anew, so its `reporters_combined` caveat is the one its own warnings give
+    (`_combined_caveats`), in place of the base's."""
     variables = (
         None
         if base.variables is None
@@ -360,11 +366,20 @@ def _collapsed(
         }
     else:
         update = {}
+    caveats = cast("list[CaveatFact] | None", update.get("caveats", base.caveats))
+    if summed and caveats is not None:
+        # The collapse counted its own frame's reporters (`render.reporter_warnings`), so its
+        # warning replaces the base's `reporters_combined` caveat.
+        caveats = [
+            *(caveat for caveat in caveats if caveat.kind != _COMBINED),
+            *_combined_caveats(facts.warnings),
+        ]
+        update["caveats"] = caveats
     record = base.model_copy(
         update={
             "content_version": content_version,
             "schema_version": lowest_schema_version(
-                variables=variables, series=series, steps=steps
+                variables=variables, series=series, steps=steps, caveats=caveats
             ),
             "variables": variables,
             "series": series,
@@ -678,7 +693,12 @@ def _computed_record(
     return DescriptionRecord(
         id=version.subject_id,
         content_version=version.content_version,
-        schema_version=lowest_schema_version(variables=None, series=series, steps=steps or ()),
+        schema_version=lowest_schema_version(
+            variables=None,
+            series=series,
+            steps=steps or (),
+            caveats=None if steps is None else _step_caveats(steps),
+        ),
         basis=basis,
         index_stamp=None,
         variables=None,
@@ -826,7 +846,9 @@ def _backfilled_dataset_record(
     record = DescriptionRecord(
         id=version.subject_id,
         content_version=version.content_version,
-        schema_version=lowest_schema_version(variables=variables, series=series, steps=steps or ()),
+        schema_version=lowest_schema_version(
+            variables=variables, series=series, steps=steps or (), caveats=caveats
+        ),
         basis="backfill",
         index_stamp=_index_stamp(code_index) if variables.dimensions is not None else None,
         variables=variables,
@@ -1082,6 +1104,27 @@ def _reporters_caveat(
         caveats.append(caveat)
 
 
+def _combined_caveat(
+    warning: Mapping[str, object],
+    _facts: ManifestFacts,
+    _steps: list[Step],
+    caveats: list[CaveatFact],
+) -> None:
+    caveats.extend(caveat for caveat in _combined_caveats([warning]) if caveat not in caveats)
+
+
+def _combined_caveats(warnings: Sequence[Mapping[str, object]]) -> list[CaveatFact]:
+    """The `reporters_combined` caveat of a version whose `warnings` hold that code, counting
+    the reporting organisations its `reporting_organisation_count` states, or none counted
+    for a warning stored without one. It names nothing: it holds for the whole frame."""
+    for warning in warnings:
+        if warning.get("code") == REPORTERS_COMBINED:
+            count = warning.get("reporting_organisation_count")
+            counted = count if isinstance(count, int) and count >= 2 else None
+            return [CaveatFact(kind=_COMBINED, count=counted)]
+    return []
+
+
 def _counted_refs(warning: Mapping[str, object], field: str) -> tuple[list[str], int | None]:
     """The bare dcids of the refs a warning's counted `field` carries, and how many it counts
     in all when it carries only some (`CountedRefsModel`). Raises `_Unstated` when the warning
@@ -1103,6 +1146,7 @@ _STORED_WARNING_TRANSLATIONS: Mapping[str, _Translation] = {
     "withheld_by_registry": _withheld_caveat,
     "un_system_unavailable": _un_unread_caveat,
     "reporters_summed": _reporters_caveat,
+    "reporters_combined": _combined_caveat,
 }
 """How a backfill states each code `WARNING_DESTINATIONS` routes to a step or caveat."""
 
@@ -1760,7 +1804,8 @@ def computed_inputs(steps: Sequence[Step]) -> list[InputVersion]:
 def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
     """A `coverage_gap` caveat pointing at each step that left data out, then a
     `reporters_summed` caveat pointing at each step that summed the rows of several reporting
-    organisations (`_reporter_caveats`)."""
+    organisations and a `reporters_combined` caveat pointing at each retrieval whose frame sets
+    several side by side (`_reporter_caveats`)."""
     return [
         *(
             CaveatFact(kind="coverage_gap", step=step.id)
@@ -1773,11 +1818,19 @@ def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
 
 def _reporter_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
     """A `reporters_summed` caveat pointing at each of `steps` that states
-    `Step.reporters_summed`."""
+    `Step.reporters_summed`, then a `reporters_combined` caveat pointing at each that states
+    `Step.reporters_combined`, counting the reporting organisations it does."""
     return [
-        CaveatFact(kind="reporters_summed", step=step.id)
-        for step in steps
-        if step.reporters_summed is not MISSING
+        *(
+            CaveatFact(kind="reporters_summed", step=step.id)
+            for step in steps
+            if step.reporters_summed is not MISSING
+        ),
+        *(
+            CaveatFact(kind=_COMBINED, step=step.id, count=step.reporters_combined)
+            for step in steps
+            if step.reporters_combined is not MISSING
+        ),
     ]
 
 

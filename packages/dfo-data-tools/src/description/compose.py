@@ -675,10 +675,14 @@ def _drawn_caveat(
     A card that draws every entity the version holds in each of its roles (`whole`) keeps a
     coverage gap's entities and count as the version serves them. Those places hold no data,
     so no card draws them, and the gap is about the whole of a role such a card draws. Such a
-    gap names at most one series, and is left out when the card does not draw it."""
+    gap names at most one series, and is left out when the card does not draw it. Such a card
+    keeps a `reporters_combined` caveat's count of reporting organisations too, and any other
+    card serves it uncounted, since the part it draws may hold fewer."""
     series = [ref for ref in fact.series if ref in variables]
     if whole and fact.kind == "coverage_gap" and fact.entities:
         return None if fact.series and not series else fact
+    if whole and fact.kind == "reporters_combined" and not (fact.series or fact.entities):
+        return fact
     named = [ref for ref in fact.entities if ref in entities]
     if (fact.series and not series) or (fact.entities and not named):
         return None

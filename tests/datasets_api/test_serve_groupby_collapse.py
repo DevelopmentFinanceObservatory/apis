@@ -978,6 +978,7 @@ def test_a_sum_over_two_reporting_organisations_warns_reporters_summed(
     assert [caveat for caveat in record.caveats if caveat.kind == "reporters_summed"] == (
         [CaveatFact(kind="reporters_summed", step=sum_step.id)] if warned else []
     )
+    assert "reporters_combined" not in {caveat.kind for caveat in record.caveats}
 
 
 @pytest.mark.parametrize(
@@ -989,40 +990,55 @@ def test_a_frame_of_two_reporting_organisations_side_by_side_warns_reporters_com
 ):
     """North files Kenya's row and South Uganda's, and each reads the other's member as zero
     where it is absent, so the sum by recipient adds no two reporters' rows and
-    `reporters_summed` stays silent. The frame still sets the figures of two reporting
-    organisations side by side and warns `reporters_combined`, counting them. Solo's one
-    member files both rows, so its frame warns nothing."""
+    `reporters_summed` stays silent. The frame, raw or summed, still sets the figures of two
+    reporting organisations side by side and warns `reporters_combined`, counting them, once,
+    and its description states the count in a caveat naming nothing. Solo's one member files
+    both rows, so its frames warn nothing."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
-    client = _ledger_client(declared=declared, absent_zero=True)
+    store = FakeVersionRecordDatasetStore()
+    client = _ledger_client(declared=declared, absent_zero=True, version_store=store)
 
-    summed = _mint(
-        client,
-        spec_id=spec_id,
-        sidecar=sidecar,
-        options={"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
+    raw, summed = (
+        _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
+        for options in (
+            {"bundle": False},
+            {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
+        )
     )
 
     assert summed["coverage"]["rows"] == 2
-    reporter_warnings = [
+    for manifest in (raw, summed):
+        assert _reporter_warnings(manifest) == (
+            [
+                {
+                    "code": "reporters_combined",
+                    "severity": "warn",
+                    "message": reporters_combined_message(2),
+                    "reporting_organisation_count": 2,
+                }
+            ]
+            if warned
+            else []
+        )
+        snapshot = client.get(f"/api/datasets/{spec_id}/{manifest['content_version']}")
+        assert snapshot.status_code == 200, snapshot.text
+        assert _reporter_warnings(snapshot.json()) == _reporter_warnings(manifest)
+        with store.transaction() as tx:
+            record = read_description(tx, id=spec_id, content_version=manifest["content_version"])
+        assert record is not None and record.caveats is not None
+        assert [caveat for caveat in record.caveats if caveat.kind == "reporters_combined"] == (
+            [CaveatFact(kind="reporters_combined", count=2)] if warned else []
+        )
+        if warned:
+            assert record.schema_version == 5
+
+
+def _reporter_warnings(manifest: dict) -> list[dict]:
+    return [
         warning
-        for warning in summed["warnings"]
+        for warning in manifest["warnings"]
         if warning["code"] in ("reporters_summed", "reporters_combined")
     ]
-    assert reporter_warnings == (
-        [
-            {
-                "code": "reporters_combined",
-                "severity": "warn",
-                "message": reporters_combined_message(2),
-                "reporting_organisation_count": 2,
-            }
-        ]
-        if warned
-        else []
-    )
-    snapshot = client.get(f"/api/datasets/{spec_id}/{summed['content_version']}")
-    assert snapshot.status_code == 200, snapshot.text
-    assert snapshot.json()["warnings"] == summed["warnings"]
 
 
 @pytest.mark.parametrize(

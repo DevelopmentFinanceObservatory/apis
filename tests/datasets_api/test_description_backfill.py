@@ -48,7 +48,7 @@ from datasets_api.origin import un_unavailable_warnings, withheld_by_registry_wa
 from datasets_api.render import STATISTICS_MEDIA_TYPE
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
-from description.facts import SCHEMA_VERSION
+from description.facts import SCHEMA_VERSION, CaveatFact
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE
 from materialise.frame_build import build_frame
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
@@ -666,6 +666,29 @@ def test_a_stored_reporters_summed_states_its_caveat_on_the_sum_step(
     assert [(caveat.kind, caveat.step) for caveat in record.caveats] == [
         ("reporters_summed", step.id)
     ]
+
+
+@pytest.mark.parametrize(
+    ("stored", "count"),
+    [(3, 3), (None, None)],
+    ids=["counted", "stored-without-a-count"],
+)
+def test_a_stored_reporters_combined_states_a_frame_wide_caveat(
+    stored: int | None, count: int | None
+) -> None:
+    """A stored `reporters_combined` gives a caveat naming nothing and counting the reporting
+    organisations its warning counts, uncounted for one stored without a count, and stamps the
+    record version 5."""
+    body = _family_body()
+    warning: dict[str, Any] = {"code": "reporters_combined", "severity": "warn", "message": "x"}
+    if stored is not None:
+        warning["reporting_organisation_count"] = stored
+    body["warnings"] = [warning]
+
+    record = _backfilled(body)
+
+    assert record.caveats == [CaveatFact(kind="reporters_combined", count=count)]
+    assert record.schema_version == 5
 
 
 def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_from_it() -> None:

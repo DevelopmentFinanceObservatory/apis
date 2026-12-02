@@ -141,6 +141,7 @@ from datasets_api.origin import (
 )
 from datasets_api.render import (
     DerivedVersion,
+    FramedReporters,
     complete_rendering,
     incomplete_rendering,
     render_and_store_canonical_frame,
@@ -192,6 +193,7 @@ from materialise.errors import (
     DestinationUnclassifiedError,
     MaterialisationUsageError,
 )
+from materialise.formats import Frame
 from materialise.graph import GraphReader
 from materialise.held_runs import HeldRun
 from materialise.profile import (
@@ -968,8 +970,10 @@ def build_version(
     component identity's pins, and compose into one frame (`_materialise_components`), and its
     rows carry the composite's provenance. `precomputed_probe` serves a plain identity alone.
 
-    The canonical frame streams into the store from every frame chunk, then the statistics are
-    stored, both through a `deferred` view of the artifact store, whose inventory rows the
+    The canonical frame streams into the store from every frame chunk, which counts the
+    reporting organisations of an overlapping-accounts dataset it sets side by side
+    (`render.FramedReporters`), adding `reporters_combined` to the warnings when it names two or
+    more, then the statistics are stored, both through a `deferred` view of the artifact store, whose inventory rows the
     caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write.
@@ -1014,8 +1018,12 @@ def build_version(
     _check_work_deadline(deps, "storing the canonical frame and the series statistics")
     batch = InventoryBatch()
     artifact_store = deps.artifact_store.deferred(batch)
+    reporters = FramedReporters(deps.code_index)
     frame_record = _store_canonical_frame(
-        result, subject_id=stored.spec_id, artifact_store=artifact_store
+        result,
+        frames=reporters.tap(result.frame_chunks()),
+        subject_id=stored.spec_id,
+        artifact_store=artifact_store,
     )
     statistics_artifact = render_and_store_series_statistics(
         data=result.series_statistics.data,
@@ -1028,7 +1036,7 @@ def build_version(
         frame_sha256=result.frame_sha256,
         trace=result.trace,
         coverage=result.coverage,
-        warnings=result.warnings,
+        warnings=(*result.warnings, *reporters.warnings()),
         series_statistics=SeriesStatisticsFacts(
             series_count=result.series_statistics.series_count,
             figures=result.series_statistics.figures,
@@ -1051,14 +1059,18 @@ def build_version(
 
 
 def _store_canonical_frame(
-    result: MaterialisationResult, *, subject_id: str, artifact_store: ArtifactStore
+    result: MaterialisationResult,
+    *,
+    frames: Iterable[Frame],
+    subject_id: str,
+    artifact_store: ArtifactStore,
 ) -> ArtifactRecord:
-    """Store the canonical frame of `result` (`render.render_and_store_canonical_frame`). An
-    `ArtifactStoreError` from its write is logged as `CANONICAL_FRAME_STORE_FAILED_MARKER`
-    before it propagates."""
+    """Store `frames`, a pass over the canonical frame of `result`
+    (`render.render_and_store_canonical_frame`). An `ArtifactStoreError` from its write is
+    logged as `CANONICAL_FRAME_STORE_FAILED_MARKER` before it propagates."""
     try:
         return render_and_store_canonical_frame(
-            frame_chunks=result.frame_chunks(),
+            frame_chunks=frames,
             subject_id=subject_id,
             content_version=result.content_version,
             artifact_store=artifact_store,

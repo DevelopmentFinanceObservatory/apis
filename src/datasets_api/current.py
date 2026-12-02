@@ -133,6 +133,7 @@ from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
     frame_code_systems,
+    merged_warnings,
     provenance_refs_of,
     record_collapsed_head_version,
     recorded_output_options,
@@ -1241,8 +1242,11 @@ def _link_head_hit_artifact(
     rendered_manifest = manifest.model_copy(
         update={
             "artifacts": [artifact],
-            "warnings": list(manifest.warnings)
-            + list(reshape_warning_models(pending.reshape_warnings)),
+            "warnings": merged_warnings(
+                manifest.warnings,
+                reshape_warning_models(pending.reshape_warnings),
+                recounted=False,
+            ),
         }
     )
     linked_manifest = with_linked_artifacts(
