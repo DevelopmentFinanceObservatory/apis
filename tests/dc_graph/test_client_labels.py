@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from dc_graph import GraphClient, GraphReadError
+from dc_graph import client as client_module
 from dc_graph.presence import presence_checked
 from graph_generation.stamp import UNKNOWN_KEY
 from tests.dc_graph.lone_name_mixer import lone_name_client, paging_mixer
@@ -530,3 +531,58 @@ def test_a_doubled_read_complete_in_one_page_is_kept() -> None:
 
     assert _walk(client, {"nodes": ["a"], "property": "->*"}) == ["t0", "t1"]
     assert [request["nodes"] for request in requests] == [["a", "a"]]
+
+
+@pytest.mark.parametrize("duplicate", [False, True], ids=["off", "on"])
+def test_a_capped_paged_read_of_one_dcid_counts_only_the_pages_it_keeps(duplicate: bool) -> None:
+    """Three pages of about 1 KB fit a 3,300-byte cap with the setting off, and still fit with
+    it on: the doubled first answer, discarded for its token, counts toward no cap."""
+    edges = {"a": [(f"p{i}", f"t{i}" + "x" * 1_000) for i in range(3)]}
+    client = GraphClient(
+        base_url="http://fake/core/api",
+        transport=paging_mixer(edges, page_size=1),
+        duplicate_lone_node_reads=duplicate,
+    )
+
+    arcs = client.node_all_arc_targets_many(["a"], max_bytes=3_300)["a"]
+
+    assert arcs is not None
+    assert [target.value for prop in sorted(arcs) for target in arcs[prop]] == [
+        target for _, target in edges["a"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("max_attempts", "reread_fails", "requests"),
+    [(3, True, 3), (2, True, 2), (1, True, 2), (1, False, 2)],
+)
+def test_a_doubled_read_and_its_reread_share_one_attempt_budget(
+    monkeypatch, max_attempts: int, reread_fails: bool, requests: int
+) -> None:
+    """A doubled read answered with a token counts as an attempt, so a failing reread is
+    retried only while `max_attempts` allows; the reread itself always runs once."""
+    monkeypatch.setattr(client_module.time, "sleep", lambda seconds: None)
+    sent: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        sent.append(nodes)
+        if nodes == ["a", "a"]:
+            return httpx.Response(200, json={"data": {"a": {}}, "nextToken": "1"})
+        if reread_fails:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"data": {"a": {}}, "nextToken": "lone"})
+
+    client = GraphClient(
+        base_url="http://fake/core/api",
+        transport=httpx.MockTransport(handler),
+        max_attempts=max_attempts,
+        duplicate_lone_node_reads=True,
+    )
+
+    if reread_fails:
+        with pytest.raises(GraphReadError):
+            client.post("/v2/node", {"nodes": ["a"], "property": "->*"})
+    else:
+        assert client.post("/v2/node", {"nodes": ["a"], "property": "->*"})["nextToken"] == "lone"
+    assert sent == [["a", "a"]] + [["a"]] * (requests - 1)
