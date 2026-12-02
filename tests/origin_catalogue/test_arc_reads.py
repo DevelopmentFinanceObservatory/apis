@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from dc_graph import GraphReadError
+from dc_graph import NAME_ARC, GraphReadError
 from origin_catalogue.arc_reads import (
     EMPTY_RESOLVER_INDEX,
     SUBJECT_ROLE_PROPERTY,
@@ -29,9 +29,10 @@ from origin_catalogue.arc_tables import ArcTablesBuilder
 from origin_catalogue.artifact import _encode_arc_tables
 from origin_catalogue.families import family_tables
 from origin_catalogue.graph import _table_arcs, arcs_mirrored
-from origin_catalogue.node_reads import iter_node_arcs
+from origin_catalogue.node_reads import iter_node_arcs, iter_node_labels
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, wire_arcs
 from tests.artifact_publication.support import FakeBigQuery
+from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.origin_catalogue.support import build_labelled
 from tests.origin_catalogue.test_job import SPANNER_EDGES, FakeGraph, spanner_rows
@@ -287,8 +288,8 @@ def _labelled_nodes() -> dict[str, Any]:
 
 @pytest.mark.parametrize("hazard", ["omitting", "emptying"])
 def test_each_node_an_arc_names_takes_the_label_node_label_gives_it(hazard: str) -> None:
-    """The label is the `label_or_self_name` of the `->name` values, or none, and the arc
-    keeps the name `->*` gives. A node a `->name` read naming several leaves out or answers
+    """The label is the `label_or_self_name` of the `name` values, or none, and the arc
+    keeps the name `->*` gives. A node a name read naming several leaves out or answers
     with no name is read again alone, as the `->*` and `->typeOf` reads read it, so
     `Years0`, which has no name, is read alone before it is held nameless."""
     un = FakeUn(_labelled_nodes())
@@ -300,8 +301,16 @@ def test_each_node_an_arc_names_takes_the_label_node_label_gives_it(hazard: str)
     assert built.tables.targets["Alcohol"].name == "Alcohol"
     assert built.tables.targets["Years0"].name == "Years0"
     assert built.labels_read == 2
-    reads = [request["nodes"] for request in un.requests if request["property"] == "->name"]
+    reads = [request["nodes"] for request in un.requests if request["property"] == NAME_ARC]
     assert reads == [["Alcohol", "Years0"], ["Alcohol"], ["Years0"]]
+
+
+def test_a_node_our_mixer_names_only_in_a_batch_is_labelled_when_read_alone() -> None:
+    """Our mixer answers a `->name` read naming one dcid empty for some named nodes;
+    `iter_node_labels` reads names in the shape that names them."""
+    graph = lone_name_client({"country/JPN": "Japan"})
+
+    assert dict(iter_node_labels(graph, ["country/JPN"])) == {"country/JPN": "Japan"}
 
 
 def test_a_node_a_name_read_naming_it_alone_leaves_out_fails_the_read() -> None:
@@ -319,7 +328,7 @@ def test_labels_are_read_500_nodes_a_request() -> None:
 
     built = _labelled_reads(un)
 
-    reads = [request["nodes"] for request in un.requests if request["property"] == "->name"]
+    reads = [request["nodes"] for request in un.requests if request["property"] == NAME_ARC]
     assert [len(nodes) for nodes in reads] == [500, 1]
     assert built.tables.labels == {f"g/{i}": f"G{i}" for i in range(501)}
 

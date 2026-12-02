@@ -269,3 +269,27 @@ def test_node_labels_batch_error_before_cache_write(monkeypatch) -> None:
         client.node_labels_batch(["country/KEN"])
 
     assert (UNKNOWN_KEY, "country/KEN") not in client._label_cache
+
+
+def test_node_arcs_names_a_node_whose_lone_every_arc_read_leaves_its_name_out() -> None:
+    """A `->*` read of one dcid leaves out the name of some named nodes; `node_arcs` and
+    `node_arcs_batch` still carry it, and the arc set they cache holds it."""
+    requests: list[dict] = []
+    client = lone_name_client({"country/JPN": "Japan"}, requests)
+
+    arcs = client.node_arcs("country/JPN")
+    again = client.node_arcs_batch(["country/JPN"])
+
+    assert arcs is not None
+    assert [entry["value"] for entry in arcs["name"]["nodes"]] == ["Japan"]
+    assert again == {"country/JPN": arcs}
+    assert [request["property"] for request in requests] == ["->*", "->[name]"]
+
+
+def test_node_all_arc_targets_many_names_a_node_read_alone() -> None:
+    """`node_all_arc_targets_many` of one dcid carries the name a lone `->*` read leaves out."""
+    client = lone_name_client({"country/JPN": "Japan"})
+
+    targets = client.node_all_arc_targets_many(["country/JPN"])
+
+    assert [target.value for target in targets["country/JPN"]["name"]] == ["Japan"]

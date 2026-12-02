@@ -8,7 +8,7 @@ import math
 import pytest
 
 import dc_graph.client as graph_module
-from dc_graph import GraphClient, GraphReadError
+from dc_graph import NAME_ARC, GraphClient, GraphReadError
 from graph_generation.stamp import UNKNOWN_KEY
 
 _CAP_ROWS = 500
@@ -22,13 +22,17 @@ def _arcs_with_rows(n: int, *, key: str) -> dict:
 def _capped_fake_post(
     row_counts: dict[str, int], calls: list[list[str]], *, default_rows: int, key: str
 ):
-    """Build a fake POST with a 500-row cap and a repeated continuation token.
+    """Build a fake POST with a 500-row cap and a repeated continuation token, recording each
+    `->*` read's dcids in `calls`.
 
     Rows follow request order; the cap can split one dcid's arcs and omit later dcids.
     """
 
     def fake_post(self, path, payload, *, deadline=None):
         dcids = list(payload["nodes"])
+        if payload["property"] == NAME_ARC:
+            # The name read of the nameless nodes the `->*` answers left; they hold none.
+            return {"data": {dcid: {} for dcid in dcids}}
         calls.append(dcids)
         rows_per_dcid = [(dcid, row_counts.get(dcid, default_rows)) for dcid in dcids]
         total = sum(n for _, n in rows_per_dcid)

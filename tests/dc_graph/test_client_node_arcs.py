@@ -12,6 +12,11 @@ import pytest
 from dc_graph import GraphClient, GraphOmittedDcidsError, GraphReadError
 from graph_generation.stamp import UNKNOWN_KEY
 
+_DEU_ARCS = {
+    "typeOf": {"nodes": [{"dcid": "Country"}]},
+    "name": {"nodes": [{"value": "Germany"}]},
+}
+
 
 def test_node_arcs_batch_partial_hit_posts_only_misses(monkeypatch) -> None:
     """A cached dcid is served from the arcs cache; only misses appear in the POST."""
@@ -21,7 +26,7 @@ def test_node_arcs_batch_partial_hit_posts_only_misses(monkeypatch) -> None:
         posted_nodes.append(list(payload.get("nodes", [])))
         return {
             "data": {
-                "country/DEU": {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}},
+                "country/DEU": {"arcs": _DEU_ARCS},
             }
         }
 
@@ -35,10 +40,16 @@ def test_node_arcs_batch_partial_hit_posts_only_misses(monkeypatch) -> None:
     result = client.node_arcs_batch(["country/KEN", "country/DEU"])
 
     assert result["country/KEN"] is cached_arcs, "Cache hit must be returned as-is"
-    assert result["country/DEU"] == {"typeOf": {"nodes": [{"dcid": "Country"}]}}
+    assert result["country/DEU"] == _DEU_ARCS
     assert len(posted_nodes) == 1
     assert posted_nodes[0] == ["country/DEU"], "POST must include only the miss"
     assert client._arcs_cache.get((UNKNOWN_KEY, "country/DEU")) is not None
+
+
+_KEN_ARCS = {
+    "typeOf": {"nodes": [{"dcid": "Country"}]},
+    "name": {"nodes": [{"value": "Kenya"}]},
+}
 
 
 def test_node_arcs_batch_confirmed_empty_dcid_trusted_and_cached(monkeypatch) -> None:
@@ -80,7 +91,7 @@ def test_node_arcs_batch_confirmed_empty_dcid_in_multi_batch_retries_then_caches
             return {
                 "data": {
                     "empty/NODE": {"arcs": {}},
-                    "country/KEN": {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}},
+                    "country/KEN": {"arcs": _KEN_ARCS},
                 }
             }
         assert nodes == ["empty/NODE"]
@@ -372,7 +383,7 @@ def test_node_arcs_and_node_arcs_batch_share_one_cache(monkeypatch) -> None:
 
     def fake_post(self, path, payload, *, deadline=None):
         call_count[0] += 1
-        return {"data": {"country/KEN": {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}}}
+        return {"data": {"country/KEN": {"arcs": _KEN_ARCS}}}
 
     monkeypatch.setattr(GraphClient, "post", fake_post)
     client = GraphClient(

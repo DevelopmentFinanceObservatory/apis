@@ -9,10 +9,15 @@ _PAGE_SIZE = 500
 
 
 def _rangeincludes_body(class_dcids: list[str]) -> dict:
-    """Build the `->*` response listing a property's range classes."""
+    """Build the `->*` response listing a property's range classes, with its name."""
     return {
         "data": {
-            "prop1": {"arcs": {"rangeIncludes": {"nodes": [{"dcid": d} for d in class_dcids]}}}
+            "prop1": {
+                "arcs": {
+                    "rangeIncludes": {"nodes": [{"dcid": d} for d in class_dcids]},
+                    "name": {"nodes": [{"value": "prop1"}]},
+                }
+            }
         }
     }
 

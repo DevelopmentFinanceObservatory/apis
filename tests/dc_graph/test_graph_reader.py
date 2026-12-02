@@ -713,8 +713,17 @@ def test_node_arcs_many_probes_every_empty_answer_alone_with_no_group_retry():
     }
 
 
-_TYPED = {"typeOf": {"nodes": [{"dcid": "Country", "provenanceId": "dc/base/Schema"}]}}
+_TYPED = {
+    "typeOf": {"nodes": [{"dcid": "Country", "provenanceId": "dc/base/Schema"}]},
+    "name": {"nodes": [{"value": "Kenya", "provenanceId": "dc/base/Place"}]},
+}
+"""A node's `typeOf` and `name` arcs, so a `->*` read of it needs no name read."""
 _COUNTRY = {"typeOf": (ArcTarget(value="Country", provenances=("dc/base/Schema",)),)}
+_NAMED_COUNTRY = {
+    **_COUNTRY,
+    "name": (ArcTarget(value="Kenya", provenances=("dc/base/Place",), literal=True),),
+}
+"""`_TYPED` as a `->*` read parses it."""
 _EMPTY_TWICE = [
     {"data": {"country/KEN": {"arcs": _TYPED}, "country/ZZZ": {}, "country/YYY": {}}},
     {"data": {"country/ZZZ": {}, "country/YYY": {}}},
@@ -811,7 +820,11 @@ def test_node_all_arc_targets_many_reads_every_property_and_confirms_an_empty_an
     nodes = _nodes_sent(requests)
     assert nodes[0] == _DCIDS
     assert sorted(nodes[1:]) == [["country/YYY"], ["country/ZZZ"]]
-    assert result == {"country/KEN": _COUNTRY, "country/ZZZ": _COUNTRY, "country/YYY": None}
+    assert result == {
+        "country/KEN": _NAMED_COUNTRY,
+        "country/ZZZ": _NAMED_COUNTRY,
+        "country/YYY": None,
+    }
 
 
 def test_node_all_arc_targets_many_halves_a_chunk_the_mixer_continues():
@@ -833,7 +846,7 @@ def test_node_all_arc_targets_many_halves_a_chunk_the_mixer_continues():
         ["country/ZZZ"],
     ]
     assert all("nextToken" not in json.loads(request.content) for request in requests)
-    assert result == {"country/KEN": _COUNTRY, "country/ZZZ": _COUNTRY}
+    assert result == {"country/KEN": _NAMED_COUNTRY, "country/ZZZ": _NAMED_COUNTRY}
 
 
 _KENYA_PAGES = [
@@ -950,7 +963,7 @@ def test_a_single_dcid_continuation_finishing_on_the_last_page_is_read(
     )
 
     assert _sent_tokens(requests) == [None, "tok1"]
-    assert result["country/KEN"] == _COUNTRY
+    assert result["country/KEN"] == _NAMED_COUNTRY
 
 
 _WITH_UNRESOLVED = {
@@ -981,7 +994,10 @@ def test_parse_arc_targets_marks_an_unresolved_entry_only_when_asked(
 
 
 def test_node_all_arc_targets_many_marks_an_unresolved_target():
-    transport, _ = _sequenced([{"data": {"CHF": {"arcs": _WITH_UNRESOLVED}}}])
+    # The second answer is the name read of CHF, which its `->*` answer names none.
+    transport, _ = _sequenced(
+        [{"data": {"CHF": {"arcs": _WITH_UNRESOLVED}}}, {"data": {"CHF": {}}}]
+    )
 
     result = _reader(transport).node_all_arc_targets_many(["CHF"])
 
@@ -1004,7 +1020,8 @@ def test_node_all_arc_targets_many_tells_a_literal_from_a_node():
         },
         "sameAs": {"nodes": []},
     }
-    transport, _ = _sequenced([{"data": {"KES": {"arcs": arcs}}}])
+    # The second answer is the name read of KES, which its `->*` answer names none.
+    transport, _ = _sequenced([{"data": {"KES": {"arcs": arcs}}}, {"data": {"KES": {}}}])
 
     result = _reader(transport).node_all_arc_targets_many(["KES"])
 

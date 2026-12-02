@@ -61,6 +61,11 @@ _TOKEN_HEADER = "x-graph-token"
 # a clock kept apart from the `time.monotonic` deadlines.
 _SENT_AT = "dfo_sent_at"
 NODE_PATH: Final[str] = "/v2/node"
+
+NAME_ARC: Final[str] = "->[name]"
+"""The read of a node's names. The mixer answers `->name` naming one dcid with an empty entry for
+some named nodes (`country/JPN`, `country/SWE`), and a `->*` read naming one dcid leaves their
+`name` arc out; this form names them."""
 _OBSERVATION_PATH = "/v2/observation"
 _RESOLVE_PATH = "/v2/resolve"
 _DEADLINE_EXCEEDED_DETAIL = "the graph read exceeded its absolute caller deadline"
@@ -912,7 +917,7 @@ class GraphClient:
         stamp = self._generation.stamp()
         return self._cached_single_arc(
             dcid,
-            arc_property=_NAME_ARC,
+            arc_property=NAME_ARC,
             arc_name="name",
             field="value",
             cache=self._label_cache,
@@ -980,7 +985,7 @@ class GraphClient:
         """
         return self._single_arc_batch(
             dcids,
-            arc_property=_NAME_ARC,
+            arc_property=NAME_ARC,
             arc_name="name",
             field="value",
             cache=self._label_cache,
@@ -1395,8 +1400,12 @@ class GraphClient:
     def _post_node_arcs_batch(
         self, dcids: list[str], *, deadline: float | None, max_bytes: int | None = None
     ) -> dict:
+        """Each of `dcids`' `->*` answer, in `node_arc_batch_chunk_size` chunks. A dcid answered
+        with arcs but no `name` arc takes its name from one `NAME_ARC` read of every such dcid,
+        since the mixer leaves the `name` arc of some named nodes out of a `->*` read naming one
+        dcid. A dcid answered with no arcs is read for no name."""
         try:
-            return self._fetch_arc_chunks(
+            data = self._fetch_arc_chunks(
                 dcids,
                 property_arc="->*",
                 chunk_size=self._node_arc_batch_chunk_size,
@@ -1404,8 +1413,29 @@ class GraphClient:
                 deadline=deadline,
                 max_bytes=max_bytes,
             )
+            nameless = [
+                dcid
+                for dcid in dcids
+                if (arcs := (data.get(dcid) or {}).get("arcs")) and "name" not in arcs
+            ]
+            if not nameless:
+                return data
+            names = self._fetch_arc_chunks(
+                nameless,
+                property_arc=NAME_ARC,
+                chunk_size=self._single_arc_batch_chunk_size,
+                semaphore=self._node_arc_semaphore,
+                deadline=deadline,
+                max_bytes=max_bytes,
+            )
         except _ChunkDeadlineExpired as exc:
             raise self._deadline_error_cls(f"{_DEADLINE_EXCEEDED_DETAIL}: {exc}") from exc
+        for dcid in nameless:
+            name = ((names.get(dcid) or {}).get("arcs") or {}).get("name")
+            if name:
+                answer = data[dcid]
+                data[dcid] = {**answer, "arcs": {**(answer.get("arcs") or {}), "name": name}}
+        return data
 
     def exists(self, dcid: str) -> bool:
         """`True` if the node has any arcs. Duck-types `search.eval.graph.
@@ -3398,13 +3428,8 @@ def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
     return display_name(names, dcid) or (dcid if dcid in names else None)
 
 
-_NAME_ARC: Final[str] = "->[name]"
-"""The read of a node's names. The mixer answers `->name` naming one dcid with an empty entry for
-some named nodes (`country/JPN`, `country/SWE`), and names them in this form."""
-
-
 def _arc_spec(properties: Sequence[str]) -> str:
-    """`"->prop"` for one property, `"->[p1,p2,...]"` for several, and `_NAME_ARC` for `name`
+    """`"->prop"` for one property, `"->[p1,p2,...]"` for several, and `NAME_ARC` for `name`
     alone."""
     for prop in properties:
         reject_unsafe_property_token(prop)

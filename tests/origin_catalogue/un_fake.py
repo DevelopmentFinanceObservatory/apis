@@ -8,7 +8,10 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from dc_graph import FrontDoorRefused, GraphReadError
+from dc_graph import NAME_ARC, FrontDoorRefused, GraphReadError
+
+_NAMED_ARCS = {NAME_ARC: "name", "->typeOf": "typeOf"}
+"""The single-property reads the fake answers whole, by the property each reads."""
 
 WHO = "undata/p/WHO"
 WHO_ROOT = "undata/g/who"
@@ -124,9 +127,9 @@ class FakeUn:
     `repeating` node does, and each of its nodes reads well alone. The next
     `replaying[node]` reads naming the node with a token answer the first
     page and that token again, `<-` and `->*` alike. A node in `truncating`
-    answers only that many subjects and no token. A `->name` or `->typeOf` read
+    answers only that many subjects and no token. A `NAME_ARC` or `->typeOf` read
     answers each node's targets of that property whole. The next
-    `omitting[node]` `->*`, `->name` or `->typeOf` reads naming the node leave
+    `omitting[node]` `->*`, `NAME_ARC` or `->typeOf` reads naming the node leave
     it out of their answer, and the next `emptying[node]` such reads naming it beside
     other nodes answer it with no arcs. `counts` overrides a
     group's count, `None` removing it. A read whose nodes include every
@@ -197,8 +200,8 @@ class FakeUn:
             arc = payload["property"]
             if arc == "->*":
                 return self._omit(self._out_arcs(payload["nodes"], payload.get("nextToken")))
-            if arc in ("->name", "->typeOf"):
-                return self._omit(self._named(payload["nodes"], arc[2:]))
+            if arc in _NAMED_ARCS:
+                return self._omit(self._named(payload["nodes"], _NAMED_ARCS[arc]))
             assert arc.startswith("<-")
             return self._subjects(payload["nodes"], arc[2:], payload.get("nextToken"))
         finally:
@@ -206,7 +209,7 @@ class FakeUn:
                 self._in_flight -= 1
 
     def _named(self, nodes: list[str], property: str) -> dict:
-        """A `->name` or `->typeOf` read: each node's `property` targets, `{}` for a node
+        """A `NAME_ARC` or `->typeOf` read: each node's `property` targets, `{}` for a node
         with none."""
         data = {}
         for node in nodes:

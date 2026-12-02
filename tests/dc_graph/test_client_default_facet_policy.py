@@ -33,6 +33,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, arcs: dict | None, posted: list[dic
 def _method_arc(*methods: str) -> dict:
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
+        "name": {"nodes": [{"value": "Climate finance commitments"}]},
         "defaultMeasurementMethod": {"nodes": [{"dcid": method} for method in methods]},
     }
 

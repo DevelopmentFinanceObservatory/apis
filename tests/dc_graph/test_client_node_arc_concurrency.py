@@ -15,10 +15,15 @@ _CHUNK_SIZE = graph_module._DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 
 
 def _fake_post_body(dcids: list[str]) -> dict:
-    """One non-empty arcs row per dcid -- an empty arcs map would read as
-    suspicious and trigger node_arcs_batch's own retry POST, which would
-    confound the in-flight count this module measures."""
-    return {"data": {d: {"arcs": {"p": {"nodes": [{"dcid": f"v/{d}"}]}}} for d in dcids}}
+    """One non-empty arcs row and a name per dcid -- an empty arcs map would read as
+    suspicious and trigger node_arcs_batch's own retry POST, and a nameless one its name
+    read, either of which would confound the in-flight count this module measures."""
+    return {
+        "data": {
+            d: {"arcs": {"p": {"nodes": [{"dcid": f"v/{d}"}]}, "name": {"nodes": [{"value": d}]}}}
+            for d in dcids
+        }
+    }
 
 
 def test_node_arcs_batch_per_call_concurrency_bounded_and_saturated(monkeypatch) -> None:

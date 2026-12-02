@@ -11,7 +11,13 @@ from graph_generation.stamp import UNKNOWN_KEY, GenerationStamp
 
 
 def _fake_post_arcs(dcids: list[str], *, arc: str, target: str) -> dict:
-    return {"data": {d: {"arcs": {arc: {"nodes": [{"dcid": target}]}}} for d in dcids}}
+    """Each of `dcids` with one `arc` target and a name, so a `->*` read needs no name read."""
+    return {
+        "data": {
+            d: {"arcs": {arc: {"nodes": [{"dcid": target}]}, "name": {"nodes": [{"value": d}]}}}
+            for d in dcids
+        }
+    }
 
 
 def _fake_post_name(dcids: list[str], *, label: str) -> dict:
