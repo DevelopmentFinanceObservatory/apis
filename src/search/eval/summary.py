@@ -217,14 +217,16 @@ def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def _section(title: str, items: list[str]) -> list[str]:
+def _section(title: str, items: list[str], *, note: str = "") -> list[str]:
+    """A ``###`` list of ``items``, folded when long, with an optional lead ``note``."""
     if not items:
         return []
     bullets = [f"- {item}" for item in items]
     if len(items) > _FOLD_AFTER:
         summary = f"<details><summary>{len(items)} entries</summary>"
         bullets = [summary, "", *bullets, "", "</details>"]
-    return [f"### {title} ({len(items)})", "", *bullets, ""]
+    lead = [note, ""] if note else []
+    return [f"### {title} ({len(items)})", "", *lead, *bullets, ""]
 
 
 def _rounds(entry: Mapping[str, Any]) -> Iterator[Mapping[str, Any] | None]:
@@ -360,7 +362,8 @@ class ReportError(ValueError):
 class Delta:
     """The paired change in ``answer`` pass rate, head's first sample against the base probe.
 
-    ``b`` cases pass only on base, ``c`` only on head, out of ``n`` comparable cases.
+    ``b`` cases pass only on base, ``c`` only on head and ``both`` on both, out of ``n``
+    comparable cases.
     ``delta``, ``low`` and ``high`` are fractions; ``low``-``high`` is the 95% interval.
     ``p`` is the exact two-sided McNemar p-value on ``b`` and ``c``; the change is
     ``measurable`` when there is a discordant case and ``p`` is below 0.05.
@@ -369,6 +372,7 @@ class Delta:
     b: int
     c: int
     n: int
+    both: int
     delta: float
     low: float
     high: float
@@ -443,7 +447,7 @@ def paired_delta(report: Report) -> Delta:
     c = sum(1 for p in pairs if p["head"] and not p["base"])
     n = len(pairs)
     if n == 0:
-        return Delta(b=0, c=0, n=0, delta=0.0, low=0.0, high=0.0, p=1.0, measurable=False)
+        return Delta(b=0, c=0, n=0, both=0, delta=0.0, low=0.0, high=0.0, p=1.0, measurable=False)
     delta = (c - b) / n
     # max() guards a rounding dip below 0 when every comparable case is discordant one way.
     se = math.sqrt(max(b + c - (c - b) ** 2 / n, 0.0)) / n
@@ -453,6 +457,7 @@ def paired_delta(report: Report) -> Delta:
         b=b,
         c=c,
         n=n,
+        both=sum(1 for p in pairs if p["base"] and p["head"]),
         delta=delta,
         low=low,
         high=high,
@@ -558,15 +563,17 @@ def _render(view: _View, *, fold: bool) -> str:
     cases: Mapping[str, Any] = report["cases"]
     by_movement = _by_movement(cases)
     delta = view.delta
+    base_label = f"`{view.base_name}` @ `{_short(report['base_ref'])}`"
+    head_label = f"`{_short(view.head_sha)}`"
     lines += [
-        f"Commit `{_short(view.head_sha)}` vs `{view.base_name}` @ "
-        f"`{_short(report['base_ref'])}` · {_count(delta.n, 'comparable case')} · "
+        f"Commit {head_label} vs {base_label} · {_count(delta.n, 'comparable case')} · "
         f"[workflow run]({view.run_url})",
         "",
+        # A rate that is not judged gets no table; the sentence below says why.
+        *(() if view.rate_problem else _rate_table(delta, base=base_label, head=head_label)),
         _rate_line(
             delta,
             problem=view.rate_problem,
-            unstable=len(by_movement["unstable"]),
             probe_failures=report.get("probe_failures", 0),
         ),
         "",
@@ -578,43 +585,28 @@ def _render(view: _View, *, fold: bool) -> str:
     # The lists below read each check, not the case's movement, so a case that moved for
     # one check still shows its other findings.
     every = [(c, n, e) for c, case in cases.items() for n, e in case["checks"].items()]
-    lines += _regressions(cases, by_movement["regressed"])
-    lines += _section(
-        "Checks newly marked as known failures",
-        [
-            f"`{c}` {', '.join(checks)} ({_issue(cases.get(c))}): the eval stops scoring these"
-            for c, checks in report["case_set"]["newly_known_failure"].items()
-        ],
-    )
-    lines += _section(
-        "New cases failing",
-        [
-            f"`{c}` {n}: PR {_side(e, _HEAD_ROUNDS)} · {_cell(_detail(e))}"
-            for c, n, e in every
-            if e["verdict"] == Outcome.NEW_CASE_FAILURE
-        ],
-    )
-    lines += _section(
-        "Structural failures (responses that don't match this PR's own response models)",
-        [
-            f"`{c}`: PR {_side(e, _HEAD_ROUNDS)} · {_cell(_detail(e))}"
-            for c, n, e in every
-            if n == _STRUCTURAL and e["verdict"] == Outcome.STRUCTURAL_FAILURE
-        ],
-    )
-    lines += _section(
-        "Improved",
-        [f"`{c}` {_improved(cases[c])}" for c in by_movement["improved"]],
-    )
-    lines += _section(
-        "Known failures now passing",
-        [
-            f"`{c}` {n} ({_issue(cases[c])}): remove `{n}` from the case's `known_failure`"
-            for c, n, e in every
-            if e["fixed"]
-        ],
-    )
-
+    newly_known = [
+        f"`{c}` {', '.join(checks)} ({_issue(cases.get(c))}): the eval stops scoring these"
+        for c, checks in report["case_set"]["newly_known_failure"].items()
+    ]
+    # One item per case, as the headline counts them, naming each failing check.
+    new_failing = [
+        f"`{c}` {', '.join(n for n, _ in failing)}: PR {_side(failing[0][1], _HEAD_ROUNDS)} · "
+        f"{_cell(_detail(failing[0][1]))}"
+        for c, case in cases.items()
+        if (failing := _checks_with(case, {Outcome.NEW_CASE_FAILURE}))
+    ]
+    structural = [
+        f"`{c}`: PR {_side(e, _HEAD_ROUNDS)} · {_cell(_detail(e))}"
+        for c, n, e in every
+        if n == _STRUCTURAL and e["verdict"] == Outcome.STRUCTURAL_FAILURE
+    ]
+    improved = [f"`{c}` {_improved(cases[c])}" for c in by_movement["improved"]]
+    fixed = [
+        f"`{c}` {n} ({_issue(cases[c])}): remove `{n}` from the case's `known_failure`"
+        for c, n, e in every
+        if e["fixed"]
+    ]
     not_judged = [
         f"`{c}` {n}: {_not_judged_detail(cases[c], n, e)}"
         for c, n, e in every
@@ -625,6 +617,37 @@ def _render(view: _View, *, fold: bool) -> str:
         for c, case in cases.items()
         if case.get("improvement_lost") and not _checks_with(case, NOT_JUDGED)
     ]
+    lines += _findings_table(
+        (
+            ("⚠️ Regressed", len(by_movement["regressed"]), _MEANING["regressed"]),
+            ("⚠️ New cases failing", len(new_failing), _MEANING["new_failing"]),
+            ("⚠️ Structural failures", len(structural), _MEANING["structural"]),
+            ("⚠️ Cases with newly ignored checks", len(newly_known), _MEANING["newly_known"]),
+            ("✅ Improved", len(improved), _MEANING["improved"]),
+            ("✅ Fixed known failures", len(fixed), _MEANING["fixed"]),
+            ("Unstable", len(by_movement["unstable"]), _MEANING["unstable"]),
+            ("Not judged", len(not_judged), _MEANING["not_judged"]),
+        )
+    )
+    lines += _regressions(cases, by_movement["regressed"])
+    if view.reasons:
+        lines += ["Counts cover only the shards that reported.", ""]
+    lines += _section("Cases with checks newly marked as known failures", newly_known)
+    lines += _section("New cases failing", new_failing)
+    lines += _section(
+        "Structural failures (responses that don't match this PR's own response models)",
+        structural,
+    )
+    lines += _section("Improved", improved)
+    lines += _section(
+        "Fixed known failures",
+        fixed,
+        note=(
+            "Good news: these checks were listed as known failures and now pass on every "
+            "sample. Remove them from the case's `known_failure` so the eval scores them "
+            "again and catches a later regression."
+        ),
+    )
     timeouts = report.get("timeouts", 0)
     lines += _fold(
         "Unstable", [_unstable(c, cases[c]) for c in by_movement["unstable"]], bodies=not fold
@@ -773,14 +796,16 @@ def _shard_problems(reasons: Mapping[int, str], not_judged: Mapping[int, int]) -
     ]
 
 
-def _rate_line(delta: Delta, *, problem: str, unstable: int, probe_failures: int) -> str:
-    """The overall ``answer`` rate change, its interval and p-value, and the counts of
-    unstable cases and failed base probes. The wording follows ``delta.measurable``, or
-    says the rate is not judged when there is a ``problem``, which stands in for the rate
-    when no case is comparable."""
-    tail = f" {_count(unstable, 'case')} unstable."
-    if probe_failures:
-        tail += f" {_count(probe_failures, 'base probe')} failed on infrastructure."
+def _rate_line(delta: Delta, *, problem: str, probe_failures: int) -> str:
+    """The change in ``answer`` pass rate shown in the table above it, with its interval,
+    p-value and verdict, and the count of failed base probes. The wording follows
+    ``delta.measurable``, or says the rate is not judged when there is a ``problem``, which
+    stands in for the rate when no case is comparable."""
+    tail = (
+        f" {_count(probe_failures, 'base probe')} failed on infrastructure."
+        if probe_failures
+        else ""
+    )
     if delta.n == 0:
         return (
             problem
@@ -794,12 +819,56 @@ def _rate_line(delta: Delta, *, problem: str, unstable: int, probe_failures: int
     else:
         verdict = "this PR passes more cases" if delta.delta > 0 else "this PR passes fewer cases"
     return (
-        f"Overall `answer` pass rate, first sample on each side: {delta.b} pass only on base, "
-        f"{delta.c} only on this PR → {_pp(delta.delta)} pp "
+        f"Change: {_pp(delta.delta)} pp "
         # A rate difference cannot leave [-100, +100] pp, though a small-n interval can.
         f"(95% CI {_pp(max(delta.low, -1.0))} to {_pp(min(delta.high, 1.0))}, "
         f"{_p_text(delta.p)}): {verdict}." + tail
     )
+
+
+# What each row of the findings table means, in the reviewer's terms.
+_MEANING = {
+    "regressed": "Passes on base, fails on every PR sample, and a repeat agrees",
+    "new_failing": "A case this PR adds or changes fails",
+    "structural": "A response doesn't match this PR's own response models",
+    "newly_known": "This PR marks some of their checks as known failures, which the eval "
+    "stops scoring",
+    "improved": "Fails on base, passes on every PR sample, and a repeat agrees",
+    "fixed": "A check listed as a known failure now passes: remove it from the list",
+    "unstable": "Results differ between samples, so no direction is claimed",
+    "not_judged": "Lost to a timeout, a failed graph read or a base-side failure",
+}
+
+
+def _rate_table(delta: Delta, *, base: str, head: str) -> list[str]:
+    """Base against this PR on ``answer``, first sample on each side, over the comparable
+    cases; nothing when no case is comparable."""
+    if delta.n == 0:
+        return []
+    base_pass, head_pass = delta.both + delta.b, delta.both + delta.c
+    return [
+        f"| `answer`, first sample | Base {base} | This PR {head} |",
+        "| --- | ---: | ---: |",
+        f"| Cases passing | {_of(base_pass, delta.n)} | {_of(head_pass, delta.n)} |",
+        f"| Passing on this side only | {delta.b} | {delta.c} |",
+        "",
+    ]
+
+
+def _of(part: int, whole: int) -> str:
+    """``497 of 611 (81.3%)``."""
+    return f"{part} of {whole} ({part / whole * 100:.1f}%)"
+
+
+def _findings_table(rows: Sequence[tuple[str, int, str]]) -> list[str]:
+    """Every kind of finding with its count and what it means, zero counts included, so
+    the reviewer sees what the eval looked for."""
+    return [
+        "| Finding | Count | What it means |",
+        "| --- | ---: | --- |",
+        *(f"| {label} | {count} | {meaning} |" for label, count, meaning in rows),
+        "",
+    ]
 
 
 def _p_text(p: float) -> str:

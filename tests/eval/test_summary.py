@@ -225,7 +225,9 @@ def test_paired_delta_matches_the_hand_computed_interval():
 def test_paired_delta_with_no_comparable_case_is_zero():
     delta = paired_delta(_report({"c-1": _case("new")}))
 
-    assert delta == Delta(b=0, c=0, n=0, delta=0.0, low=0.0, high=0.0, p=1.0, measurable=False)
+    assert delta == Delta(
+        b=0, c=0, n=0, both=0, delta=0.0, low=0.0, high=0.0, p=1.0, measurable=False
+    )
 
 
 def test_a_one_sided_shift_does_not_span_zero():
@@ -273,10 +275,8 @@ def test_no_change_comment_says_so_and_reports_the_interval():
     text = _comment(_report(cases))
 
     assert text.splitlines()[1] == "## Search eval: ✅ No measurable change"
-    assert (
-        "+0.0 pp (95% CI +0.0 to +0.0, p = 1.000): no measurable overall change. "
-        "1 case unstable." in text
-    )
+    assert "Change: +0.0 pp (95% CI +0.0 to +0.0, p = 1.000): no measurable overall change." in text
+    assert "| Unstable | 1 |" in text
     assert "<details><summary>Unstable (1)</summary>" in text
     assert "- `u` answer PR P F P, base P" in text
 
@@ -714,3 +714,97 @@ def test_held_cases_with_no_comparable_pair_give_the_reason_once():
 
     assert text.count("so the overall rate is not judged") == 1
     assert "there is no overall `answer` rate" not in text
+
+
+def test_a_table_compares_base_with_this_pr_on_the_comparable_cases():
+    text = _comment(_report(_shift(base_only=8, head_only=0)))
+
+    assert "| `answer`, first sample | Base `dev` @ `bbbbbbb` | This PR `aaaaaaa` |" in text
+    lines = text.splitlines()
+    passing = next(line for line in lines if line.startswith("| Cases passing |"))
+    only = next(line for line in lines if line.startswith("| Passing on this side only |"))
+    assert only == "| Passing on this side only | 8 | 0 |"
+    # Both sides share the cases that pass on both, so base leads by exactly b - c.
+    base, head = (cell.split(" of ")[0] for cell in passing.strip("|").split("|")[1:3])
+    assert int(base) - int(head) == 8
+
+
+def test_the_findings_table_lists_every_kind_with_zero_counts():
+    text = _comment(_report({"regressed": _regressed(), "improved": _improved()}, exit_code=1))
+
+    assert "| Finding | Count | What it means |" in text
+    assert "| ⚠️ Regressed | 1 | Passes on base, fails on every PR sample" in text
+    assert "| ✅ Improved | 1 | Fails on base, passes on every PR sample" in text
+    assert "| ⚠️ Structural failures | 0 |" in text
+    assert "| Not judged | 0 |" in text
+    # The table sits above the sections it counts.
+    assert text.index("| Finding |") < text.index("### Regressions (1)")
+
+
+def test_a_fixed_known_failure_is_called_good_news_with_its_follow_up():
+    case = _regressed()
+    case["checks"]["entities"] = _check("known_failure", head=["pass"]) | {"fixed": True}
+    case["known_failure_issue"] = 9
+
+    text = _comment(_report({"dq-1": case}, exit_code=1))
+
+    assert "### Fixed known failures (1)" in text
+    assert "Good news: these checks were listed as known failures" in text
+    assert "| ✅ Fixed known failures | 1 |" in text
+    assert "Known failures now passing" not in text
+
+
+def test_no_comparable_case_leaves_out_the_comparison_table():
+    case = _case("new", {}, rate_pair=None) | {"new_case": True}
+
+    text = _comment(_report({"n-1": case}))
+
+    assert "| `answer`, first sample |" not in text
+
+
+def test_a_new_case_failing_several_checks_counts_once_everywhere():
+    failing = _check("new_case_failure", head=["fail", "fail", "fail"])
+    new = _case("new_failing", {"answer": failing, "entities": failing})
+    new["new_case"] = True
+    cases = {"n-1": new, "held": _case("unchanged", rate_pair=(True, True))}
+
+    text = _comment(_report(cases))
+
+    assert text.splitlines()[1] == "## Search eval: ⚠️ 1 new case failing"
+    assert "| ⚠️ New cases failing | 1 |" in text
+    assert "### New cases failing (1)" in text
+    assert "- `n-1` answer, entities: PR F F F" in text
+
+
+def test_the_ignored_checks_row_counts_cases():
+    report = _report(
+        {"held": _case("unchanged", rate_pair=(True, True))},
+        case_set={
+            "deleted": [],
+            "newly_ineligible": {},
+            "newly_known_failure": {"k-1": ["measure", "entities"]},
+        },
+    )
+
+    text = _comment(report)
+
+    assert "| ⚠️ Cases with newly ignored checks | 1 |" in text
+    assert "### Cases with checks newly marked as known failures (1)" in text
+    assert "- `k-1` measure, entities" in text
+
+
+def test_a_shard_that_could_not_judge_drops_the_comparison_table_and_qualifies_the_counts():
+    cases = {"p": _case("unchanged", rate_pair=(True, True))}
+
+    for reason in ("infra", "head_crash"):
+        text = _comment(_report(cases), reasons={2: reason})
+
+        assert "| `answer`, first sample |" not in text
+        assert "Counts cover only the shards that reported." in text
+
+
+def test_a_complete_run_has_the_table_and_no_qualifier():
+    text = _comment(_report(_shift(base_only=1, head_only=1)))
+
+    assert "| `answer`, first sample |" in text
+    assert "Counts cover only the shards that reported." not in text
