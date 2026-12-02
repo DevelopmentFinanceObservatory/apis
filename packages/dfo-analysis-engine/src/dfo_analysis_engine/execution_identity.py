@@ -27,7 +27,7 @@ ENGINE_VERSION = "0.9.1"
 # that verb's output changes for the same inputs, so only a frame computed by that verb, or
 # over one, takes a new identity, and every other frame keeps its ids. A frame whose tree
 # holds a verb at a non-zero version states it in its `engine_version` as semver build
-# metadata (`current_execution_identity`). `growth` 1: a relative change is stated in per
+# metadata, one identifier per verb (`current_execution_identity`). `growth` 1: a relative change is stated in per
 # cent under `Percent`, where 0 stated a fraction with no unit.
 VERB_OUTPUT_VERSIONS: Mapping[str, int] = {"growth": 1}
 
@@ -72,11 +72,13 @@ class ExecutionIdentity:
 def current_execution_identity(*, verbs: Iterable[str] = ()) -> ExecutionIdentity:
     """The engine's execution identity as of this build, for a frame whose tree holds
     `verbs`. Each of them at a non-zero output version (`VERB_OUTPUT_VERSIONS`) joins
-    `engine_version` as build metadata, in name order: `0.9.1+growth.1` for a tree holding
-    a `growth`. A tree holding none of them, and the engine itself (no `verbs`), read
-    `ENGINE_VERSION` alone."""
+    `engine_version` as one semver build metadata identifier, the verb with `_` written `-`
+    and its version after a `-`, in name order and joined by `.`: `0.9.1+growth-1` for a
+    tree holding a `growth`, and `0.9.1+growth-1.share-of-2` were `share_of` at 2. A tree
+    holding none of them, and the engine itself (no `verbs`), read `ENGINE_VERSION`
+    alone."""
     versioned = sorted(
-        f"{verb}.{VERB_OUTPUT_VERSIONS[verb]}"
+        f"{verb.replace('_', '-')}-{VERB_OUTPUT_VERSIONS[verb]}"
         for verb in set(verbs)
         if VERB_OUTPUT_VERSIONS.get(verb, 0)
     )

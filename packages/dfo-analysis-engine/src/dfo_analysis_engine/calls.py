@@ -224,10 +224,13 @@ _ORDINAL_REASON = (
 class DerivedMarker:
     """What a verb's result carries for the verbs that read it: whether its values
     are a ratio already (`dimensionless`: a relative growth rate or a share) and which
-    ratios (`ratio_kinds`: `relative_growth`, `share`), whether it kept its
+    ratio its values are (`ratio_kinds`: `relative_growth` or `share`), whether it kept its
     input's StatVar (`inherited_stat_var`, a growth), and whether its values are rank
     positions (`ordinal`, a per-period rank with no limit). Every verb carries its inputs'
-    flags onward, OR-ed, and their ratio kinds, joined. `detail` states no ratio kind."""
+    flags onward, OR-ed. A verb that computes a ratio states its own kind in place of its
+    inputs', a verb that keeps its inputs' values (`aggregate`, `filter`, `rank`, `compare`,
+    `sum_of`, an absolute `growth`) carries their kinds, joined, and `join` and `quotient_of`
+    state none. `detail` states no ratio kind."""
 
     dimensionless: bool = False
     inherited_stat_var: bool = False
@@ -255,16 +258,17 @@ def _merged_marker(
     dimensionless: bool = False,
     inherited_stat_var: bool = False,
     ordinal: bool = False,
-    ratio_kind: str | None = None,
+    ratio_kinds: frozenset[str] | None = None,
 ) -> DerivedMarker | None:
-    """The marker of a result whose inputs carry `inherited`, with its own flags
-    set and its own `ratio_kind`, the ratio its values are, or `None` when no flag is
-    set."""
+    """The marker of a result whose inputs carry `inherited`, with its own flags set, or
+    `None` when no flag is set. `ratio_kinds` are the ratios the result's own values are, in
+    place of its inputs'; `None` carries its inputs' kinds, for a verb that keeps their
+    values."""
     present = [marker for marker in inherited if marker is not None]
     merged = DerivedMarker(
-        ratio_kinds=frozenset({ratio_kind} if ratio_kind else ()).union(
-            *(marker.ratio_kinds for marker in present)
-        ),
+        ratio_kinds=frozenset().union(*(marker.ratio_kinds for marker in present))
+        if ratio_kinds is None
+        else ratio_kinds,
         dimensionless=dimensionless or any(marker.dimensionless for marker in present),
         inherited_stat_var=inherited_stat_var
         or any(marker.inherited_stat_var for marker in present),
@@ -1731,7 +1735,7 @@ def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str])
             [frame.marker],
             dimensionless=op_spec.change == "relative",
             inherited_stat_var=True,
-            ratio_kind="relative_growth" if op_spec.change == "relative" else None,
+            ratio_kinds=frozenset({"relative_growth"}) if op_spec.change == "relative" else None,
         ),
         own_interval=_interval(
             start=op_spec.window_start, end=op_spec.window_end, observed=result.observed_periods
@@ -1796,7 +1800,7 @@ def _slice_pair(
     """`compare` or `sum_of`, one series a side or, with `on`, paired member by
     member (`engine.paired`). `data` is compare's right side and sum_of's left. Two sides
     that are each a ratio, such as a relative growth and a share, both in per cent, refuse
-    `cross_frame_unit_mismatch` unless they are the same ratios (`DerivedMarker.ratio_kinds`):
+    `cross_frame_ratio_mismatch` unless they are the same ratios (`DerivedMarker.ratio_kinds`):
     a side whose per cent no verb here computed pairs by its unit alone."""
     kinds = [() if side.marker is None else side.marker.ratio_kinds for side in (left, right)]
     if all(kinds) and kinds[0] != kinds[1]:
@@ -1878,7 +1882,9 @@ def _share_of(
             numerator, denominator, second_set=op_spec.denominator_frame_ref is not None
         ),
         marker=_merged_marker(
-            [numerator.marker, denominator.marker], dimensionless=True, ratio_kind="share"
+            [numerator.marker, denominator.marker],
+            dimensionless=True,
+            ratio_kinds=frozenset({"share"}),
         ),
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
@@ -1931,7 +1937,7 @@ def _quotient_of(
         input_content_versions=_input_content_versions(
             numerator, denominator, second_set=op_spec.denominator_frame_ref is not None
         ),
-        marker=_merged_marker([numerator.marker, denominator.marker]),
+        marker=_merged_marker([numerator.marker, denominator.marker], ratio_kinds=frozenset()),
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
@@ -1956,7 +1962,7 @@ def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> _
     return _Outcome(
         result=result,
         input_content_versions=_input_content_versions(left, right, second_set=True),
-        marker=_merged_marker([left.marker, right.marker]),
+        marker=_merged_marker([left.marker, right.marker], ratio_kinds=frozenset()),
         dropped_key_count=result.left_unmatched_entity_count,
         right_dropped_key_count=result.right_unmatched_entity_count,
     )

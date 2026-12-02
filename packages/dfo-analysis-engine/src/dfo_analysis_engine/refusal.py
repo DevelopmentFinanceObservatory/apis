@@ -22,7 +22,8 @@ One frame carrying more than one unit or facet value refuses
 `fix["disambiguation"]`; two sides that each resolve to one value and
 disagree refuse `cross_frame_unit_mismatch`, `cross_frame_unit_unbound` (one
 side declares no unit) or `cross_frame_facet_mismatch` (one StatVar from two
-facet selections). A unit refusal's `fix["units"]` lists each candidate in the
+facet selections); two sides in one unit that are different ratios, a growth
+rate and a share, refuse `cross_frame_ratio_mismatch`. A unit refusal's `fix["units"]` lists each candidate in the
 form the pin parameter accepts: a unit ref as its string, a converted unit as
 its request object, a composed unit as its `{numerator, denominator}` object.
 `role_ambiguous` names the calling verb's own column parameter in
@@ -162,6 +163,7 @@ class RefusalCode(StrEnum):
     GROWTH_GAP_YEAR = "growth_gap_year"
     CROSS_FRAME_UNIT_MISMATCH = "cross_frame_unit_mismatch"
     CROSS_FRAME_UNIT_UNBOUND = "cross_frame_unit_unbound"
+    CROSS_FRAME_RATIO_MISMATCH = "cross_frame_ratio_mismatch"
     CROSS_FRAME_FACET_MISMATCH = "cross_frame_facet_mismatch"
     SHARE_OF_GRAIN_MISMATCH = "share_of_grain_mismatch"
     FILTER_PREDICATE_TYPE_MISMATCH = "filter_predicate_type_mismatch"
@@ -718,10 +720,10 @@ class Refusal:
         cls, *, left_kinds: Sequence[str], right_kinds: Sequence[str]
     ) -> Self:
         """`compare` or `sum_of` sides that are different ratios, such as a relative growth
-        and a share: both state `Percent`, so `cross_frame_unit_mismatch` would not fire, yet
+        and a share: both state `Percent`, so `cross_frame_unit_mismatch` does not fire, yet
         a growth rate minus a share measures nothing. `fix` names each side's ratios."""
         return cls(
-            code=RefusalCode.CROSS_FRAME_UNIT_MISMATCH,
+            code=RefusalCode.CROSS_FRAME_RATIO_MISMATCH,
             message=(
                 f"left is a {' and '.join(left_kinds).replace('_', ' ')} and right a "
                 f"{' and '.join(right_kinds).replace('_', ' ')}: both are in per cent, but a "

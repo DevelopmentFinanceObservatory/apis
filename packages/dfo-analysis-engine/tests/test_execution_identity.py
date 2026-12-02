@@ -7,6 +7,7 @@ import re
 import pytest
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 
+from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.execution_identity import (
     ENGINE_VERSION,
     REDUCTION_POLICY_VERSION,
@@ -43,3 +44,28 @@ def test_execution_identity_is_frozen() -> None:
     identity = current_execution_identity()
     with pytest.raises(Exception, match="cannot assign"):
         identity.engine_version = "9.9.9"  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    ("verbs", "engine_version"),
+    [
+        ((), ENGINE_VERSION),
+        (("rank", "aggregate"), ENGINE_VERSION),
+        (("rank", "growth", "growth"), f"{ENGINE_VERSION}+growth-1"),
+        (("share_of", "growth", "rank"), f"{ENGINE_VERSION}+growth-1.share-of-2"),
+    ],
+    ids=["engine", "unversioned-verbs", "growth", "two-verbs"],
+)
+def test_a_tree_states_each_versioned_verb_as_one_build_identifier(
+    monkeypatch: pytest.MonkeyPatch, verbs: tuple[str, ...], engine_version: str
+) -> None:
+    """Each verb at a non-zero output version is one semver build identifier, `_` written
+    `-`, in name order."""
+    monkeypatch.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {"growth": 1, "share_of": 2})
+
+    identity = current_execution_identity(verbs=verbs)
+
+    assert identity.engine_version == engine_version
+    assert re.fullmatch(
+        r"\d+\.\d+\.\d+(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?", identity.engine_version
+    )
