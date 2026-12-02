@@ -2095,7 +2095,9 @@ _IMPORTED_DATA = "imported_data"
 _UNSERVABLE = "unservable"
 _YEAR_COVERAGE = "year_coverage"
 _LABELS_INCOMPLETE = "labels_incomplete"
-_MIXED_LATEST_YEARS = "mixed_latest_years"
+# A head whose members serve at different `latest` years rebuilds under the fingerprint
+# member that records those years, the reason the fingerprint check gives the same cause.
+_LATEST_YEARS = "latest_years"
 
 
 def _fingerprint_changes(
@@ -2156,8 +2158,8 @@ def _judge_head(
 ) -> _Freshness:
     """Whether `head`, the head of the served definition `stored`, is current (`serve_current`'s
     head rule). A head whose version serves its `latest` members at different years
-    (`_serves_mixed_latest_years`) rebuilds, fresh or not, as `stored_head_servable` refuses
-    it. A head keyed on an import the bound release no longer carries rebuilds, and so
+    (`_serves_mixed_latest_years`) rebuilds under `latest_years`, fresh or not, as
+    `stored_head_servable` refuses it. A head keyed on an import the bound release no longer carries rebuilds, and so
     does one the bound catalogue would key on none now (`_catalogue_unkeys`). A head past the
     recheck window and younger than its maximum age (`_max_age`) whose fingerprint matches is
     confirmed, and the verdict serves the head the confirmation wrote,
@@ -2171,7 +2173,7 @@ def _judge_head(
     if head is None:
         return _Freshness(head=None, rebuild_reason=_NO_HEAD)
     if _serves_mixed_latest_years(head):
-        return _Freshness(head=None, rebuild_reason=_MIXED_LATEST_YEARS)
+        return _Freshness(head=None, rebuild_reason=_LATEST_YEARS)
     if _head_serves_fresh(head, now=now, deps=deps):
         return _Freshness(head=head)
     if _import_replaced(head):
