@@ -10,14 +10,17 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import gc
+import json
 import logging
 import threading
 import time
+import types
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+import numpy as np
 import pyarrow as pa
 import pytest
 from fastapi.testclient import TestClient
@@ -36,6 +39,7 @@ from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
 from graph_api.app import graph_surface
 from graph_release.context import ReleaseNotBound, bound_release, current_release
 from graph_release.format import (
+    LoadedRelease,
     Manifest,
     Pointer,
     ReleaseFormatError,
@@ -43,6 +47,7 @@ from graph_release.format import (
     open_release,
     pointer_uri,
 )
+from graph_release.origin import ReleaseOrigin, release_origin
 from graph_release.service import (
     Release,
     ReleaseLoader,
@@ -51,18 +56,24 @@ from graph_release.service import (
     _LocalFiles,
     get_release_service,
 )
-from graph_release.views import ViewRefused
+from graph_release.views import ViewBuild, ViewRefused
 from materialise.rate_tables import RateTableCache
 from origin_catalogue import current_catalogue
 from origin_catalogue.service import CatalogueService
 from presentation_api.app import presentation_surface
 from search.engine.app import search_surface
+from series_coverage.index import CoverageIndex
 from series_coverage.shared import get_coverage_service
 from statvar_members import shared_enumerator
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._operation_store import FakeOperationDatasetStore
 from tests.datasets_api.test_worker_app import _complete_run, _submit, _task_body
-from tests.graph_release.support import build_test_release, build_view_release, sample_tables
+from tests.graph_release.support import (
+    build_test_release,
+    build_view_release,
+    sample_tables,
+    view_release_parts,
+)
 from tests.graph_release.test_format import _publish_file
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
@@ -77,13 +88,19 @@ class _Clock:
         return self.now
 
 
+def _unkeyed(build: Callable[[], object]) -> Callable[[LoadedRelease], ViewBuild[object]]:
+    """An `origin_view_build` stand-in whose view `build` gives, keyed on nothing, so every
+    release builds it."""
+    return lambda _loaded: ViewBuild(build=build, arguments={}, key=None)
+
+
 @pytest.fixture
 def _views_stubbed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Placeholder views and origin view for releases built from `sample_tables`, which hold no
     view parts. The load, swap and cleanup tests read neither, and a real build costs about a
     second per release."""
-    monkeypatch.setattr(service_module, "build_release_views", lambda _loaded: object())
-    monkeypatch.setattr(service_module, "release_origin", lambda _loaded: object())
+    monkeypatch.setattr(service_module, "build_release_views", lambda _loaded, **_: object())
+    monkeypatch.setattr(service_module, "origin_view_build", _unkeyed(object))
 
 
 @pytest.fixture
@@ -442,7 +459,7 @@ class TestRefusal:
                 raise ReleaseFormatError("part 'nodes' downloaded with SHA-256 0, manifest says 1")
             return open_release(root_uri, local_dir=local_dir, release_id=release_id)
 
-        def build_views(loaded) -> object:
+        def build_views(loaded, **_) -> object:
             if loaded.manifest.release_id in refused:
                 raise ViewRefused("the coverage view does not build")
             return object()
@@ -624,7 +641,7 @@ class TestViews:
             loaded.set()
             return opened
 
-        def build_views(_loaded) -> object:
+        def build_views(_loaded, **_) -> object:
             held = permits.try_reserve(1, caller=CallerClass.outside)
             if held is not None:
                 held.release()
@@ -632,7 +649,7 @@ class TestViews:
             return object()
 
         monkeypatch.setattr(service_module, "build_release_views", build_views)
-        monkeypatch.setattr(service_module, "release_origin", lambda _loaded: object())
+        monkeypatch.setattr(service_module, "origin_view_build", _unkeyed(object))
         service = _service(root, local_dir, clock=clock, loader=loader)
         service.register_swap_guard(permits.exclusive)
         loaded.clear()
@@ -669,6 +686,158 @@ class TestViews:
         assert permits.try_reserve(1, caller=CallerClass.outside) is not None
         gc.collect()
         assert {path.name for path in local_dir.iterdir()} == _files(first)
+
+
+def _same_parts(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
+    """Leaves every part as it is; the release differs by its serving revision alone."""
+
+
+def _declarations_noted(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
+    """A `declarations` part with other bytes and the same role axes, as most publishes make."""
+    document = json.loads(blobs["declarations"])
+    document["note"] = "a declaration the views do not read"
+    blobs["declarations"] = json.dumps(document, sort_keys=True).encode()
+
+
+def _nodes_renamed(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
+    """A `nodes` part with every name changed, which only the origin view reads."""
+    nodes = tables["nodes"]
+    names = pa.array([f"Renamed {n}" for n in range(nodes.num_rows)])
+    tables["nodes"] = nodes.set_column(nodes.schema.get_field_index("name"), "name", names)
+
+
+def _coverage_reads(index: CoverageIndex) -> tuple[object, ...]:
+    provenances = index.variable_provenances()
+    return (
+        index.num_rows,
+        index.build_year,
+        provenances,
+        dict(index.role_names),
+        dict(index.facet_metadata),
+        dict(index.provenance_currencies),
+        dict(index.provenance_shapes),
+        index.dataset_parties({p for held in provenances.values() for p in held}),
+    )
+
+
+def _origin_reads(origin: ReleaseOrigin) -> tuple[object, ...]:
+    return (
+        dict(origin.arcs),
+        dict(origin.families),
+        dict(origin.reader.node_arcs_batch(sorted(origin.arcs))),
+    )
+
+
+def _buffer_ranges(root: object) -> list[tuple[int, int]]:
+    """The address range of every Arrow and numpy buffer `root` reaches through Python
+    references, leaving out modules, classes and functions."""
+    ranges: list[tuple[int, int]] = []
+    seen: set[int] = set()
+    stack = [root]
+    while stack:
+        found = stack.pop()
+        if id(found) in seen or isinstance(found, _NOT_WALKED):
+            continue
+        seen.add(id(found))
+        if isinstance(found, pa.Table | pa.RecordBatch):
+            stack.extend(found.columns)
+        elif isinstance(found, pa.ChunkedArray):
+            stack.extend(found.chunks)
+        elif isinstance(found, pa.Array):
+            buffers = [buffer for buffer in found.buffers() if buffer is not None and buffer.size]
+            ranges += [(buffer.address, buffer.address + buffer.size) for buffer in buffers]
+            if isinstance(found, pa.DictionaryArray):
+                stack.append(found.dictionary)
+        elif isinstance(found, pa.Buffer):
+            ranges.append((found.address, found.address + found.size))
+        elif isinstance(found, np.ndarray):
+            start = found.__array_interface__["data"][0]
+            ranges.append((start, start + found.nbytes))
+        else:
+            stack.extend(gc.get_referents(found))
+    return ranges
+
+
+_NOT_WALKED = (type, types.ModuleType, types.FunctionType, types.BuiltinFunctionType, str, bytes)
+
+
+class TestViewReuse:
+    @pytest.mark.parametrize(
+        ("edit", "reused", "built"),
+        [
+            (_same_parts, ["coverage", "entities", "origin"], set()),
+            (_declarations_noted, ["coverage", "entities", "origin"], set()),
+            (_nodes_renamed, ["coverage", "entities"], {"origin"}),
+        ],
+    )
+    def test_a_swap_takes_each_served_view_whose_inputs_are_unchanged(
+        self,
+        root: str,
+        local_dir: Path,
+        caplog: pytest.LogCaptureFixture,
+        edit: Callable[[dict[str, pa.Table], dict[str, bytes]], None],
+        reused: list[str],
+        built: set[str],
+    ):
+        """A view taken over answers as the view built for the new release does, and the code
+        index, whose stamp names the release, is built for every release."""
+        build_view_release(root)
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        served = service.snapshot()
+        tables, blobs = view_release_parts()
+        edit(tables, blobs)
+        second = build_test_release(root, tables=tables, blobs=blobs, dc_serving_revision="second")
+        caplog.set_level(logging.INFO, logger=service_module.__name__)
+
+        swapped = _recheck(service, clock)
+
+        assert swapped.release_id == second.release_id
+        assert swapped.views.code_index.stamp.coverage_build == second.release_id
+        [line] = _events(caplog, "graph_release_swapped")
+        assert line["reused_views"] == reused
+        build_ms = line["build_ms_by_view"]
+        assert isinstance(build_ms, dict)
+        assert set(build_ms) == {"code_and_measure_index", "population_check", *built}
+        taken = {
+            "coverage": swapped.views.coverage is served.views.coverage,
+            "entities": swapped.views.entities is served.views.entities,
+            "origin": swapped.origin is served.origin,
+        }
+        assert sorted(name for name, same in taken.items() if same) == reused
+        fresh = service_module.build_release_views(swapped.loaded)
+        assert _coverage_reads(swapped.views.coverage) == _coverage_reads(fresh.coverage)
+        assert swapped.views.entities == fresh.entities
+        assert _origin_reads(swapped.origin) == _origin_reads(release_origin(swapped.loaded))
+
+    def test_a_view_taken_over_holds_nothing_of_the_replaced_release(
+        self, root: str, local_dir: Path
+    ):
+        """No buffer of a view taken over lies in a part file the replaced release mapped, and
+        the replaced release and its mapped parts die with their last holder."""
+        build_view_release(root)
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        served = service.snapshot()
+        second = build_view_release(root, dc_serving_revision="second")
+
+        swapped = _recheck(service, clock)
+
+        assert swapped.views.coverage is served.views.coverage
+        assert swapped.origin is served.origin
+        mapped = _buffer_ranges(served.loaded.tables)
+        held = _buffer_ranges((swapped.views.coverage, swapped.views.entities, swapped.origin))
+        assert mapped and held
+        assert not [
+            (start, end)
+            for start, end in held
+            if any(start < mapped_end and mapped_start < end for mapped_start, mapped_end in mapped)
+        ]
+        gone = [weakref.ref(served), weakref.ref(served.loaded)]
+        del served
+        gc.collect()
+        assert [ref() for ref in gone] == [None, None]
+        assert {path.name for path in local_dir.iterdir()} == _files(second)
 
 
 class TestProcessService:

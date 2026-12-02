@@ -102,7 +102,8 @@ def _coverage_build(client: TestClient) -> str:
 
 
 def _publish(root: str, *, revision: str) -> str:
-    return build_view_release(root, dc_serving_revision=revision).release_id
+    """A view release whose coverage view no other revision's release can take over."""
+    return build_view_release(root, dc_serving_revision=revision, facet_scaling=revision).release_id
 
 
 # Unbound, so the surfaces read the code index at construction only under the release they bind.

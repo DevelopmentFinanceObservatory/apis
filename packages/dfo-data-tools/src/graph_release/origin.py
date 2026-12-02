@@ -12,7 +12,9 @@ and the release carries as an `authored` row recorded from the same read
 (`graph_release.authored`). So the DFO table and summaries read here are the job's for the
 same import.
 
-`ReleaseService` builds the view as a release opens, and it lives on the `Release`.
+`ReleaseService` builds the view as a release opens, or takes the served release's when the
+release's `series`, `edges` and `nodes` parts are the served release's
+(`graph_release.service.ViewReuse`), and it lives on the `Release`.
 `origin_catalogue.catalogue.CatalogueSnapshot` reads it through `served_origin` for the DFO
 variables' arcs and joins its summaries to the catalogue's base ones.
 
@@ -34,7 +36,7 @@ import pyarrow.compute as pc
 from graph_release.dfo import ReleaseGraphReader
 from graph_release.format import LoadedRelease
 from graph_release.platform import PlatformRefusal
-from graph_release.views import ViewRefused
+from graph_release.views import ViewBuild, ViewRefused, view_build
 from origin_catalogue.arc_reads import DFO_VARIABLE_TYPE
 from origin_catalogue.arc_tables import ArcTablesBuilder, SpannerNode, spanner_wire_arcs
 from origin_catalogue.families import FamilyKey, FamilySummary, base_without, summarise_table
@@ -218,14 +220,20 @@ def _target_nodes(nodes: pa.Table, wanted: pa.Array) -> dict[str, SpannerNode]:
     return found
 
 
-def release_origin(loaded: LoadedRelease) -> ReleaseOrigin:
-    """`origin_view` over a published release. Raises `ViewRefused` for a release that lacks
-    a part the view reads."""
+def origin_view_build(loaded: LoadedRelease) -> ViewBuild[ReleaseOrigin]:
+    """`origin_view` over a published release, keyed on its `series`, `edges` and `nodes`
+    parts (`graph_release.views.view_build`). Raises `ViewRefused` for a release that lacks a
+    part the view reads."""
     try:
         series, edges, nodes = (loaded.tables[name] for name in ("series", "edges", "nodes"))
     except KeyError as exc:
         raise ViewRefused(f"the release holds no {exc.args[0]} part") from exc
-    return origin_view(series=series, edges=edges, nodes=nodes)
+    return view_build(loaded, origin_view, series=series, edges=edges, nodes=nodes)
 
 
-__all__ = ["ReleaseOrigin", "origin_view", "release_origin"]
+def release_origin(loaded: LoadedRelease) -> ReleaseOrigin:
+    """`origin_view_build`'s view, built."""
+    return origin_view_build(loaded)()
+
+
+__all__ = ["ReleaseOrigin", "origin_view", "origin_view_build", "release_origin"]

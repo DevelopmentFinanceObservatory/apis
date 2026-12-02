@@ -43,7 +43,7 @@ def test_a_request_keeps_its_releases_coverage_across_a_swap(tmp_path: Path) -> 
 
     with bound_release(releases.snapshot()) as first:
         held = service.snapshot()
-        second = build_view_release(root, dc_serving_revision="second")
+        second = build_view_release(root, dc_serving_revision="second", facet_scaling="second")
         now[0] += 1
         releases.snapshot()
         releases.close()
