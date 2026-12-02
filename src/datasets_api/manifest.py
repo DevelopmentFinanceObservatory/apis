@@ -44,7 +44,7 @@ import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
@@ -96,6 +96,7 @@ from datasets_api.warnings import (
     DATASETS_WARNING_CATALOGUE,
     REPORTERS_COMBINED,
     REPORTERS_SUMMED,
+    reporters_combined_message,
 )
 from dc_graph import GraphReadError
 from description.citation import citation_line, figures_processed
@@ -210,19 +211,51 @@ def warning_model(warning: Mapping[str, object]) -> WarningModel:
 _REPORTER_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
 
 
+def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
+    """The datasets a version with `trace` reads rows from: the provenance refs its rows carry
+    (`provenance_refs_of`) and those of its components (`source_refs_of`), each once, in
+    first-seen order."""
+    facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
+    return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))
+
+
+def served_reporter_warnings(
+    warnings: Sequence[WarningModel], *, counted: int | None
+) -> list[WarningModel]:
+    """`warnings`, a stored version's, with its reporter warning as a read serves it: a stored
+    `reporters_summed` alone where it holds one, else `reporters_combined` counting `counted`
+    reporting organisations where they are two or more, in place of any it stored. With
+    `counted` `None`, the frame unread, the stored warnings stand."""
+    if any(warning.code == REPORTERS_SUMMED for warning in warnings):
+        return [warning for warning in warnings if warning.code != REPORTERS_COMBINED]
+    if counted is None:
+        return list(warnings)
+    kept = [warning for warning in warnings if warning.code != REPORTERS_COMBINED]
+    if counted < 2:
+        return kept
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_COMBINED]
+    return [
+        *kept,
+        WarningModel(
+            code=REPORTERS_COMBINED,
+            severity=severity,
+            message=reporters_combined_message(counted),
+            reporting_organisation_count=counted,
+        ),
+    ]
+
+
 def merged_warnings(
-    warnings: Sequence[WarningModel], extra: Sequence[WarningModel], *, recounted: bool
+    warnings: Sequence[WarningModel], extra: Sequence[WarningModel], *, counted: int | None
 ) -> list[WarningModel]:
     """`warnings`, a version's, then `extra`, a rendering's, with one verdict on reporting
-    organisations (`reporters_summed` or `reporters_combined`). A collapse counts the reporters
-    of its own frame (`recounted`, `groupby.ReporterCheck`), so the version's reporter warning
-    gives way to the collapse's, or to none when the collapse finds fewer than two. A rendering
-    of the version's own frame keeps the version's and drops one it raised again."""
-    if recounted:
+    organisations: a reporter warning of `extra`, which a collapse counts from its own rows
+    (`groupby.ReporterCheck`), replaces the version's, and `counted`, the reporting
+    organisations the served frame's rows set side by side, states `reporters_combined`
+    (`served_reporter_warnings`)."""
+    if any(warning.code in _REPORTER_CODES for warning in extra):
         warnings = [warning for warning in warnings if warning.code not in _REPORTER_CODES]
-    elif any(warning.code in _REPORTER_CODES for warning in warnings):
-        extra = [warning for warning in extra if warning.code not in _REPORTER_CODES]
-    return [*warnings, *extra]
+    return served_reporter_warnings([*warnings, *extra], counted=counted)
 
 
 def reshape_warning_models(warnings: Sequence[Mapping[str, object]]) -> tuple[WarningModel, ...]:
@@ -1536,6 +1569,7 @@ def persisted_manifest(
     stored: StoredVersion,
     served: Manifest,
     reshape_warnings: Sequence[WarningModel] = (),
+    counted: int | None = None,
 ) -> Manifest:
     """The manifest a write returns when its version record already existed.
 
@@ -1545,20 +1579,24 @@ def persisted_manifest(
     `series_coverage_stamp` and `diagnostics`, this call's. A `reshape_warnings` entry (this
     call's, `reshape_warning_models`) is appended when no stored warning has its `code` and
     `message`. A stored `origin_catalogue_stale` warning is dropped, since this call's
-    diagnostics state the staleness of the catalogue bound to it.
+    diagnostics state the staleness of the catalogue bound to it. The reporter warning is
+    this call's (`merged_warnings`): a `reshape_warnings` one replaces the stored one, and
+    `counted`, the reporting organisations this call found the frame's rows set side by side,
+    states `reporters_combined` in place of a stored one (`served_reporter_warnings`).
     """
     manifest = stored_manifest(stored)
-    warnings = [
+    stored_warnings = [
         warning for warning in manifest.warnings if warning.code != "origin_catalogue_stale"
     ]
-    keys = {(warning.code, warning.message) for warning in warnings}
+    keys = {(warning.code, warning.message) for warning in stored_warnings}
+    added: list[WarningModel] = []
     for warning in reshape_warnings:
         if (warning.code, warning.message) not in keys:
             keys.add((warning.code, warning.message))
-            warnings.append(warning)
+            added.append(warning)
     return manifest.model_copy(
         update={
-            "warnings": warnings,
+            "warnings": merged_warnings(stored_warnings, added, counted=counted),
             "diagnostics": list(served.diagnostics),
             "artifacts": list(served.artifacts),
             "output_options": served.output_options,
@@ -1641,13 +1679,15 @@ def collapsed_head_manifest(
     series_count: int,
     output_options: OutputOptionsModel | None,
     extra_warnings: Sequence[WarningModel] = (),
+    counted: int | None = None,
 ) -> Manifest:
     """Patches a raw head manifest for a derived identity (`render.DerivedVersion`) without a
     fresh materialisation.
 
     Updates content version, row count and the dimension counts the derived frame counts anew,
     series count, artifacts, output options, and warnings (`merged_warnings`, under which a
-    collapse's own reporter warning replaces the raw version's). A party-totals cut adds the
+    collapse's own reporter warning replaces the raw version's, and `counted`, the reporting
+    organisations the derived frame's rows set side by side, states `reporters_combined`). A party-totals cut adds the
     totals it left out to the trace (`party_totals.TRACE_KEY`), and a collapse rewrites the
     citation line for its sum (`collapsed_citation`). The cited sources, the rest of the trace, definition and
     `prepared_at` remain unchanged because a derived version preserves provenance and scope and
@@ -1678,9 +1718,7 @@ def collapsed_head_manifest(
             "coverage": coverage,
             "trace": trace,
             "series_count": series_count,
-            "warnings": merged_warnings(
-                manifest.warnings, extra_warnings, recounted=derived.summed
-            ),
+            "warnings": merged_warnings(manifest.warnings, extra_warnings, counted=counted),
             "artifacts": [artifact, statistics_artifact],
             "output_options": output_options,
         }

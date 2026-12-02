@@ -48,7 +48,7 @@ SchemaVersion = Literal[1, 2, 3, 4, 5]
 """A record's schema version. Version 2 adds `DimensionFacts.within_set`, version 3
 `SimpleUnit.deflation_basis`, version 4 `Step.reporters_summed` with the `reporters_summed`
 caveat it gives, and version 5 the `reporters_combined` caveat with
-`Step.reporters_combined`."""
+`Step.reporters_combined` on the step whose result is the frame."""
 
 SCHEMA_VERSION: SchemaVersion = 5
 """The latest `schema_version` of the records this module defines. A record is stamped the
@@ -293,10 +293,9 @@ class CaveatFact(Stored):
     that left data out. `count` says how many values or entities it applies to when more
     than it names. A `reporters_summed` caveat names the step whose values add the rows of
     several reporting organisations (`Step.reporters_summed`). A `reporters_combined` caveat
-    applies to the whole frame, which sets the figures of two or more such reporting
-    organisations side by side with no value adding two of them, so it need name nothing; its
-    `count` counts those reporting organisations, at least 2, and a computed version's names
-    the `retrieve` step whose `Step.reporters_combined` counts them. `entities` holds every place a
+    applies to the whole frame, whose rows set the figures of two or more such reporting
+    organisations side by side with no value adding two of them, so it names nothing; its
+    `count` counts those reporting organisations, at least 2. `entities` holds every place a
     coverage gap left without data, each one the request named, and the composer serves up to
     50 of them. A caveat naming entities
     names at most one series, so its entities and `count` are that series' own and a card that
@@ -321,7 +320,7 @@ class CaveatFact(Stored):
         named = self.series or self.entities or self.periods or self.step is not None
         if not named and self.kind != "reporters_combined":
             raise ValueError("a caveat names series, entities, periods or a step")
-        if self.kind == "reporters_combined" and self.count is not None and self.count < 2:
+        if self.kind == "reporters_combined" and (self.count is None or self.count < 2):
             raise ValueError("a reporters_combined caveat counts two or more reporters")
         if self.entities and len(self.series) > 1:
             raise ValueError("a caveat naming entities names at most one series")
@@ -556,8 +555,11 @@ class DrawnSeries(Stored):
 class SelectionFacts(Stored):
     """What a card draws: its window, each drawn series, and the frame's entity-role columns
     in frame order (`assembler.bind.role_columns`), whose values name a series as the card's
-    legend does."""
+    legend does. `reporting_organisations` counts the distinct reporting organisations the
+    rows of the drawn series name in their `reporting_organisation` column, `None` when the
+    frame holds no such column."""
 
     window: Span
     series: list[DrawnSeries]
     entity_columns: list[Text]
+    reporting_organisations: Count | None = None

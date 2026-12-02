@@ -44,7 +44,6 @@ from dataset_store.snapshot import (
     SnapshotReader,
     SnapshotRevoked,
     StoredArtifactLocation,
-    StoredVersion,
     read_servable_version,
     select_servable_locations,
 )
@@ -61,6 +60,7 @@ from datasets_api.deps import DepsCell
 from datasets_api.headers import no_store_headers
 from datasets_api.manifest import (
     frame_code_systems,
+    served_reporter_warnings,
     source_refs_of,
     stored_manifest,
     stored_manifest_facts,
@@ -83,6 +83,7 @@ from datasets_api.render import (
     rendition_token,
     stored_artifact_entry,
 )
+from datasets_api.reporter_counts import FrameReporters, ReporterCount
 from datasets_api.retention import with_retention
 from datasets_api.subject_ids import served_subject_ids
 from datasets_api.timings import door_call, run_with_timings
@@ -104,10 +105,18 @@ class SnapshotBackpressure(Backpressure):
 
 
 def _stored_snapshot_manifest(
-    stored_version: StoredVersion, *, settings: DatasetsBuildSettings, code_index: CodeIndex
+    stored: ServableVersion,
+    *,
+    settings: DatasetsBuildSettings,
+    code_index: CodeIndex,
+    count_reporters: ReporterCount | None,
 ) -> Manifest:
     """The stored version's manifest with no artifacts, its `output_options` derived from its
-    stored profile and the current capabilities of the serving `code_index`."""
+    stored profile and the current capabilities of the serving `code_index`, and its reporter
+    warning stated from the reporting organisations `count_reporters` finds its frame's rows
+    set side by side (`manifest.served_reporter_warnings`). With no `count_reporters` the
+    stored warnings stand, for a read that serves no warning to a client."""
+    stored_version = stored.version
     capabilities = build_capabilities(
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
@@ -117,7 +126,7 @@ def _stored_snapshot_manifest(
     )
     facts = stored_manifest_facts(stored_version)
     profile = stored_output_profile(facts)
-    return stored_manifest(
+    manifest = stored_manifest(
         stored_version,
         output_options=(
             derive_output_options(
@@ -131,6 +140,13 @@ def _stored_snapshot_manifest(
             if profile is not None
             else None
         ),
+    )
+    if count_reporters is None:
+        return manifest
+    return manifest.model_copy(
+        update={
+            "warnings": served_reporter_warnings(manifest.warnings, counted=count_reporters(stored))
+        }
     )
 
 
@@ -359,6 +375,7 @@ def read_snapshot_manifest(
     code_index: CodeIndex,
     revoked_under: Sequence[str] = (),
     move_facts_stamp: str | None = None,
+    count_reporters: ReporterCount | None = None,
 ) -> Manifest:
     """Load a snapshot and list its servable artifacts under their stable download links.
 
@@ -408,6 +425,7 @@ def read_snapshot_manifest(
         enrichment_digest=enrichment_digest,
         move_facts_stamp=move_facts_stamp,
         code_index=code_index,
+        count_reporters=count_reporters,
     )
 
 
@@ -422,10 +440,13 @@ def servable_snapshot_manifest(
     enrichment_digest: str | None,
     code_index: CodeIndex,
     move_facts_stamp: str | None = None,
+    count_reporters: ReporterCount | None = None,
 ) -> Manifest:
     """The manifest `read_snapshot_manifest` gives of `stored`, a version it read at `now`, for
     a caller that has read the version itself (`read_servable_version`)."""
-    manifest = _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)
+    manifest = _stored_snapshot_manifest(
+        stored, settings=settings, code_index=code_index, count_reporters=count_reporters
+    )
     servable = servable_listable_locations(
         stored.servable,
         now=now,
@@ -466,9 +487,10 @@ def read_snapshot_currency(
     settings: DatasetsBuildSettings,
     code_index: CodeIndex,
     revoked_under: Sequence[str] = (),
+    count_reporters: ReporterCount | None = None,
 ) -> Manifest:
-    """Load stored manifest fields for write-free definition currency checks. `revoked_under`
-    and `code_index` are `read_snapshot_manifest`'s.
+    """Load stored manifest fields for write-free definition currency checks. `revoked_under`,
+    `code_index` and `count_reporters` are `read_snapshot_manifest`'s.
 
     Check spec, version, and revocation once, then return an empty artifact list.
     """
@@ -480,7 +502,9 @@ def read_snapshot_currency(
         now=now(),
         revoked_under=revoked_under,
     )
-    return _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)
+    return _stored_snapshot_manifest(
+        stored, settings=settings, code_index=code_index, count_reporters=count_reporters
+    )
 
 
 def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
@@ -504,6 +528,9 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
                 enrichment_digest=current.code_index.enrichment_digest,
                 move_facts_stamp=serving_facts_stamp(current.code_index),
                 code_index=current.code_index,
+                count_reporters=FrameReporters(
+                    artifact_store=current.artifact_store, code_index=current.code_index
+                ),
             )
             return with_retention(
                 manifest,

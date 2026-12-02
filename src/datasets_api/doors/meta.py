@@ -106,6 +106,7 @@ from datasets_api.render import (
     rendition_token,
     resolved_rendering_keys,
 )
+from datasets_api.reporter_counts import FrameReporters, ReporterCount
 from datasets_api.retention import with_retention
 from datasets_api.schema import (
     OperationEnvelope,
@@ -224,8 +225,10 @@ def _load_done_manifest(
     code_index: CodeIndex,
     serving_basis: Callable[[], str],
     move_facts_stamp: str | None = None,
+    count_reporters: ReporterCount | None = None,
 ) -> Manifest | None:
-    """The done operation's manifest, narrowed to the rendering its request posted.
+    """The done operation's manifest, narrowed to the rendering its request posted, its
+    reporter warning stated from `count_reporters` (`read_snapshot_manifest`).
 
     Its `trace` carries the currency pair a synchronous mint that materialised reports:
     `served_from: materialise` and the `confirmed_at` the row recorded, with the member family
@@ -264,6 +267,7 @@ def _load_done_manifest(
             enrichment_digest=enrichment_digest,
             move_facts_stamp=move_facts_stamp,
             code_index=code_index,
+            count_reporters=count_reporters,
         )
     except (
         SpecNotFound,
@@ -344,6 +348,7 @@ def _resolve_operation(
     code_index: CodeIndex,
     serving_basis: Callable[[], str],
     move_facts_stamp: str | None = None,
+    count_reporters: ReporterCount | None = None,
 ) -> OperationResource:
     if operation_store is None:
         # Requests before lifespan setup follow the unknown-id path.
@@ -389,6 +394,7 @@ def _resolve_operation(
         code_index=code_index,
         serving_basis=serving_basis,
         move_facts_stamp=move_facts_stamp,
+        count_reporters=count_reporters,
     )
     if manifest is not None:
         # A mint answered 202 logs nothing, so each poll that serves the manifest logs a line
@@ -500,6 +506,9 @@ def build_meta_door(
                     enrichment_digest=current.code_index.enrichment_digest,
                     code_index=current.code_index,
                     serving_basis=functools.partial(family_basis, current),
+                    count_reporters=FrameReporters(
+                        artifact_store=current.artifact_store, code_index=current.code_index
+                    ),
                     move_facts_stamp=serving_facts_stamp(current.code_index),
                 ),
                 refuse=OperationBackpressure,

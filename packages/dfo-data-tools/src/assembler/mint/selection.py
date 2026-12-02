@@ -34,7 +34,8 @@ Each drawn series carries:
   no value in its window, has none.
 
 The facts also name the frame's entity-role columns (`assembler.bind.role_columns`), whose
-values name a series as the card's legend does.
+values name a series as the card's legend does, and count the reporting organisations the
+drawn rows name, which a `reporters_combined` caveat on the card states.
 
 A variable is named by its bare dcid, as the description record and the code index name it,
 so the frame's `dcid:` prefix comes off a `stat_var` coordinate and a StatVar unit side.
@@ -66,7 +67,7 @@ from description.facts import (
     StatusCounts,
 )
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
 from materialise.member_folds import is_projection, reported_sources
 from materialise.method_status import method_status_classes
 from materialise.statistics import count_statuses
@@ -128,7 +129,27 @@ def selection_facts(
             for resolved, bound in zip(series, bound_series, strict=True)
         ],
         entity_columns=list(role_columns(columns=frame_columns)),
+        reporting_organisations=(
+            _drawn_reporters(series, bound_series)
+            if REPORTING_ORGANISATION_COLUMN in frame_columns
+            else None
+        ),
     )
+
+
+def _drawn_reporters(series: Sequence[ResolvedSeries], bound_series: Sequence[BoundSeries]) -> int:
+    """How many distinct reporting organisations the rows of `series` name at the valued
+    points of `bound_series` inside the card's window, the rows the card draws."""
+    named: set[str] = set()
+    for resolved, bound in zip(series, bound_series, strict=True):
+        periods = {point["period"] for point in bound.points if point.get("value") is not None}
+        named.update(
+            cast("str", row[REPORTING_ORGANISATION_COLUMN])
+            for row in resolved.rows
+            if row.get(TIME_PERIOD_COLUMN) in periods
+            and row.get(REPORTING_ORGANISATION_COLUMN) is not None
+        )
+    return len(named)
 
 
 def _drawn_series(

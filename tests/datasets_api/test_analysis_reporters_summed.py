@@ -35,11 +35,7 @@ from datasets_api.analysis import (
     prepare_analysis,
     run_analysis,
 )
-from datasets_api.analysis_roots import (
-    LiveRootSource,
-    root_reporters_combined,
-    root_reporters_summed,
-)
+from datasets_api.analysis_roots import LiveRootSource, root_reporters_summed
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.derived import (
     DerivedReads,
@@ -112,13 +108,15 @@ def _ledger_frame(
         ("country/USA", "2022", NORTH, 100.0),
         ("country/GBR", "2022", SOUTH, 80.0),
     ),
+    *,
+    stat_var: str = "dcid:Amount_Disbursed",
 ) -> Frame:
     """Kenya's 2022 receipts as North reports 100 from the USA and South reports 80 from the
     UK, one flow two publishers can each account for, or Kenya's `(origin, year, member,
     value)` receipts of `rows`."""
     table = pa.table(
         {
-            "stat_var": ["dcid:Amount_Disbursed"] * len(rows),
+            "stat_var": [stat_var] * len(rows),
             "financingRecipient": ["country/KEN"] * len(rows),
             "origin": [origin for origin, _, _, _ in rows],
             "time_period": [year for _, year, _, _ in rows],
@@ -378,8 +376,8 @@ _SUBTOTAL = step(
 def test_a_total_over_subtotals_warns_whether_the_subtotals_come_inline_or_stored(
     derived: bool,
 ) -> None:
-    """Neither subtotal adds North to South, so the subtotal run warns of nothing. The total
-    adds both, whether the request sends the subtotal step inline or names the stored
+    """Neither subtotal adds North to South, so the subtotal run warns only that its rows set
+    the two side by side, `reporters_combined`. The total adds both, whether the request sends the subtotal step inline or names the stored
     subtotal frame as a derived root, which the run expands from its recipe."""
     stores = Stores()
     roots = source(
@@ -393,7 +391,7 @@ def test_a_total_over_subtotals_warns_whether_the_subtotals_come_inline_or_store
 
     total = _run(stores, step("aggregate", inner, aggregation="sum", group_by=[]), roots)
 
-    assert subtotals.body()["warnings"] == []
+    assert subtotals.body()["warnings"] == _combined(2)
     assert _values(stores, total) == [230.0]
     assert total.body()["warnings"] == _COUNTED
 
@@ -460,18 +458,6 @@ def test_a_root_version_warns_by_the_code_whatever_its_message() -> None:
     assert not root_reporters_summed([])
 
 
-def test_a_root_version_counts_its_combined_reporters_by_the_code() -> None:
-    def warning(code: str, count: int | None) -> WarningModel:
-        return WarningModel(
-            code=code, severity="warn", message="Some detail.", reporting_organisation_count=count
-        )
-
-    assert root_reporters_combined([warning("reporters_combined", 3)]) == 3
-    assert root_reporters_combined([warning("reporters_combined", None)]) == 2
-    assert root_reporters_combined([warning("reporters_summed", 4)]) == 0
-    assert root_reporters_combined([]) == 0
-
-
 _COMBINED = [
     {
         "code": "reporters_combined",
@@ -491,11 +477,11 @@ def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_co
     rendering: dict[str, Any],
 ) -> None:
     """North files Kenya's row and South Uganda's. The root's groupby by recipient, stated or
-    implied by a rank naming no `stat_var`, sums no two reporters' rows, so its version warns
-    `reporters_combined` alone, and a rank over it adds
-    nothing across reporters: the answer and its derived manifest, which reads the run warning
-    row, carry the root's warning with its count, and the published description counts them
-    on the root's `retrieve` step with a caveat naming it."""
+    implied by a rank naming no `stat_var`, sums no two reporters' rows, and a rank over it
+    adds nothing across reporters but keeps both rows: the answer and its derived manifest,
+    which reads the run warning row, warn `reporters_combined` counting the two its frame
+    holds, and the published description counts them on its top step with one caveat naming
+    no step."""
     store = FakeVersionRecordDatasetStore()
     client = _ledger_client(
         declared=_APART,
@@ -525,14 +511,13 @@ def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_co
             tx, id=member["spec"]["spec_id"], content_version=member["content_version"]
         )
     assert record is not None and record.steps is not None
-    (retrieve,) = [one for one in record.steps if one.op == "retrieve"]
-    assert retrieve.reporters_combined == 2
-    assert record.caveats == [CaveatFact(kind="reporters_combined", step=retrieve.id, count=2)]
+    assert [one.reporters_combined for one in record.steps] == [MISSING, 2]
+    assert record.caveats == [CaveatFact(kind="reporters_combined", count=2)]
 
 
-def test_a_filter_over_a_raw_frame_of_two_reporters_inherits_reporters_combined() -> None:
-    """A filter keeps the raw root's StatVars, so the root stays the raw version, whose mint
-    counted North and South side by side, and the answer carries its warning."""
+def test_a_filter_over_a_raw_frame_of_two_reporters_keeping_both_warns_reporters_combined() -> None:
+    """A filter keeps the raw root's StatVars, so the root stays the raw version, and keeps
+    North's and South's rows, so the answer counts both side by side."""
     store = FakeVersionRecordDatasetStore()
     client = _ledger_client(
         declared=_APART,
@@ -560,6 +545,112 @@ def test_a_filter_over_a_raw_frame_of_two_reporters_inherits_reporters_combined(
     (member,) = response.json()["ref"]["members"]
     assert [read["rendering"].get("groupby") for read in member["roots"]] == [None]
     assert response.json()["warnings"] == _COMBINED
+
+
+def _combined(count: int) -> list[dict[str, Any]]:
+    return [
+        {
+            "code": "reporters_combined",
+            "severity": "warn",
+            "message": reporters_combined_message(count),
+            "reporting_organisation_count": count,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("verb", "arguments", "count"),
+    [
+        pytest.param(
+            "filter",
+            {
+                "predicates": [
+                    {
+                        "kind": "ordered_threshold",
+                        "column": "time_period",
+                        "op": "gte",
+                        "value": "2000",
+                    }
+                ]
+            },
+            2,
+            id="filter-keeping-both",
+        ),
+        pytest.param(
+            "filter",
+            {
+                "predicates": [
+                    {"kind": "category_match", "column": "recipient", "values": [_RECIPIENT]}
+                ]
+            },
+            0,
+            id="filter-to-one-publisher",
+        ),
+        pytest.param("rank", {"rank_by": ["recipient"]}, 2, id="rank-all"),
+        pytest.param("rank", {"rank_by": ["recipient"], "limit": 1}, 0, id="rank-top-1"),
+    ],
+)
+def test_an_answer_counts_the_reporting_organisations_its_own_rows_name(
+    verb: str, arguments: dict[str, Any], count: int
+) -> None:
+    """North files Kenya's 1000 and South Uganda's 500, so the raw root's version sets two
+    reporting organisations side by side. An answer keeping both reporters' rows warns
+    `reporters_combined` counting them, and one keeping one publisher's rows, Kenya's alone
+    or the top-ranked recipient, warns nothing, though its root holds both."""
+    store = FakeVersionRecordDatasetStore()
+    client = _ledger_client(
+        declared=_APART,
+        absent_zero=True,
+        version_store=store,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    root = {"spec_id": spec_id, "content_version": raw["content_version"]}
+    tree = {"verb": verb, "arguments": arguments, "inputs": {"data": root}}
+
+    response = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["warnings"] == (_combined(count) if count else [])
+
+
+_LEDGER_OTHER_SPEC = "spec_" + "e" * 32
+
+
+def test_a_join_of_two_frames_of_two_reporters_each_counts_all_four_once() -> None:
+    """North and South report one frame, the third and fourth members the other. The joined
+    frame sets the four side by side: one warning counts them, and the published description
+    states one caveat naming no step, its count stated on the join step."""
+    stores = Stores()
+    members = (NORTH, SOUTH, _THIRD, _D)
+    roots = source(
+        stores,
+        frames={
+            (_LEDGER_SPEC, _LEDGER_V1): _ledger_frame(),
+            (_LEDGER_OTHER_SPEC, _LEDGER_V1): _ledger_frame(
+                (("country/USA", "2022", _THIRD, 60.0), ("country/GBR", "2022", _D, 40.0)),
+                stat_var="dcid:Amount_Committed",
+            ),
+        },
+        newest={_LEDGER_SPEC: _LEDGER_V1, _LEDGER_OTHER_SPEC: _LEDGER_V1},
+        code_index=ledger_index(members),
+    )
+
+    result = _run(
+        stores,
+        step("join", dataset(_LEDGER_SPEC, _LEDGER_V1), dataset(_LEDGER_OTHER_SPEC, _LEDGER_V1)),
+        roots,
+    )
+
+    assert result.body()["warnings"] == _combined(4)
+    ref = result.evaluation.ref
+    with stores.store.transaction() as tx:
+        record = read_description(tx, id=ref.spec_id, content_version=ref.content_version)
+    assert record is not None and record.steps is not None
+    assert [one.reporters_combined for one in record.steps if one.op == "join"] == [4]
+    assert record.caveats == [CaveatFact(kind="reporters_combined", count=4)]
 
 
 def test_a_served_root_that_selects_columns_reads_its_reporters_and_records_the_posted_list(
@@ -1015,6 +1106,30 @@ def test_a_manifest_lists_a_code_once_from_the_row_of_its_own_policy(own_first: 
         warnings=tuple(_WARNED),
     )
     rows = [own, older] if own_first else [older, own]
+
+    assert frame_warnings(rows, serving_policy=frozenset({_A, _B, _C})) == _WARNED
+
+
+@pytest.mark.parametrize(
+    "own_first", [pytest.param(True, id="own-older"), pytest.param(False, id="own-newer")]
+)
+def test_a_stale_combined_row_is_not_served_beside_the_own_policys_sum(own_first: bool) -> None:
+    """A row stored under an older policy warns `reporters_combined` over A and B, and
+    the serving policy's own row warns `reporters_summed`. The own row decides the reporter
+    warning, so the manifest serves `reporters_summed` alone, whichever row is newer."""
+    stale = RunWarnings(
+        policy_key=overlap_policy_key({_A, _B}),
+        overlapping_reporters=frozenset({_A, _B}),
+        summed_reporters=frozenset({frozenset({_A, _B})}),
+        warnings=tuple(_combined(2)),
+    )
+    own = RunWarnings(
+        policy_key=overlap_policy_key({_A, _B, _C}),
+        overlapping_reporters=frozenset({_A, _B, _C}),
+        summed_reporters=frozenset({frozenset({_A, _C})}),
+        warnings=tuple(_WARNED),
+    )
+    rows = [own, stale] if own_first else [stale, own]
 
     assert frame_warnings(rows, serving_policy=frozenset({_A, _B, _C})) == _WARNED
 

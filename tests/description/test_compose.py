@@ -386,8 +386,7 @@ def test_reporters_summed_sentence_is_the_kit_vectors() -> None:
 
 
 def test_reporters_combined_sentence_is_the_kit_vectors() -> None:
-    """The frame-wide caveat names nothing and counts the reporting organisations; one served
-    without a count says "several"."""
+    """The frame-wide caveat names nothing and counts the reporting organisations."""
     record = _quotient_record().model_copy(
         update={"caveats": [CaveatFact(kind="reporters_combined", count=2)]}
     )
@@ -396,7 +395,6 @@ def test_reporters_combined_sentence_is_the_kit_vectors() -> None:
     (served,) = _describe_version(record)["caveats"]
 
     assert served == {"kind": "reporters_combined", "count": 2, "text": kit[-1]["text"]}
-    assert "from several reporting organisations" in reporters_combined_text(None)
 
 
 def test_coverage_gap_reads_its_steps_single_reason() -> None:
@@ -484,18 +482,6 @@ _HELD_RECIPIENTS = ["country/FRA", "country/KEN", "country/NGA", "country/ETH"]
             [],
             id="a-whole-gap-on-a-variable-the-card-does-not-draw-is-left-out",
         ),
-        pytest.param(
-            CaveatFact(kind="reporters_combined", count=3),
-            _HELD_RECIPIENTS,
-            [([], [], 3)],
-            id="a-card-drawing-every-recipient-keeps-the-reporters-count",
-        ),
-        pytest.param(
-            CaveatFact(kind="reporters_combined", count=3),
-            ["country/ZWE"],
-            [([], [], None)],
-            id="a-card-drawing-part-serves-the-reporters-uncounted",
-        ),
     ],
 )
 def test_card_caveat_names_only_the_places_it_draws(
@@ -529,6 +515,38 @@ def test_card_caveat_names_only_the_places_it_draws(
         )
         for item in caveats
     ] == served
+
+
+@pytest.mark.parametrize(
+    ("reporters", "served"),
+    [
+        pytest.param(1, [], id="a-card-drawing-one-publisher-has-no-caveat"),
+        pytest.param(0, [], id="a-card-drawing-no-publisher-has-no-caveat"),
+        pytest.param(2, [2], id="a-card-counts-the-publishers-it-draws"),
+        pytest.param(None, [3], id="rows-naming-no-reporter-keep-the-version-count"),
+    ],
+)
+def test_card_reporters_caveat_counts_the_publishers_it_draws(
+    reporters: int | None, served: list[int]
+) -> None:
+    """A version sets the figures of three reporting organisations side by side. A card counts
+    the reporting organisations of the rows it draws (`SelectionFacts.reporting_organisations`)
+    and states the caveat with that count where it draws two or more, whichever recipients it
+    draws. Drawn rows with no reporter column keep the version's count."""
+    record = _dataset_record(
+        variables=_variables(_WORKED_DIMENSIONS),
+        caveats=[CaveatFact(kind="reporters_combined", count=3)],
+        series=_series(entities_by_role=[RoleCount(role="recipient", entities=4)]),
+        schema_version=SCHEMA_VERSION,
+    )
+    selection = _selection(
+        _drawn("s_0", {"stat_var": _BASIC_HEALTH[0], "recipient": "country/KEN"})
+    ).model_copy(update={"reporting_organisations": reporters})
+
+    caveats = _describe_card(record, selection)["caveats"]
+
+    assert [item["count"] for item in caveats] == served
+    assert all(item["text"] == reporters_combined_text(item["count"]) for item in caveats)
 
 
 def test_source_pipeline_steps_serve_as_the_kit_vector_does() -> None:

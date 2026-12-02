@@ -669,16 +669,16 @@ def test_a_stored_reporters_summed_states_its_caveat_on_the_sum_step(
 
 
 @pytest.mark.parametrize(
-    ("stored", "count"),
-    [(3, 3), (None, None)],
+    ("stored", "caveats"),
+    [(3, [CaveatFact(kind="reporters_combined", count=3)]), (None, [])],
     ids=["counted", "stored-without-a-count"],
 )
 def test_a_stored_reporters_combined_states_a_frame_wide_caveat(
-    stored: int | None, count: int | None
+    stored: int | None, caveats: list[CaveatFact]
 ) -> None:
     """A stored `reporters_combined` gives a caveat naming nothing and counting the reporting
-    organisations its warning counts, uncounted for one stored without a count, and stamps the
-    record version 5."""
+    organisations its warning counts. One stored without a count states no number to give,
+    so it gives none."""
     body = _family_body()
     warning: dict[str, Any] = {"code": "reporters_combined", "severity": "warn", "message": "x"}
     if stored is not None:
@@ -687,8 +687,9 @@ def test_a_stored_reporters_combined_states_a_frame_wide_caveat(
 
     record = _backfilled(body)
 
-    assert record.caveats == [CaveatFact(kind="reporters_combined", count=count)]
-    assert record.schema_version == 5
+    assert record.caveats == caveats
+    if caveats:
+        assert record.schema_version == 5
 
 
 def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_from_it() -> None:

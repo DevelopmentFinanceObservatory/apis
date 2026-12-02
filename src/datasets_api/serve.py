@@ -141,13 +141,13 @@ from datasets_api.origin import (
 )
 from datasets_api.render import (
     DerivedVersion,
-    FramedReporters,
     complete_rendering,
     incomplete_rendering,
     render_and_store_canonical_frame,
     render_and_store_series_statistics,
     stored_artifact_entry,
 )
+from datasets_api.reporter_counts import FramedReporters
 from datasets_api.timings import count, phase, record_elapsed
 from datasets_api.version_descriptions import mint_describers
 from datasets_api.version_store import current_rendering_keys
@@ -351,6 +351,7 @@ def persisted_response(
     now: datetime,
     enrichment_digest: str | None,
     move_facts_stamp: str | None = None,
+    counted: int | None = None,
 ) -> Manifest:
     """What a write returns when its version record already existed: the stored version.
 
@@ -361,10 +362,14 @@ def persisted_response(
     The record stays as stored. The write still links this call's artifacts, each
     under its own `rendering_key`; an existing key keeps its artifact while that one is
     servable, and the response lists whichever the store links (`with_linked_artifacts`).
-    `enrichment_digest` and `move_facts_stamp` are `with_linked_artifacts`'s.
+    `enrichment_digest` and `move_facts_stamp` are `with_linked_artifacts`'s, and `counted`
+    the reporting organisations this call found the frame's rows set side by side
+    (`persisted_manifest`).
     """
     return with_linked_artifacts(
-        persisted_manifest(stored=persisted, served=served, reshape_warnings=reshape_warnings),
+        persisted_manifest(
+            stored=persisted, served=served, reshape_warnings=reshape_warnings, counted=counted
+        ),
         subject_id=subject_id,
         locations=locations,
         now=now,
@@ -538,6 +543,9 @@ class BuiltVersion:
     `inventory` the inventory rows their writes owe, which the serve writes once the build's
     reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is the frame's
     measured profile, whose labels the describe stage reads (`LabelledVersion`).
+    `framed_reporters` counts the reporting organisations the frame's rows set side by side
+    (`reporter_counts.FramedReporters`), which a write finding the version on record serves in
+    place of a stored count (`persisted_manifest`).
     """
 
     content_version: str
@@ -560,6 +568,7 @@ class BuiltVersion:
     frame_record: ArtifactRecord
     statistics_artifact: ArtifactEntryModel
     inventory: tuple[InventoryEntry, ...]
+    framed_reporters: int
 
 
 class LabelsIncomplete(StrEnum):
@@ -972,7 +981,7 @@ def build_version(
 
     The canonical frame streams into the store from every frame chunk, which counts the
     reporting organisations of an overlapping-accounts dataset it sets side by side
-    (`render.FramedReporters`), adding `reporters_combined` to the warnings when it names two or
+    (`reporter_counts.FramedReporters`), adding `reporters_combined` to the warnings when it names two or
     more, then the statistics are stored, both through a `deferred` view of the artifact store, whose inventory rows the
     caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
@@ -1037,6 +1046,7 @@ def build_version(
         trace=result.trace,
         coverage=result.coverage,
         warnings=(*result.warnings, *reporters.warnings()),
+        framed_reporters=reporters.count,
         series_statistics=SeriesStatisticsFacts(
             series_count=result.series_statistics.series_count,
             figures=result.series_statistics.figures,
@@ -1438,7 +1448,7 @@ def _record_version(
             )
         }
     )
-    return persisted_manifest(stored=stored, served=served)
+    return persisted_manifest(stored=stored, served=served, counted=built.framed_reporters)
 
 
 def _option_free(

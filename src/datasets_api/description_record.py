@@ -1115,13 +1115,12 @@ def _combined_caveat(
 
 def _combined_caveats(warnings: Sequence[Mapping[str, object]]) -> list[CaveatFact]:
     """The `reporters_combined` caveat of a version whose `warnings` hold that code, counting
-    the reporting organisations its `reporting_organisation_count` states, or none counted
-    for a warning stored without one. It names nothing: it holds for the whole frame."""
+    the reporting organisations its `reporting_organisation_count` states. It names nothing: it
+    holds for the whole frame. A warning stated without a count of two or more gives none."""
     for warning in warnings:
-        if warning.get("code") == REPORTERS_COMBINED:
-            count = warning.get("reporting_organisation_count")
-            counted = count if isinstance(count, int) and count >= 2 else None
-            return [CaveatFact(kind=_COMBINED, count=counted)]
+        count = warning.get("reporting_organisation_count")
+        if warning.get("code") == REPORTERS_COMBINED and isinstance(count, int) and count >= 2:
+            return [CaveatFact(kind=_COMBINED, count=count)]
     return []
 
 
@@ -1804,8 +1803,7 @@ def computed_inputs(steps: Sequence[Step]) -> list[InputVersion]:
 def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
     """A `coverage_gap` caveat pointing at each step that left data out, then a
     `reporters_summed` caveat pointing at each step that summed the rows of several reporting
-    organisations and a `reporters_combined` caveat pointing at each retrieval whose frame sets
-    several side by side (`_reporter_caveats`)."""
+    organisations and the frame's `reporters_combined` caveat (`_reporter_caveats`)."""
     return [
         *(
             CaveatFact(kind="coverage_gap", step=step.id)
@@ -1818,8 +1816,9 @@ def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
 
 def _reporter_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
     """A `reporters_summed` caveat pointing at each of `steps` that states
-    `Step.reporters_summed`, then a `reporters_combined` caveat pointing at each that states
-    `Step.reporters_combined`, counting the reporting organisations it does."""
+    `Step.reporters_summed`, then one `reporters_combined` caveat for the whole frame, naming
+    no step, counting the reporting organisations the step whose result is the frame states in
+    `Step.reporters_combined`, the most where several state it."""
     return [
         *(
             CaveatFact(kind="reporters_summed", step=step.id)
@@ -1827,9 +1826,15 @@ def _reporter_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
             if step.reporters_summed is not MISSING
         ),
         *(
-            CaveatFact(kind=_COMBINED, step=step.id, count=step.reporters_combined)
-            for step in steps
-            if step.reporters_combined is not MISSING
+            [CaveatFact(kind=_COMBINED, count=max(combined))]
+            if (
+                combined := [
+                    step.reporters_combined
+                    for step in steps
+                    if step.reporters_combined is not MISSING
+                ]
+            )
+            else []
         ),
     ]
 

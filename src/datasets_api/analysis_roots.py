@@ -173,10 +173,8 @@ from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.groupby import adds_stat_vars, recorded_stat_var_bound, selected_contributors
 from datasets_api.manifest import (
-    merged_warnings,
-    provenance_refs_of,
-    source_refs_of,
     stored_output_profile,
+    trace_datasets,
 )
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
@@ -226,7 +224,7 @@ from datasets_api.versions import (
     rendering_stamp,
     sums,
 )
-from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
+from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -515,21 +513,6 @@ def root_reporters_summed(warnings: Sequence[WarningModel]) -> bool:
     return any(warning.code == REPORTERS_SUMMED for warning in warnings)
 
 
-def root_reporters_combined(warnings: Sequence[WarningModel]) -> int:
-    """How many reporting organisations a root version's `warnings` say its frame sets side
-    by side with no value adding two (`reporters_combined`), else 0: the most any such warning
-    counts, and 2, the fewest the code states, for one stored without its count. The code
-    decides, as `root_reporters_summed` reads it."""
-    return max(
-        (
-            warning.reporting_organisation_count or 2
-            for warning in warnings
-            if warning.code == REPORTERS_COMBINED
-        ),
-        default=0,
-    )
-
-
 _DCID = "dcid:"
 
 
@@ -714,7 +697,6 @@ def _root(
     facts_unread: bool = False,
     groups: int | None = None,
     reporters_summed: bool = False,
-    reporters_combined: int = 0,
     trace: Mapping[str, Any] | None = None,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
@@ -725,9 +707,8 @@ def _root(
     yet be refilled (`refill_due`), else as `facts_unread` says of the links `move_facts` came
     from (`ResolvedRoot.facts_unread`). It bounds `groups` groups (`_recorded_groups`). It
     carries `reporters_summed` when its version warns that its sum added the rows of several
-    reporting organisations (`root_reporters_summed`), and `reporters_combined` when it warns
-    that its frame sets the rows of that many side by side (`root_reporters_combined`), and its
-    rows come from the datasets the version's `trace` names (`trace_datasets`)."""
+    reporting organisations (`root_reporters_summed`), and its rows come from the datasets the
+    version's `trace` names (`trace_datasets`)."""
     carried = carried_facts(
         artifact.move_facts if artifact is not None and artifact.move_facts else move_facts
     )
@@ -765,7 +746,6 @@ def _root(
         and (refill_due(artifact) if artifact is not None else facts_unread),
         groups=groups,
         reporters_summed=reporters_summed,
-        reporters_combined=reporters_combined,
         datasets=None if trace is None else trace_datasets(trace),
     )
 
@@ -857,14 +837,6 @@ class _HeadSettledAgain(Exception):
     its version named unusable, and the rebuild named the same version and stored its frame
     again (`LiveRootSource._settle_unreadable_head`), so what failed on that frame is read
     again. It never leaves the source."""
-
-
-def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
-    """The datasets a version with `trace` reads rows from: the provenance refs its rows carry
-    (`manifest.provenance_refs_of`) and those of its components (`manifest.source_refs_of`),
-    each once, in first-seen order."""
-    facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
-    return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))
 
 
 class LiveRootSource:
@@ -1169,6 +1141,7 @@ class LiveRootSource:
             deps=self._deps,
             include_artifacts=False,
             revoked_under=revoked_under,
+            counts_reporters=False,
         )
         options = record_options(mint_options(named.rendering), coverage=stored.coverage)
         resolution = _Resolution(
@@ -1849,6 +1822,7 @@ class LiveRootSource:
                 deps=self._deps,
                 include_artifacts=False,
                 revoked_under=revoked_under,
+                counts_reporters=False,
             )
         )
         stamp = enrichment_stamp(
@@ -2172,7 +2146,6 @@ class LiveRootSource:
                 manifest, profile=self._stored_profile(spec_id, manifest.content_version)
             ),
             reporters_summed=root_reporters_summed(manifest.warnings),
-            reporters_combined=root_reporters_combined(manifest.warnings),
             trace=manifest.trace,
         )
         if "groupby" not in options:
@@ -2258,13 +2231,6 @@ class LiveRootSource:
             source = _UnstoredFrame(unstored.frame)
         else:
             source = _LocatedFrame(location)
-        # The version's own reporter warning holds for the rendering unless a collapse
-        # counted its frame's reporters anew (`merged_warnings`).
-        warnings = merged_warnings(
-            stored.warnings,
-            unstored.warnings,
-            recounted="groupby" in options and unstored.content_version != content_version,
-        )
         root = _root(
             spec_id=spec_id,
             content_version=unstored.content_version,
@@ -2278,8 +2244,7 @@ class LiveRootSource:
             facts_unread=unstored.artifact is not None and refill_due(unstored.artifact),
             # A root rendered in memory is priced by its plan with no groups before it renders
             # (`analysis._verification_ask`), so it bounds none.
-            reporters_summed=root_reporters_summed(warnings),
-            reporters_combined=root_reporters_combined(warnings),
+            reporters_summed=root_reporters_summed(unstored.warnings),
             trace=stored.trace,
         )
         if "groupby" not in options or unstored.content_version == content_version:
@@ -2343,6 +2308,7 @@ class LiveRootSource:
             deps=self._deps,
             include_artifacts=False,
             revoked_under=deferred.revoked_under,
+            counts_reporters=False,
         )
         made = partial(
             self._made,

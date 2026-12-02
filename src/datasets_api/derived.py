@@ -103,6 +103,7 @@ from datasets_api.render import (
 from datasets_api.retention import version_retention
 from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from datasets_api.versions import ArtifactRecord, VersionRecordWriter
+from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.config import PublicSiteSettings
 from materialise.bundle import (
@@ -302,20 +303,39 @@ def frame_warnings(
     a row the rule reads, so the manifest warns wherever such a run's answer does. A row past
     its budget holds the union of its sets (`recipe_store.stored_summed_reporters`), which
     also warns under a policy naming two reporters no single value added together, so there
-    the manifest can warn where a run under that policy would not."""
+    the manifest can warn where a run under that policy would not.
+
+    The reporter warning, `reporters_summed` or `reporters_combined`, is the verdict of one run
+    on the frame's rows: the row of `serving_policy` decides it whenever one qualifies, so a row
+    of an older policy adds none beside it, and a frame never serves both codes, since
+    `reporters_summed` already says the frame holds several."""
     serving_key = overlap_policy_key(serving_policy)
     codes: dict[str, None] = {}
     own: dict[str, dict[str, Any]] = {}
     newest: dict[str, dict[str, Any]] = {}
+    owned = False
     for row in rows:
         if not _warns_under(row, serving_policy):
             continue
+        owned = owned or row.policy_key == serving_key
         held = own if row.policy_key == serving_key else newest
         for warning in row.warnings:
             code = str(warning["code"])
             codes.setdefault(code)
             held[code] = dict(warning)
-    return [own[code] if code in own else newest[code] for code in codes]
+    if owned:
+        newest = {code: warning for code, warning in newest.items() if code not in _REPORTER_CODES}
+    served = [
+        own[code] if code in own else newest[code]
+        for code in codes
+        if code in own or code in newest
+    ]
+    if any(warning["code"] == REPORTERS_SUMMED for warning in served):
+        served = [warning for warning in served if warning["code"] != REPORTERS_COMBINED]
+    return served
+
+
+_REPORTER_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
 
 
 def _warns_under(row: RunWarnings, serving_policy: frozenset[str]) -> bool:

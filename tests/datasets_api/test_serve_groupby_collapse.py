@@ -1033,6 +1033,57 @@ def test_a_frame_of_two_reporting_organisations_side_by_side_warns_reporters_com
             assert record.schema_version == 5
 
 
+@pytest.mark.parametrize(
+    "options",
+    [{"bundle": False}, {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}],
+    ids=["raw", "summed"],
+)
+@pytest.mark.parametrize("stored", ["none", "stale"])
+def test_a_version_recorded_without_its_reporter_count_warns_on_read(options: dict, stored: str):
+    """A version recorded before versions counted their reporting organisations stores no
+    `reporters_combined`, or one counting another number. Every read counts the rows its own
+    frame holds, so a snapshot read and a repeat mint warn as the first mint did, once."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    store = FakeVersionRecordDatasetStore()
+    client = _ledger_client(declared=_APART, absent_zero=True, version_store=store)
+    first = _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
+    content_version = first["content_version"]
+    stale = {
+        "code": "reporters_combined",
+        "severity": "warn",
+        "message": reporters_combined_message(5),
+        "reporting_organisation_count": 5,
+    }
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT warnings FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (spec_id, content_version),
+        )
+        assert row is not None
+        kept = [w for w in cast(list, row["warnings"]) if w["code"] != "reporters_combined"]
+        tx.execute(
+            "UPDATE datasets.version_record SET warnings = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (json.dumps([*kept, stale] if stored == "stale" else kept), spec_id, content_version),
+        )
+
+    snapshot = client.get(f"/api/datasets/{spec_id}/{content_version}")
+    again = _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
+
+    assert snapshot.status_code == 200, snapshot.text
+    assert _reporter_warnings(first) == [
+        {
+            "code": "reporters_combined",
+            "severity": "warn",
+            "message": reporters_combined_message(2),
+            "reporting_organisation_count": 2,
+        }
+    ]
+    assert _reporter_warnings(snapshot.json()) == _reporter_warnings(first)
+    assert _reporter_warnings(again) == _reporter_warnings(first)
+
+
 def _reporter_warnings(manifest: dict) -> list[dict]:
     return [
         warning

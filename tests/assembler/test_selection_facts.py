@@ -113,6 +113,57 @@ def test_same_dimension_totals_paired_apart_give_different_facts_for_a_health_ca
     assert facts[0].entity_columns == ["recipient"]
 
 
+def _reported_frame(reporters: dict[str, str] | None):
+    """Health grants to Ethiopia and Kenya, each recipient's rows filed by the reporting
+    organisation `reporters` names, or rows naming no reporter when it is `None`."""
+    rows = [
+        {
+            **_row(stat_var="dcid:Health_Grant", period=period),
+            "recipient": recipient,
+            **({} if reporters is None else {"reporting_organisation": reporters[recipient]}),
+        }
+        for recipient in ("country/ETH", "country/KEN")
+        for period in ("2020", "2021")
+    ]
+    return _stored_resolved_frame(frame_ref=_FRAME_REF, role_keys=("recipient",), rows=rows)
+
+
+@pytest.mark.parametrize(
+    ("reporters", "select", "counted"),
+    [
+        pytest.param(
+            {"country/ETH": "provenance/North", "country/KEN": "provenance/South"},
+            {"stat_var": "dcid:Health_Grant", "recipient": "country/ETH"},
+            1,
+            id="one-recipient-one-publisher",
+        ),
+        pytest.param(
+            {"country/ETH": "provenance/North", "country/KEN": "provenance/South"},
+            {"stat_var": "dcid:Health_Grant"},
+            2,
+            id="both-recipients-two-publishers",
+        ),
+        pytest.param(
+            {"country/ETH": "provenance/North", "country/KEN": "provenance/North"},
+            {"stat_var": "dcid:Health_Grant"},
+            1,
+            id="both-recipients-one-publisher",
+        ),
+        pytest.param(None, {"stat_var": "dcid:Health_Grant"}, None, id="no-reporter-column"),
+    ],
+)
+def test_a_card_counts_the_reporting_organisations_of_the_rows_it_draws(
+    release, reporters, select, counted
+):
+    facts = _facts(
+        release=release,
+        frame=_reported_frame(reporters),
+        intent={"type": "line_chart", "select": select},
+    )
+
+    assert facts.reporting_organisations == counted
+
+
 @pytest.mark.parametrize(
     ("window", "first", "last", "values", "missing"),
     [

@@ -78,6 +78,7 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
+    REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
     UNIT_COLUMN,
@@ -101,7 +102,9 @@ from dfo_analysis_engine.engine.aggregate import (
 from dfo_analysis_engine.engine.columnar import (
     count_distinct,
     distinct,
+    named_reporters,
     no_sets,
+    row_cells,
     with_reporter_cells,
 )
 from dfo_analysis_engine.engine.common import (
@@ -678,7 +681,8 @@ class VerbCall:
     which names the overlapping reporters its value reads, in any step before it, beside the
     member `frame` shows (`engine.columnar.reported`); None when no cell names any beside it.
     A next call reads them in place of the column (`as_input`), so a sum over an earlier sum
-    counts the reporters that earlier sum read."""
+    counts the reporters that earlier sum read. `framed_reporters` are the overlapping
+    reporters the result's rows set side by side (`framed_reporters`)."""
 
     ref: FrameRef
     frame: Frame
@@ -700,6 +704,7 @@ class VerbCall:
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     reporter_cells: pa.Array | None = field(default=None, repr=False)
+    framed_reporters: frozenset[str] = frozenset()
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when
@@ -799,7 +804,45 @@ def call_verb(
         ordered,
         components=first.components,
         facts_floor=coverage_floor if with_move_facts else None,
+        overlapping=overlapping_reporters,
     )
+
+
+def framed_reporters(
+    op_spec: OpSpecVariant,
+    frame: Frame,
+    *,
+    cells: pa.Array | None,
+    inputs: Sequence[Input],
+    overlapping: frozenset[str],
+) -> frozenset[str]:
+    """The members of `overlapping` a call's result `frame` sets side by side: those its rows'
+    reporter cells name, `cells` or else its `reporting_organisation` column
+    (`engine.columnar.named_reporters`). A verb setting two sides against each other
+    (`_TWO_SIDED`) adds those every input names, since its rows' cells name only the first
+    side's, whichever input each side reads. A join's rows are both sides' own. A result holding
+    no `reporting_organisation` column counts those every input names, the rows its values
+    read."""
+    if REPORTING_ORGANISATION_COLUMN not in frame.columns or isinstance(op_spec, _TWO_SIDED):
+        read = frozenset().union(*(_input_reporters(each, overlapping) for each in inputs))
+    else:
+        read = frozenset()
+    if REPORTING_ORGANISATION_COLUMN not in frame.columns:
+        return read
+    return read | named_reporters(
+        cells if cells is not None else frame.table.column(REPORTING_ORGANISATION_COLUMN),
+        overlapping,
+    )
+
+
+_TWO_SIDED = (CompareOpSpec, SumOfOpSpec, ShareOfOpSpec, QuotientOfOpSpec)
+"""The verbs whose value reads a row of each of two sides while its reporter cell names the
+first side's (`engine.columnar.agreed_cells`)."""
+
+
+def _input_reporters(read: Input, overlapping: frozenset[str]) -> frozenset[str]:
+    """The members of `overlapping` the rows of `read` name (`engine.columnar.named_reporters`)."""
+    return named_reporters(row_cells(read.frame.table), overlapping)
 
 
 def _check_slots(op_spec: OpSpecVariant, inputs: Mapping[str, Input]) -> None:
@@ -828,9 +871,11 @@ def _finished(
     *,
     components: tuple[CompositeComponent, ...],
     facts_floor: float | None,
+    overlapping: frozenset[str] = frozenset(),
 ) -> VerbCall:
     """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
-    floor `facts_floor`, or left out when it is None."""
+    floor `facts_floor`, or left out when it is None, and the members of `overlapping` its
+    rows set side by side (`framed_reporters`)."""
     op_spec_hash, execution_identity, content_version = mint_identity(
         op_spec, input_content_versions=outcome.input_content_versions
     )
@@ -889,6 +934,13 @@ def _finished(
         reporters_summed=outcome.reporters_summed,
         summed_reporters=outcome.summed_reporters,
         reporter_cells=outcome.result.reporter_cells,
+        framed_reporters=framed_reporters(
+            op_spec,
+            frame,
+            cells=outcome.result.reporter_cells,
+            inputs=inputs,
+            overlapping=overlapping,
+        ),
         step=_step(
             op_spec,
             outcome,

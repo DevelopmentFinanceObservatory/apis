@@ -469,6 +469,43 @@ def test_a_sum_counts_the_reporters_of_the_rows_it_adds_together(
     ] == [("aggregate", 2 if summed else 0, summed), (evaluation.steps[1].verb, 0, set())]
 
 
+_ALL_THREE = frozenset({_NORTH, _SOUTH, _EAST})
+
+
+@pytest.mark.parametrize(
+    ("tree", "policy", "framed"),
+    [
+        pytest.param(
+            _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {"kind": "category_match", "column": "reporter", "values": ["dcid:GBR"]}
+                ],
+            ),
+            _ALL_THREE,
+            {_SOUTH},
+            id="a filter keeping one reporter's rows",
+        ),
+        pytest.param(_DIFFERENCE, _ALL_THREE, _ALL_THREE, id="a difference reads both sides"),
+        pytest.param(_DIFFERENCE, frozenset({_NORTH}), {_NORTH}, id="only the policy's members"),
+        pytest.param(_TOTAL, _ALL_THREE, _ALL_THREE, id="a total holding no member reads its rows"),
+    ],
+)
+def test_a_step_names_the_overlapping_reporters_its_rows_set_side_by_side(
+    tree: dict[str, Any], policy: frozenset[str], framed: set[str]
+) -> None:
+    """A step's rows name the reporters they show and read; a difference states USA's figure
+    against GBR's, so it reads South beside North and East though its rows name USA's."""
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
+        policy=Policy(overlapping_reporters=policy),
+    )
+
+    assert evaluation.steps[0].framed_reporters == framed
+
+
 @pytest.mark.parametrize(
     ("member", "kept"),
     [(_SOUTH, [("dcid:GBR", _SOUTH)]), (_NORTH, []), (_EAST, [])],
