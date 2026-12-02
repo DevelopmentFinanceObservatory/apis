@@ -5,6 +5,7 @@ Presentation store fake a page at a time."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import threading
@@ -21,6 +22,7 @@ from datasets_api import maintenance
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.maintenance import (
     REFERENCE_GATE_ACCEPTS,
+    REFERENCE_GATE_ACCEPTS_URI,
     FrameReferenceDisposition,
     frame_disposition,
     gcs_object_held,
@@ -32,7 +34,7 @@ from datasets_api.recipe_store import RecipeRecord, recipe_hashes
 from presentation_store import provider as presentation_provider
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry.reader import LiveSpecReader
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.artifact_store.conftest import FakeGCSBlob, FakeGCSClient
 from tests.presentation_store.conftest import FakePresentationStore
 from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
 
@@ -1123,12 +1125,17 @@ def _failure(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
         ["--out", "gs://"],
         ["--out", "gs://working-bucket"],
         ["--out", "gs://working-bucket/dir/"],
-        ["--accept", "ops_a@ocv_a=served_later"],
+        ["--accept", "ops_0000aa@ocv_0000aa=served_later"],
         # A disposition with no pair.
         ["--accept", "recipe_unmigrated"],
-        ["--accept", "@ocv_a=recipe_frozen"],
-        ["--accept", "ops_a@ocv_a=served"],
-        ["--accept", "ops_a@ocv_a=recipe_frozen", "--accept", "ops_a@ocv_a=artifact_missing"],
+        ["--accept", "@ocv_0000aa=recipe_frozen"],
+        ["--accept", "ops_0000aa@ocv_0000aa=served"],
+        [
+            "--accept",
+            "ops_0000aa@ocv_0000aa=recipe_frozen",
+            "--accept",
+            "ops_0000aa@ocv_0000aa=artifact_missing",
+        ],
     ],
     ids=[
         "no-bucket",
@@ -1271,12 +1278,17 @@ def _gate(
     stores: Stores,
     presentation: FakePresentationStore,
     accepts: str | None,
+    accepts_uri: str | None = None,
 ) -> int:
     _wired(monkeypatch, stores, presentation)
-    if accepts is None:
-        monkeypatch.delenv(REFERENCE_GATE_ACCEPTS, raising=False)
-    else:
-        monkeypatch.setenv(REFERENCE_GATE_ACCEPTS, accepts)
+    for name, value in (
+        (REFERENCE_GATE_ACCEPTS, accepts),
+        (REFERENCE_GATE_ACCEPTS_URI, accepts_uri),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
     return main(["reference-gate"])
 
 
@@ -1326,8 +1338,8 @@ def test_the_gate_reads_its_exceptions_from_the_jobs_environment(
     ("accepts", "code"),
     [
         (None, 1),
-        ("ops_loose@ocv_loose=recipe_unmigrated", 0),
-        ("ops_loose@ocv_loose=recipe_frozen", 1),
+        ("ops_00001e@ocv_00001e=recipe_unmigrated", 0),
+        ("ops_00001e@ocv_00001e=recipe_frozen", 1),
     ],
     ids=["no-exception", "excepted-unmigrated", "excepted-in-another-disposition"],
 )
@@ -1342,8 +1354,8 @@ def test_the_gate_refuses_an_unswept_row_no_card_draws(
     # A version 1 row a writer stored after the last sweep, drawn by no card or share.
     _store_recipe(
         stores,
-        "ops_loose",
-        "ocv_loose",
+        "ops_00001e",
+        "ocv_00001e",
         {**_recipe(stores, pairs["served"]), "schema_version": 1, "replay_key": "loose"},
     )
 
@@ -1358,7 +1370,7 @@ def test_the_gate_refuses_an_unswept_row_no_card_draws(
         for line in err
         if line["event"] == "datasets_reference_gate_unswept"
     ]
-    assert refused == ([] if code == 0 else [("ops_loose", "ocv_loose")])
+    assert refused == ([] if code == 0 else [("ops_00001e", "ocv_00001e")])
 
 
 def test_the_gate_refuses_a_version_1_row_the_recipe_store_wrote_as_sent(
@@ -1421,7 +1433,9 @@ def test_the_gate_passes_over_swept_and_frozen_rows(
     assert (gate["unswept"], gate["unswept_refused"]) == (0, 0)
 
 
-@pytest.mark.parametrize("accepts", ["recipe_frozen", "ops_a@ocv_a=served"], ids=["bare", "served"])
+@pytest.mark.parametrize(
+    "accepts", ["recipe_frozen", "ops_0000aa@ocv_0000aa=served"], ids=["bare", "served"]
+)
 def test_a_malformed_gate_exception_exits_2(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], accepts: str
 ):
@@ -1435,8 +1449,297 @@ def test_a_malformed_gate_exception_exits_2(
     assert (failure["task"], failure["error_type"]) == ("reference-gate", "ValueError")
 
 
+_ACCEPTS_OBJECT = "reference-gate/accepts-20261202T120000Z.txt"
+_ACCEPTS_UNPINNED = f"gs://pinned-bucket/{_ACCEPTS_OBJECT}"
+
+
+def _held_accepts(monkeypatch: pytest.MonkeyPatch, held: bytes) -> tuple[FakeGCSClient, str]:
+    """Upload `held` as the accepts object of a fake pinned bucket the task reads, and return
+    the client and the URI pinning the object's generation."""
+    gcs = FakeGCSClient()
+    bucket = gcs.bucket("pinned-bucket")
+    bucket.blob(_ACCEPTS_OBJECT).upload_from_string(held)
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+    return gcs, f"{_ACCEPTS_UNPINNED}#{bucket.generations[_ACCEPTS_OBJECT]}"
+
+
+_LOOSE_A_PAIR = ("ops_0000aa", "ocv_0000aa")
+_LOOSE_B_PAIR = ("ops_0000bb", "ocv_0000bb")
+_LOOSE_A = _accept(_LOOSE_A_PAIR, "recipe_unmigrated")
+_LOOSE_B = _accept(_LOOSE_B_PAIR, "recipe_unmigrated")
+
+
+def _two_unswept_rows(
+    stores: Stores, presentation: FakePresentationStore, pairs: dict[str, tuple[str, str]]
+) -> None:
+    """Version 1 rows `_LOOSE_A_PAIR` and `_LOOSE_B_PAIR`, stored after the last sweep and
+    drawn by no card, beside one card on the served pair."""
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    body = {**_recipe(stores, pairs["served"]), "schema_version": 1}
+    for pair in (_LOOSE_A_PAIR, _LOOSE_B_PAIR):
+        _store_recipe(stores, *pair, {**body, "replay_key": pair[0]})
+
+
+@pytest.mark.parametrize(
+    ("accepts", "held", "code", "counts"),
+    [
+        (_LOOSE_A, f"{_LOOSE_B}\n", 0, (1, 1)),
+        (
+            None,
+            f"# owner accepted, ticket 41\n{_LOOSE_A}\n\n  # and this one\n{_LOOSE_B}\n",
+            0,
+            (0, 2),
+        ),
+        (None, f"# written on Windows\r\n{_LOOSE_A}\r\n{_LOOSE_B}\r\n", 0, (0, 2)),
+        (f"{_LOOSE_A} {_LOOSE_B}", f"{_LOOSE_B}\n", 0, (2, 1)),
+        (_LOOSE_A, "# nothing accepted yet\n", 1, (1, 0)),
+        (_LOOSE_A, None, 1, None),
+    ],
+    ids=["union", "comments-and-newlines", "crlf", "named-in-both", "comments-alone", "no-uri"],
+)
+def test_the_gate_accepts_the_union_of_its_environment_and_its_object(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    accepts: str | None,
+    held: str | None,
+    code: int,
+    counts: tuple[int, int] | None,
+):
+    stores, presentation, pairs = _rig(current=True)
+    _two_unswept_rows(stores, presentation, pairs)
+    uri = None
+    if held is None:
+
+        def no_client() -> object:
+            raise AssertionError("an unset URI reads no object")
+
+        monkeypatch.setattr(maintenance, "_storage_client", no_client)
+    else:
+        _, uri = _held_accepts(monkeypatch, held.encode())
+
+    assert _gate(monkeypatch, stores, presentation, accepts, uri) == code
+
+    _, err = _gate_lines(capsys)
+    read = [line for line in err if line["event"] == "datasets_reference_gate_accepts"]
+    if held is None:
+        assert read == []
+    else:
+        (line,) = read
+        assert (line["uri"], line["from_environment"], line["from_object"]) == (uri, *counts)
+        assert line["generation"] == int(uri.rpartition("#")[2])
+        assert line["sha256"] == hashlib.sha256(held.encode()).hexdigest()
+    *_, gate = err
+    assert (gate["unswept"], gate["unswept_refused"]) == (2, 0 if code == 0 else 1)
+
+
+def _refuses_before_judging(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    """The one line a gate run that failed before judging anything wrote: no listing on
+    stdout and no line but its `datasets_maintenance_failed` on stderr."""
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    (failure,) = [json.loads(line) for line in captured.err.splitlines()]
+    assert (failure["event"], failure["task"]) == ("datasets_maintenance_failed", "reference-gate")
+    return failure
+
+
+@pytest.mark.parametrize(
+    ("uri", "error_type", "reason"),
+    [
+        (f"{_ACCEPTS_UNPINNED}#7", "ReferenceGateAcceptsUnreadable", "NotFound"),
+        (_ACCEPTS_UNPINNED, "ValueError", "pins no generation"),
+        (f"{_ACCEPTS_UNPINNED}#", "ValueError", "pins no generation"),
+        (f"{_ACCEPTS_UNPINNED}#latest", "ValueError", "pins no generation"),
+        ("gs://pinned-bucket#7", "ValueError", "names no gs://bucket/object"),
+        ("/tmp/accepts.txt#7", "ValueError", "names no gs://bucket/object"),
+    ],
+    ids=["missing", "unpinned", "empty-generation", "named-generation", "no-object", "not-gs"],
+)
+def test_an_unreadable_or_unpinned_accepts_object_fails_the_gate_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    uri: str,
+    error_type: str,
+    reason: str,
+):
+    stores, presentation, _ = _rig(current=True)
+    gcs = FakeGCSClient()
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+
+    assert _gate(monkeypatch, stores, presentation, None, uri) == 2
+
+    failure = _refuses_before_judging(capsys)
+    assert uri in failure["error"]
+    assert failure["error_type"] == error_type
+    assert reason in failure["error"]
+
+
+def test_an_accepts_object_rewritten_since_the_uri_pinned_it_fails_the_gate_closed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    stores, presentation, _ = _rig(current=True)
+    gcs, uri = _held_accepts(monkeypatch, f"{_LOOSE_A}\n".encode())
+    gcs.bucket("pinned-bucket").blob(_ACCEPTS_OBJECT).upload_from_string(
+        f"{_LOOSE_A}\n{_LOOSE_B}\n".encode()
+    )
+
+    assert _gate(monkeypatch, stores, presentation, None, uri) == 2
+
+    failure = _refuses_before_judging(capsys)
+    assert uri in failure["error"]
+    assert (failure["error_type"], "NotFound" in failure["error"]) == (
+        "ReferenceGateAcceptsUnreadable",
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("held", "error_type", "reason"),
+    [
+        (b"\xff\xfe not text", "ReferenceGateAcceptsUnreadable", "UnicodeDecodeError"),
+        (None, "ReferenceGateAcceptsUnreadable", "Forbidden"),
+    ],
+    ids=["not-utf-8", "refused"],
+)
+def test_an_accepts_object_the_gate_cannot_read_fails_it_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    held: bytes | None,
+    error_type: str,
+    reason: str,
+):
+    stores, presentation, _ = _rig(current=True)
+    _, uri = _held_accepts(monkeypatch, held or _LOOSE_A.encode())
+    if held is None:
+
+        def refused(self: FakeGCSBlob) -> bytes:
+            raise Forbidden("no storage.objects.get")
+
+        monkeypatch.setattr(FakeGCSBlob, "download_as_bytes", refused)
+
+    assert _gate(monkeypatch, stores, presentation, None, uri) == 2
+
+    failure = _refuses_before_judging(capsys)
+    assert uri in failure["error"]
+    assert reason in failure["error"]
+    assert failure["error_type"] == error_type
+
+
+_SEPARATORS = [
+    "\r",
+    "\u00a0",
+    "\u3000",
+    "\u200b",
+    "\u202e",
+    "\u2066",
+    "\u2028",
+    "\u2029",
+    "\x85",
+    "\x0b",
+    "\x0c",
+    "\x1c",
+    "\x1d",
+    "\x1e",
+    "\x00",
+    "\x7f",
+]
+
+
+@pytest.mark.parametrize("source", ["environment", "object"])
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        (f"{_LOOSE_A[: -len('recipe_unmigrated')]}served_later", "=served_later'"),
+        ("recipe_frozen", "'recipe_frozen'"),
+        (f"{_LOOSE_A}\n{_LOOSE_A}", "ops_0000aa@ocv_0000aa twice"),
+        (f"{_LOOSE_A} # owner accepted", "'#'"),
+        (f"{_LOOSE_A}# owner accepted", f"'{_LOOSE_A}#'"),
+        (f"--accept={_LOOSE_A}", f"'--accept={_LOOSE_A}'"),
+        (f"{_LOOSE_A},{_LOOSE_B}", f"'{_LOOSE_A},{_LOOSE_B}'"),
+        ("ops_0000aa@x@ocv_0000aa=recipe_frozen", "'ops_0000aa@x@ocv_0000aa=recipe_frozen'"),
+        ("ops_0000aa@ocv_0000aa=x=recipe_frozen", "'ops_0000aa@ocv_0000aa=x=recipe_frozen'"),
+        ("ops_0000aa#1@ocv_0000aa=recipe_frozen", "'ops_0000aa#1@ocv_0000aa=recipe_frozen'"),
+        ("-ops_0000aa@ocv_0000aa=recipe_frozen", "'-ops_0000aa@ocv_0000aa=recipe_frozen'"),
+        ("ops_0000aa@-ocv_0000aa=recipe_frozen", "'ops_0000aa@-ocv_0000aa=recipe_frozen'"),
+        (f"\ufeff{_LOOSE_A}", "U+FEFF at line 1 column 1"),
+        (f"{_LOOSE_A} \r{_LOOSE_B}", f"U+000D at line 1 column {len(_LOOSE_A) + 2}"),
+        (f"# owner accepted\u202e\n{_LOOSE_A}", "U+202E at line 1 column 17"),
+        (
+            f"spec_{'0' * 32}@ocv_0000aa=artifact_missing",
+            f"'spec_{'0' * 32}@ocv_0000aa=artifact_missing'",
+        ),
+        (
+            f"ops_0000aa@cv_{'0' * 32}=recipe_frozen",
+            f"'ops_0000aa@cv_{'0' * 32}=recipe_frozen'",
+        ),
+        *[
+            (
+                f"{_LOOSE_A}\n{_LOOSE_B}{separator}",
+                f"U+{ord(separator):04X} at line 2 column {len(_LOOSE_B) + 1}",
+            )
+            for separator in _SEPARATORS
+        ],
+    ],
+    ids=[
+        "unknown-disposition",
+        "disposition-alone",
+        "pair-twice",
+        "inline-comment",
+        "inline-comment-unspaced",
+        "flag-form",
+        "comma-joined",
+        "at-in-content-version",
+        "equals-in-content-version",
+        "hash-in-spec-id",
+        "dash-before-spec-id",
+        "dash-before-content-version",
+        "bom",
+        "lone-carriage-return",
+        "in-a-comment",
+        "spec-id-with-ocv",
+        "ops-id-with-cv",
+        *[f"U+{ord(separator):04X}" for separator in _SEPARATORS],
+    ],
+)
+def test_a_malformed_exception_fails_the_gate_closed_naming_the_entry(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    source: str,
+    text: str,
+    named: str,
+):
+    if source == "environment" and "\x00" in text:
+        pytest.skip("an environment variable cannot hold U+0000")
+    stores, presentation, _ = _rig(current=True)
+    if source == "environment":
+        accepts, uri, where = text, None, REFERENCE_GATE_ACCEPTS
+    else:
+        _, uri = _held_accepts(monkeypatch, text.encode())
+        accepts, where = None, uri
+
+    assert _gate(monkeypatch, stores, presentation, accepts, uri) == 2
+
+    failure = _refuses_before_judging(capsys)
+    assert where in failure["error"]
+    assert named in failure["error"]
+    assert failure["error_type"] == "ValueError"
+
+
+def test_a_pair_the_two_sources_accept_otherwise_fails_the_gate_closed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    stores, presentation, _ = _rig(current=True)
+    _, uri = _held_accepts(monkeypatch, b"ops_0000aa@ocv_0000aa=recipe_frozen\n")
+
+    assert _gate(monkeypatch, stores, presentation, _LOOSE_A, uri) == 2
+
+    failure = _refuses_before_judging(capsys)
+    assert uri in failure["error"]
+    assert "ops_0000aa@ocv_0000aa" in failure["error"]
+    assert failure["error_type"] == "ValueError"
+
+
 def test_the_gate_takes_no_argument():
     with pytest.raises(SystemExit) as exited:
-        main(["reference-gate", "--accept", "ops_a@ocv_a=recipe_frozen"])
+        main(["reference-gate", "--accept", "ops_0000aa@ocv_0000aa=recipe_frozen"])
 
     assert exited.value.code == 2
