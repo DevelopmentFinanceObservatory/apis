@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from dc_graph import FrontDoorRefused, GraphReadError
+from tests.dc_graph.lone_name_mixer import wire_nodes
 
 WHO = "undata/p/WHO"
 WHO_ROOT = "undata/g/who"
@@ -183,7 +184,7 @@ class FakeUn:
                 self._released.set()
             if self.delay:
                 time.sleep(self.delay)
-            if any(dcids <= set(payload["nodes"]) for dcids in self.refused):
+            if any(dcids <= set(wire_nodes(payload)) for dcids in self.refused):
                 raise GraphReadError(
                     f"graph returned HTTP 403 for {path!r}", upstream_status=403
                 ) from FrontDoorRefused(path)

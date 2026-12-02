@@ -2437,6 +2437,30 @@ def _main(
     return options
 
 
+@pytest.mark.parametrize(
+    ("ours_env", "un_env", "ours", "un"),
+    [(None, None, False, False), ("true", None, True, False), (None, "true", False, True)],
+)
+def test_main_doubles_lone_reads_for_the_backends_its_settings_name(
+    tmp_path, monkeypatch, ours_env, un_env, ours, un
+):
+    """The job's mixer and UN clients each take `duplicate_lone_node_reads` from their own
+    environment variable, as `build_graph_client` does."""
+    for name, value in (
+        ("GRAPH_DUPLICATE_LONE_NODE_READS", ours_env),
+        ("UN_GRAPH_DUPLICATE_LONE_NODE_READS", un_env),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    options = _main(tmp_path, monkeypatch, builder=FakeBuilder(), expected_exit=0)
+
+    assert options["https://mixer/core/api"]["duplicate_lone_node_reads"] is ours
+    assert options["https://un/core/api"]["duplicate_lone_node_reads"] is un
+
+
 def test_main_publishes_under_the_local_dir(tmp_path, monkeypatch, capsys):
     options = _main(tmp_path, monkeypatch, builder=FakeBuilder(), expected_exit=0)
 
