@@ -1,5 +1,5 @@
 {
- "content_version": "ocv_d2b341cc44b9b3352399d53d5caccd6e",
+ "content_version": "ocv_1d79f5ac212b84b878f804ed5cb19e79",
  "expected": {
   "frame_content_version": "cv_f1785e895b10052438e0c78d923d8a51",
   "output_digest": "out_dc7a9255de11e78e9cd8a52980a123ee"
@@ -7,13 +7,13 @@
  "origin": "synthetic",
  "recipe": {
   "anchor": null,
-  "execution_identity": "0.10.0|1.3.0|0.3.0",
+  "execution_identity": "0.9.1+growth.1|1.3.0|0.3.0",
   "left_out": {
    "complete": true,
    "series": []
   },
   "normal_form_hash": "rnf_2f36179c1817c4a826ed407e55d5b720",
-  "replay_key": "rpk_96f8a11b469232ec3782f2e5ca94722b",
+  "replay_key": "rpk_47312036a9536be72c193f7c39cb205a",
   "roots": [
    {
     "dataset": {
@@ -36,7 +36,7 @@
   "schema_version": 2,
   "tree": {
    "frame": {
-    "content_version": "ocv_d2b341cc44b9b3352399d53d5caccd6e",
+    "content_version": "ocv_1d79f5ac212b84b878f804ed5cb19e79",
     "spec_id": "ops_5fcfaa4c4c8bcdcf54b0c1500d133a03"
    },
    "inputs": {

@@ -1827,10 +1827,12 @@ def test_a_refused_sum_is_named_only_on_a_refusal_of_the_root_it_belongs_to(
     assert ("groupby" in refused.value.refusal.fix) is summed_read
 
 
-def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> None:
+def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The answer key holds the tree, the roots and their versions and the engine: a root whose
     facts change keys the same answer, while another tree or another root version keys
-    another."""
+    another. A verb's output version keys only the trees holding that verb."""
     stores = Stores()
     roots = source(stores)
 
@@ -1857,6 +1859,22 @@ def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> Non
     )
     ranked = prepared(step("rank", dataset(AID, AID_V1), rank_by=["destination"], limit=1))
     assert ranked.key != summed.key
+    growth = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["destination"],
+        window_start="2020",
+        window_end="2021",
+    )
+    grown = prepared(growth)
+    monkeypatch.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {})
+    assert prepared(growth).key != grown.key
+    assert (
+        prepared(
+            step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["destination"])
+        ).key
+        == summed.key
+    )
 
 
 def _long_keyed_totals(*, totals: int = 21, length: int = 220_000) -> Frame:

@@ -9,14 +9,13 @@ as-is: IEEE-754 arithmetic on two already-finite floats is exact for that
 purpose.
 
 Declared policy: `change="relative"` (the default) computes
-`growth_rate = (value_end - value_start) / value_start`, the total
-percentage change across the window -- a plainer, directly
+`growth_rate = (value_end - value_start) / value_start x 100`, the total
+percentage change across the window in per cent -- a plainer, directly
 sanity-checkable number, not a compound annual rate. Each output row states
-it in per cent (`growth_rate` x 100) under
-`dfo_analysis_engine.unit_refs.PERCENT_UNIT`, as `share_of` states a share,
-so every reader formats it by its unit. `change="absolute"` computes
-`value_end - value_start` directly, the change in the input's own unit, on
-the row as computed. Both read only the entity's rows in `window_start` and `window_end`.
+it under `dfo_analysis_engine.unit_refs.PERCENT_UNIT`, as `share_of` states a
+share, so every reader formats it by its unit. `change="absolute"` computes
+`value_end - value_start` directly, the change in the input's own unit.
+Both read only the entity's rows in `window_start` and `window_end`.
 An entity with a row in each is computed, whatever years between them it
 lacks; those interior gaps lower its `realised_coverage_fraction` and add a
 warning counting the entities that have them. An entity missing either
@@ -34,10 +33,9 @@ any division is attempted, checked explicitly and not caught after a
 complex number. An absolute change over the same base is defined
 (subtraction, unlike division, does not break at zero or across a sign
 crossing), so that exclusion does not apply there. Either mode excludes an
-entity whose value, a relative change counted in per cent, overflows to a
-non-finite float as `non_finite`. The call refuses
-(`GrowthNonFiniteResultError`) only when every entity holding both endpoints
-is excluded this way.
+entity whose computed value overflows to a non-finite float as
+`non_finite`. The call refuses (`GrowthNonFiniteResultError`) only when
+every entity holding both endpoints is excluded this way.
 
 Each output row's `time_period` is the window as a span,
 `span_label([window_start, window_end])` (`2018/2022`), so two growth results
@@ -177,11 +175,11 @@ class EntityGrowth:
     identity -- the same "never trust row position" discipline
     `dfo_analysis_engine.engine.aggregate.GroupSummary` follows.
 
-    `growth_rate` is a relative rate (a dimensionless fraction, which the
-    output row states x 100 in per cent) under `change="relative"`, and an
-    absolute change in the input's own unit under `change="absolute"` -- the
-    field keeps its established name across both, since which reading applies
-    is `GrowthResult.change`'s own job to state, not a second field's.
+    `growth_rate` is a relative change in per cent under `change="relative"`,
+    and an absolute change in the input's own unit under `change="absolute"` --
+    the value the entity's output row states. The field keeps its established
+    name across both, since which reading applies is `GrowthResult.change`'s own
+    job to state, not a second field's.
 
     `realised_coverage_fraction` is the share of the window's calendar years
     this entity has a row in. It is below 1.0 when the entity lacks interior
@@ -393,15 +391,13 @@ def run_growth(
             if value_start == 0.0 or value_end == 0.0 or (value_start < 0) != (value_end < 0):
                 undefined_base.append(index)
                 continue
-            growth_rate = (value_end - value_start) / value_start
+            growth_rate = (value_end - value_start) / value_start * 100.0
         else:
             # `change == "absolute"`: subtraction is defined over a zero or
             # sign-crossing base, so the relative-only check above does not
             # apply here.
             growth_rate = value_end - value_start
-        # A relative change is checked as the row states it, in per cent, which overflows
-        # where a fraction near the float range would not.
-        if not math.isfinite(growth_rate * 100.0 if change == "relative" else growth_rate):
+        if not math.isfinite(growth_rate):
             non_finite.append(index)
             continue
         # Normalised here, at the engine boundary, not left to the digest's
@@ -455,13 +451,7 @@ def run_growth(
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
         STAT_VAR_COLUMN: repeated(stat_var, count),
         TIME_PERIOD_COLUMN: repeated(span_label([window_start, window_end]), count),
-        VALUE_COLUMN: pa.array(
-            [
-                growth.growth_rate * 100.0 if change == "relative" else growth.growth_rate
-                for growth in entity_growths
-            ],
-            pa.float64(),
-        ),
+        VALUE_COLUMN: pa.array([growth.growth_rate for growth in entity_growths], pa.float64()),
         **{column: groups.keys.column(column).take(computed) for column in entity_by},
         **facet_columns(resolved.facet_selections, count=count),
         # A growth row reads its two endpoint rows alone, so it keeps the members they name.

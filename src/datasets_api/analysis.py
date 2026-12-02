@@ -3997,6 +3997,19 @@ def _keyed_tree(node: object) -> object:
     return node
 
 
+def _tree_verbs(node: object) -> Iterator[str]:
+    """The verb of every step node of the working tree `node`."""
+    if isinstance(node, StepNode):
+        yield str(node.verb)
+        node = dict(node.inputs)
+    if isinstance(node, Mapping):
+        for value in node.values():
+            yield from _tree_verbs(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _tree_verbs(value)
+
+
 def request_key(
     working: Mapping[str, Any],
     resolved: Sequence[ResolvedRoot],
@@ -4008,7 +4021,9 @@ def request_key(
     tree, each resolved root's record and the version it reads (`ResolvedRoot.version`, with
     the base version a sum read), `latest`, the key of the overlapping reporters the request
     can add (`overlap_policy_key` of `overlapping`, the code index's `request_policy` over the
-    roots), the execution identity and `ANSWER_FORMAT`, all a result's numbers read. Two requests under one key compute one frame and answer one body,
+    roots), the execution identity of a tree holding the working tree's verbs
+    (`current_execution_identity`, so a tree holding a verb whose output changed keys anew)
+    and `ANSWER_FORMAT`, all a result's numbers read. Two requests under one key compute one frame and answer one body,
     so a body's `derived_roots` names the base each root was read through. The facts each
     root's move facts carry (`ResolvedRoot.carried`) decide no number, so they key nothing: a
     stored answer is a hit only while the record of its frame's move facts stands against the
@@ -4026,7 +4041,9 @@ def request_key(
         "versions": [root.version() for root in resolved],
         "latest": latest,
         "overlap_policy": overlap_policy_key(overlapping),
-        "execution_identity": current_execution_identity().canonical_string(),
+        "execution_identity": current_execution_identity(
+            verbs=_tree_verbs(working)
+        ).canonical_string(),
     }
     return hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()
 
