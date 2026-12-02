@@ -9,6 +9,7 @@ from typing import cast
 
 from code_index.query import CodeIndex, IndexFamily
 from origin_catalogue.context import current_source_scope
+from search.engine.source_scope import excluded_sources
 from search.models import EntityGroup, Operation, Option, ScopeAxis
 from search.scope.edits import AXIS_BINDING, PUBLISHED_BINDING, ScopeTableError
 from series_coverage.shared import CoverageSnapshot
@@ -148,18 +149,23 @@ class ScopeFacts:
     _scans: dict[tuple[int, tuple[str, ...]], tuple[IndexFamily, FamilyValues]] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )
-    _years: dict[tuple[tuple[str, ...] | None, str], object] = field(
+    _years: dict[tuple[tuple[str, ...] | None, tuple[str, ...], str], object] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )
 
     def remembered[T](self, key: str, read: Callable[[], T]) -> T:
         """`read()`, read once per build for `key`, a canonical document of what it reads
-        (`composite.component_years` keys the years an identity's family holds on it), and
-        the source scope bound to the caller's context
-        (`origin_catalogue.current_source_scope`), which admits the coverage rows it reads.
-        So a read under a part's source scope and one under none keep apart."""
+        (`composite.component_years` keys the years an identity's family holds on it), the
+        source scope bound to the caller's context (`origin_catalogue.current_source_scope`),
+        which admits the coverage rows it reads, and the sources the part excludes
+        (`source_scope.excluded_sources`), which withhold a composite reading one. So a read
+        under a part's source scope and one under none keep apart."""
         scope = current_source_scope()
-        scoped = (None if scope is None else tuple(sorted(scope)), key)
+        scoped = (
+            None if scope is None else tuple(sorted(scope)),
+            tuple(sorted(excluded_sources())),
+            key,
+        )
         if scoped not in self._years:
             self._years[scoped] = read()
         return cast(T, self._years[scoped])

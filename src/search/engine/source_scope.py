@@ -30,6 +30,11 @@ mentions of its members is pinned by those members even when they are every memb
 excluded mention whose words match nothing removes nothing: it stays in the scope's
 mentions with no reference and an empty expansion, so the part warns that the exclusion
 was not applied. Included words that match nothing refuse.
+
+The member provenances a part's excluded mentions remove (`SourceScope.excluded`) are bound
+for the part's whole resolution (`excluding_sources`), so a composite whose component reads an
+excluded table is not offered (`search.scope.composite.excluded_component`), though each
+component reads with no source scope but its own pin.
 """
 
 from __future__ import annotations
@@ -38,7 +43,9 @@ import functools
 import logging
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Literal
 
@@ -87,6 +94,8 @@ class SourceScope:
     exclusion removes, admits only its other members. `member_named` holds the `allowed`
     datasets the part includes only through mentions of their members, which an answer's
     identity pins by member however many members the dataset has (`admitted_refs`).
+    `excluded` holds the member provenances the part's excluded mentions remove, whether
+    or not an included mention admits them again.
 
     `named` is true when the part includes a source, so election may serve an opt-in
     product the scope allows. `mentions` are the part's mentions in posted order, each
@@ -107,6 +116,7 @@ class SourceScope:
     idle: frozenset[int] = frozenset()
     omitted: frozenset[str] = frozenset()
     member_named: frozenset[str] = frozenset()
+    excluded: frozenset[str] = frozenset()
 
     @property
     def provenances(self) -> frozenset[str]:
@@ -540,10 +550,13 @@ def compile_sources(
         if named
         else read_provenances(map(index.dataset_of, dictionary.every), code_index=index)
     )
+    excluded: frozenset[str] = frozenset()
     for mention, reference, pointer in zip(mentions, references, pointers, strict=True):
         if mention.polarity != "exclude" or reference is None:
             continue
-        admitted -= _members(dictionary, reference, include=False)
+        removed = _members(dictionary, reference, include=False)
+        excluded |= removed
+        admitted -= removed
         if not admitted and refuse_empty:
             raise EngineInputError(
                 f"excluding {reference.label!r} leaves no source this part may answer from",
@@ -562,7 +575,30 @@ def compile_sources(
         expansions=expansions,
         omitted=read_provenances(allowed, code_index=index) - admitted,
         member_named=allowed & member_named,
+        excluded=excluded,
     )
+
+
+_EXCLUDED: ContextVar[frozenset[str]] = ContextVar("search_excluded_sources", default=frozenset())
+
+
+@contextmanager
+def excluding_sources(scope: SourceScope | None) -> Iterator[frozenset[str]]:
+    """Binds the member provenances `scope`'s excluded mentions remove
+    (`SourceScope.excluded`) for the body of the `with` block, none for a part with no
+    scope, and yields them."""
+    excluded = frozenset() if scope is None else scope.excluded
+    token = _EXCLUDED.set(excluded)
+    try:
+        yield excluded
+    finally:
+        _EXCLUDED.reset(token)
+
+
+def excluded_sources() -> frozenset[str]:
+    """The member provenances the resolving part's excluded mentions remove, bound by
+    `excluding_sources`; empty outside one."""
+    return _EXCLUDED.get()
 
 
 def compile_part_sources(

@@ -61,6 +61,7 @@ from search.models import (
     ResubmitIdentityEntry,
     ScopeChoice,
     SlotBinding,
+    SourceMention,
     Spec,
 )
 from search.render.departures import departure_text
@@ -432,7 +433,9 @@ def test_a_window_the_imputed_table_covers_in_part_is_offered_shortened_and_swit
     assert back.spec_id == first.spec_id
 
 
-def _ask_part(message: str, *, time: str | None) -> DefinitePart:
+def _ask_part(
+    message: str, *, time: str | None, sources: Sequence[SourceMention] = ()
+) -> DefinitePart:
     response = offline_resolve(
         ResolveRequest(
             input=ParsedInput(
@@ -444,6 +447,7 @@ def _ask_part(message: str, *, time: str | None) -> DefinitePart:
                             ParsedEntity(text="Kenya", role_text="to"),
                         ],
                         time_text=time,
+                        sources=list(sources),
                     )
                 ],
                 user_message=message,
@@ -457,6 +461,56 @@ def _ask_part(message: str, *, time: str | None) -> DefinitePart:
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     return part
+
+
+_IMPUTED_NAME = "ONE Imputed Multilateral Sectors"
+_DAC2A_NAME = "OECD DAC2a"
+
+
+@pytest.mark.parametrize(
+    ("excluded", "source", "inclusive", "dropped"),
+    [
+        pytest.param(
+            _IMPUTED_NAME,
+            _CRS,
+            ("unavailable", "provider_not_offered", {"why": "source_excluded", "source": _IMPUTED}),
+            [],
+            id="imputed-excluded",
+        ),
+        pytest.param(
+            _DAC2A_NAME,
+            _INCLUSIVE_SOURCE,
+            ("available", None, {}),
+            [f'The requested exclusion "{_DAC2A_NAME}" was not applied'],
+            id="other-table-excluded",
+        ),
+    ],
+)
+def test_a_composite_reading_an_excluded_table_is_not_offered(
+    monkeypatch, excluded, source, inclusive, dropped
+):
+    """Each component of a composite reads with no source scope but its own pin, so a part
+    excluding the imputed table is not offered the inclusive composite, which would read it
+    back: its named donor's covered total reads the CRS alone, and the exclusion, which
+    withheld the composite, does not warn that it was not applied. Excluding a table no
+    component reads leaves the composite and warns as before. The words naming the source
+    are posted as a mention, as the raw-text door blanks them from the question."""
+    _cover(monkeypatch, _ALL_YEARS)
+    names = {_CRS: "Creditor Reporting System", _IMPUTED: _IMPUTED_NAME, _DAC2A: _DAC2A_NAME}
+
+    with bound_catalogue(listing(names)):
+        part = _ask_part(
+            "total health aid from the United States to Kenya in 2015",
+            time="2015",
+            sources=[SourceMention(text=excluded, polarity="exclude")],
+        )
+
+    spec = part.spec
+    assert _source(spec) == source
+    assert _provider_options(spec)["provider:inclusive"] == inclusive
+    assert [
+        w.message.partition(":")[0] for w in part.warnings if w.code == "query_qualifier_dropped"
+    ] == dropped
 
 
 @pytest.mark.parametrize(

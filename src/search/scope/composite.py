@@ -59,7 +59,7 @@ from materialise.enrichment import PartySplit, party_split
 from origin_catalogue import Catalogue, bound_catalogue, pinned_reads, scoped_reads
 from search.engine.identity_edit import open_within
 from search.engine.retrieval.bound_values import served_members
-from search.engine.source_scope import read_provenances
+from search.engine.source_scope import excluded_sources, read_provenances
 from search.engine.spec_id import identity_spec_id
 from search.models import (
     BaseIdentity,
@@ -251,6 +251,27 @@ def table_document(identity: BaseIdentity, index: CodeIndex) -> dict[str, object
         )
     except CompositeNotServable:
         return None
+
+
+def excluded_component(ref: str, index: CodeIndex) -> str | None:
+    """The table of the first component of composite `ref` (`CodeIndex.composite`) whose
+    members (`source_scope.read_provenances`) the resolving part's source mentions exclude
+    (`source_scope.excluded_sources`), None when they exclude none of them or `ref` names no
+    composite. Every component is required, so a composite reading an excluded table is
+    not offered: each component reads with no source scope but its own pin
+    (`served_components`), which would bring the excluded table back."""
+    excluded = excluded_sources()
+    declaration = index.composite(ref) if excluded else None
+    if declaration is None:
+        return None
+    return next(
+        (
+            recipe.dataset
+            for recipe in declaration.components
+            if read_provenances({recipe.dataset}, code_index=index) & excluded
+        ),
+        None,
+    )
 
 
 @dataclass(frozen=True, slots=True)

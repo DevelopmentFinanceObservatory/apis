@@ -4,7 +4,8 @@ A part's source mentions compile into a `SourceScope` before the pipeline runs
 (`search.engine.source_scope`). This module holds what the pipeline reads from it. That is
 the unbound-qualifier records that name the scope's sources in a refusal (`scope_records`),
 the mark and warning of an excluding mention that removes nothing (`with_idle_exclusions`,
-`idle_exclusion_warnings`) and of an including mention that serves nothing of the answer
+`idle_exclusion_warnings`, lifted where the mention withheld a composite from the answer,
+`with_withheld_composites`) and of an including mention that serves nothing of the answer
 (`with_idle_inclusions`, `idle_inclusion_warnings`), and whether the scope allows a
 provenance of the UN System Data Commons (`allows_un_system`). It also decides, before a
 part's pass, whether the part reads each organisation its query names as its source or as a
@@ -129,6 +130,43 @@ def with_idle_exclusions(
         and not any(_may_publish(shape, expansion, index, catalogue) for shape in shapes)
     )
     return dataclasses.replace(scope, idle=idle)
+
+
+def with_withheld_composites(result: RegionResult, scope: SourceScope) -> RegionResult:
+    """`result`, the answer of a part under `scope`, less the warning that an excluding
+    mention was not applied (`idle_exclusion_warnings`) where the mention withheld a
+    composite from its answer: a provider option of the scope choices it states, or one of
+    its Specs states, is unavailable as `provider_not_offered` with `why` `source_excluded`,
+    naming a table whose dataset the mention's expansion holds
+    (`provider._honouring_exclusions`). The mention marked idle at candidacy removed no
+    shape, but it removed a table the composite reads."""
+    index = get_index()
+    stated = (result.scope_choices, *(spec.resolved.scope_choices for spec in result.specs))
+    withheld = frozenset(
+        index.dataset_of(option.availability.detail["source"])
+        for choices in stated
+        if choices is not None
+        for choice in choices.choices
+        for option in choice.options
+        if option.availability.code == "provider_not_offered"
+        and option.availability.detail.get("why") == "source_excluded"
+    )
+    applied = frozenset(
+        position
+        for position in scope.idle
+        if scope.mentions[position].polarity == "exclude"
+        and not scope.expansions[position].isdisjoint(withheld)
+    )
+    if not applied:
+        return result
+    marked = dataclasses.replace(scope, idle=scope.idle - applied)
+    stale = {w.message for w in idle_exclusion_warnings(scope)} - {
+        w.message for w in idle_exclusion_warnings(marked)
+    }
+    warnings = tuple(
+        w for w in result.warnings if not (w.code == QUERY_QUALIFIER_DROPPED and w.message in stale)
+    )
+    return dataclasses.replace(result, warnings=warnings)
 
 
 def idle_exclusion_warnings(scope: SourceScope | None) -> list[Warning]:

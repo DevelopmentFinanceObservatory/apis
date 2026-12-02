@@ -114,6 +114,7 @@ from search.scope.composite import (
     ServedComponent,
     component_years,
     donor_years,
+    excluded_component,
     served_components,
 )
 from search.scope.edits import (
@@ -272,12 +273,38 @@ def provider_rule(
     (`PROVIDER_SCOPE_RULES`) on the CRS or where no row declares the scope. A fresh search's
     `record` names the rule that settled its option (`settle_provider`), which the table
     names for that option, so a resubmit, which settles no convention, names the option's
-    own rule. The table of `base` is read once per scope build."""
+    own rule. Any option binding a composite with a component the part's source mentions
+    exclude is unavailable (`_honouring_exclusions`). The table of `base` is read once per
+    scope build."""
     key = "provider_table:" + base.model_dump_json(exclude_none=True)
-    table = facts.remembered(key, lambda: _table(base, facts))
+    table = facts.remembered(key, lambda: _honouring_exclusions(_table(base, facts), facts.index))
     if table is None or record is None or table.option(record.active) is None:
         return table
     return dataclasses.replace(table, rules={**table.rules, record.active: record.rule})
+
+
+def _honouring_exclusions(table: AxisTable | None, index: CodeIndex) -> AxisTable | None:
+    """`table` with each option binding a composite whose component reads a table the part's
+    source mentions exclude (`composite.excluded_component`) unavailable, `provider_not_offered`
+    with `why` `source_excluded` and `source` naming that table, even the option the part
+    holds, so the part settles on another option (`_settled`)."""
+    if table is None:
+        return None
+    options = tuple(_honouring_exclusion(option, index) for option in table.options)
+    return table if options == table.options else dataclasses.replace(table, options=options)
+
+
+def _honouring_exclusion(option: Option, index: CodeIndex) -> Option:
+    binding = option.binding
+    if not isinstance(binding, ProviderBinding) or binding.provenance is None:
+        return option
+    source = excluded_component(binding.provenance, index)
+    if source is None:
+        return option
+    availability = _unavailable(
+        "provider_not_offered", {"why": "source_excluded", "source": source}
+    )
+    return option.model_copy(update={"availability": availability})
 
 
 def _table(base: BaseIdentity, facts: ScopeFacts) -> AxisTable | None:

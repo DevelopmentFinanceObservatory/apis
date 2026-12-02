@@ -119,6 +119,7 @@ from search.engine.region.source_choice import (
     answer_provenances,
     idle_inclusion_warnings,
     with_idle_inclusions,
+    with_withheld_composites,
 )
 from search.engine.region.state import EngineOptions, PartExclusions, ResolveState
 from search.engine.region.un_system import with_un_unavailable_warning
@@ -137,6 +138,7 @@ from search.engine.source_code import SeriesCodeMembers, pin_binding
 from search.engine.source_scope import (
     SourceScope,
     compile_sources,
+    excluding_sources,
     read_provenances,
     source_label,
 )
@@ -458,11 +460,13 @@ async def resolve_variable(
         # excludes sources ranks on the evidence the unscoped question reaches
         # (`_phase_prune_and_rank`): its scope binds for recall, which reads it only to recall
         # in-scope families past the cut (`with_rival_families`), for each pass once its menu
-        # stands (`_run_phases`), and for the withheld warning.
+        # stands (`_run_phases`), and for the withheld warning. The sources it excludes bind
+        # throughout, so no composite reading one is offered (`excluding_sources`).
         allowed = None if source_scope is None else source_scope.provenances
         lost = DegradedReads()
         try:
             with (
+                excluding_sources(source_scope),
                 held_family_memo(),
                 recording_degraded_reads() as lost,
                 scoped_reads(_read_scope(source_scope, source_code)),
@@ -566,6 +570,10 @@ async def resolve_variable(
                 marked = with_idle_inclusions(state.scope, served)
                 warnings = (*result.warnings, *idle_inclusion_warnings(marked))
                 result = dataclasses.replace(result, warnings=warnings)
+        if result.specs and state.scope is not None and state.scope.idle:
+            # An exclusion that removed no shape can still withhold a composite reading the
+            # excluded table, which only the answer's scope choices show.
+            result = with_withheld_composites(result, state.scope)
         if result.status == "no_data" and state.scope is not None:
             # Every no-data outcome of a scoped part, from candidacy, election or the read, names
             # the sources that limited it. A no-data result is our pass's, whose scope marks
