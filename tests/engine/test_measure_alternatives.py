@@ -20,7 +20,7 @@ from code_index.types import (
 )
 from search.engine.retrieval.bound_values import (
     MeasurePartition,
-    _measure_axis_value,
+    measure_axis_value,
     sibling_partitions,
 )
 from search.engine.retrieval.member_facts import IndexMemberFacts
@@ -294,7 +294,7 @@ def test_real_index_every_partition_taken_as_elected_disambiguates_and_carries_a
 
     grouped: dict[tuple[str | None, ...], list[str]] = {}
     for row in index.statvars:
-        key = tuple(_measure_axis_value(row, axis) for axis in axes)
+        key = tuple(measure_axis_value(row, axis) for axis in axes)
         grouped.setdefault(key, []).append(row.dcid)
     partitions = tuple(
         MeasurePartition(values=tuple(zip(axis_names, key, strict=True)), members=tuple(dcids))

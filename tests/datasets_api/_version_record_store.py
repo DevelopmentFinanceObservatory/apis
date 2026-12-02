@@ -22,7 +22,7 @@ from ._operation_store import _OPERATION_SCHEMA, _lease_end, _to_sqlite_paramsty
 
 # The schema covers version records, artifacts and their heads, what analysis reads recorded of a
 # version, revocations, references, caller allowances,
-# inventory, frame recipes and their pre-images, analysis answers, exports, description records, materialisation runs, subject heads,
+# inventory, frame recipes and their pre-images, the frame names mints recorded, analysis answers, exports, description records, materialisation runs, subject heads,
 # and the registry's definitions, bindings and quarantine that `LiveHeadStore.read_stored_heads` reads. `LiveRecipeStore` and `LiveVersionLister` over this store are the recipe and
 # version-list doubles.
 # SQLite runs the real reader/writer SQL here. `frame_run_warning` declares its foreign key to
@@ -256,6 +256,16 @@ CREATE TABLE datasets.identity_quarantine (
     id INTEGER PRIMARY KEY,
     id_kind TEXT NOT NULL,
     subject_id TEXT NOT NULL
+);
+CREATE TABLE datasets.rendering_name (
+    spec_id TEXT NOT NULL,
+    frame_version TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    rendering TEXT NOT NULL,
+    artifact_digest TEXT,
+    enrichment_stamp TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (spec_id, frame_version)
 );
 CREATE TABLE datasets.subject_head (
     subject_id TEXT PRIMARY KEY,

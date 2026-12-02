@@ -14,10 +14,11 @@ from pydantic import (
 
 from code_index.scope_conventions import RolePopulation
 
+from .asked import PartAsked
 from .assumption import Assumption
 from .base import StrictModel
 from .entity import EntityGroup
-from .identity import BaseIdentity
+from .identity import BaseIdentity, IdentityString
 from .scope import Entry, OptionId
 from .vocab import (
     SCHEMA_VERSION,
@@ -728,6 +729,47 @@ class WholeRequest(StrictModel):
         return self
 
 
+# The provenance options one Spec lists (config's max_options).
+_RESUBMIT_MAX_PUBLISHERS = 500
+
+
+class OriginPublisher(StrictModel):
+    """One publisher of a first answer's StatVars, as its Spec's provenance facet options
+    listed it."""
+
+    ref: IdentityString = Field(description="the provenance or dataset ref")
+    label: IdentityString = Field(description="its display name")
+
+
+class PartOrigin(StrictModel):
+    """The answer a part was first given, before a switch to another source rebuilt it:
+    the first answer's identity, the groups its roles were asked for as, its assumptions
+    and what its request asked of its measure and window. The API writes it into each
+    ready request that switches a part (`ResubmitIdentityEntry.origin`), and the part that
+    request rebuilds carries it back (`_PartBase.origin`), so every later switch, the way
+    back included, starts from the same first answer. A client posts it as received."""
+
+    identity: BaseIdentity = Field(description="the first answer's Spec.definition.identity")
+    entity_groups: ResubmitEntityGroups
+    assumptions: list[Assumption] = Field(
+        default_factory=list,
+        max_length=_RESUBMIT_MAX_ASSUMPTIONS,
+        description="the first answer's assumptions, [] when it assumed nothing",
+    )
+    asked: PartAsked = Field(
+        description="what the first answer's request asked of its measure and window"
+    )
+    publishers: list[OriginPublisher] = Field(
+        default_factory=list,
+        max_length=_RESUBMIT_MAX_PUBLISHERS,
+        description=(
+            "the publishers of the first answer's StatVars its Spec listed in its "
+            "provenance facet_options, in their order, which a part rebuilt on one of "
+            "them lists again as its same_series sources. [] when it listed none"
+        ),
+    )
+
+
 class ResubmitIdentityEntry(StrictModel):
     """One part re-resolved from a single identity -- the payload
     `ResubmitIdentityPayload` carries, plus the text echo and operations every
@@ -786,6 +828,17 @@ class ResubmitIdentityEntry(StrictModel):
             "echoed default from one the caller writes for a slot it chose itself, and "
             "states such an item while the slot binds its refs. An echo shapes only the "
             "caller's own response"
+        ),
+    )
+
+    origin: PartOrigin | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the first answer of the part this entry switches to another source, as the "
+            "API wrote it into the ready request; post it as received. The rebuilt part "
+            "carries it back as its own origin, whatever its status. None, the default, "
+            "makes the rebuilt part its own origin"
         ),
     )
 
@@ -972,6 +1025,26 @@ class ResubmitPlaceholderEntry(StrictModel):
         default_factory=list,
         max_length=_PARSED_MAX_PART_OPERATIONS,
         description=_OPERATIONS_DESCRIPTION,
+    )
+    origin: PartOrigin | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the first answer a no_data part's sources mint from, which the API writes into "
+            "a ready request that restates the part as a placeholder. The rebuilt part "
+            "carries it back as `origin` and lists its sources again, its requests built "
+            "beside this response's other parts. A client posts it as received"
+        ),
+    )
+    excluded_sources: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty_list,
+        max_length=_MAX_EXCLUDED_SOURCES,
+        description=(
+            "the provenances the restated no_data part's sources exclude that a declared "
+            "composite reads as a component table, which the rebuilt part keeps, so the "
+            "requests of its sources post them again. [], the default, excludes none"
+        ),
     )
 
     @model_validator(mode="after")

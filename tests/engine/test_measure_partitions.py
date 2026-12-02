@@ -17,10 +17,10 @@ from search.engine.qualifier_match import QualifierMatch
 from search.engine.retrieval.bound_values import (
     MeasurePartition,
     PartitionLabelMatch,
-    _measure_axis_value,
     collapse_measure_families,
     elect_default_partition,
     label_for_partition,
+    measure_axis_value,
     shape_carries_measure_value,
     sibling_partitions,
 )
@@ -919,7 +919,7 @@ def _real_partitions() -> tuple[MeasurePartition, ...]:
     axis_names = tuple(axis.axis for axis in axes)
     grouped: dict[tuple[str | None, ...], list[str]] = defaultdict(list)
     for row in index.statvars:
-        grouped[tuple(_measure_axis_value(row, axis) for axis in axes)].append(row.dcid)
+        grouped[tuple(measure_axis_value(row, axis) for axis in axes)].append(row.dcid)
     return tuple(
         MeasurePartition(values=tuple(zip(axis_names, key, strict=True)), members=tuple(dcids))
         for key, dcids in grouped.items()
