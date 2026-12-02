@@ -48,6 +48,7 @@ from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.calls import CarriedFacts
+from dfo_analysis_engine.execution_identity import ENGINE_VERSION
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.op_spec import Verb
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
@@ -187,7 +188,7 @@ def test_a_tree_answers_its_stored_frame_and_a_rerun_answers_the_same_reading_no
     assert body["summary"]["verb"] == "quotient_of"
     assert body["rows"] == body["summary"]["rows"] == 4
     assert body["role_keys"] == ["financingRecipient", "financingRecipient_party_kind"]
-    assert body["execution_identity"]["engine_version"] == "0.9.1"
+    assert body["execution_identity"]["engine_version"] == ENGINE_VERSION
     assert first.headers["cache-control"] == "no-store"
     assert stores.snapshot_reader.read_version(member["spec"]["spec_id"], member["content_version"])
     assert again.json() == body

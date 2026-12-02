@@ -18,8 +18,10 @@ from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
-# The engine's own version, hand-set as a literal.
-ENGINE_VERSION = "0.9.1"
+# The engine's own version, hand-set as a literal. At 0.10.0: a relative
+# `growth` row states its change in per cent (x 100) under `Percent`, so a
+# result stored under 0.9.1 holds a fraction where this build writes per cent.
+ENGINE_VERSION = "0.10.0"
 
 # The reduction policy's version -- separate from `ENGINE_VERSION` because a
 # reduction policy (e.g. "skip nulls, use fsum") can change independently of

@@ -511,10 +511,12 @@ def test_sign_crossing_base_refuses_relative_and_succeeds_absolute() -> None:
     assert absolute.entity_growths[0].growth_rate == pytest.approx(200.0)
 
 
-def test_absolute_output_row_keeps_the_input_unit_and_the_relative_one_does_not() -> None:
+def test_absolute_output_row_keeps_the_input_unit_and_the_relative_one_reads_percent() -> None:
+    """A relative row states its change in per cent under `Percent`, as `share_of` does: 100
+    to 131.58 reads 31.58. The entity's `growth_rate` stays the fraction."""
     rows = [
-        _row(year="2020", value=10.0, unit="dcid:USDollar"),
-        _row(year="2021", value=15.0, unit="dcid:USDollar"),
+        _row(year="2020", value=100.0, unit="dcid:USDollar"),
+        _row(year="2021", value=131.58, unit="dcid:USDollar"),
     ]
     frame = _frame(rows)
     relative = run_growth(frame, window_start="2020", window_end="2021", entity_by=("reporter",))
@@ -522,8 +524,14 @@ def test_absolute_output_row_keeps_the_input_unit_and_the_relative_one_does_not(
         frame, window_start="2020", window_end="2021", entity_by=("reporter",), change="absolute"
     )
     unit_idx = relative.frame.columns.index("unit")
-    assert all(row[unit_idx] is None for row in relative.frame.rows)
-    assert all(row[unit_idx] == "dcid:USDollar" for row in absolute.frame.rows)
+    value_idx = relative.frame.columns.index("value")
+    assert [(row[value_idx], row[unit_idx]) for row in relative.frame.rows] == [
+        (pytest.approx(31.58), "Percent")
+    ]
+    assert relative.entity_growths[0].growth_rate == pytest.approx(0.3158)
+    assert [(row[value_idx], row[unit_idx]) for row in absolute.frame.rows] == [
+        (pytest.approx(31.58), "dcid:USDollar")
+    ]
     assert relative.resolved_unit == absolute.resolved_unit == "dcid:USDollar"
 
 
