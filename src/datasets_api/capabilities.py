@@ -264,9 +264,10 @@ class Capabilities(BaseModel):
         description=(
             "the engine that computes analysis frames here: engine_version, "
             "frame_grammar_version and reduction_policy_version, the same object an analysis "
-            "answer carries as execution_identity. Its pipe-joined canonical string is the "
-            "execution identity hashed into a derived frame's replay_key and a toolkit "
-            "result's content_version"
+            "answer carries as execution_identity, except that an answer whose tree holds a "
+            "verb at a non-zero output version names it in engine_version as build metadata "
+            "(0.9.1+growth.1). Its pipe-joined canonical string is the execution identity "
+            "hashed into a derived frame's replay_key and a toolkit result's content_version"
         )
     )
     caps: CapabilityCaps = Field(description="published input limits and response caps")

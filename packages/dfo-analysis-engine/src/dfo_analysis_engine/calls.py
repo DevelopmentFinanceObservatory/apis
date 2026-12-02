@@ -223,15 +223,17 @@ _ORDINAL_REASON = (
 @dataclass(frozen=True, kw_only=True)
 class DerivedMarker:
     """What a verb's result carries for the verbs that read it: whether its values
-    are a ratio already (`dimensionless`: a relative growth rate or a share),
-    whether it kept its input's StatVar (`inherited_stat_var`, a growth), and
-    whether its values are rank positions (`ordinal`, a per-period rank with no
-    limit). Every verb carries its inputs' flags onward, OR-ed."""
+    are a ratio already (`dimensionless`: a relative growth rate or a share) and which
+    ratios (`ratio_kinds`: `relative_growth`, `share`), whether it kept its
+    input's StatVar (`inherited_stat_var`, a growth), and whether its values are rank
+    positions (`ordinal`, a per-period rank with no limit). Every verb carries its inputs'
+    flags onward, OR-ed, and their ratio kinds, joined. `detail` states no ratio kind."""
 
     dimensionless: bool = False
     inherited_stat_var: bool = False
     ordinal: bool = False
     reason: str = ""
+    ratio_kinds: frozenset[str] = frozenset()
 
     def detail(self) -> dict[str, object]:
         """The marker as a JSON object, naming only the flags that are set."""
@@ -253,11 +255,16 @@ def _merged_marker(
     dimensionless: bool = False,
     inherited_stat_var: bool = False,
     ordinal: bool = False,
+    ratio_kind: str | None = None,
 ) -> DerivedMarker | None:
     """The marker of a result whose inputs carry `inherited`, with its own flags
-    set, or `None` when no flag is set."""
+    set and its own `ratio_kind`, the ratio its values are, or `None` when no flag is
+    set."""
     present = [marker for marker in inherited if marker is not None]
     merged = DerivedMarker(
+        ratio_kinds=frozenset({ratio_kind} if ratio_kind else ()).union(
+            *(marker.ratio_kinds for marker in present)
+        ),
         dimensionless=dimensionless or any(marker.dimensionless for marker in present),
         inherited_stat_var=inherited_stat_var
         or any(marker.inherited_stat_var for marker in present),
@@ -295,8 +302,8 @@ class Input:
     `content_version` is the frame-grammar `cv_` the reading verb's `ocv_` is
     minted over. `span` is the one span its periods carry, `None` for points.
     `time` is its time kind, `marker` its derived marker, `components` the
-    composite components of the root it descends from, and `carried` the facts
-    its roots state. A derived input's `frame` holds its reporter cells in the
+    composite components of the root it descends from, `carried` the facts
+    its roots state, and `verbs` the verbs of the tree that computed it, none for a root. A derived input's `frame` holds its reporter cells in the
     `reporting_organisation` column (`VerbCall.as_input`), each naming the overlapping
     reporters the row's value reads beside the member it shows
     (`engine.columnar.READ_SEPARATOR`); a root's cells name its rows' one reporter each."""
@@ -308,6 +315,7 @@ class Input:
     marker: DerivedMarker | None = None
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = _UNKNOWN
+    verbs: frozenset[str] = frozenset()
 
 
 logger = logging.getLogger(__name__)
@@ -324,6 +332,7 @@ def admit(
     marker: DerivedMarker | None = None,
     components: Sequence[CompositeComponent] = (),
     carried: CarriedFacts = _UNKNOWN,
+    verbs: frozenset[str] = frozenset(),
 ) -> Input:
     """`frame` as an input, or the `mixed_time_grain` refusal unless its periods
     are points at one grain or one span alone. `time` defaults to the time kind
@@ -350,6 +359,7 @@ def admit(
         marker=marker,
         components=tuple(components),
         carried=carried,
+        verbs=verbs,
     )
 
 
@@ -430,16 +440,22 @@ def op_spec_hash_checked(op_spec: OpSpecVariant) -> str:
 
 
 def mint_identity(
-    op_spec: OpSpecVariant, *, input_content_versions: Sequence[str]
+    op_spec: OpSpecVariant,
+    *,
+    input_content_versions: Sequence[str],
+    input_verbs: Iterable[str] = (),
 ) -> tuple[str, ExecutionIdentity, str]:
     """`(ops_ id, execution identity, ocv_ content version)` of `op_spec` over
-    `input_content_versions`.
+    `input_content_versions`. The execution identity is that of a tree holding `op_spec`'s
+    verb and `input_verbs`, the verbs that computed its inputs, so a frame computed by a verb
+    at a non-zero output version, or over one, mints its own `ocv_`
+    (`execution_identity.VERB_OUTPUT_VERSIONS`).
 
     Raises:
         AnalysisRefused: `op_spec_invalid`, as `op_spec_hash_checked` raises it.
     """
     op_spec_hash = op_spec_hash_checked(op_spec)
-    execution_identity = current_execution_identity()
+    execution_identity = current_execution_identity(verbs=[str(op_spec.verb), *input_verbs])
     content_version = mint_toolkit_content_version(
         op_spec_hash=op_spec_hash,
         input_content_versions=input_content_versions,
@@ -659,8 +675,9 @@ class VerbCall:
 
     `ref` is the result's `{ops_, ocv_}` pair, `frame_content_version` its
     frame's `cv_`, and `canonical_op_spec` the parsed RFC 8785 op-spec its id is
-    minted over. `time`, `marker`, `components` and `carried` are what a next
-    call reads beside the rows (`as_input`), and `carry_rule` how `carried` was read from the
+    minted over. `time`, `marker`, `components`, `carried` and `verbs`, the verbs of the tree
+    that computed it, are what a next call reads beside the rows (`as_input`), and
+    `carry_rule` how `carried` was read from the
     call's inputs' (`carry`). `shape` and `sides` are described in the module docstring,
     and `result` is the engine's result, which `summary` bounds by `partition_by`, a
     rank's. `dropped` is every series the call dropped for a data gap, record by record, and
@@ -690,6 +707,7 @@ class VerbCall:
     marker: DerivedMarker | None
     components: tuple[CompositeComponent, ...]
     carried: CarriedFacts
+    verbs: frozenset[str]
     carry_rule: CarryRule
     shape: VerbResult = field(repr=False)
     sides: Mapping[str, str] | None = None
@@ -729,6 +747,7 @@ class VerbCall:
             marker=self.marker,
             components=self.components,
             carried=self.carried,
+            verbs=self.verbs,
         )
 
 
@@ -831,8 +850,9 @@ def _finished(
 ) -> VerbCall:
     """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
     floor `facts_floor`, or left out when it is None."""
+    verbs = frozenset({str(op_spec.verb)}).union(*(frame.verbs for frame in inputs))
     op_spec_hash, execution_identity, content_version = mint_identity(
-        op_spec, input_content_versions=outcome.input_content_versions
+        op_spec, input_content_versions=outcome.input_content_versions, input_verbs=verbs
     )
     frame: Frame = outcome.result.frame
     frame_content_version = derive_frame_content_version(frame)
@@ -880,6 +900,7 @@ def _finished(
         marker=outcome.marker,
         components=components,
         carried=carried,
+        verbs=verbs,
         carry_rule=rule,
         shape=shape,
         sides=outcome.sides,
@@ -1707,7 +1728,10 @@ def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str])
         result=result,
         input_content_versions=[frame.content_version],
         marker=_merged_marker(
-            [frame.marker], dimensionless=op_spec.change == "relative", inherited_stat_var=True
+            [frame.marker],
+            dimensionless=op_spec.change == "relative",
+            inherited_stat_var=True,
+            ratio_kind="relative_growth" if op_spec.change == "relative" else None,
         ),
         own_interval=_interval(
             start=op_spec.window_start, end=op_spec.window_end, observed=result.observed_periods
@@ -1770,7 +1794,17 @@ def _slice_pair(
     overlapping: frozenset[str],
 ) -> _Outcome:
     """`compare` or `sum_of`, one series a side or, with `on`, paired member by
-    member (`engine.paired`). `data` is compare's right side and sum_of's left."""
+    member (`engine.paired`). `data` is compare's right side and sum_of's left. Two sides
+    that are each a ratio, such as a relative growth and a share, both in per cent, refuse
+    `cross_frame_unit_mismatch` unless they are the same ratios (`DerivedMarker.ratio_kinds`):
+    a side whose per cent no verb here computed pairs by its unit alone."""
+    kinds = [() if side.marker is None else side.marker.ratio_kinds for side in (left, right)]
+    if all(kinds) and kinds[0] != kinds[1]:
+        raise AnalysisRefused(
+            Refusal.cross_frame_ratio_mismatch(
+                left_kinds=sorted(kinds[0]), right_kinds=sorted(kinds[1])
+            )
+        )
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     compare = isinstance(op_spec, CompareOpSpec)
     data = DATA_SIDE[op_spec.verb]
@@ -1843,7 +1877,9 @@ def _share_of(
         input_content_versions=_input_content_versions(
             numerator, denominator, second_set=op_spec.denominator_frame_ref is not None
         ),
-        marker=_merged_marker([numerator.marker, denominator.marker], dimensionless=True),
+        marker=_merged_marker(
+            [numerator.marker, denominator.marker], dimensionless=True, ratio_kind="share"
+        ),
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,

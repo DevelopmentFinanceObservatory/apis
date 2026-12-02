@@ -7,7 +7,7 @@
       "entity_key": [["reporter", "dcid:USA"]],
       "value_start": 34990000000.0,
       "value_end": 35575000000.0,
-      "growth_rate": 0.01671906258931123,
+      "growth_rate": 1.671906258931123,
       "realised_coverage_fraction": 1.0
     }
   ]

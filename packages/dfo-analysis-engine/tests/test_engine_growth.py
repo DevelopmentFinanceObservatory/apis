@@ -224,7 +224,7 @@ def test_policy_growth_rate_is_total_percent_change_not_cagr() -> None:
         ]
     )
     result = run_growth(frame, window_start="2020", window_end="2022", entity_by=("reporter",))
-    assert result.entity_growths[0].growth_rate == pytest.approx(1.0)  # (200-100)/100
+    assert result.entity_growths[0].growth_rate == pytest.approx(100.0)  # (200-100)/100 %
 
 
 def test_every_output_row_carries_the_window_as_a_span() -> None:
@@ -331,8 +331,8 @@ def test_multiple_entities_each_get_their_own_growth_rate() -> None:
     )
     result = run_growth(frame, window_start="2020", window_end="2021", entity_by=("reporter",))
     rates = {dict(eg.entity_key)["reporter"]: eg.growth_rate for eg in result.entity_growths}
-    assert rates["dcid:USA"] == pytest.approx(1.0)
-    assert rates["dcid:GBR"] == pytest.approx(-0.5)
+    assert rates["dcid:USA"] == pytest.approx(100.0)
+    assert rates["dcid:GBR"] == pytest.approx(-50.0)
 
 
 def test_empty_entity_by_treats_the_whole_frame_as_one_entity() -> None:
@@ -461,8 +461,8 @@ def test_an_absolute_change_over_a_share_reads_in_points() -> None:
     """The e2e recipe's own worked example: a dimensionless series (as a
     keyed `share_of` result would produce, `unit=None` on every row) moving
     0.10 -> 0.15 reads `absolute` as `0.05` (five percentage points, with
-    `unit=None` since there was no unit to keep) and `relative` as `0.5`
-    (fifty percent) -- the two readings a user could mean by "how did the
+    `unit=None` since there was no unit to keep) and `relative` as `50.0`
+    (fifty per cent) -- the two readings a user could mean by "how did the
     share change" and the reason this slice exists."""
     frame = Frame.build(
         role_keys=[],
@@ -476,18 +476,18 @@ def test_an_absolute_change_over_a_share_reads_in_points() -> None:
     )
     relative = run_growth(frame, window_start="2020", window_end="2021", entity_by=())
     assert absolute.entity_growths[0].growth_rate == pytest.approx(0.05)
-    assert relative.entity_growths[0].growth_rate == pytest.approx(0.5)
+    assert relative.entity_growths[0].growth_rate == pytest.approx(50.0)
     unit_idx = absolute.frame.columns.index("unit")
     assert all(row[unit_idx] is None for row in absolute.frame.rows)
 
 
-def test_ten_to_fifteen_reads_plus_five_absolute_and_plus_half_relative() -> None:
+def test_ten_to_fifteen_reads_plus_five_absolute_and_plus_fifty_per_cent_relative() -> None:
     frame = _frame([_row(year="2020", value=10.0), _row(year="2021", value=15.0)])
     relative = run_growth(frame, window_start="2020", window_end="2021", entity_by=("reporter",))
     absolute = run_growth(
         frame, window_start="2020", window_end="2021", entity_by=("reporter",), change="absolute"
     )
-    assert relative.entity_growths[0].growth_rate == pytest.approx(0.5)
+    assert relative.entity_growths[0].growth_rate == pytest.approx(50.0)
     assert absolute.entity_growths[0].growth_rate == pytest.approx(5.0)
 
 
@@ -513,7 +513,7 @@ def test_sign_crossing_base_refuses_relative_and_succeeds_absolute() -> None:
 
 def test_absolute_output_row_keeps_the_input_unit_and_the_relative_one_reads_percent() -> None:
     """A relative row states its change in per cent under `Percent`, as `share_of` does: 100
-    to 131.58 reads 31.58. The entity's `growth_rate` stays the fraction."""
+    to 131.58 reads 31.58, as the entity's `growth_rate` does."""
     rows = [
         _row(year="2020", value=100.0, unit="dcid:USDollar"),
         _row(year="2021", value=131.58, unit="dcid:USDollar"),
@@ -528,7 +528,7 @@ def test_absolute_output_row_keeps_the_input_unit_and_the_relative_one_reads_per
     assert [(row[value_idx], row[unit_idx]) for row in relative.frame.rows] == [
         (pytest.approx(31.58), "Percent")
     ]
-    assert relative.entity_growths[0].growth_rate == pytest.approx(0.3158)
+    assert relative.entity_growths[0].growth_rate == pytest.approx(31.58)
     assert [(row[value_idx], row[unit_idx]) for row in absolute.frame.rows] == [
         (pytest.approx(31.58), "dcid:USDollar")
     ]

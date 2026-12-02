@@ -714,6 +714,25 @@ class Refusal:
         )
 
     @classmethod
+    def cross_frame_ratio_mismatch(
+        cls, *, left_kinds: Sequence[str], right_kinds: Sequence[str]
+    ) -> Self:
+        """`compare` or `sum_of` sides that are different ratios, such as a relative growth
+        and a share: both state `Percent`, so `cross_frame_unit_mismatch` would not fire, yet
+        a growth rate minus a share measures nothing. `fix` names each side's ratios."""
+        return cls(
+            code=RefusalCode.CROSS_FRAME_UNIT_MISMATCH,
+            message=(
+                f"left is a {' and '.join(left_kinds).replace('_', ' ')} and right a "
+                f"{' and '.join(right_kinds).replace('_', ' ')}: both are in per cent, but a "
+                "change in one measure and a share of another do not add or subtract. Retry "
+                "with two sides that are the same kind of ratio, or with the measures they "
+                "were computed from."
+            ),
+            fix={"left": list(left_kinds), "right": list(right_kinds)},
+        )
+
+    @classmethod
     def cross_frame_unit_unbound(
         cls, *, unbound_label: str, bound_label: str, bound_unit: UnitCell
     ) -> Self:
