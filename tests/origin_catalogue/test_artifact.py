@@ -14,9 +14,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from artifact_publication.jobs import Ingestion
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from origin_catalogue import UN_SYSTEM, CataloguePointer, artifact
-from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables
+from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables, WalkPage, WalkPages
 from origin_catalogue.artifact import (
     CatalogueArtifactError,
     CatalogueTooLargeError,
@@ -41,6 +42,8 @@ from origin_catalogue.schema import (
     UN_TOPICS_FILE,
     CatalogueManifest,
     UnCarryForward,
+    WalkRequest,
+    WalkSelection,
     identity_key,
 )
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, wire_arcs
@@ -235,16 +238,21 @@ def test_load_refuses_a_build_over_the_memory_budget_before_reading_tables(
     tmp_path: Path,
 ) -> None:
     uri = _uri(tmp_path)
-    manifest = publish_sample(uri, un_mirror=sample_un_mirror(), arcs=sample_arc_tables()).manifest
+    arcs, pages = _walked()
+    manifest = publish_sample(
+        uri, un_mirror=sample_un_mirror(), arcs=arcs, walk_pages=pages
+    ).manifest
     needed = (
         manifest.resident_bytes
         + manifest.un_mirror.resident_bytes
         + manifest.arc_tables.resident_bytes
         + manifest.families.resident_bytes
+        + manifest.walk_pages.resident_bytes
     )
     assert manifest.un_mirror.resident_bytes > 1
     assert manifest.arc_tables.resident_bytes > 1
     assert manifest.families.resident_bytes > 1
+    assert manifest.walk_pages.resident_bytes > 1
     (_build_dir(tmp_path) / "base_variables.parquet").unlink()
     with pytest.raises(CatalogueTooLargeError, match="over the"):
         load_catalogue(uri, max_resident_bytes=needed - 1)
@@ -705,13 +713,108 @@ def test_the_arc_tables_round_trip_and_the_manifest_counts_and_measures_them(
         "dfo_arcs": 1,
         "base_arcs": 2,
         "schema_arcs": 4,
+        "walk_arcs": 0,
         "dfo_arcs_empty": 0,
         "base_arcs_empty": 1,
         "schema_arcs_empty": 1,
+        "walk_arcs_empty": 0,
         "arc_targets": 8,
     }
     assert manifest.arc_tables.resident_bytes == resident_bytes(snapshot.arcs)
     assert CatalogueManifest.from_json(manifest.to_json()) == manifest
+
+
+TWO_RACES = "Count_Person_TwoRaces"
+WALK_DENOMINATOR = "Count_Person_Walk_Denominator"
+WALK_REQUEST = WalkRequest.of(
+    "count", property="measuredProperty", filters={"statType": "measuredValue"}
+)
+
+
+def _walked() -> tuple[ArcTables, WalkPages]:
+    """The sample arc tables with a `walk` table holding a variable that asserts two values
+    of `race` and names a denominator the walk table holds, and the page listing it beside a
+    listed variable and a UN dcid."""
+    arcs = sample_arc_tables()
+    race = [
+        {"dcid": "HispanicOrLatino__AsianAlone", "name": "Hispanic or Latino, Asian alone"},
+        {"dcid": "AsianAlone", "name": "Asian alone", "provenanceId": "dc/base/CensusACS"},
+    ]
+    walked = build_arc_tables(
+        dfo={node: wire_arcs(rows) for node, rows in arcs.dfo.items()},
+        base={node: wire_arcs(rows) for node, rows in arcs.base.items()},
+        schema={node: wire_arcs(rows) for node, rows in arcs.schema.items()},
+        walk={
+            TWO_RACES: {
+                "race": {"nodes": race},
+                "measurementDenominator": {"nodes": [{"dcid": WALK_DENOMINATOR}]},
+            },
+            WALK_DENOMINATOR: None,
+        },
+        labels=arcs.labels,
+    )
+    page = WalkPage(subjects=(GDP, TWO_RACES, UN_VARIABLE), truncated=True, cap=3)
+    return walked, WalkPages(pages={WALK_REQUEST: page})
+
+
+def test_the_walk_table_and_pages_round_trip_apart_from_the_tables_serving_reads(
+    tmp_path: Path,
+) -> None:
+    uri = _uri(tmp_path)
+    arcs, pages = _walked()
+    selection = WalkSelection(requests=(WALK_REQUEST,), sweep_complete=True)
+    manifest = publish_sample(
+        uri,
+        un_mirror=sample_un_mirror(),
+        arcs=arcs,
+        walk_pages=pages,
+        walk_selection=selection,
+        ingestion=Ingestion(workflow_execution_id="wf-1", creation_timestamp="t"),
+    ).manifest
+    snapshot = load_catalogue(uri)
+
+    assert snapshot.arcs == arcs
+    # Both values of the one constraint survive, in the order the graph gave them.
+    assert [
+        arc.dcid for arc in snapshot.arcs.walk_arcs(TWO_RACES) or () if arc.property == "race"
+    ] == [
+        "HispanicOrLatino__AsianAlone",
+        "AsianAlone",
+    ]
+    assert snapshot.arcs.arcs(TWO_RACES) is None
+    assert snapshot.held_arcs(TWO_RACES) is None
+    assert snapshot.arc_target("AsianAlone") is None
+    assert snapshot.walk_pages.pages == pages.pages
+    assert snapshot.walk_pages.ingestion == manifest.ingestion
+    assert (
+        snapshot.walk_pages.page(
+            "count", property="measuredProperty", filters={"statType": "measuredValue"}
+        )
+        == pages.pages[WALK_REQUEST]
+    )
+    assert snapshot.walk_pages.page("count", property="measuredProperty") is None
+    plain = _uri(tmp_path / "plain")
+    publish_sample(plain, un_mirror=sample_un_mirror())
+    assert snapshot.families == load_catalogue(plain).families
+    assert manifest.arc_tables.row_counts["walk_arcs"] == 2
+    assert manifest.arc_tables.row_counts["walk_arcs_empty"] == 1
+    assert manifest.walk_pages.row_counts == {"walk_pages": 1, "walk_page_subjects": 3}
+    assert manifest.walk_pages.selection == selection
+    assert manifest.walk_pages.resident_bytes == resident_bytes(
+        replace(snapshot.walk_pages, ingestion=None)
+    )
+    assert CatalogueManifest.from_json(manifest.to_json()) == manifest
+
+
+def test_walk_pages_naming_a_subject_no_arc_table_holds_are_refused() -> None:
+    arcs, pages = _walked()
+    page = pages.pages[WALK_REQUEST]
+    unheld = WalkPages(pages={WALK_REQUEST: replace(page, subjects=(*page.subjects, "Unheld"))})
+
+    with pytest.raises(CatalogueArtifactError, match=r"no arc table holds 1 subject.*Unheld"):
+        encode_sample(arcs=arcs, walk_pages=unheld)
+    with pytest.raises(CatalogueArtifactError, match=rf"on no walk page.*{TWO_RACES}"):
+        encode_sample(arcs=arcs)
 
 
 def _arcs_moving_gdp_to_dfo(*, empty: bool) -> ArcTables:

@@ -56,7 +56,7 @@ from urllib.parse import urlsplit
 
 from artifact_publication.jobs import Ingestion
 from graph_release.context import served_origin
-from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables
+from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, EMPTY_WALK_PAGES, ArcTables, WalkPages
 from origin_catalogue.families import (
     EMPTY_FAMILY_TABLES,
     FamilyKey,
@@ -719,7 +719,9 @@ class Catalogue(Protocol):
 @dataclass(frozen=True, slots=True)
 class CatalogueSnapshot:
     """One loaded catalogue version. `un` holds the build's UN tables, `arcs`
-    its arc tables and `families` the family summaries of both. `base_families` summarises
+    its arc tables, `families` the family summaries of both and `walk_pages` the first
+    page of the member walk's largest base families (`arc_tables.WalkPages`), whose
+    subjects the `walk` arc table holds. `base_families` summarises
     the `base` arc table alone (`families.summarise_table`), which `held_family` joins to the
     bound graph release's DFO summaries; it is empty, as it is for `EMPTY_ARC_TABLES`, unless
     given with `arcs`.
@@ -734,6 +736,7 @@ class CatalogueSnapshot:
     un: UnTables = EMPTY_UN_TABLES
     arcs: ArcTables = EMPTY_ARC_TABLES
     families: FamilyTables = EMPTY_FAMILY_TABLES
+    walk_pages: WalkPages = EMPTY_WALK_PAGES
     un_system_enabled: bool = True
     scope: frozenset[str] | None = None
     unit_hold: UnitHold | None = None

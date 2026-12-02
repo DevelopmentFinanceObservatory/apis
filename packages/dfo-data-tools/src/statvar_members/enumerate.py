@@ -18,7 +18,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from itertools import combinations
 from types import MappingProxyType
-from typing import Literal, cast
+from typing import Literal, NamedTuple, cast
 
 from dfo_platform.roles import declared_role_for
 from statvar_members.types import (
@@ -984,16 +984,21 @@ def _safe_slot_filters(slots: Mapping[str, SlotBinding]) -> dict[str, str]:
     return filters
 
 
-def _reverse_query(
-    graph: MemberArcReader,
-    five_tuple: FiveTuple,
-    *,
-    slots: Mapping[str, SlotBinding],
-    max_results: int,
-) -> SubjectPage:
-    """Query up to `max_results` subjects by `measuredProperty`, with safe five-tuple and
-    slot filters. The narrower measured-property arc avoids the much broader population
-    axis. Raises `MemberQueryUnanchored` when `measured_property` is absent."""
+class ReverseRequest(NamedTuple):
+    """The reverse read the member walk sends for a five-tuple: the subjects whose
+    `property` arc names `dcid`, narrowed by `filters`."""
+
+    dcid: str
+    property: str
+    filters: dict[str, str]
+
+
+def reverse_request(five_tuple: FiveTuple, slots: Mapping[str, SlotBinding]) -> ReverseRequest:
+    """The reverse read `_reverse_query` sends: subjects by `measuredProperty`, with safe
+    five-tuple and slot filters. The narrower measured-property arc avoids the much broader
+    population axis. The origin catalogue job stores the answer to this request for the
+    largest base families (`origin_catalogue.walk_table`), so its key is the walk's by
+    construction. Raises `MemberQueryUnanchored` when `measured_property` is absent."""
     if five_tuple.measured_property is None:
         raise MemberQueryUnanchored(five_tuple)
     filters = five_tuple_reverse_filters(
@@ -1003,10 +1008,25 @@ def _reverse_query(
         measurement_denominator=five_tuple.measurement_denominator,
     )
     filters.update(_safe_slot_filters(slots))
+    return ReverseRequest(
+        dcid=five_tuple.measured_property, property="measuredProperty", filters=filters
+    )
+
+
+def _reverse_query(
+    graph: MemberArcReader,
+    five_tuple: FiveTuple,
+    *,
+    slots: Mapping[str, SlotBinding],
+    max_results: int,
+) -> SubjectPage:
+    """Query up to `max_results` subjects by `reverse_request`. Raises
+    `MemberQueryUnanchored` when `measured_property` is absent."""
+    request = reverse_request(five_tuple, slots)
     return graph.node_subjects(
-        five_tuple.measured_property,
-        property="measuredProperty",
-        filters=filters,
+        request.dcid,
+        property=request.property,
+        filters=request.filters,
         max_results=max_results,
     )
 

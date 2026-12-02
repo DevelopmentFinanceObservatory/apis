@@ -1,0 +1,227 @@
+"""Pins the walk stage (`origin_catalogue.walk_table`) with a fake mixer."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from dc_graph import GraphReadError, SubjectPage
+from origin_catalogue.arc_tables import ArcTables
+from origin_catalogue.artifact import encode_build
+from origin_catalogue.schema import FAMILIES_FILE, WalkRequest
+from origin_catalogue.un_mirror import wire_arcs
+from origin_catalogue.walk_table import SELECTED_UNLISTED, read_walk_table
+from statvar_members import CANDIDATE_CAP, FiveTuple
+from statvar_members.enumerate import _reverse_query
+from tests.origin_catalogue.support import (
+    BUILT_AT,
+    CENSUS_POVERTY,
+    build_arc_tables,
+    sample_arc_tables,
+    sample_tables,
+)
+from tests.origin_catalogue.un_fake import FakeUn, target
+
+PERSON_LISTED = "Count_Person_Listed"
+HOUSEHOLD_LISTED = "Count_Household_Listed"
+WALK_DENOMINATOR = "Count_Person_Walk_Denominator"
+TWO_RACES = "Count_Person_TwoRaces"
+
+
+def _variable(population: str, **extra: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    return {
+        "typeOf": [target("StatisticalVariable", "StatisticalVariable", "Class")],
+        "populationType": [target(population, population, "Class")],
+        "measuredProperty": [target("count", "count", "Property")],
+        "statType": [target("measuredValue", "measuredValue", "Property")],
+        **extra,
+    }
+
+
+def _persons(count: int) -> list[str]:
+    return [f"Count_Person_Unlisted_{i:03d}" for i in range(count)]
+
+
+def _households(count: int) -> list[str]:
+    return [f"Count_Household_Unlisted_{i}" for i in range(count)]
+
+
+def mixer_nodes() -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """A Person family past the selection rule, a withheld variable, a member naming a
+    denominator no table holds and one asserting two values of `race` among them, and a
+    Household family under it."""
+    nodes = {
+        PERSON_LISTED: _variable("Person"),
+        HOUSEHOLD_LISTED: _variable("Household"),
+        **{dcid: _variable("Person") for dcid in _persons(SELECTED_UNLISTED - 1)},
+        CENSUS_POVERTY: _variable("Person"),
+        TWO_RACES: _variable(
+            "Person",
+            constraintProperties=[target("race", "race", "Property")],
+            race=[
+                target("HispanicOrLatino__AsianAlone", "Hispanic or Latino, Asian alone"),
+                target("AsianAlone", "Asian alone"),
+            ],
+            measurementDenominator=[target(WALK_DENOMINATOR, None, "StatisticalVariable")],
+        ),
+        WALK_DENOMINATOR: {"typeOf": [target("StatisticalVariable", None, "Class")]},
+        **{dcid: _variable("Household") for dcid in _households(3)},
+    }
+    nodes[WALK_DENOMINATOR]["name"] = [{"value": "Walk denominator"}]
+    return nodes
+
+
+class Mixer:
+    """Our mixer over `nodes`: `/v2/node` reads through `FakeUn`, and a reverse read
+    answering, in dcid order, every node whose `property` arc names `dcid` and whose arcs
+    name each filter's value. `failing_subjects` fails every `/v2/node` read naming one of
+    them. `reverse` records each reverse read's arguments."""
+
+    def __init__(self, nodes: Mapping[str, dict[str, list[dict[str, Any]]]]) -> None:
+        self.un = FakeUn(nodes)
+        self.reverse: list[tuple[str, str, dict[str, str], int]] = []
+        self.failing_subjects: frozenset[str] = frozenset()
+
+    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
+        if self.failing_subjects & set(payload["nodes"]):
+            raise GraphReadError("graph returned HTTP 503 for /v2/node", upstream_status=503)
+        return self.un.post(path, payload, deadline=deadline)
+
+    def node_subjects(
+        self,
+        dcid: str,
+        *,
+        property: str,
+        filters: Mapping[str, str] | None = None,
+        max_results: int,
+        deadline: float | None = None,
+    ) -> SubjectPage:
+        self.reverse.append((dcid, property, dict(filters or {}), max_results))
+
+        def names(arcs: Mapping[str, list[dict[str, Any]]], prop: str, value: str) -> bool:
+            return any(entry.get("dcid") == value for entry in arcs.get(prop, []))
+
+        found = sorted(
+            node
+            for node, arcs in self.un.nodes.items()
+            if names(arcs, property, dcid)
+            and all(names(arcs, prop, value) for prop, value in (filters or {}).items())
+        )
+        return SubjectPage(dcids=tuple(found[:max_results]), truncated=len(found) > max_results)
+
+
+def listing(*members: str) -> ArcTables:
+    """The sample arc tables with `members` listed in the `base` table."""
+    sample = sample_arc_tables()
+    nodes = mixer_nodes()
+    return build_arc_tables(
+        dfo={node: wire_arcs(rows) for node, rows in sample.dfo.items()},
+        base={
+            **{node: wire_arcs(rows) for node, rows in sample.base.items()},
+            **{member: {p: {"nodes": t} for p, t in nodes[member].items()} for member in members},
+        },
+        schema={node: wire_arcs(rows) for node, rows in sample.schema.items()},
+        labels=sample.labels,
+    )
+
+
+PERSON_REQUEST = WalkRequest.of(
+    "count",
+    property="measuredProperty",
+    filters={"populationType": "Person", "statType": "measuredValue"},
+)
+
+
+def test_the_stage_tables_the_selected_family_alone_and_no_family_summary_changes() -> None:
+    tables = listing(PERSON_LISTED, HOUSEHOLD_LISTED)
+    mixer = Mixer(mixer_nodes())
+
+    walk = read_walk_table(mixer, tables=tables)
+
+    subjects = [*_persons(SELECTED_UNLISTED - 1), CENSUS_POVERTY, TWO_RACES]
+    assert list(walk.pages.pages) == [PERSON_REQUEST]
+    page = walk.pages.pages[PERSON_REQUEST]
+    assert page.subjects == tuple(sorted([PERSON_LISTED, *subjects]))
+    assert (page.truncated, page.cap) == (False, CANDIDATE_CAP)
+    assert walk.selection.requests == (PERSON_REQUEST,)
+    assert walk.selection.sweep_complete
+    # The withheld variable and the denominator a subject names are tabled; the Household
+    # family, under the rule, is not.
+    assert set(walk.arcs.walk) == {*subjects, WALK_DENOMINATOR}
+    assert walk.arcs.walk_targets.keys() >= {WALK_DENOMINATOR, "AsianAlone"}
+    assert "AsianAlone" not in walk.arcs.targets
+    assert walk.arcs.labels[WALK_DENOMINATOR] == "Walk denominator"
+    assert all(walk.arcs.arcs(node) is None for node in walk.arcs.walk)
+    assert walk.arcs.arcs(PERSON_LISTED) == tables.arcs(PERSON_LISTED)
+    # The family summaries read `dfo` and `base` alone, so they encode to the same bytes.
+    plain = encode_build(
+        sample_tables(),
+        build_id="plain",
+        built_at=BUILT_AT,
+        build_seconds=1.0,
+        identity_inputs={},
+        registry_hash="r1",
+        arcs=tables,
+    )
+    walked = encode_build(
+        sample_tables(),
+        build_id="walked",
+        built_at=BUILT_AT,
+        build_seconds=1.0,
+        identity_inputs={},
+        registry_hash="r1",
+        arcs=walk.arcs,
+        walk_pages=walk.pages,
+        walk_selection=walk.selection,
+    )
+    assert walked.files[FAMILIES_FILE] == plain.files[FAMILIES_FILE]
+    assert walked.manifest.families == plain.manifest.families
+
+
+def test_the_stored_request_is_the_one_the_walk_sends() -> None:
+    tables = listing(PERSON_LISTED)
+    mixer = Mixer(mixer_nodes())
+    read_walk_table(mixer, tables=tables)
+    [stored] = mixer.reverse
+    mixer.reverse.clear()
+    five_tuple = FiveTuple(
+        population_type="Person", measured_property="count", stat_type="measuredValue"
+    )
+
+    _reverse_query(mixer, five_tuple, slots={}, max_results=CANDIDATE_CAP)
+
+    assert mixer.reverse == [stored]
+    dcid, property, filters, _ = stored
+    assert WalkRequest.of(dcid, property=property, filters=filters) == PERSON_REQUEST
+
+
+def test_a_family_whose_read_fails_is_left_out_whole() -> None:
+    tables = listing(PERSON_LISTED)
+    mixer = Mixer(mixer_nodes())
+    mixer.failing_subjects = frozenset({WALK_DENOMINATOR})
+
+    walk = read_walk_table(mixer, tables=tables)
+
+    assert walk.pages.pages == {}
+    assert walk.arcs.walk == {}
+    assert walk.selection.requests == (PERSON_REQUEST,)
+    assert walk.left_out == 1
+
+
+def test_a_carried_selection_reads_its_pages_and_takes_carried_rows_without_a_read() -> None:
+    tables = listing(PERSON_LISTED)
+    first = read_walk_table(Mixer(mixer_nodes()), tables=tables)
+    mixer = Mixer(mixer_nodes())
+
+    walk = read_walk_table(
+        mixer,
+        tables=tables,
+        selection=first.selection.requests,
+        carried_rows=first.arcs.walk,
+        carried_labels={dcid: first.arcs.labels[dcid] for dcid in first.arcs.walk_targets},
+    )
+
+    assert walk.arcs == first.arcs
+    assert walk.pages == first.pages
+    assert (walk.reverse_reads, walk.node_requests) == (1, 0)
+    assert (walk.rows_read, walk.rows_carried) == (0, len(first.arcs.walk))

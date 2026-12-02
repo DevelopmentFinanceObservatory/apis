@@ -14,6 +14,15 @@ A build holds three tables of arcs, each mapping a node to its arcs as shared
   with its `rangeIncludes`, and each type they range over with its
   `subClassOf` chain.
 
+A fourth table, `walk`, holds the subjects of the member walk's largest base
+families that none of the three holds, withheld variables included, with the
+`measurementDenominator` StatVars their arcs name
+(`origin_catalogue.walk_table`). It stays apart from the three: `ArcTables.arcs`
+reads only them, so the family summaries, `Catalogue.held_arcs` and every
+reader of a listed variable see the same tables with or without it.
+`WalkPages` holds the ordered first page of each of those families' reverse
+reads.
+
 A held node with no arcs is held and empty: the graph has no node for it, a
 confirmed absence. A node none of the tables holds is out of their scope and
 reads from the graph.
@@ -34,6 +43,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
+from artifact_publication.jobs import Ingestion
+from origin_catalogue.schema import WalkRequest
 from origin_catalogue.un_mirror import UnArc
 
 type WireArcs = Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]]
@@ -62,33 +73,42 @@ class ArcTablesError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ArcTables:
-    """One build's arc tables: `dfo`, `base` and `schema` each map a node to
-    its arcs, ordered by property, one target per `dcid` or `value` within a
-    property.
+    """One build's arc tables: `dfo`, `base`, `schema` and `walk` each map a
+    node to its arcs, ordered by property, one target per `dcid` or `value`
+    within a property.
 
     `labels` maps each node some arc names to its label, `None` for a node
-    with no name. `targets` maps each such node to one arc row naming it,
-    which carries the node's name and types as the graph gave them on that
-    arc: a row with a name where one exists, else the first. It is derived
-    on construction and counted in the tables' resident size.
+    with no name. `targets` maps each node an arc of `dfo`, `base` or
+    `schema` names to one arc row naming it, which carries the node's name
+    and types as the graph gave them on that arc: a row with a name where one
+    exists, else the first. `walk_targets` does the same for the nodes only
+    `walk` rows name, so a reader of `targets` sees the three tables alone.
+    Both are derived on construction and counted in the tables' resident
+    size.
 
     Construction refuses a node held by two tables, a `DENOMINATOR_PROPERTY`
     target no table holds, a `SCHEMA_CLOSED_PROPERTIES` target of a schema
     node no table holds, and `labels` that leave out a node an arc names or
-    label one no arc names.
+    label one no arc names. A `DENOMINATOR_PROPERTY` target of a `dfo`,
+    `base` or `schema` node must be held by one of those three.
     """
 
     dfo: Mapping[str, tuple[UnArc, ...]]
     base: Mapping[str, tuple[UnArc, ...]]
     schema: Mapping[str, tuple[UnArc, ...]]
     labels: Mapping[str, str | None]
+    walk: Mapping[str, tuple[UnArc, ...]] = field(default_factory=dict)
     targets: Mapping[str, UnArc] = field(init=False, compare=False, repr=False)
+    walk_targets: Mapping[str, UnArc] = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         for first, second in (
             (self.dfo, self.base),
             (self.dfo, self.schema),
+            (self.dfo, self.walk),
             (self.base, self.schema),
+            (self.base, self.walk),
+            (self.schema, self.walk),
         ):
             if both := sorted(first.keys() & second.keys()):
                 raise ArcTablesError(
@@ -98,11 +118,14 @@ class ArcTables:
         variable_closed = (DENOMINATOR_PROPERTY,)
         schema_closed = (DENOMINATOR_PROPERTY, *SCHEMA_CLOSED_PROPERTIES)
         targets: dict[str, UnArc] = {}
-        for table, closed in (
-            (self.dfo, variable_closed),
-            (self.base, variable_closed),
-            (self.schema, schema_closed),
+        walk_targets: dict[str, UnArc] = {}
+        for table, closed, walk in (
+            (self.dfo, variable_closed, False),
+            (self.base, variable_closed, False),
+            (self.schema, schema_closed, False),
+            (self.walk, variable_closed, True),
         ):
+            named = walk_targets if walk else targets
             # Nodes share arc rows, so each row is checked once per table.
             seen: set[int] = set()
             for node, arcs in table.items():
@@ -111,44 +134,55 @@ class ArcTables:
                         continue
                     seen.add(id(arc))
                     if arc.dcid is not None:
-                        known = targets.get(arc.dcid)
+                        known = named.get(arc.dcid)
                         if known is None or (known.name is None and arc.name is not None):
-                            targets[arc.dcid] = arc
+                            named[arc.dcid] = arc
                     if (
                         arc.property in closed
                         and arc.dcid is not None
                         and self.arcs(arc.dcid) is None
+                        and not (walk and arc.dcid in self.walk)
                     ):
                         raise ArcTablesError(
                             f"{node!r} has {arc.property} {arc.dcid!r}, which no arc table holds",
                             subject=node,
                         )
-        if self.labels.keys() != targets.keys():
-            unlabelled = sorted(targets.keys() - self.labels.keys())
-            extra = sorted(self.labels.keys() - targets.keys())
+        for dcid in walk_targets.keys() & targets.keys():
+            del walk_targets[dcid]
+        named_keys = targets.keys() | walk_targets.keys()
+        if self.labels.keys() != named_keys:
+            unlabelled = sorted(named_keys - self.labels.keys())
+            extra = sorted(self.labels.keys() - named_keys)
             raise ArcTablesError(
                 f"{len(unlabelled)} arc target(s) have no label, e.g. {unlabelled[:3]!r}, and "
                 f"{len(extra)} label(s) name no arc target, e.g. {extra[:3]!r}",
                 subject=(unlabelled or extra)[0],
             )
         object.__setattr__(self, "targets", targets)
+        object.__setattr__(self, "walk_targets", walk_targets)
 
     def arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
-        """`dcid`'s arcs, empty for a node held and empty, `None` for one no
-        table holds."""
+        """`dcid`'s arcs, empty for a node held and empty, `None` for one
+        `dfo`, `base` and `schema` do not hold. The `walk` table is read by
+        `walk_arcs` alone."""
         for table in (self.dfo, self.base, self.schema):
             arcs = table.get(dcid)
             if arcs is not None:
                 return arcs
         return None
 
+    def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
+        """`dcid`'s arcs from the `walk` table, empty for a node held and
+        empty, `None` for one it does not hold."""
+        return self.walk.get(dcid)
+
 
 EMPTY_ARC_TABLES: Final = ArcTables(dfo={}, base={}, schema={}, labels={})
 """The arc tables of a build that holds none."""
 
 
-type ArcTableName = Literal["dfo", "base", "schema"]
-"""One of the three tables `ArcTables` holds."""
+type ArcTableName = Literal["dfo", "base", "schema", "walk"]
+"""One of the four tables `ArcTables` holds."""
 
 
 class ArcTablesBuilder:
@@ -168,7 +202,23 @@ class ArcTablesBuilder:
             "dfo": {},
             "base": {},
             "schema": {},
+            "walk": {},
         }
+
+    @classmethod
+    def holding(cls, tables: ArcTables) -> ArcTablesBuilder:
+        """A builder holding every node and row of `tables`, so rows added
+        to it share theirs."""
+        builder = cls()
+        for name, table in (
+            ("dfo", tables.dfo),
+            ("base", tables.base),
+            ("schema", tables.schema),
+            ("walk", tables.walk),
+        ):
+            for node, rows in table.items():
+                builder.add_rows(name, node, rows)
+        return builder
 
     def string(self, value: str) -> str:
         """`value`, shared with every equal string the tables hold."""
@@ -196,6 +246,11 @@ class ArcTablesBuilder:
         self._tables[table][self.string(node)] = tuple(
             self._arcs.setdefault(arc, arc) for arc in rows
         )
+
+    def remove(self, table: ArcTableName, node: str) -> None:
+        """Lets go of `node` in `table`. Its rows stay shared with any other
+        node holding them."""
+        del self._tables[table][node]
 
     def table(self, table: ArcTableName) -> Mapping[str, tuple[UnArc, ...]]:
         """The nodes `table` holds so far, with their rows."""
@@ -226,6 +281,7 @@ class ArcTablesBuilder:
             dfo=ordered("dfo"),
             base=ordered("base"),
             schema=ordered("schema"),
+            walk=ordered("walk"),
             labels={
                 self.string(node): None if label is None else self.string(label)
                 for node, label in sorted(labels.items())
@@ -242,6 +298,43 @@ class ArcTablesBuilder:
             types=tuple(self.string(kind) for kind in target.get("types") or ()),
         )
         return self._arcs.setdefault(arc, arc)
+
+
+# --- Walk pages --------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class WalkPage:
+    """The first page of one walk request: its `subjects` in the graph's
+    order, at most `cap` of them, and `truncated`, whether the read found
+    more."""
+
+    subjects: tuple[str, ...]
+    truncated: bool
+    cap: int
+
+
+@dataclass(frozen=True, slots=True)
+class WalkPages:
+    """A build's walk pages, each walk request it stores mapped to its
+    first page, and `ingestion`, the successful `IngestionHistory` row the
+    build read, which the loader takes from the manifest; the pages list the
+    DFO variables of that ingestion, so they answer for a graph release of
+    the same ingestion alone."""
+
+    pages: Mapping[WalkRequest, WalkPage] = field(default_factory=dict)
+    ingestion: Ingestion | None = None
+
+    def page(
+        self, dcid: str, *, property: str, filters: Mapping[str, str] | None = None
+    ) -> WalkPage | None:
+        """The stored page of the walk request naming `dcid`, `property` and
+        exactly `filters`, or `None` when the build stores none."""
+        return self.pages.get(WalkRequest.of(dcid, property=property, filters=filters))
+
+
+EMPTY_WALK_PAGES: Final = WalkPages()
+"""The walk pages of a build that stores none."""
 
 
 # --- Spanner -----------------------------------------------------------------
@@ -304,12 +397,15 @@ def spanner_wire_arcs(
 __all__ = [
     "DENOMINATOR_PROPERTY",
     "EMPTY_ARC_TABLES",
+    "EMPTY_WALK_PAGES",
     "SCHEMA_CLOSED_PROPERTIES",
     "ArcTableName",
     "ArcTables",
     "ArcTablesBuilder",
     "ArcTablesError",
     "SpannerNode",
+    "WalkPage",
+    "WalkPages",
     "WireArcs",
     "spanner_wire_arcs",
     "spanner_wire_target",

@@ -62,16 +62,25 @@ The UN tables (`un_mirror.UnMirror`) are five more files, which
   series and its name, and `agencies`, each agency's
   `UnAgencyCounts` by id segment.
 
-The arc tables (`arc_tables.ArcTables`) are four more files, in the UN
+The arc tables (`arc_tables.ArcTables`) are five more files, in the UN
 tables' shape:
 
-- `dfo_arcs.parquet`, `base_arcs.parquet` and `schema_arcs.parquet`: one row
-  per node, `node` and `arcs`, row numbers into `arc_targets.parquet`. An
-  empty `arcs` holds the node empty. The first two hold listed DFO and base
-  variables, the third the schema nodes their arcs depend on.
+- `dfo_arcs.parquet`, `base_arcs.parquet`, `schema_arcs.parquet` and
+  `walk_arcs.parquet`: one row per node, `node` and `arcs`, row numbers into
+  `arc_targets.parquet`. An empty `arcs` holds the node empty. The first two
+  hold listed DFO and base variables, the third the schema nodes their arcs
+  depend on, and the fourth the subjects of the walk pages none of the three
+  holds, with the denominators their arcs name.
 - `arc_targets.parquet`: one row per distinct arc target, with the columns
   of `un_arcs.parquet` and `label`, the label of the node the row names
   (`ArcTables.labels`), null for a literal and for a node with no name.
+
+`walk_pages.parquet` holds the walk pages (`arc_tables.WalkPages`): one row
+per stored walk request, `dcid`, `property` and `filters` (a list of
+`property` and `value` pairs sorted by property) as
+`statvar_members.enumerate.reverse_request` forms them, `subjects` in the
+graph's order, `truncated` and `cap`. Every subject of a page that is not a UN
+dcid is held by an arc table.
 
 `families.parquet` holds the family tables (`families.FamilyTables`), which
 `encode_build` computes from the arc tables and the UN tables: one row per
@@ -86,8 +95,8 @@ and its name, null where the family has none.
 `encode_build` decodes what it encoded before returning, so a build the job
 can publish is one the loader accepts, and it measures the decoded tables to
 record `resident_bytes`, the UN tables' `un_mirror.resident_bytes`, the
-arc tables' `arc_tables.resident_bytes` and the family tables'
-`families.resident_bytes`.
+arc tables' `arc_tables.resident_bytes`, the family tables'
+`families.resident_bytes` and the walk pages' `walk_pages.resident_bytes`.
 """
 
 from __future__ import annotations
@@ -111,7 +120,14 @@ from artifact_publication.jobs import Ingestion
 from artifact_publication.uri import join_uri, read_uri_bytes, write_uri_bytes_if_unchanged
 from dfo_platform.cloud_logging import log_event
 from dfo_platform.executor import map_in_threads
-from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables
+from origin_catalogue.arc_tables import (
+    DENOMINATOR_PROPERTY,
+    EMPTY_ARC_TABLES,
+    EMPTY_WALK_PAGES,
+    ArcTables,
+    WalkPage,
+    WalkPages,
+)
 from origin_catalogue.catalogue import (
     BaseVariable,
     CardFacts,
@@ -133,7 +149,7 @@ from origin_catalogue.families import (
     family_tables,
     summarise_table,
 )
-from origin_catalogue.origins import ORIGINS, UN_SYSTEM, DataCommons
+from origin_catalogue.origins import ORIGINS, UN_ID_PREFIX, UN_SYSTEM, DataCommons
 from origin_catalogue.schema import (
     ARC_TARGETS_FILE,
     BASE_ARCS_FILE,
@@ -146,6 +162,7 @@ from origin_catalogue.schema import (
     FORMAT_ROOT,
     MANIFEST_FILE,
     NO_INDEX_PRESENCE,
+    NO_WALK_SELECTION,
     POINTER_FILE,
     PROVENANCE_PLACES_FILE,
     PROVENANCES_FILE,
@@ -161,6 +178,8 @@ from origin_catalogue.schema import (
     UN_TOPICS_FILE,
     UN_VARIABLES_FILE,
     VERSIONS_PREFIX,
+    WALK_ARCS_FILE,
+    WALK_PAGES_FILE,
     WITHHELD_VARIABLES_FILE,
     ArcTablesManifest,
     CatalogueManifest,
@@ -170,6 +189,9 @@ from origin_catalogue.schema import (
     ScanLevel,
     UnCarryForward,
     UnMirrorManifest,
+    WalkPagesManifest,
+    WalkRequest,
+    WalkSelection,
     agency_counts_from_json,
 )
 from origin_catalogue.successors import unheld_successors
@@ -241,6 +263,23 @@ _SUPERSEDED_VARIABLES_SCHEMA: Final = pa.schema(
     ]
 )
 
+_WALK_FILTER_TYPE: Final = pa.struct(
+    [
+        pa.field("property", pa.string(), nullable=False),
+        pa.field("value", pa.string(), nullable=False),
+    ]
+)
+_WALK_PAGES_SCHEMA: Final = pa.schema(
+    [
+        pa.field("dcid", pa.string(), nullable=False),
+        pa.field("property", pa.string(), nullable=False),
+        pa.field("filters", pa.list_(_WALK_FILTER_TYPE), nullable=False),
+        pa.field("subjects", pa.list_(pa.string()), nullable=False),
+        pa.field("truncated", pa.bool_(), nullable=False),
+        pa.field("cap", pa.int32(), nullable=False),
+    ]
+)
+
 _FAMILIES_SCHEMA: Final = pa.schema(
     [
         pa.field("un", pa.bool_(), nullable=False),
@@ -291,16 +330,20 @@ _ARC_TABLES_FILES: Final[dict[str, str]] = {
     "dfo_arcs": DFO_ARCS_FILE,
     "base_arcs": BASE_ARCS_FILE,
     "schema_arcs": SCHEMA_ARCS_FILE,
+    "walk_arcs": WALK_ARCS_FILE,
     "arc_targets": ARC_TARGETS_FILE,
 }
 
 _FAMILY_FILES: Final[dict[str, str]] = {"families": FAMILIES_FILE}
+
+_WALK_FILES: Final[dict[str, str]] = {"walk_pages": WALK_PAGES_FILE}
 
 _ALL_FILES: Final[dict[str, str]] = {
     **_FILES,
     **_UN_MIRROR_FILES,
     **_ARC_TABLES_FILES,
     **_FAMILY_FILES,
+    **_WALK_FILES,
 }
 """Every file `load_catalogue` reads, so it reads them in one concurrent batch."""
 
@@ -314,7 +357,8 @@ class CatalogueArtifactError(Exception):
 
 
 class CatalogueTooLargeError(CatalogueArtifactError):
-    """A build's tables, the UN and arc tables included, exceed the loader's memory budget."""
+    """A build's tables, the UN and arc tables and walk pages included, exceed the loader's
+    memory budget."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,21 +390,26 @@ def encode_build(
     arcs: ArcTables = EMPTY_ARC_TABLES,
     index_presence: IndexPresence = NO_INDEX_PRESENCE,
     ingestion: Ingestion | None = None,
+    walk_pages: WalkPages = EMPTY_WALK_PAGES,
+    walk_selection: WalkSelection = NO_WALK_SELECTION,
 ) -> EncodedBuild:
     """Encodes `tables`, `un_mirror`, `arcs`, the family tables of `arcs` and
-    `un_mirror` (`families.family_tables`) and the manifest describing them.
-    Row counts, the overlap list and the four `resident_bytes` are computed
-    here. `un_carried_forward`, `index_presence` and `ingestion` are
-    recorded as given. Each table set
-    is decoded, compared or measured, and released before the next is
-    decoded, so one decoded copy is alive at a time beside the tables being
-    encoded. The manifest records each file's SHA-256. Refuses, with
+    `un_mirror` (`families.family_tables`), `walk_pages` and the manifest
+    describing them. The family tables read the `dfo` and `base` arc tables
+    alone, so the `walk` table changes none of them. Row counts, the overlap
+    list and the five `resident_bytes` are computed here. `un_carried_forward`,
+    `index_presence`, `ingestion` and `walk_selection` are recorded as given.
+    Each table set is decoded, compared or measured, and released before the
+    next is decoded, so one decoded copy is alive at a time beside the tables
+    being encoded. The manifest records each file's SHA-256. Refuses, with
     `CatalogueArtifactError`, arc tables that disagree with the variables
-    `tables` lists (`_check_arc_scope`)."""
+    `tables` lists (`_check_arc_scope`) and walk pages whose subjects the arc
+    tables do not hold (`_check_walk_pages`)."""
     if built_at.tzinfo is None:
         raise ValueError(f"built_at {built_at!r} has no UTC offset")
     label = f"build {build_id!r} before publication"
     _check_arc_scope(tables, arcs, label=label)
+    _check_walk_pages(arcs, walk_pages, label=label)
     families = family_tables(dfo=arcs.dfo, base=arcs.base, un=un_mirror)
     files = {
         PROVENANCES_FILE: _encode_provenances(tables.provenances),
@@ -395,12 +444,14 @@ def encode_build(
         **_encode_un_mirror(un_mirror),
         **_encode_arc_tables(arcs),
         FAMILIES_FILE: _encode_families(families),
+        WALK_PAGES_FILE: _encode_walk_pages(walk_pages),
     }
     tables_bytes = resident_bytes(_decode_tables(files, label=label))
     un_bytes = _checked_un_bytes(files, un_mirror, label=label)
     arc_bytes = _checked_arc_bytes(files, arcs, label=label)
     family_bytes = _checked_family_bytes(files, families, label=label)
-    manifest_files = {**_FILES, **_UN_MIRROR_FILES, **_ARC_TABLES_FILES, **_FAMILY_FILES}
+    walk_bytes = _checked_walk_bytes(files, walk_pages, label=label)
+    manifest_files = _ALL_FILES
     manifest = CatalogueManifest(
         build_id=build_id,
         built_at=built_at,
@@ -428,6 +479,11 @@ def encode_build(
         ),
         families=FamilyTablesManifest(
             row_counts=_family_row_counts(families), resident_bytes=family_bytes
+        ),
+        walk_pages=WalkPagesManifest(
+            row_counts=_walk_row_counts(walk_pages),
+            resident_bytes=walk_bytes,
+            selection=walk_selection,
         ),
         ingestion=ingestion,
     )
@@ -461,6 +517,49 @@ def _checked_family_bytes(files: Mapping[str, bytes], families: FamilyTables, *,
             f"{label}: the family tables do not decode to what was encoded"
         )
     return resident_bytes(decoded)
+
+
+def _checked_walk_bytes(files: Mapping[str, bytes], pages: WalkPages, *, label: str) -> int:
+    """The size in memory of the walk pages `files` decode to, refusing a file that does not
+    decode to `pages`."""
+    decoded = decode_walk_pages(files, label=label)
+    if decoded.pages != pages.pages:
+        raise CatalogueArtifactError(f"{label}: the walk pages do not decode to what was encoded")
+    return resident_bytes(decoded)
+
+
+def _check_walk_pages(arcs: ArcTables, pages: WalkPages, *, label: str) -> None:
+    """Refuses walk pages naming a subject no arc table holds, a UN dcid aside, which would
+    read live where the build promises the tables hold it, and a `walk` table node that is
+    neither a page's subject nor a walk subject's denominator. The `walk` table may hold
+    withheld variables, which `_check_arc_scope` refuses in `dfo` and `base`, since it stays
+    out of the family summaries."""
+    named: set[str] = set()
+    unheld: set[str] = set()
+    for page in pages.pages.values():
+        for subject in page.subjects:
+            if subject.startswith(UN_ID_PREFIX):
+                continue
+            named.add(subject)
+            if arcs.arcs(subject) is None and arcs.walk_arcs(subject) is None:
+                unheld.add(subject)
+    if unheld:
+        first = sorted(unheld)[:3]
+        raise CatalogueArtifactError(
+            f"{label}: no arc table holds {len(unheld)} subject(s) of the walk pages, "
+            f"e.g. {first!r}"
+        )
+    denominators = {
+        arc.dcid
+        for rows in arcs.walk.values()
+        for arc in rows
+        if arc.property == DENOMINATOR_PROPERTY and arc.dcid is not None
+    }
+    if stray := sorted(arcs.walk.keys() - named - denominators):
+        raise CatalogueArtifactError(
+            f"{label}: {len(stray)} node(s) of the walk arc table are on no walk page and are "
+            f"no walk subject's denominator, e.g. {stray[:3]!r}"
+        )
 
 
 def _check_arc_scope(tables: CatalogueTables, arcs: ArcTables, *, label: str) -> None:
@@ -695,15 +794,16 @@ def _encode_un_mirror(mirror: UnMirror) -> dict[str, bytes]:
 
 
 def _encode_arc_tables(arcs: ArcTables) -> dict[str, bytes]:
-    """The arc tables' four files. Target rows are numbered in first-use
-    order over the DFO, base and schema nodes, each table sorted by dcid, so
-    equal tables encode to equal bytes."""
+    """The arc tables' five files. Target rows are numbered in first-use
+    order over the DFO, base, schema and walk nodes, each table sorted by
+    dcid, so equal tables encode to equal bytes."""
     rows: dict[UnArc, int] = {}
     encoded: dict[str, bytes] = {}
     for name, table in (
         (DFO_ARCS_FILE, arcs.dfo),
         (BASE_ARCS_FILE, arcs.base),
         (SCHEMA_ARCS_FILE, arcs.schema),
+        (WALK_ARCS_FILE, arcs.walk),
     ):
         nodes = sorted(table)
         arc_lists = [[rows.setdefault(arc, len(rows)) for arc in table[node]] for node in nodes]
@@ -729,6 +829,28 @@ def _encode_arc_targets(
         return _encode_parquet(pa.table(columns, schema=_ARC_TARGETS_SCHEMA))
     columns["label"] = [None if arc.dcid is None else labels[arc.dcid] for arc in rows]
     return _encode_parquet(pa.table(columns, schema=_ARC_TABLE_TARGETS_SCHEMA))
+
+
+def _encode_walk_pages(pages: WalkPages) -> bytes:
+    """The walk page file, one row per request in request order, so equal pages encode to
+    equal bytes."""
+    requests = sorted(pages.pages)
+    return _encode_parquet(
+        pa.table(
+            {
+                "dcid": [request.dcid for request in requests],
+                "property": [request.property for request in requests],
+                "filters": [
+                    [{"property": key, "value": value} for key, value in request.filters]
+                    for request in requests
+                ],
+                "subjects": [list(pages.pages[request].subjects) for request in requests],
+                "truncated": [pages.pages[request].truncated for request in requests],
+                "cap": [pages.pages[request].cap for request in requests],
+            },
+            schema=_WALK_PAGES_SCHEMA,
+        )
+    )
 
 
 def _encode_families(families: FamilyTables) -> bytes:
@@ -770,8 +892,20 @@ def _family_row_counts(families: FamilyTables) -> dict[str, int]:
     return {"families": len(families.arcs), "un_families": len(families.un)}
 
 
+def _walk_row_counts(pages: WalkPages) -> dict[str, int]:
+    return {
+        "walk_pages": len(pages.pages),
+        "walk_page_subjects": sum(len(page.subjects) for page in pages.pages.values()),
+    }
+
+
 def _arc_row_counts(arcs: ArcTables) -> dict[str, int]:
-    tables = {"dfo_arcs": arcs.dfo, "base_arcs": arcs.base, "schema_arcs": arcs.schema}
+    tables = {
+        "dfo_arcs": arcs.dfo,
+        "base_arcs": arcs.base,
+        "schema_arcs": arcs.schema,
+        "walk_arcs": arcs.walk,
+    }
     return {
         **{name: len(table) for name, table in tables.items()},
         **{
@@ -822,7 +956,9 @@ def _bitset_width(places: int) -> int:
     return (places + 7) // 8
 
 
-def resident_bytes(tables: CatalogueTables | UnMirror | ArcTables | FamilyTables) -> int:
+def resident_bytes(
+    tables: CatalogueTables | UnMirror | ArcTables | FamilyTables | WalkPages,
+) -> int:
     """The tables' size in memory: every object reachable from them, each
     counted once, by `sys.getsizeof`."""
     seen: set[int] = set()
@@ -870,13 +1006,17 @@ def load_catalogue(
     (`_check_arc_scope`), tables breaking
     `CatalogueTables`', `UnMirror`'s or `ArcTables`' invariants, family
     tables `decode_family_tables` refuses or whose row counts disagree with the
-    manifest's, and a successor the UN tables do not admit. Refuses with
+    manifest's, walk pages `decode_walk_pages` refuses, whose row counts disagree
+    with the manifest's or that name a subject no arc table holds
+    (`_check_walk_pages`), and a successor the UN tables do not admit. Refuses with
     `CatalogueTooLargeError`, before reading any table, a build whose
-    `resident_bytes`, `un_mirror.resident_bytes`, `arc_tables.resident_bytes`
-    and `families.resident_bytes` together exceed `max_resident_bytes`.
+    `resident_bytes`, `un_mirror.resident_bytes`, `arc_tables.resident_bytes`,
+    `families.resident_bytes` and `walk_pages.resident_bytes` together exceed
+    `max_resident_bytes`.
 
-    The snapshot also summarises the base arc table alone (`CatalogueSnapshot.base_families`),
-    which `max_resident_bytes` does not count.
+    The snapshot's walk pages carry the manifest's `ingestion`. The snapshot also
+    summarises the base arc table alone (`CatalogueSnapshot.base_families`), which
+    `max_resident_bytes` does not count.
     """
     prefix, manifest = _read_build_manifest(base_uri, max_resident_bytes=max_resident_bytes)
     files = _read_files(prefix, manifest, _ALL_FILES)
@@ -886,7 +1026,10 @@ def load_catalogue(
     mirror = _un_mirror_from(prefix, manifest, _take(files, _UN_MIRROR_FILES))
     arcs = _arc_tables_from(prefix, manifest, _take(files, _ARC_TABLES_FILES))
     families = _family_tables_from(prefix, manifest, _take(files, _FAMILY_FILES))
-    _check_arc_scope(tables, arcs, label=f"catalogue build {manifest.build_id!r} at {prefix!r}")
+    walk_pages = _walk_pages_from(prefix, manifest, _take(files, _WALK_FILES))
+    label = f"catalogue build {manifest.build_id!r} at {prefix!r}"
+    _check_arc_scope(tables, arcs, label=label)
+    _check_walk_pages(arcs, walk_pages, label=label)
     unheld = unheld_successors(tables.superseded, mirror)
     if unheld:
         raise CatalogueArtifactError(
@@ -899,6 +1042,7 @@ def load_catalogue(
         un=UnTables(mirror=mirror),
         arcs=arcs,
         families=families,
+        walk_pages=walk_pages,
         un_system_enabled=un_system_enabled,
         # A graph release answers the DFO half of each family, which joins these.
         base_families=summarise_table(arcs.base),
@@ -941,13 +1085,15 @@ def _read_build_manifest(
         + manifest.un_mirror.resident_bytes
         + manifest.arc_tables.resident_bytes
         + manifest.families.resident_bytes
+        + manifest.walk_pages.resident_bytes
     )
     if max_resident_bytes is not None and needed > max_resident_bytes:
         raise CatalogueTooLargeError(
             f"catalogue build {manifest.build_id!r} needs {needed} bytes in memory "
             f"({manifest.un_mirror.resident_bytes} of them for the UN tables, "
-            f"{manifest.arc_tables.resident_bytes} for the arc tables and "
-            f"{manifest.families.resident_bytes} for the family tables), over the "
+            f"{manifest.arc_tables.resident_bytes} for the arc tables, "
+            f"{manifest.families.resident_bytes} for the family tables and "
+            f"{manifest.walk_pages.resident_bytes} for the walk pages), over the "
             f"{max_resident_bytes}-byte budget"
         )
     return prefix, manifest
@@ -1183,6 +1329,51 @@ def _arc_tables_from(
     return arcs
 
 
+def _walk_pages_from(
+    prefix: str, manifest: CatalogueManifest, files: Mapping[str, bytes]
+) -> WalkPages:
+    label = f"catalogue build {manifest.build_id!r} at {prefix!r}"
+    pages = decode_walk_pages(files, label=label, ingestion=manifest.ingestion)
+    counts = _walk_row_counts(pages)
+    if counts != dict(manifest.walk_pages.row_counts):
+        raise CatalogueArtifactError(
+            f"{label} has walk page row counts {counts!r}, but its manifest records "
+            f"{dict(manifest.walk_pages.row_counts)!r}"
+        )
+    return pages
+
+
+def decode_walk_pages(
+    files: Mapping[str, bytes], *, label: str, ingestion: Ingestion | None = None
+) -> WalkPages:
+    """Decodes the walk page file, keyed by its standard file name, into pages carrying
+    `ingestion`. Pages share one string per distinct subject. Refuses a request twice, a
+    filter property twice in one request, a page longer than its cap, and nulls."""
+    try:
+        strings: dict[str, str] = {}
+        pages: dict[WalkRequest, WalkPage] = {}
+        for dcid, property, filters, subjects, truncated, cap in _rows(
+            files[WALK_PAGES_FILE], _WALK_PAGES_SCHEMA
+        ):
+            pairs = [(pair["property"], pair["value"]) for pair in filters]
+            request = WalkRequest.of(dcid, property=property, filters=dict(pairs))
+            if len(request.filters) != len(pairs):
+                raise CatalogueTableError(f"walk request {request!r} names a filter twice")
+            if request in pages:
+                raise CatalogueTableError(f"walk request {request!r} appears twice")
+            if len(subjects) > cap:
+                raise CatalogueTableError(f"walk request {request!r} holds more than its cap")
+            pages[request] = WalkPage(
+                subjects=tuple(strings.setdefault(subject, subject) for subject in subjects),
+                truncated=truncated,
+                cap=cap,
+            )
+        return WalkPages(pages=pages, ingestion=ingestion)
+    except (ValueError, KeyError, TypeError, pa.ArrowException) as exc:
+        # CatalogueTableError is a ValueError.
+        raise CatalogueArtifactError(f"{label}: {exc!r}") from exc
+
+
 def _family_tables_from(
     prefix: str, manifest: CatalogueManifest, files: Mapping[str, bytes]
 ) -> FamilyTables:
@@ -1290,7 +1481,7 @@ def decode_arc_tables(files: Mapping[str, bytes], *, label: str) -> ArcTables:
             if dcid is not None and labels.setdefault(dcid, target_label) != target_label:
                 raise CatalogueTableError(f"arc target {dcid!r} has two labels")
         tables: list[dict[str, tuple[UnArc, ...]]] = []
-        for file_name in (DFO_ARCS_FILE, BASE_ARCS_FILE, SCHEMA_ARCS_FILE):
+        for file_name in (DFO_ARCS_FILE, BASE_ARCS_FILE, SCHEMA_ARCS_FILE, WALK_ARCS_FILE):
             table: dict[str, tuple[UnArc, ...]] = {}
             for node, rows in _rows(files[file_name], _ARC_ROWS_SCHEMA):
                 if node in table:
@@ -1299,8 +1490,8 @@ def decode_arc_tables(files: Mapping[str, bytes], *, label: str) -> ArcTables:
                     raise CatalogueTableError(f"node {node!r} names an arc row out of range")
                 table[node] = tuple(targets[row] for row in rows)
             tables.append(table)
-        dfo, base, schema = tables
-        return ArcTables(dfo=dfo, base=base, schema=schema, labels=labels)
+        dfo, base, schema, walk = tables
+        return ArcTables(dfo=dfo, base=base, schema=schema, walk=walk, labels=labels)
     except (ValueError, KeyError, TypeError, pa.ArrowException) as exc:
         # CatalogueTableError and ArcTablesError are ValueErrors.
         raise CatalogueArtifactError(f"{label}: {exc!r}") from exc
@@ -1755,6 +1946,7 @@ __all__ = [
     "decode_arc_tables",
     "decode_family_tables",
     "decode_un_mirror",
+    "decode_walk_pages",
     "encode_build",
     "format_root",
     "load_catalogue",

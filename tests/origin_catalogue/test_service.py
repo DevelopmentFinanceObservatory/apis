@@ -123,6 +123,7 @@ def test_reload_over_budget_keeps_the_last_good_snapshot(tmp_path: Path) -> None
         + build.manifest.un_mirror.resident_bytes
         + build.manifest.arc_tables.resident_bytes
         + build.manifest.families.resident_bytes
+        + build.manifest.walk_pages.resident_bytes
     )
     now = [0.0]
     service = CatalogueService(
