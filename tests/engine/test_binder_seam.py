@@ -311,7 +311,7 @@ def test_every_binder_runs_the_house_policies_once_per_election(
     """`_phase_bind` holds the house policies to one run on a call that elects a shape,
     which it asserts, under the fallback, Jev and the shadow, whose Jev call answers
     before Gemini's and elects on its own copy of the policy step. A bind that sent a Jev
-    request, failed or answered, books it as `jev_bind`; a defect raised outside a request
+    request, failed or answered, books it as `jev_bind`. A defect raised outside a request
     and the shadow's detached Jev call book none."""
     caplog.set_level(logging.INFO, logger="search.engine.binders")
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")

@@ -923,8 +923,8 @@ class MemberArcsOverlay:
     from `inner` where it holds the node and the property, else from `arcs`; every other
     read is `inner`'s. It serves a different graph than `inner`, so its generation stamp is
     `inner`'s with a token of its own, and its source key is its own, which no other reader
-    shares: a cache keyed on `inner`'s would serve `inner`'s reads to the overlay's callers.
-    The stamp still reads `inner`'s, so a recorded request tape sees that read."""
+    shares, since a cache keyed on `inner`'s would serve `inner`'s reads to the overlay's
+    callers. The stamp still reads `inner`'s, so a recorded request tape sees that read."""
 
     def __init__(self, inner: GraphReader, arcs: Mapping[str, Mapping[str, tuple[str, ...]]]):
         self._inner = inner

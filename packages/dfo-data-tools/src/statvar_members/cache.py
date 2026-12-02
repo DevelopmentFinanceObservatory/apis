@@ -32,8 +32,8 @@ Below the group cache sits a cache of walk pages (`_Page`): a walk's reverse rea
 batch read of that page's arcs, nearly all of a deep family's walk (one 4,000-subject read
 and 80 arc chunks for `Count_Person`). Neither read depends on the query's recall seeds,
 readings or role keys, so a page keys on the stamp key, release id, five-tuple, the `value`
-slot filters, the properties read and the candidate cap (`_page_key`), and serves every query of the family whatever it recalled. A miss on the
-group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
+slot filters, the properties read and the candidate cap (`_page_key`), and serves every
+query of the family whatever it recalled. A miss on the group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
 those two reads (`_PageReads`), so seeds, probe budgets, elections and refusals act as they
 do on a live read of the same page. A page is stored only after the walk that read it ended
 in an outcome the group cache stores (`_settles`), and dropped when a later walk over it
@@ -112,7 +112,7 @@ That is fourteen deep-root families of 13,800 dcids, or thousands of the median 
 MEMBER_PAGE_CACHE_MAX_WEIGHT = 500_000
 """Total weight the page cache holds, one per page plus one per property read of each
 subject, since each subject's arc dict holds every property read. A property read costs about
-51 bytes: the `Count_Person` page, 4,000 subjects of 51 properties, holds 10.4 MB. A full
+51 bytes, so the `Count_Person` page, 4,000 subjects of 51 properties, holds 10.4 MB. A full
 cache holds about 25 MB, two such pages or hundreds of the median family's."""
 
 type _CacheKey = tuple[
@@ -153,10 +153,10 @@ class _Refusal:
 def _settled_refusal(exc: Exception, *, slots: Mapping[str, SlotBinding]) -> _Refusal | None:
     """The `_Refusal` `exc` is, or `None` when a later read could settle the walk otherwise.
 
-    A `MultiValuedConstraint` is settled only when the slot's binding admits every value:
+    A `MultiValuedConstraint` is settled only when the slot's binding admits every value.
     `_confirm_member` tests the binding against the first value before it counts them, so
     under a binding admitting one value the outcome turns on the read's value order. A value
-    the graph could not resolve is no settled fact either."""
+    the graph could not resolve is not a settled fact either."""
     match exc:
         case MultiValuedConstraint(stat_var=stat_var, property=prop, values=values):
             binding = slots.get(prop, ("unbound",))
@@ -211,8 +211,8 @@ def _impugns(
     - A group with undismissed candidates impugns the page when one of them is a page subject
       `reads` does not hold complete: its state rests on the page's batch read, which may have
       dropped an arc. An undismissed seed is read live under its own probe budget.
-    - An unsettled refusal (`_settled_refusal` is `None`) impugns it: a value order or an
-      unresolved value is the read's own, and a fresh read can differ.
+    - An unsettled refusal (`_settled_refusal` is `None`) impugns it, since a value order or
+      an unresolved value is the read's own and a fresh read can differ.
     - `MemberEnumerationTooLarge`, `MemberRoleDisagreement` and `NotAStatisticalVariable` do
       not. The first counts members confirmed on arcs a read showed present, and a read
       cannot add an arc; the second rests on the roles of members whose roles the walk reads
@@ -344,7 +344,7 @@ def _page_key(
     five_tuple: FiveTuple,
     slots: Mapping[str, SlotBinding],
 ) -> _PageKey:
-    """The page key of a walk: what its reverse read and page batch read depend on."""
+    """The page key of a walk, built from what its reverse read and page batch read depend on."""
     return (
         stamp_key,
         release,
@@ -492,11 +492,11 @@ class MemberEnumerator:
         bounds the walk's first page and `full_read_deadline`, which defaults to `deadline` and
         stays out of the key, its full read. The later of the two, narrowed by the bound
         request deadline (`bounded_deadline`), bounds any wait for another call's walk of the
-        same key; `deadline` alone, so narrowed, bounds a wait for another call's read of the
+        same key. `deadline` alone, so narrowed, bounds a wait for another call's read of the
         same page, since the walk over that page reads it under `deadline`. A read or wait past
         its bound raises `MemberReadDeadline`.
         `spec_id` names the walk in its log line. A settled refusal (`_Refusal`) is stored
-        and raised afresh to later calls; other enumeration errors propagate uncached. A group
+        and raised afresh to later calls. Other enumeration errors propagate uncached. A group
         with undismissed candidates is returned uncached, so a call after its walk's flight ends
         reads them again; calls waiting on that flight take the group it returned. A group whose
         inconsistent candidates a confirmed root dismisses is settled and stored: its members
@@ -595,11 +595,11 @@ class MemberEnumerator:
         """Walk over `page_key`'s stored page, or read it under the page's flight (`_PageFlight`),
         storing it when the walk's outcome settles it (`_settles`). A call finding the flight
         waits until `deadline`, the call's first-page deadline narrowed by the bound request
-        deadline (`bounded_deadline`), for its page: a walk over the page checks that bound
-        before its first read, so a page recorded past it would serve no read. The call then
-        walks over that page, stored or not, while the reading walk runs on. When
-        that walk ends without recording a page, the call tries again: it walks over a page
-        stored since, joins another call's read, or reads the page itself."""
+        deadline (`bounded_deadline`), for its page, since a walk over the page checks that
+        bound before its first read and a page recorded past it would serve no read. The call
+        then walks over that page, stored or not, while the reading walk runs on. When that
+        walk ends without recording a page, the call tries again. It walks over a page stored
+        since, joins another call's read, or reads the page itself."""
         deadline = bounded_deadline(deadline)
         while True:
             match self._page_or_flight(page_key):

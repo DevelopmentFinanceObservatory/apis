@@ -4809,7 +4809,7 @@ def served_member_names(state: ResolveState) -> dict[str, str | None]:
     return {dcid: read_name(arcs.get(dcid, {}), dcid) for dcid in served}
 
 
-# Pure in `label`; one resolve reads the same member names tens of thousands of times,
+# Pure in `label`. One resolve reads the same member names tens of thousands of times,
 # and 16,384 entries hold the distinct labels of a resolve with room to spare.
 @functools.lru_cache(maxsize=16_384)
 def _label_words(label: str) -> frozenset[str]:

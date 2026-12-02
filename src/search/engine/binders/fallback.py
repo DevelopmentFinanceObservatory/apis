@@ -187,7 +187,7 @@ class FallbackBinder:
                 return result, call.usage
         result, usage = await self.fallback.bind(request, llm=llm)
         if failure is not None and not inherited:
-            # A Jev time books only when a request carried it; a defect that raised
+            # A Jev time books only when a request carried it. A defect that raised
             # outside a request records none.
             result = dataclasses.replace(result, jev_ms=failure.call.ms if sent else None)
         log_binder_part(

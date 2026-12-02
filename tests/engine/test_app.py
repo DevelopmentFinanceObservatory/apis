@@ -1153,7 +1153,7 @@ def test_resolve_line_tallies_the_graph_requests_each_leg_phase_sent():
 
 
 def test_resolve_line_rounds_the_summed_graph_time_once():
-    """Ten phases of 0.4 ms each sum to 4 ms; rounding each phase first would log 0."""
+    """Ten phases of 0.4 ms each sum to 4 ms. Rounding each phase first would log 0."""
     tally = ReadTally()
     for i in range(10):
         tally.sent(f"phase{i}")
