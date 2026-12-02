@@ -1,8 +1,10 @@
 """Tests `node_labels_batch` caching, input order, and error handling with a fake transport."""
 
+import logging
+
 import pytest
 
-from dc_graph import GraphClient, GraphReadError
+from dc_graph import NAME_ARC, GraphClient, GraphReadError
 from graph_generation.stamp import UNKNOWN_KEY
 from tests.dc_graph.lone_name_mixer import lone_name_client
 
@@ -139,17 +141,22 @@ def test_node_labels_batch_none_not_cached(monkeypatch) -> None:
     assert call_count[0] == 2, "Absent nodes must not be cached; each call should POST"
 
 
-def test_an_empty_name_answer_leaves_no_entry_in_the_cache() -> None:
-    """The mixer answers a named node read alone as it answers an unnamed one, so an empty
-    answer caches nothing and each reader asks the graph again."""
+@pytest.mark.parametrize("read", ["label", "labels_batch", "type", "types_batch"])
+def test_a_node_read_alone_caches_its_empty_answer(read) -> None:
+    """A `NAME_ARC` or `->typeOf` read naming one dcid answers it whole, so its empty answer
+    caches as `None`: an unnamed, untyped node read alone twice costs one request."""
     requests: list[dict] = []
     client = lone_name_client({}, requests)
+    readers = {
+        "label": lambda: client.node_label("nameless/NODE"),
+        "labels_batch": lambda: client.node_labels_batch(["nameless/NODE"]).get("nameless/NODE"),
+        "type": lambda: client.node_type("nameless/NODE"),
+        "types_batch": lambda: client.node_types_batch(["nameless/NODE"]).get("nameless/NODE"),
+    }
 
-    assert client.node_labels_batch(["nameless/NODE"]) == {}
-    assert client.node_label("nameless/NODE") is None
-    assert client.node_labels_batch(["nameless/NODE"]) == {}
-    assert len(requests) == 3
-    assert (UNKNOWN_KEY, "nameless/NODE") not in client._label_cache
+    assert readers[read]() is None
+    assert readers[read]() is None
+    assert len(requests) == 1
 
 
 @pytest.mark.parametrize("dcid", ["country/JPN", "country/UKR", "country/SWE"])
@@ -293,3 +300,51 @@ def test_node_all_arc_targets_many_names_a_node_read_alone() -> None:
     targets = client.node_all_arc_targets_many(["country/JPN"])
 
     assert [target.value for target in targets["country/JPN"]["name"]] == ["Japan"]
+
+
+def test_a_batched_every_arc_read_of_nameless_nodes_reads_no_name() -> None:
+    """A `->*` read naming several dcids carries their names, so a nameless node in it gets no
+    name read."""
+    requests: list[dict] = []
+    client = lone_name_client({}, requests, unnamed=("thing/A", "thing/B"))
+
+    arcs = client.node_arcs_batch(["thing/A", "thing/B"])
+
+    assert set(arcs) == {"thing/A", "thing/B"}
+    assert all("name" not in node_arcs for node_arcs in arcs.values() if node_arcs)
+    assert [request["property"] for request in requests] == ["->*"]
+
+
+def test_each_name_read_names_one_dcid_and_its_arcs_cache_named() -> None:
+    """Dcids read alone in `->*` chunks of one each take their name from a read naming that
+    dcid alone, so no read answering several can leave one nameless in the cache."""
+    requests: list[dict] = []
+    client = lone_name_client(
+        {"country/JPN": "Japan", "country/UKR": "Ukraine"}, requests, node_arc_batch_chunk_size=1
+    )
+
+    client.node_arcs_batch(["country/JPN", "country/UKR"])
+
+    name_reads = [request["nodes"] for request in requests if request["property"] == NAME_ARC]
+    assert sorted(name_reads) == [["country/JPN"], ["country/UKR"]]
+    cached = {key[1]: arcs for key, arcs in client._arcs_cache.items()}
+    assert [entry["value"] for entry in cached["country/JPN"]["name"]["nodes"]] == ["Japan"]
+    assert [entry["value"] for entry in cached["country/UKR"]["name"]["nodes"]] == ["Ukraine"]
+
+
+def test_a_failed_name_read_returns_the_arcs_uncached_and_warns(caplog) -> None:
+    """A name read that fails leaves the `->*` answer without a name, out of the cache, with
+    one warning."""
+    requests: list[dict] = []
+    client = lone_name_client({"country/JPN": "Japan"}, requests, failing_names=True)
+
+    with caplog.at_level(logging.WARNING, logger="dc_graph.client"):
+        arcs = client.node_arcs("country/JPN")
+
+    assert arcs is not None
+    assert "typeOf" in arcs
+    assert "name" not in arcs
+    assert (UNKNOWN_KEY, "country/JPN") not in client._arcs_cache
+    assert [record.levelno for record in caplog.records] == [logging.WARNING]
+    client.node_arcs("country/JPN")
+    assert [request["property"] for request in requests] == ["->*", NAME_ARC] * 2

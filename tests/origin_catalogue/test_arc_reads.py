@@ -313,6 +313,20 @@ def test_a_node_our_mixer_names_only_in_a_batch_is_labelled_when_read_alone() ->
     assert dict(iter_node_labels(graph, ["country/JPN"])) == {"country/JPN": "Japan"}
 
 
+def test_a_lone_every_arc_read_keeps_the_name_our_mixer_leaves_out() -> None:
+    """Our mixer leaves the `name` arc of some named nodes out of a `->*` read naming one
+    dcid; `iter_node_arcs` reads it alone and stores it, and reads no name for a batch."""
+    requests: list[dict] = []
+    graph = lone_name_client({"country/JPN": "Japan", "country/KEN": "Kenya"}, requests)
+
+    alone = dict(iter_node_arcs(graph, ["country/JPN"]))
+    batched = dict(iter_node_arcs(graph, ["country/JPN", "country/KEN"]))
+
+    assert [entry["value"] for entry in alone["country/JPN"]["name"]["nodes"]] == ["Japan"]
+    assert [entry["value"] for entry in batched["country/KEN"]["name"]["nodes"]] == ["Kenya"]
+    assert [request["property"] for request in requests] == ["->*", NAME_ARC, "->*"]
+
+
 def test_a_node_a_name_read_naming_it_alone_leaves_out_fails_the_read() -> None:
     un = FakeUn(_labelled_nodes())
     un.omitting = {"Alcohol": 2}

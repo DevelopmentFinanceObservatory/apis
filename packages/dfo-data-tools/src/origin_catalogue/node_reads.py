@@ -37,7 +37,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
-from dc_graph import NAME_ARC, FrontDoorRefused, GraphReadError, label_or_self_name
+from dc_graph import (
+    NAME_ARC,
+    FrontDoorRefused,
+    GraphReadError,
+    label_or_self_name,
+    with_lone_name,
+)
 
 READ_CONCURRENCY: Final[int] = 4
 """The most requests `iter_node_arcs` and `iter_node_labels` keep in flight."""
@@ -322,21 +328,39 @@ def _arcs_read(
     body = run.post({"nodes": list(nodes), "property": arc})
     if body.get("nextToken") is not None:
         if len(nodes) == 1:
-            return {nodes[0]: _arc_pages(run, nodes[0], body, arc)}
+            return {
+                nodes[0]: _named_alone(run, nodes[0], _arc_pages(run, nodes[0], body, arc), arc)
+            }
         middle = len(nodes) // 2
         return {
             **read_arcs(run, nodes[:middle], arc, reread_empty=reread_empty),
             **read_arcs(run, nodes[middle:], arc, reread_empty=reread_empty),
         }
     data = body.get("data") or {}
-    if len(nodes) == 1 and nodes[0] not in data:
-        raise _omitted(nodes[0], arc)
+    if len(nodes) == 1:
+        if nodes[0] not in data:
+            raise _omitted(nodes[0], arc)
+        return {nodes[0]: _named_alone(run, nodes[0], _answered_arcs(data[nodes[0]]), arc)}
     found = {node: _answered_arcs(data.get(node)) for node in nodes}
-    if len(nodes) > 1:
-        for node in nodes:
-            if node not in data or (reread_empty and not found[node]):
-                found.update(read_arcs(run, [node], arc))
+    for node in nodes:
+        if node not in data or (reread_empty and not found[node]):
+            found.update(read_arcs(run, [node], arc))
     return found
+
+
+def _named_alone(
+    run: NodeRun, node: str, arcs: dict[str, list[dict]], arc: str
+) -> dict[str, list[dict]]:
+    """`arcs`, `node`'s answer to an `arc` read naming it alone, with a `->*` answer given the
+    name `dc_graph.with_lone_name` adds from a `NAME_ARC` read naming `node` alone."""
+    if arc != "->*":
+        return arcs
+    answer = {"arcs": {property: {"nodes": targets} for property, targets in arcs.items()}}
+    named = with_lone_name(
+        answer,
+        lambda: (run.post({"nodes": [node], "property": NAME_ARC}).get("data") or {}).get(node),
+    )
+    return _answered_arcs(named)
 
 
 def _answered_arcs(answer: Mapping | None) -> dict[str, list[dict]]:
@@ -378,7 +402,8 @@ def iter_node_arcs(
     that carries a `nextToken` or that the front door refuses split in half,
     a node a read naming several leaves out read again alone, as is one it
     answers empty unless `reread_empty` is false, and a single node's pages
-    followed. Nodes come read by read, in the order given, and a read's
+    followed. A `->*` answer for a node read alone takes the name
+    `dc_graph.with_lone_name` adds. Nodes come read by read, in the order given, and a read's
     answers are let go once yielded. Raises `GraphReadError` when a read
     fails, `deadline` passes, the front door refuses a node alone, a read
     naming a node alone leaves it out, or a node's pages stop advancing."""
