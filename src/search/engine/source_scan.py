@@ -60,7 +60,7 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from code_index.query import CodeIndex
@@ -173,6 +173,32 @@ def _written_in_capitals(word: str) -> bool:
             break
     letters = [char for char in head if char.isalpha()]
     return len(letters) >= 2 and all(char.isupper() for char in letters)
+
+
+def written_as_source(words: str) -> bool:
+    """Whether `words`, a query's words for a source, are written as the scan matches its
+    key: a name of one word of at most five characters, after any leading "the", only in
+    capitals ("CRS", "UN"), so the French article "un" names no source."""
+    names = _words(words)
+    if len(names) > 1 and names[0].folded == "the":
+        names = names[1:]
+    if len(names) == 1 and len(names[0].folded) <= _ABBREVIATION_MAX_CHARS:
+        return _written_in_capitals(names[0].text)
+    return True
+
+
+_ENGLISH_LEADS = frozenset({"the", "a", "an", "from"})
+
+
+def english_source_name(name: str) -> str:
+    """`name`, a source's English name, less the English articles and "from" before it and
+    the data words after it (`_DATA_WORDS`): "the World Bank data" is "World Bank"."""
+    words = _words(name)
+    while words and words[0].folded in _ENGLISH_LEADS:
+        words = words[1:]
+    while words and words[-1].folded in _DATA_WORDS:
+        words = words[:-1]
+    return name[words[0].start : words[-1].end] if words else ""
 
 
 def _key_matches(key: tuple[str, ...], words: Sequence[_Word]) -> bool:
@@ -521,7 +547,10 @@ class SourceScan:
     occurs in the query and a source covers every occurrence of it that lies inside no longer
     entity span's. `stretch_targets` runs parallel to the stretches: the positions of the
     measures each qualifies, read from the clause each of its blanks lies in
-    (`_stretch_attach`), every measure for a stretch with no blank. `hit_mentions` runs parallel to `hits`: for
+    (`_stretch_attach`), every measure for a stretch with no blank. `dropped_sources` holds
+    each source a stretch leaves out that a measure's full mentions could not hold, as a
+    stretch of its own words, with the positions of the measures that dropped it, so the
+    answer discloses that source and not the stretch's other sources, which apply. `hit_mentions` runs parallel to `hits`: for
     each measure a hit's mention qualifies, by its position, the position of that mention in
     the measure's `per_measure`, which hits of one wording and polarity share. A measure
     whose mentions were full when the hit came holds none of it."""
@@ -530,6 +559,7 @@ class SourceScan:
     source_entities: frozenset[str]
     source_stretches: frozenset[str] = frozenset()
     stretch_targets: tuple[tuple[int, ...], ...] = ()
+    dropped_sources: tuple[tuple[LeftOut, tuple[int, ...]], ...] = ()
     hits: tuple[SourceHit, ...] = ()
     hit_mentions: tuple[Mapping[int, int], ...] = ()
 
@@ -553,8 +583,8 @@ def scan_sources(
     wording and polarity, at most `_PARSED_MAX_PART_SOURCES`, and an entity span leaves the
     entities only when every occurrence of it that lies inside no longer entity span's lies
     under a source. A stretch that leaves out sources alone is applied by them
-    (`SourceScan.source_stretches`) only when every measure it qualifies holds each of them;
-    one a full measure dropped is disclosed as any other stretch is. `parties` are
+    (`SourceScan.source_stretches`), and a source a full measure dropped is disclosed on its
+    own (`SourceScan.dropped_sources`). `parties` are
     organisation words read as parties (`find_source_hits`)."""
     hits = find_source_hits(
         query,
@@ -583,12 +613,14 @@ def scan_sources(
     attached: list[dict[tuple[str, str], SourceMention]] = [{} for _ in measures]
     read: list[SourceHit] = []
     hit_mentions: list[dict[int, int]] = []
-    dropped: set[int] = set()
+    # Each source of a stretch that a measure's mentions could not hold, by its words, with
+    # the stretch it came from and the measures that dropped it.
+    dropped: dict[str, tuple[int, set[int]]] = {}
     for i in order:
         hit = hits[i]
         if len(hit.text) > _PARSED_MAX_SOURCE_MENTION_CHARS:
             if i in owners:
-                dropped.add(owners[i])
+                dropped.setdefault(hit.text, (owners[i], set()))[1].update(hit.targets)
             continue
         read.append(hit)
         key = (normalise_source_text(hit.text), hit.polarity)
@@ -600,7 +632,7 @@ def scan_sources(
             if key in bucket:
                 mentions[position] = list(bucket).index(key)
             elif i in owners:
-                dropped.add(owners[i])
+                dropped.setdefault(hit.text, (owners[i], set()))[1].add(position)
         hit_mentions.append(mentions)
     occurrences = _entity_occurrences(entity_spans, _words(query))
     source_entities = frozenset(
@@ -612,9 +644,21 @@ def scan_sources(
         per_measure=[tuple(bucket.values()) for bucket in attached],
         source_entities=source_entities,
         source_stretches=frozenset(
-            stretch.phrase
-            for position, stretch in enumerate(left_out)
-            if stretch.at and stretch.sources_alone and position not in dropped
+            stretch.phrase for stretch in left_out if stretch.at and stretch.sources_alone
+        ),
+        dropped_sources=tuple(
+            (
+                replace(
+                    left_out[owner],
+                    phrase=words,
+                    things=(words,),
+                    shown=words,
+                    sources=(),
+                    sources_alone=False,
+                ),
+                tuple(sorted(measures_dropping)),
+            )
+            for words, (owner, measures_dropping) in dropped.items()
         ),
         stretch_targets=tuple(stretch_targets),
         hits=tuple(read),

@@ -411,10 +411,16 @@ _WHOLE_LIST = _list_read(("excluding data from the CRS and DAC2a", ("CRS", "DAC2
 @pytest.mark.parametrize(
     ("second", "agreed"),
     [
-        pytest.param(_list_read(("excluding data", ("CRS", "DAC2a"))), True, id="cut-short"),
+        pytest.param(
+            _list_read(("excluding data from the CRS and DAC2a", ("the CRS", "DAC2a"))),
+            True,
+            id="a-span-with-its-article",
+        ),
+        # A shorter phrase blanks fewer words, so extraction reads another text.
+        pytest.param(_list_read(("excluding data", ("CRS", "DAC2a"))), False, id="cut-short"),
         pytest.param(
             _list_read(("excluding data from the CRS", ("the CRS",)), ("DAC2a", ("DAC2a",))),
-            True,
+            False,
             id="two-phrases",
         ),
         pytest.param(
@@ -443,8 +449,8 @@ _WHOLE_LIST = _list_read(("excluding data from the CRS and DAC2a", ("CRS", "DAC2
 def test_exclusion_read_samples_agree_when_they_compile_alike(
     monkeypatch, tmp_path, second, agreed
 ):
-    """Two samples agree when they leave out the same sources from the same blanks, however
-    they cut the phrase or name the sources."""
+    """Two samples agree when they blank the same words and leave out the same sources from
+    them, however they name the sources."""
     catalogue = load_catalogue(stage_fixture(_EVAL_CATALOGUE, tmp_path))
     llm, _ = _llm(
         monkeypatch,
