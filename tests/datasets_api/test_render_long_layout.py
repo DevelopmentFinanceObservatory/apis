@@ -408,18 +408,11 @@ not hold."""
             "Percent", None, None, ("Percent", "Percent", "", "", ""), id="unnamed-non-currency"
         ),
         pytest.param(
-            "PercentChange",
+            "RelativeChange",
             None,
             None,
-            ("PercentChange", "Percent change", "", "", ""),
+            ("RelativeChange", "Relative change", "", "", ""),
             id="growth-rate",
-        ),
-        pytest.param(
-            "PercentagePoints",
-            None,
-            None,
-            ("PercentagePoints", "Percentage points", "", "", ""),
-            id="change-of-a-per-cent-value",
         ),
     ],
 )

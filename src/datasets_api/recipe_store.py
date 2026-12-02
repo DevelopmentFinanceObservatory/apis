@@ -73,7 +73,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -102,7 +102,6 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
 from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
-from dfo_analysis_engine.execution_identity import current_execution_identity
 from dfo_analysis_engine.recipe import (
     RECIPE_SCHEMA_VERSION,
     derived_nodes,
@@ -643,29 +642,6 @@ def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
         execution_identities=[cast(str, body["execution_identity"])],
     )
     return normal_hash, key
-
-
-def recipe_verbs(node: object) -> Iterator[str]:
-    """The verb of every step of the stored recipe tree `node`: each node whose `op_spec`
-    names one."""
-    if isinstance(node, Mapping):
-        op_spec = node.get("op_spec")
-        if isinstance(op_spec, Mapping) and isinstance(verb := op_spec.get("verb"), str):
-            yield verb
-        for value in node.values():
-            yield from recipe_verbs(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from recipe_verbs(value)
-
-
-def runs_as_recorded(body: Mapping[str, Any]) -> bool:
-    """Whether the recipe `body` was recorded under the execution identity its tree runs under
-    now (`current_execution_identity` over the tree's verbs). A recipe recorded under another,
-    as a growth computed before the growth's output version moved, names a frame this build
-    does not compute."""
-    current = current_execution_identity(verbs=recipe_verbs(body.get("tree")))
-    return body.get("execution_identity") == current.canonical_string()
 
 
 def names_same_recipe(

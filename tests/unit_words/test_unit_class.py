@@ -198,26 +198,13 @@ _EXPORTS = "Amount_EconomicActivity_ExportsOfGoodsServicesAndPrimaryIncome_Nomin
             id="census-percent-of-people-is-no-per-head-amount",
         ),
         pytest.param(
-            "PercentChange",
-            None,
+            "RelativeChange",
+            "Count_Person",
             UnitClass(
-                "percent_change", "PercentChange", None, per_head=False, ratio_denominator=None
+                "relative_change", "RelativeChange", None, per_head=False, ratio_denominator=None
             ),
             True,
-            id="growth-rate-is-a-percent-change",
-        ),
-        pytest.param(
-            "PercentagePoints",
-            None,
-            UnitClass(
-                "percentage_points",
-                "PercentagePoints",
-                None,
-                per_head=False,
-                ratio_denominator=None,
-            ),
-            True,
-            id="change-of-a-percent-is-in-points",
+            id="growth-rate-is-a-relative-change-and-no-per-head-amount",
         ),
         pytest.param(
             None,

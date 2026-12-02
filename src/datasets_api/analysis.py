@@ -258,7 +258,6 @@ from datasets_api.mint_models import (
 from datasets_api.output_digest import minted_variable_names, output_digest, stat_vars
 from datasets_api.pricing import Price
 from datasets_api.publish_models import (
-    MAX_CELL_CHARS,
     MAX_RECIPE_BYTES,
     MAX_RECIPE_LEFT_OUT_SERIES,
     MAX_STEPS,
@@ -282,7 +281,6 @@ from datasets_api.recipe_store import (
     canonical_tree,
     pins_without_basis,
     recipe_hashes,
-    recipe_verbs,
     run_warnings_breach,
     stored_summed_reporters,
 )
@@ -318,11 +316,7 @@ from dfo_analysis_engine.evaluate import (
     evaluate,
     latest_period_of,
 )
-from dfo_analysis_engine.execution_identity import (
-    ExecutionIdentity,
-    current_execution_identity,
-    outdated_verbs,
-)
+from dfo_analysis_engine.execution_identity import ExecutionIdentity, current_execution_identity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import Populations, Verb
 from dfo_analysis_engine.recipe import (
@@ -790,114 +784,6 @@ class RecipeFrozen(Refusal):
             f"the recipe of {spec_id}, {content_version} is never computed again: {why}; a card "
             "drawn from its frame keeps that frame"
         )
-
-
-class RecipeOutdated(Refusal):
-    """A stored recipe saves a threshold over values a verb wrote on a scale that verb has
-    since left (`RESCALED_VERBS`, `outdated_threshold_verbs`): a filter over a growth recorded
-    as a fraction reads it in per cent now, so `value >= 0.30` would keep rows it left out.
-    Maps to `recipe_outdated` (422). Building the frame again from its question gives a recipe
-    recorded at the current scale, which expands. `spec_id` and `content_version` name the
-    derived root whose recipe it is, and are `None` for a recipe `check_recipe` was sent."""
-
-    code = "recipe_outdated"
-
-    def __init__(
-        self,
-        *,
-        spec_id: str | None = None,
-        content_version: str | None = None,
-        verbs: tuple[str, ...],
-    ) -> None:
-        self.spec_id = spec_id
-        self.content_version = content_version
-        self.verbs = verbs
-        recipe = "the recipe" if spec_id is None else f"the recipe of {spec_id}, {content_version}"
-        super().__init__(
-            f"{recipe} saves a threshold over the output of {', '.join(verbs)} recorded on an "
-            "earlier scale, so it would keep other rows now; build the frame again from its "
-            "question and name the new frame"
-        )
-
-
-# The verbs whose output version changed the numbers they write: `growth` 1 writes per cent
-# where 0 wrote a fraction. `compare` 1 states its difference of per-cent sides in
-# `PercentagePoints`, and `share_of` and `quotient_of` 1 refuse a side they once computed;
-# each writes the numbers it wrote before, so a threshold over them keeps its meaning.
-RESCALED_VERBS: frozenset[str] = frozenset({"growth"})
-
-
-def outdated_threshold_verbs(stored: Mapping[str, Any]) -> tuple[str, ...]:
-    """The rescaled verbs (`RESCALED_VERBS`) under a filter of the stored recipe `stored` with a
-    threshold on `value`, whose output version is past the one `stored` records in its
-    `execution_identity`, sorted. Empty when every saved parameter of `stored` still applies.
-    A recipe inlines the recipes of the derived roots it read, so its own tree and recorded
-    version hold every step a threshold of it read. A threshold over a time period, a category
-    match and a rank's order read no rescaled number, so they name no verb."""
-    recorded = str(stored.get("execution_identity", "")).partition("|")[0]
-    below = {
-        verb
-        for filtered in _value_thresholded_inputs(stored.get("tree"))
-        for verb in recipe_verbs(filtered)
-        if verb in RESCALED_VERBS
-    }
-    return outdated_verbs(recorded, below)
-
-
-def _refuse_outdated(node: DerivedRoot, stored: Mapping[str, Any]) -> None:
-    """Refuse `RecipeOutdated` when `stored`, the recipe of `node`, saves a threshold over a
-    rescaled value (`outdated_threshold_verbs`)."""
-    if verbs := outdated_threshold_verbs(stored):
-        raise RecipeOutdated(
-            spec_id=node.spec_id, content_version=node.content_version, verbs=verbs
-        )
-
-
-class RecipeCheck(BaseModel):
-    """`POST /api/datasets/analysis/recipe-check`: the `tree` and `execution_identity` of a
-    stored recipe as `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` answers
-    them, sent before a caller computes that recipe again one step at a time
-    (`check_recipe`)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    execution_identity: str = Field(
-        min_length=1,
-        max_length=MAX_CELL_CHARS,
-        description="the execution identity the recipe was recorded under, as stored",
-    )
-    tree: dict[str, JsonValue] = Field(description="the recipe's op-spec tree, as stored")
-
-
-def check_recipe(check: RecipeCheck) -> None:
-    """Refuse `RecipeOutdated` when the recipe `check` names saves a threshold over a rescaled
-    value (`outdated_threshold_verbs`), as expanding it as a derived root refuses. A caller that
-    computes a stored recipe again step by step sends each step fresh frames recorded at the
-    current scale, so only this check reads the scale the recipe was saved at."""
-    if verbs := outdated_threshold_verbs(check.model_dump(mode="json")):
-        raise RecipeOutdated(verbs=verbs)
-
-
-def _value_thresholded_inputs(node: object) -> Iterator[object]:
-    """The inputs of each filter step of the stored recipe tree `node` that holds an
-    `ordered_threshold` predicate on the `value` column."""
-    if isinstance(node, Mapping):
-        op_spec = node.get("op_spec")
-        if isinstance(op_spec, Mapping) and op_spec.get("verb") == "filter":
-            parameters = op_spec.get("parameters")
-            predicates = parameters.get("predicates") if isinstance(parameters, Mapping) else None
-            if isinstance(predicates, list) and any(
-                isinstance(predicate, Mapping)
-                and predicate.get("kind") == "ordered_threshold"
-                and predicate.get("column") == "value"
-                for predicate in predicates
-            ):
-                yield node.get("inputs")
-        for value in node.values():
-            yield from _value_thresholded_inputs(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from _value_thresholded_inputs(value)
 
 
 def _recipe_roots(
@@ -1995,7 +1881,6 @@ def _plan_node(
                     content_version=node.content_version,
                     reason="no recipe is stored for it",
                 )
-            _refuse_outdated(node, stored)
             roots = _recipe_roots(
                 node,
                 stored,
@@ -3384,7 +3269,6 @@ def plan_roots(
         FrameUnavailable: A derived root's recipe is not stored, or reads a root in a rendering
             the runner does not reproduce.
         RecipeNotMigrated, RecipeFrozen: As `_recipe_roots` raises them.
-        RecipeOutdated: A derived root's recipe saves a threshold over a rescaled value.
         AnalysisTooLarge: The tree holds more than `bounds.max_nodes` nodes.
     """
     tree, plan = _planned_request(
@@ -4113,49 +3997,6 @@ def _keyed_tree(node: object) -> object:
     return node
 
 
-def _tree_verbs(node: object) -> Iterator[str]:
-    """The verb of every step of the working tree `node`: each step node's, and each node of a
-    stored recipe expanded into it (`_expand`, for a derived root or a ref root naming an
-    `ops_` pair), whose `op_spec` names its verb."""
-    if isinstance(node, StepNode):
-        yield str(node.verb)
-        node = dict(node.inputs)
-    if isinstance(node, Mapping):
-        op_spec = node.get("op_spec")
-        if isinstance(op_spec, Mapping) and (verb := op_spec.get("verb")) is not None:
-            yield str(verb)
-        for value in node.values():
-            yield from _tree_verbs(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from _tree_verbs(value)
-
-
-def _request_verbs(node: object, recipe_store: RecipeStore) -> Iterator[str]:
-    """The verb of every step of the request tree `node`, as JSON, and of each stored recipe a
-    derived root or a ref member naming an `ops_` pair holds (`recipe_store.recipe_verbs`).
-    A pair holding no recipe adds none."""
-    if isinstance(node, Mapping):
-        if isinstance(verb := node.get("verb"), str):
-            yield verb
-        spec = node.get("spec")
-        spec_id = spec.get("spec_id") if isinstance(spec, Mapping) else node.get("spec_id")
-        content_version = node.get("content_version")
-        if (
-            isinstance(spec_id, str)
-            and spec_id.startswith("ops_")
-            and isinstance(content_version, str)
-        ):
-            record = recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
-            if record is not None:
-                yield from recipe_verbs(record.body.get("tree"))
-        for value in node.values():
-            yield from _request_verbs(value, recipe_store)
-    elif isinstance(node, list):
-        for value in node:
-            yield from _request_verbs(value, recipe_store)
-
-
 def request_key(
     working: Mapping[str, Any],
     resolved: Sequence[ResolvedRoot],
@@ -4167,9 +4008,7 @@ def request_key(
     tree, each resolved root's record and the version it reads (`ResolvedRoot.version`, with
     the base version a sum read), `latest`, the key of the overlapping reporters the request
     can add (`overlap_policy_key` of `overlapping`, the code index's `request_policy` over the
-    roots), the execution identity of a tree holding the working tree's verbs
-    (`current_execution_identity`, so a tree holding a verb whose output changed keys anew)
-    and `ANSWER_FORMAT`, all a result's numbers read. Two requests under one key compute one frame and answer one body,
+    roots), the execution identity and `ANSWER_FORMAT`, all a result's numbers read. Two requests under one key compute one frame and answer one body,
     so a body's `derived_roots` names the base each root was read through. The facts each
     root's move facts carry (`ResolvedRoot.carried`) decide no number, so they key nothing: a
     stored answer is a hit only while the record of its frame's move facts stands against the
@@ -4187,9 +4026,7 @@ def request_key(
         "versions": [root.version() for root in resolved],
         "latest": latest,
         "overlap_policy": overlap_policy_key(overlapping),
-        "execution_identity": current_execution_identity(
-            verbs=_tree_verbs(working)
-        ).canonical_string(),
+        "execution_identity": current_execution_identity().canonical_string(),
     }
     return hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()
 
@@ -5178,14 +5015,7 @@ def verify_analysis(
             `render.Frame1PastDecodeBound` and `render.FoldPastCeiling` among them.
         MintBackpressure: A reservation cannot be taken now.
     """
-    # The identity the tree runs under: that of its verbs, those of the stored recipes its
-    # derived roots name included (`_request_verbs`, then `_tree_verbs` once it is planned), so
-    # a verification computing nothing states the identity a computed one would.
-    identity = asdict(
-        current_execution_identity(
-            verbs=_request_verbs(request.tree.model_dump(mode="json"), stores.recipe_store)
-        )
-    )
+    identity = asdict(current_execution_identity())
     named = (
         FrameRef(spec_id=request.tree.spec_id, content_version=request.tree.content_version)
         if isinstance(request.tree, DerivedRoot)
@@ -5202,7 +5032,6 @@ def verify_analysis(
     except AnalysisRefused as refused:
         refusal = _refusal_of(refused)
     else:
-        identity = asdict(current_execution_identity(verbs=_tree_verbs(working)))
         roots = plan.planned()
         unproven = tuple(plan.shared)
         while True:
@@ -5573,10 +5402,8 @@ __all__ = [
     "LocatedRoot",
     "PlannedRoot",
     "PreparedAnalysis",
-    "RecipeCheck",
     "RecipeFrozen",
     "RecipeNotMigrated",
-    "RecipeOutdated",
     "RefRoot",
     "RenderNeeded",
     "ResolvedRoot",
@@ -5596,13 +5423,11 @@ __all__ = [
     "VerificationCharge",
     "answer_prepared",
     "answered_prepared",
-    "check_recipe",
     "column_for",
     "compute_analysis",
     "described_steps",
     "left_out_of",
     "merged_roots",
-    "outdated_threshold_verbs",
     "overlap_policy_key",
     "parsed_populations",
     "plan_roots",

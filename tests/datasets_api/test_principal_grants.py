@@ -113,13 +113,11 @@ def test_the_table_names_every_gated_route(app) -> None:
         ("GET", "/api/datasets/recipes/replays/{replay_key}"),
         ("POST", "/api/datasets/frames/refresh"),
     }
-    # The analysis door's routes, `/recipe-check` among them, admit every caller, so a recipe
-    # route is one whose path ends in `/recipe`.
-    markers = ("/replays/", "/frames/publish", "/frames/refresh")
+    markers = ("/recipe", "/replays/", "/frames/publish", "/frames/refresh")
     served = {
         (method.upper(), path)
         for path, operations in app.openapi()["paths"].items()
-        if path.endswith("/recipe") or any(marker in path for marker in markers)
+        if any(marker in path for marker in markers)
         for method in operations
     }
     assert served == gated_templates

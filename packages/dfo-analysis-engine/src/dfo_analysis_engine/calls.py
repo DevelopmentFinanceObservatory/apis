@@ -182,7 +182,7 @@ from dfo_analysis_engine.result import VerbResult, observed_shape
 from dfo_analysis_engine.steps import Step
 from dfo_analysis_engine.summary import bounded_summary
 from dfo_analysis_engine.time_grain import TimeGrain, distinct_time_grains, is_interval, time_grain
-from dfo_analysis_engine.unit_refs import computed_per_cent
+from dfo_analysis_engine.unit_refs import is_relative_change
 
 __all__ = [
     "DEFAULT_COVERAGE_FLOOR",
@@ -297,8 +297,8 @@ class Input:
     `content_version` is the frame-grammar `cv_` the reading verb's `ocv_` is
     minted over. `span` is the one span its periods carry, `None` for points.
     `time` is its time kind, `marker` its derived marker, `components` the
-    composite components of the root it descends from, `carried` the facts
-    its roots state, and `verbs` the verbs of the tree that computed it, none for a root. A derived input's `frame` holds its reporter cells in the
+    composite components of the root it descends from, and `carried` the facts
+    its roots state. A derived input's `frame` holds its reporter cells in the
     `reporting_organisation` column (`VerbCall.as_input`), each naming the overlapping
     reporters the row's value reads beside the member it shows
     (`engine.columnar.READ_SEPARATOR`); a root's cells name its rows' one reporter each."""
@@ -310,7 +310,6 @@ class Input:
     marker: DerivedMarker | None = None
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = _UNKNOWN
-    verbs: frozenset[str] = frozenset()
 
 
 logger = logging.getLogger(__name__)
@@ -327,7 +326,6 @@ def admit(
     marker: DerivedMarker | None = None,
     components: Sequence[CompositeComponent] = (),
     carried: CarriedFacts = _UNKNOWN,
-    verbs: frozenset[str] = frozenset(),
 ) -> Input:
     """`frame` as an input, or the `mixed_time_grain` refusal unless its periods
     are points at one grain or one span alone. `time` defaults to the time kind
@@ -354,7 +352,6 @@ def admit(
         marker=marker,
         components=tuple(components),
         carried=carried,
-        verbs=verbs,
     )
 
 
@@ -435,22 +432,16 @@ def op_spec_hash_checked(op_spec: OpSpecVariant) -> str:
 
 
 def mint_identity(
-    op_spec: OpSpecVariant,
-    *,
-    input_content_versions: Sequence[str],
-    input_verbs: Iterable[str] = (),
+    op_spec: OpSpecVariant, *, input_content_versions: Sequence[str]
 ) -> tuple[str, ExecutionIdentity, str]:
     """`(ops_ id, execution identity, ocv_ content version)` of `op_spec` over
-    `input_content_versions`. The execution identity is that of a tree holding `op_spec`'s
-    verb and `input_verbs`, the verbs that computed its inputs, so a frame computed by a verb
-    at a non-zero output version, or over one, mints its own `ocv_`
-    (`execution_identity.VERB_OUTPUT_VERSIONS`).
+    `input_content_versions`.
 
     Raises:
         AnalysisRefused: `op_spec_invalid`, as `op_spec_hash_checked` raises it.
     """
     op_spec_hash = op_spec_hash_checked(op_spec)
-    execution_identity = current_execution_identity(verbs=[str(op_spec.verb), *input_verbs])
+    execution_identity = current_execution_identity()
     content_version = mint_toolkit_content_version(
         op_spec_hash=op_spec_hash,
         input_content_versions=input_content_versions,
@@ -670,9 +661,8 @@ class VerbCall:
 
     `ref` is the result's `{ops_, ocv_}` pair, `frame_content_version` its
     frame's `cv_`, and `canonical_op_spec` the parsed RFC 8785 op-spec its id is
-    minted over. `time`, `marker`, `components`, `carried` and `verbs`, the verbs of the tree
-    that computed it, are what a next call reads beside the rows (`as_input`), and
-    `carry_rule` how `carried` was read from the
+    minted over. `time`, `marker`, `components` and `carried` are what a next
+    call reads beside the rows (`as_input`), and `carry_rule` how `carried` was read from the
     call's inputs' (`carry`). `shape` and `sides` are described in the module docstring,
     and `result` is the engine's result, which `summary` bounds by `partition_by`, a
     rank's. `dropped` is every series the call dropped for a data gap, record by record, and
@@ -702,7 +692,6 @@ class VerbCall:
     marker: DerivedMarker | None
     components: tuple[CompositeComponent, ...]
     carried: CarriedFacts
-    verbs: frozenset[str]
     carry_rule: CarryRule
     shape: VerbResult = field(repr=False)
     sides: Mapping[str, str] | None = None
@@ -742,7 +731,6 @@ class VerbCall:
             marker=self.marker,
             components=self.components,
             carried=self.carried,
-            verbs=self.verbs,
         )
 
 
@@ -845,9 +833,8 @@ def _finished(
 ) -> VerbCall:
     """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
     floor `facts_floor`, or left out when it is None."""
-    verbs = frozenset({str(op_spec.verb)}).union(*(frame.verbs for frame in inputs))
     op_spec_hash, execution_identity, content_version = mint_identity(
-        op_spec, input_content_versions=outcome.input_content_versions, input_verbs=verbs
+        op_spec, input_content_versions=outcome.input_content_versions
     )
     frame: Frame = outcome.result.frame
     frame_content_version = derive_frame_content_version(frame)
@@ -895,7 +882,6 @@ def _finished(
         marker=outcome.marker,
         components=components,
         carried=carried,
-        verbs=verbs,
         carry_rule=rule,
         shape=shape,
         sides=outcome.sides,
@@ -1837,15 +1823,14 @@ def _refuse_ratio_sides(
     units: tuple[UnitCell | None, UnitCell | None] | None = None,
 ) -> None:
     """Refuse `quotient_of_side_unit_unsupported` for the first side whose values are a ratio
-    already, no amount to divide: one marked `dimensionless` (a share or a relative growth,
-    or a result derived from one), or, given `units`, the units the step's own operands
-    resolved to after their entity and unit selection, one a verb writes on a change of a
-    value (`unit_refs.computed_per_cent`), as a stored growth read back as a root states. A
-    row the selection leaves out takes no part. A share of growth rates would otherwise read as
-    a share in `Percent`."""
+    already, no amount to divide: one marked `dimensionless` (a share or a relative growth, or a
+    result derived from one), or, given `units`, the units the step's own operands resolved to
+    after their entity and unit selection, one in `RelativeChange`, as a stored growth read
+    back as a root states. A row the selection leaves out takes no part. A share of growth
+    rates would otherwise read as a share in `Percent`."""
     for index, (side, frame) in enumerate((("numerator", numerator), ("denominator", denominator))):
-        computed = units is not None and computed_per_cent(units[index])
-        if computed or (frame.marker is not None and frame.marker.dimensionless):
+        relative = units is not None and is_relative_change(units[index])
+        if relative or (frame.marker is not None and frame.marker.dimensionless):
             raise AnalysisRefused(
                 Refusal.quotient_of_side_unit_unsupported(side=side, reason="dimensionless")
             )

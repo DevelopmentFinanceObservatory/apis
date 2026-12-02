@@ -774,7 +774,6 @@ from datasets_api.analysis import (
     FrameUnavailable,
     RecipeFrozen,
     RecipeNotMigrated,
-    RecipeOutdated,
 )
 from datasets_api.analysis_roots import (
     frame_stat_vars,
@@ -3726,7 +3725,7 @@ def run_record_recipe_golden(
                 max_bytes=max_bytes,
                 permit=permit,
             )
-        except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated, RecipeOutdated):
+        except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated):
             # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
             outcome = CaseOutcome.NOT_HELD
         except (AnalysisTooLarge, OverCeilingError) as bounded:

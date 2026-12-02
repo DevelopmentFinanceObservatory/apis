@@ -21,7 +21,7 @@ from dfo_spec_kit.units import Count, parse_unit
 from code_index.query import CodeIndex, row_five_tuple
 from statvar_members import FiveTuple
 from statvar_members.enumerate import five_tuple_from_identity
-from unit_words.unit_class import PER_CENT_KINDS, classify_unit
+from unit_words.unit_class import RATIO_KINDS, classify_unit
 
 __all__ = ["additive_across_entities", "dimensionless", "stat_var_five_tuples"]
 
@@ -30,7 +30,8 @@ _DESCRIBED_SHAPE = "statvar_schema"
 _MEASURED_VALUE = "measuredValue"
 
 # How a `unit` cell reads: an amount that adds (a currency, purchasing power or a count), a
-# percent, a rate over a stated count, a quotient of two measures, or none of these.
+# percent or a growth rate (`unit_class.RATIO_KINDS`), a rate over a stated count, a quotient
+# of two measures, or none of these.
 type _UnitReading = Literal["amount", "percent", "rate", "quotient", "unknown"]
 
 _INTENSIVE: frozenset[_UnitReading] = frozenset({"percent", "rate", "quotient"})
@@ -70,7 +71,7 @@ def _unit_reading(cell: UnitCell) -> _UnitReading:
     unit_class = classify_unit(unit=cell, denominator=None, currency_units={})
     if unit_class.kind in ("currency", "purchasing_power") or isinstance(parse_unit(cell), Count):
         return "amount"
-    if unit_class.kind in PER_CENT_KINDS:
+    if unit_class.kind in RATIO_KINDS:
         return "percent"
     if unit_class.rate is not None:
         return "rate"

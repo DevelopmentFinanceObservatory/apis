@@ -22,7 +22,6 @@ from datasets_api.publish_models import MAX_RECIPE_BYTES, Recipe
 from datasets_api.recipe_store import LiveRecipeStore, ReplayedFrame, recipe_hashes
 from datasets_api.replay_verdict import Frozen, FrozenReason, replay_verdict
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
-from dfo_analysis_engine.execution_identity import current_execution_identity
 from spec_registry import LiveSpecRegistry
 from tests.artifact_store.conftest import FakeGCSClient
 
@@ -409,52 +408,6 @@ def test_recipe_and_replay_reads_are_not_found_when_nothing_is_stored(deps: _Dep
     assert replay.json()["code"] == "recipe_not_found"
 
 
-_GROWTH_TREE = {
-    "op_spec": {
-        "identity_version": 1,
-        "verb": "growth",
-        "frame_ref": {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32},
-        "parameters": {"window_start": "2020", "window_end": "2021", "entity_by": ["recipient"]},
-    },
-    "inputs": {"frame_ref": {"root": 0}},
-}
-
-
-@pytest.mark.parametrize(
-    ("tree", "verbs", "found"),
-    [
-        pytest.param(None, (), True, id="aggregate-under-the-running-identity"),
-        pytest.param(_GROWTH_TREE, ("growth",), True, id="growth-under-its-output-version"),
-        pytest.param(_GROWTH_TREE, (), False, id="growth-under-the-identity-before-its-version"),
-        pytest.param(None, ("growth",), False, id="aggregate-under-another-identity"),
-    ],
-)
-def test_a_replay_key_finds_only_a_recipe_recorded_under_the_identity_its_tree_runs_under(
-    deps: _Deps, tree: dict[str, object] | None, verbs: tuple[str, ...], found: bool
-) -> None:
-    """A recipe recorded under another identity than the one its tree runs under now, as a
-    growth computed before the growth's output version moved, names a frame this build does
-    not compute, so its replay key answers not found and the caller computes the frame anew."""
-    client = deps.client()
-    deps.publish(client)
-    sent = _canonical(
-        execution_identity=current_execution_identity(verbs=verbs).canonical_string(),
-        **({} if tree is None else {"tree": tree}),
-    )
-    assert client.put(_RECIPE_PATH, json=sent, headers=_AUTH_HEADERS).status_code == 200
-
-    replay = client.get(
-        f"/api/datasets/recipes/replays/{sent['replay_key']}", headers=_AUTH_HEADERS
-    )
-
-    if found:
-        assert replay.status_code == 200, replay.text
-        assert replay.json() == {"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION}
-    else:
-        assert replay.status_code == 404, replay.text
-        assert replay.json()["code"] == "recipe_not_found"
-
-
 _GUARDED_REQUESTS = [
     ("PUT", _RECIPE_PATH),
     ("GET", _RECIPE_PATH),
@@ -585,7 +538,7 @@ def _canonical(**overrides: object) -> dict[str, object]:
     dataset = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32}
     body: dict[str, object] = {
         "schema_version": 2,
-        "execution_identity": current_execution_identity().canonical_string(),
+        "execution_identity": "engine-3|grammar-1.0.0|reduction-2",
         "tree": {
             "op_spec": {
                 "identity_version": 1,

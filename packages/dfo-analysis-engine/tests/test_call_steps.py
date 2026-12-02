@@ -17,15 +17,13 @@ from dfo_analysis_engine.steps import SimpleUnit
 @pytest.mark.parametrize(
     ("change", "unit", "ref"),
     [
-        ("relative", "dcid:USDollar", "PercentChange"),
+        ("relative", "dcid:USDollar", "RelativeChange"),
         ("absolute", "dcid:USDollar", "USDollar"),
-        ("absolute", "Percent", "PercentagePoints"),
-        ("absolute", "PercentChange", "PercentagePoints"),
+        ("absolute", "Percent", "Percent"),
     ],
 )
 def test_a_growth_step_names_its_output_unit(change: GrowthChange, unit: str, ref: str) -> None:
-    """A relative change is in `PercentChange`, an absolute one in its input's unit, or in
-    `PercentagePoints` over a per-cent input."""
+    """A relative change is in `RelativeChange`, an absolute one in its input's unit."""
     frame = Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -59,8 +57,8 @@ def test_a_growth_step_names_its_output_unit(change: GrowthChange, unit: str, re
         result,
         op_spec_hash=op_spec_hash_for(op_spec),
         canonical_op_spec=canonicalize_op_spec(op_spec).decode(),
-        ratio=change == "relative" or unit != "dcid:USDollar",
-        input_ratios=[unit != "dcid:USDollar"],
+        ratio=change == "relative" or unit == "Percent",
+        input_ratios=[unit == "Percent"],
     )
 
     assert step.unit == SimpleUnit(ref=ref)

@@ -47,9 +47,7 @@ from datasets_api.pricing import Price, PriceKind
 from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine import calls as engine_calls
-from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.calls import CarriedFacts
-from dfo_analysis_engine.execution_identity import ENGINE_VERSION
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.op_spec import Verb
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
@@ -182,18 +180,14 @@ def test_a_tree_answers_its_stored_frame_and_a_rerun_answers_the_same_reading_no
 
     assert first.status_code == 200, first.text
     body = first.json()
-    # A quotient_of tree states the verb's output version, which capabilities publish.
-    assert capabilities["analysis_verb_output_versions"]["quotient_of"] == 1
-    assert body["execution_identity"] == {
-        **capabilities["analysis_execution_identity"],
-        "engine_version": f"{ENGINE_VERSION}+quotient-of-1",
-    }
+    assert body["execution_identity"] == capabilities["analysis_execution_identity"]
     assert body["status"] == "ready"
     member = body["ref"]["members"][0]
     assert member["output_digest"] == body["output_digest"]
     assert body["summary"]["verb"] == "quotient_of"
     assert body["rows"] == body["summary"]["rows"] == 4
     assert body["role_keys"] == ["financingRecipient", "financingRecipient_party_kind"]
+    assert body["execution_identity"]["engine_version"] == "0.9.2"
     assert first.headers["cache-control"] == "no-store"
     assert stores.snapshot_reader.read_version(member["spec"]["spec_id"], member["content_version"])
     assert again.json() == body
@@ -309,91 +303,6 @@ def test_a_rolling_step_over_a_two_sided_verb_stores_its_slots_and_replays_on_la
     ]
     assert replayed.status_code == 200, replayed.text
     assert replayed.json()["ref"] == first.json()["ref"]
-
-
-_GROWTH = step(
-    "growth",
-    dataset(AID, AID_V1),
-    entity_by=["financingRecipient"],
-    window_start="2021",
-    window_end="2022",
-)
-_SHARE = step("share_of", dataset(AID, AID_V1), numerator_by=["financingRecipient"])
-
-
-def _at_least(data: object, value: float) -> dict:
-    return step(
-        "filter",
-        data,
-        predicates=[{"kind": "ordered_threshold", "column": "value", "op": "gte", "value": value}],
-    )
-
-
-def _checked(
-    tree: dict, monkeypatch: pytest.MonkeyPatch, *, recorded_before_output_versions: bool
-) -> Any:
-    """The recipe check's answer for the stored recipe of `tree`'s frame, computed while every
-    verb was at output version 0 when `recorded_before_output_versions`, else at head."""
-    stores = Stores()
-    with _client(stores, source(stores), monkeypatch) as client:
-        with monkeypatch.context() as before:
-            if recorded_before_output_versions:
-                before.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {})
-            computed = client.post(_PATH, json={"tree": tree})
-        assert computed.status_code == 200, computed.text
-        member = computed.json()["ref"]["members"][0]
-        stored = stores.recipe_store.read_recipe(
-            spec_id=member["spec"]["spec_id"], content_version=member["content_version"]
-        )
-        assert stored is not None
-        recipe = {key: stored.body[key] for key in ("tree", "execution_identity")}
-        return client.post(f"{_PATH}/recipe-check", json=recipe)
-
-
-def test_the_recipe_check_refuses_a_threshold_saved_over_a_fraction_scaled_growth(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`value >= 0.30` saved over a growth recorded as a fraction would keep every row the
-    per-cent growth writes now, so the check refuses as expanding it as a derived root does."""
-    response = _checked(_at_least(_GROWTH, 0.30), monkeypatch, recorded_before_output_versions=True)
-
-    assert response.status_code == 422, response.text
-    problem = response.json()
-    assert problem["code"] == "recipe_outdated"
-    assert problem["retry_mode"] == "correct_and_retry"
-    assert problem["fix"] == {"verbs": ["growth"]}
-    assert response.headers["cache-control"] == "no-store"
-
-
-@pytest.mark.parametrize(
-    ("tree", "recorded_before_output_versions"),
-    [
-        pytest.param(_GROWTH, True, id="growth-alone"),
-        pytest.param(_SHARE, True, id="share-of"),
-        pytest.param(_at_least(_SHARE, 30), True, id="threshold-over-a-share"),
-        pytest.param(_at_least(_GROWTH, 30), False, id="growth-threshold-saved-at-head"),
-    ],
-)
-def test_the_recipe_check_admits_a_recipe_whose_saved_parameters_still_apply(
-    tree: dict, recorded_before_output_versions: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    response = _checked(
-        tree, monkeypatch, recorded_before_output_versions=recorded_before_output_versions
-    )
-
-    assert response.status_code == 200, response.text
-    assert response.json() == {"applies": True}
-
-
-def test_the_recipe_check_refuses_a_body_that_is_no_recipe_400(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stores = Stores()
-    with _client(stores, source(stores), monkeypatch) as client:
-        response = client.post(f"{_PATH}/recipe-check", json={"tree": {}})
-
-    assert response.status_code == 400, response.text
-    assert response.json()["code"] == "request_invalid"
 
 
 def test_the_anchor_route_refuses_roots_past_the_root_row_bound(
@@ -1168,7 +1077,7 @@ def test_a_root_whose_party_totals_contradicts_without_party_totals_refuses(
     assert response.json()["pointer"].endswith(pointer_tail)
 
 
-@pytest.mark.parametrize("path", [_PATH, f"{_PATH}/anchor", f"{_PATH}/recipe-check"])
+@pytest.mark.parametrize("path", [_PATH, f"{_PATH}/anchor"])
 def test_a_wrong_method_on_an_analysis_route_answers_405(
     monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
@@ -1278,8 +1187,8 @@ def _sweep_marked(stores: Stores, pair: dict[str, str]) -> None:
         )
 
 
-def _stored_pair(client: TestClient, tree: dict[str, Any] = _TREE) -> dict[str, str]:
-    first = client.post(_PATH, json={"tree": tree})
+def _stored_pair(client: TestClient) -> dict[str, str]:
+    first = client.post(_PATH, json={"tree": _TREE})
     assert first.status_code == 200, first.text
     member = first.json()["ref"]["members"][0]
     return {"spec_id": member["spec"]["spec_id"], "content_version": member["content_version"]}
@@ -1730,48 +1639,6 @@ def test_a_door_frees_every_frame_it_read_or_computed_before_it_gives_its_bytes_
     # A verification's stored frame is read, compared by its output digest, under a reservation
     # of its own once the computation's has ended.
     assert alive_at_release == ([0, 0] if call == "verify" else [0])
-
-
-_GROWTH_TREE = step(
-    "growth",
-    dataset(AID, AID_V1),
-    entity_by=["destination"],
-    window_start="2021",
-    window_end="2022",
-)
-
-
-@pytest.mark.parametrize(
-    ("outcome", "failure"),
-    [
-        ("roots_unavailable", "roots"),
-        ("different", "output-cap"),
-        ("different", "planning"),
-    ],
-)
-def test_a_verification_computing_nothing_states_the_identity_of_its_trees_verbs(
-    monkeypatch: pytest.MonkeyPatch, outcome: str, failure: str
-) -> None:
-    """A growth's output version is part of the identity a tree holding one runs under
-    (`execution_identity.VERB_OUTPUT_VERSIONS`), so a verification whose roots cannot be read,
-    or whose computation or planning is refused, states it as a computed one would: a named
-    pair's verbs are read from its stored recipe."""
-    stores = Stores()
-    roots = _ExpiringSource(source(stores))
-    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
-        stored = _stored_pair(client, _GROWTH_TREE)
-        if failure == "roots":
-            roots.expired = {(AID, AID_V1): "locate"}
-        elif failure == "output-cap":
-            monkeypatch.setattr(analysis, "PUBLISH_MAX_ROWS", 1)
-        else:
-            monkeypatch.setattr(analysis, "_planned_request", _planning_refused)
-        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["outcome"] == outcome
-    assert body["execution_identity"]["engine_version"] == f"{ENGINE_VERSION}+growth-1"
 
 
 @pytest.mark.parametrize("refusal", ["output-cap", "engine"])
