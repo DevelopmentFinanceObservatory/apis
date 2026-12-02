@@ -589,7 +589,7 @@ class MeasureEquivalence:
     their StatVars differ.
 
     `id` names the group and `datasets` lists two or more declared dataset ids. Two families
-    of one five-tuple whose datasets all sit in one group are equivalent: the CRS, DAC2a and
+    of one five-tuple whose datasets all sit in one group are equivalent. The CRS, DAC2a and
     IATI each publish official flows to a recipient on the FinancialFlow amount five-tuple,
     under their own codes. The families' constraint measure values, such as netting basis,
     may still differ, and a reader that compares them says which measure it shows

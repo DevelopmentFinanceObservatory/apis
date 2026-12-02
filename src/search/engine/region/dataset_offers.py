@@ -71,7 +71,7 @@ def dataset_offers(result: RegionResult, state: ResolveState) -> tuple[DatasetOf
       that table's.
 
     The offer names the measure of the partition a re-ask elects among the selected rows.
-    Any failure is logged and offers nothing: the answer stands without its offers."""
+    Any failure is logged and offers nothing, and the answer stands without its offers."""
     no_observations = result.status == "no_data" and result.no_data_reason == "no_observations"
     if result.status != "definite" and not no_observations:
         return ()
@@ -224,8 +224,8 @@ def _carried_values(
 
     A named property `family` declares carries our pass's values. One it does not declare
     carries the codes the part's words read in `family`'s code systems (`_matches`) over
-    the words that read the named value in `ours`'s: "ODA" binds DAC2a's aid type 206 and
-    reads the CRS flow type 10 on IATI. A named property whose words `family` reads nothing
+    the words that read the named value in `ours`'s. "ODA" binds DAC2a's aid type 206 and
+    the CRS flow type 10 on IATI. A named property whose words `family` reads nothing
     over, or that no word of the part's variable reads in `ours`'s systems, carries
     nothing, and the dataset is not offered."""
     named = _named_values(state)
@@ -262,7 +262,7 @@ def _open_defaults(
 ) -> dict[str, tuple[str, ...]]:
     """The code each code system `family` declares and the question leaves unnamed binds by
     its declared default on an open slot (`DeclaredDefault.when_open`) with no condition, as
-    a re-ask's bind binds it: IATI's transaction type binds the disbursements parent."""
+    a re-ask's bind binds it. IATI's transaction type binds the disbursements parent."""
     defaults: dict[str, tuple[str, ...]] = {}
     for prop in sorted(family.properties - named.keys()):
         declaration = index.declarations.get(prop)
@@ -389,10 +389,10 @@ def _measures(
     """The measure partitions of `rows` a re-ask elects, in the order it tries them: the
     answer's own (`coverage_series.elected_measure_values`) where `rows` hold it, then the
     one the measure axes' preference elects (`bound_values.elect_default_partition`), which
-    a re-ask reads where the dataset holds no series of the answer's at the places named:
+    a re-ask reads where the dataset holds no series of the answer's at the places named.
     DAC2a's net ODA asked within the CRS reads its gross disbursements there. A code
     `bound` holds alone on a system whose bound code names the measure names it
-    (`labels.bound_code_label`): IATI's disbursements parent reads "disbursements". Empty
+    (`labels.bound_code_label`), so IATI's disbursements parent reads "disbursements". Empty
     where the answer's measure is unknown; a partition with no label is left out."""
     ours = elected_measure_values(state.shape_draft, state.bindings)
     if ours is None:

@@ -227,8 +227,8 @@ def equivalent_families(family: IndexFamily, *, index: CodeIndex) -> tuple[Index
 def late_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFamily, ...]:
     """The families equivalent to `family` (`equivalent_families`) every dataset of which
     declares `default_after_others` and among whose default families `family` is
-    (`default_families_of`), in serving order: the tables that answer `family`'s question
-    for the years after its datasets' last. On the CRS flows' five-tuple, IATI's gross
+    (`default_families_of`), in serving order. They are the tables that answer `family`'s
+    question for the years after its datasets' last. On the CRS flows' five-tuple, IATI's gross
     disbursements are the late family of the CRS, DAC1, DAC2a and DAC2b families, each of
     which holds a gross disbursement row."""
 

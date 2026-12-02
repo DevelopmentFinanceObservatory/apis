@@ -478,9 +478,8 @@ async def resolve_variable(
                         result = _within_source_code(
                             _excluded_from_the_place(await _run_phases(state), state), state
                         )
-                        ours = result
                         enter_phase("fill_gap")
-                        result = await _fill_gap(
+                        result, kept_ours = await _fill_gap(
                             result,
                             first=state,
                             deadline=_options.deadline,
@@ -499,7 +498,7 @@ async def resolve_variable(
                         # drop the party.
                         if not default_pass.started:
                             enter_phase("default_after_others")
-                            result = await _default_after_others(
+                            result, kept = await _default_after_others(
                                 result,
                                 first=state,
                                 deadline=_options.deadline,
@@ -514,12 +513,12 @@ async def resolve_variable(
                                 ),
                                 started=default_pass,
                             )
+                            kept_ours = kept_ours and kept
                         # An answer of the UN pass or the default-after-others pass comes
                         # from a reading of the part `state` does not hold, and offers none.
-                        if _same_answer(result, ours):
-                            result = dataclasses.replace(
-                                result, dataset_offers=dataset_offers(result, state)
-                            )
+                        if kept_ours:
+                            enter_phase("dataset_offers")
+                            result = _with_dataset_offers(result, state)
                     finally:
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
@@ -1022,7 +1021,7 @@ async def _default_after_others(
     deadline: float | None,
     scoped_state: Callable[[SourceScope, float | None], ResolveState],
     started: _DefaultPassStarted,
-) -> RegionResult:
+) -> tuple[RegionResult, bool]:
     """`result`, the answer that stands after our pass and the UN pass (`_fill_gap`), or the
     answer of a pass reading the part within the datasets that publish the years after our
     elected shape's last year.
@@ -1064,25 +1063,26 @@ async def _default_after_others(
     in the plan, the pass or the check of its answer, is a defect, logged, that leaves it
     standing too. Cancellation propagates. Whichever answer stands carries both passes'
     step timings and model usage, and the dropped answer's trailing tasks are cancelled
-    (`deadline._cancel_trailing_tasks`)."""
+    (`deadline._cancel_trailing_tasks`). Returns the answer that stands and whether it is
+    `result`."""
     try:
         plan = _default_after_others_plan(result, first)
     except Exception:
         logger.exception("the default-after-others plan of part %d failed", first.variable_index)
-        return result
+        return result, True
     if isinstance(plan, str):
         _log_default_after_others(first, result, outcome=f"skipped:{plan}")
-        return result
+        return result, True
     if started.party_withdrawn:
         _log_default_after_others(first, result, outcome="skipped:party_withdrawn")
-        return result
+        return result, True
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     if bound is not None and time.monotonic() >= bound:
         _log_default_after_others(first, result, outcome="skipped:deadline")
         note_lost_read(
             "default-after-others pass", TimeoutError("no time left for the pass"), cut=True
         )
-        return result
+        return result, True
     started.started = True
     state = scoped_state(plan.scope, bound)
     reads = DegradedReads()
@@ -1109,7 +1109,7 @@ async def _default_after_others(
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
         if second is not None:
             await _cancel_trailing_tasks([second])
-        return result
+        return result, True
     finally:
         if state.un_leg is not None:
             state.un_leg.task.cancel()
@@ -1137,7 +1137,7 @@ async def _default_after_others(
         warnings=warnings,
         timing_by_step=timing,
         llm_usage=sum_usage(result.llm_usage, second.llm_usage),
-    )
+    ), chosen is result
 
 
 def _defaulted_facts(
@@ -1188,14 +1188,15 @@ def _defaulted_facts(
     return (measure_shown_instead(read=asked, shown=answered), defaulted), "answered:measure"
 
 
-def _same_answer(result: RegionResult, ours: RegionResult) -> bool:
-    """Whether `result`, the answer standing after the UN pass and the default-after-others
-    pass, is our pass's answer `ours`: the same outcome on the same Specs and StatVars."""
-    return (
-        result.status == ours.status
-        and result.no_data_reason == ours.no_data_reason
-        and result.specs == ours.specs
-        and result.elected_stat_vars == ours.elected_stat_vars
+def _with_dataset_offers(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result`, our pass's answer over `state`, with the datasets it offers
+    (`region.dataset_offers`) and the time the offers took booked under `dataset_offers`."""
+    t0 = now_ms()
+    offers = dataset_offers(result, state)
+    return dataclasses.replace(
+        result,
+        dataset_offers=offers,
+        timing_by_step={**result.timing_by_step, "dataset_offers": now_ms() - t0},
     )
 
 
@@ -1279,7 +1280,7 @@ async def _fill_gap(
     first: ResolveState,
     deadline: float | None,
     un_state: Callable[[float | None], ResolveState],
-) -> RegionResult:
+) -> tuple[RegionResult, bool]:
     """`result`, our pass's answer, or the UN pass's answer when the UN System Data Commons
     may fill a gap in it (`_un_pass_skip`): `result` is `no_data`, or it answers on a pick
     its binder rated "none of the shapes" above (`_doubted`).
@@ -1321,23 +1322,24 @@ async def _fill_gap(
     leaving terms unmet refuses `qualifier_not_bound` before any of them (`_run_phases`),
     and that refusal meets ours by the rules above. Any other
     failure is a defect, logged, and leaves `result` standing. Cancellation propagates. The UN pass sends no events: the frame, shape and
-    step events on the stream describe our pass.
+    step events on the stream describe our pass. Returns the answer that stands and whether
+    it is `result`.
     """
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     merged = first.un_pool
     if merged is not None and merged.missed is not None:
         _log_gap_fill(first, result, un_pass="skipped:un_unavailable")
-        return _with_un_search_warning(result, merged.missed)
+        return _with_un_search_warning(result, merged.missed), True
     skip = _un_pass_skip(result, first)
     leg = first.un_leg
     if skip is not None or leg is None:
         # A part that ended before derivation started no UN leg.
         _log_gap_fill(first, result, un_pass=f"skipped:{skip or 'no_un_leg'}")
-        return result
+        return result, True
     pool = merged if merged is not None else await un_pool_shapes(leg, bound=bound)
     if pool.missed is not None:
         _log_gap_fill(first, result, un_pass="skipped:un_unavailable")
-        return _with_un_search_warning(result, pool.missed)
+        return _with_un_search_warning(result, pool.missed), True
     doubted = _doubted(result, first)
     shapes = _unseated_un_shapes(first) if merged is not None and doubted else pool.shapes
     elected = first.shape_draft
@@ -1350,10 +1352,10 @@ async def _fill_gap(
         ]
     if not shapes:
         _log_gap_fill(first, result, un_pass="skipped:no_un_shapes")
-        return result
+        return result, True
     if bound is not None and time.monotonic() >= bound:
         _log_gap_fill(first, result, un_pass="skipped:deadline")
-        return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
+        return _with_un_search_warning(result, _UN_PASS_INCOMPLETE), True
 
     # The leg's reads bear on the answer only now the UN pass runs over its shapes, unless
     # our pass's menu already held them.
@@ -1377,9 +1379,9 @@ async def _fill_gap(
         if isinstance(exc, _REQUEST_REFUSALS):
             raise
         if isinstance(exc, _UPSTREAM_FAILURES):
-            return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
+            return _with_un_search_warning(result, _UN_PASS_INCOMPLETE), True
         logger.exception("the UN pass of part %d failed", first.variable_index)
-        return result
+        return result, True
     un_elected = state.shape_draft
     _log_gap_fill(
         first,
@@ -1430,7 +1432,7 @@ async def _fill_gap(
         warnings=(*chosen.warnings, *carried),
         timing_by_step=timing,
         llm_usage=sum_usage(result.llm_usage, second.llm_usage),
-    )
+    ), chosen is result
 
 
 def _doubted(result: RegionResult, first: ResolveState) -> bool:

@@ -1,14 +1,17 @@
-"""The requests a definite part's dataset options post (`DefinitePart.dataset_options`).
+"""The requests a part's dataset options post (`DefinitePart.dataset_options`,
+`NoDataPart.dataset_options`).
 
 A region offers the datasets the code index declares equivalent to its answer's
 (`RegionResult.dataset_offers`). Each option's request needs every finished part of the
 response, so `envelope.make_response`, the one constructor that holds them all, builds it
 here. The request asks the offering part again as a parsed entry naming the dataset, and
-posts every other part as the entry that keeps its answer, so a client posts it unchanged.
+posts every other part as the entry that keeps its answer or restates it, so a client posts
+it unchanged.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, cast
 
@@ -37,10 +40,11 @@ from search.models import (
 if TYPE_CHECKING:
     from search.engine.region.result import DatasetOffer
 
+logger = logging.getLogger(__name__)
+
 
 def dataset_mention(offer: DatasetOffer) -> SourceMention:
-    """The source a part asked again within `offer`'s dataset names: the dataset's label
-    and ref, included."""
+    """The included source that names `offer`'s dataset, with the dataset's label and ref."""
     return SourceMention(text=offer.dataset_label, ref=offer.dataset, polarity="include")
 
 
@@ -116,27 +120,50 @@ def _raw_query(echo: QueryEcho) -> str | None:
     return query if query and len(query) <= _PARSED_MAX_RAW_QUERY_CHARS else None
 
 
+def _sibling_entry(part: Part, other: Part) -> ResubmitEntry | None:
+    """The entry `other`, a sibling of the offering `part`, posts beside it, or `None` when
+    it has none to post. A definite sibling sharing `part`'s spec_id folded into it, so its
+    identity is the merged one and answers for `part`'s places too: it posts as a parsed
+    entry of its own restatement, and has no entry without one. A no_data or unsupported
+    sibling posts as a parsed entry of its restatement, which keeps its refusal's detail,
+    and as a placeholder without one. Any other sibling posts the entry that keeps its
+    answer (`kept_entry`)."""
+    folded = (
+        other.status == "definite"
+        and part.status == "definite"
+        and other.spec.spec_id == part.spec.spec_id
+    )
+    if folded or other.status in ("no_data", "unsupported"):
+        if other.restatement is not None:
+            return ResubmitParsedEntry(part=other.restatement)
+        if folded:
+            return None
+    return kept_entry(other)
+
+
 def _options(
     parts: Sequence[Part], index: int, offers: Sequence[DatasetOffer], *, raw_query: str | None
 ) -> list[DatasetOption]:
-    """The options of the part at `index`, one per offer, or none when the part is not
-    definite, carries no restatement, a sibling part is neither definite nor restated, or
-    a request breaks the door's bounds."""
+    """The options of the part at `index`, one per offer, or none when the part is neither
+    definite nor `no_data`, carries no restatement, a folded sibling carries none
+    (`_sibling_entry`), or a request breaks the door's bounds, which is logged."""
     part = parts[index]
-    if not offers or part.status != "definite" or part.restatement is None:
-        return []
-    if any(
-        other.status != "definite" and other.restatement is None
-        for i, other in enumerate(parts)
-        if i != index
-    ):
+    if not offers or part.status not in ("definite", "no_data") or part.restatement is None:
         return []
     try:
-        kept = [kept_entry(other) for other in parts]
+        siblings = [
+            None if i == index else _sibling_entry(part, other) for i, other in enumerate(parts)
+        ]
+        if any(entry is None for i, entry in enumerate(siblings) if i != index):
+            return []
         options = []
         for offer in offers:
-            entries = list(kept)
-            entries[index] = ResubmitParsedEntry(part=_asked_within(part.restatement, offer))
+            entries = [
+                ResubmitParsedEntry(part=_asked_within(part.restatement, offer))
+                if entry is None
+                else entry
+                for entry in siblings
+            ]
             options.append(
                 DatasetOption(
                     dataset=GraphRef(ref=offer.dataset, label=offer.dataset_label),
@@ -146,7 +173,13 @@ def _options(
                     input=DatasetResubmitInput(entries=entries, raw_query=raw_query),
                 )
             )
-    except ValidationError:
+    except ValidationError as exc:
+        logger.warning(
+            "the dataset options of part %d on %s were dropped: %s",
+            index,
+            [offer.dataset for offer in offers],
+            exc,
+        )
         return []
     return options
 
@@ -154,8 +187,9 @@ def _options(
 def with_dataset_options(
     parts: list[Part], offers: Sequence[Sequence[DatasetOffer]], *, echo: QueryEcho
 ) -> list[Part]:
-    """`parts` with each definite part's `dataset_options` built from its region's
-    `offers`, given in part order. A part with no options passes through unchanged."""
+    """`parts` with each definite or no_data part's `dataset_options` built from its
+    region's `offers`, given in part order. A part with no options passes through
+    unchanged."""
     if not any(offers):
         return parts
     if len(offers) != len(parts):

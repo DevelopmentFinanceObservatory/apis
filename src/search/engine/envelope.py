@@ -168,8 +168,8 @@ def make_response(
     `include_skills` preserves the request option when parts contain no Specs;
     `skills_index` shares the generation used by part builders. `dataset_offers` holds
     each part's region's offers (`RegionResult.dataset_offers`) in part order, from which
-    each definite part's `dataset_options` and their requests are built
-    (`dataset_options.with_dataset_options`); empty when no part has any.
+    each definite or no_data part's `dataset_options` and their requests are built
+    (`dataset_options.with_dataset_options`). It is empty when no part has any.
     """
     parts = with_dataset_options(parts, dataset_offers, echo=echo)
     composed = compose_envelope_sentence(parts)

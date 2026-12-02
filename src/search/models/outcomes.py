@@ -176,9 +176,7 @@ class NoDataOption(StrictModel):
             "'Excluding' for a source the part excludes; for role_not_resolved the "
             "direction the option reads, such as 'France to Germany' or 'To Kenya and "
             "Uganda'; for a role currency the role's currency, such as \"recipient's "
-            'currency"; for no_observations the dataset offered and the measure an answer '
-            "within it shows, such as 'International Aid Transparency Initiative: ODA "
-            "disbursements'. Clients must not parse it"
+            'currency". Clients must not parse it'
         )
     )
     data_query: ParsedInput = Field(
@@ -490,8 +488,7 @@ class NoData(StrictModel):
         default_factory=list,
         description=(
             "one ready request per choice of an entity_ambiguous, source_ambiguous, "
-            "source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, and "
-            "per dataset a no_observations refusal offers, in "
+            "source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in "
             "query then candidate order. An entity option pins the candidate on every row "
             "with the ambiguous wording and every entity that resolved to one node; named "
             "groups, sets read as members and other ambiguous wordings stay unpinned, so a "
@@ -504,11 +501,8 @@ class NoData(StrictModel):
             "unstated, so that every axis the shape declares a role on and the part does "
             "not ask open holds a place, offered while that gives at most six readings. A "
             "unit option names one of unit_alternatives in place of the ambiguous currency "
-            "words. A no_observations option asks the part again within a dataset the code "
-            "index declares to measure the same quantity as the elected one, which holds a "
-            "requested year at the places the question named, in the datasets' declared "
-            "order: the part with a source naming that dataset by its label and ref, as "
-            "DefinitePart.dataset_options offers on an answer. An option whose part breaks "
+            "words. A no_observations refusal offers its datasets in "
+            "NoDataPart.dataset_options. An option whose part breaks "
             "the ParsedPart bounds, or states a "
             "direction its own wording contradicts, is left out. Empty for other reasons; "
             "when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved "

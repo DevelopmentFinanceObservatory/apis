@@ -3,9 +3,10 @@
 
 The fixture index declares the CRS, DAC1, DAC2a, DAC2b and IATI equivalent. Each test reads it
 under the release `test_iati_dataset` binds, whose IATI rows declare `financingExtender` with
-the FCDO under the United Kingdom, and a coverage snapshot of its own: DAC2a's net ODA from the
-UK and France to Kenya and its gross ODA from the UK, the CRS's gross basic nutrition disbursements from the UK to Kenya, and
-the FCDO's IATI disbursements of the same purpose to Kenya and Uganda. The bind elects the
+the FCDO under the United Kingdom, and a coverage snapshot of its own. The snapshot holds
+DAC2a's net ODA from the UK and France to Kenya and its gross ODA from the UK, the CRS's gross
+basic nutrition disbursements from the UK to Kenya, and the FCDO's IATI disbursements of the
+same purpose to Kenya and Uganda. The bind elects the
 first table other than IATI its menu seats (`_DefaultSeatLLM`), as the default answer does.
 """
 
@@ -24,8 +25,11 @@ from search.engine import fanout
 from search.engine.clients.graph import equivalent_families, late_families_of
 from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.engine.region.result import DatasetOffer, RegionResult
+from search.models import DefinitePart, ResolveRequest
 from series_coverage.schema import FacetMetadata
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
+from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.engine._harness import offline_resolve
 from tests.engine.test_aid_dataset_bind_e2e import _arcs, _name_dataset
 from tests.engine.test_iati_dataset import (
     _CRS,
@@ -64,7 +68,8 @@ def _coverage(_extender_release: None, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _patch(monkeypatch: pytest.MonkeyPatch, iati_years: Sequence[int] = _YEARS) -> None:
     """DAC2a's net ODA from the UK and France to Kenya and its gross ODA from the UK, the CRS's
-    gross disbursements from the UK to Kenya, and the FCDO's IATI disbursements to Kenya and Uganda in `iati_years`."""
+    gross disbursements from the UK to Kenya, and the FCDO's IATI disbursements to Kenya and
+    Uganda in `iati_years`."""
     rows: list[CoverageRow] = [
         (_DAC2A_NET_ODA, "dac2a", _GBR, _KEN, _YEARS),
         (_DAC2A_NET_ODA, "dac2a", _FRA, _KEN, _YEARS),
@@ -101,18 +106,10 @@ def _regions(monkeypatch: pytest.MonkeyPatch) -> list[RegionResult]:
     return results
 
 
-def _offers(
-    monkeypatch: pytest.MonkeyPatch,
-    variable: str,
-    *members: str,
-    entities: tuple[ExtractedEntity, ...] = (_TO_KENYA,),
-    year: str = "2024",
-) -> tuple[RegionResult, tuple[DatasetOffer, ...]]:
-    """The one part's result for "`variable` ... in `year`" and the offers it carries, read
-    from a graph holding `members` in recall order, with France resolving too."""
-    regions = _regions(monkeypatch)
-    llm = _DefaultSeatLLM(variable, date=ExtractedDate(kind="point", start=year), entities=entities)
-    graph = FakeGraph(
+def _graph(variable: str, *members: str) -> FakeGraph:
+    """A graph holding `members` in recall order for `variable`, with Kenya, Uganda, the UK
+    and France resolving."""
+    return FakeGraph(
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
             _UGA: {"label": "Uganda", "type": "Country"},
@@ -131,16 +128,27 @@ def _offers(
         },
         resolve={"Kenya": _KEN, "Uganda": _UGA, "the UK": _GBR, "France": _FRA},
     )
+
+
+def _offers(
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    *members: str,
+    entities: tuple[ExtractedEntity, ...] = (_TO_KENYA,),
+    year: str = "2024",
+) -> tuple[RegionResult, tuple[DatasetOffer, ...]]:
+    """The one part's result for "`variable` ... in `year`" and the offers it carries, read
+    from a graph holding `members` in recall order, with France resolving too."""
+    regions = _regions(monkeypatch)
+    llm = _DefaultSeatLLM(variable, date=ExtractedDate(kind="point", start=year), entities=entities)
     places = " ".join(f"{entity.cue} {entity.text}" for entity in entities)
-    _resolve(f"{variable} {places} in {year}", llm, graph)
+    _resolve(f"{variable} {places} in {year}", llm, _graph(variable, *members))
     (result,) = regions
     return result, result.dataset_offers
 
 
-def _summary(offers: Sequence[DatasetOffer]) -> list[tuple[str, str, bool, tuple[int, ...]]]:
-    return [
-        (offer.dataset, offer.measure_label, offer.measure_differs, offer.years) for offer in offers
-    ]
+def _summary(offers: Sequence[DatasetOffer]) -> list[tuple[str, bool, tuple[int, ...]]]:
+    return [(offer.dataset, offer.measure_differs, offer.years) for offer in offers]
 
 
 @pytest.mark.usefixtures("listing")
@@ -149,20 +157,12 @@ def test_a_dac2a_recipient_answer_offers_the_crs_and_iati_in_rank_order(
 ):
     """ "ODA to Kenya in 2024" answers from DAC2a's net ODA. "ODA" reads the CRS flow type 10
     in the CRS's and IATI's codes, and each holds 2024 at Kenya on its gross disbursements,
-    so both are offered on a measure differing from the answer's, IATI's named by its
-    disbursements parent. The DAC's official donors DAC2a binds on the open provider side are
-    not carried over."""
+    so both are offered on a measure differing from the answer's. The DAC's official donors
+    DAC2a binds on the open provider side are not carried over."""
     result, offers = _offers(monkeypatch, "ODA", _DAC2A_NET_ODA, _IATI_DISBURSEMENTS)
 
     assert result.status == "definite"
-    assert _summary(offers) == [
-        (_CRS, "gross disbursements", True, (2024,)),
-        (_IATI, "disbursements", True, (2024,)),
-    ]
-    assert [offer.dataset_label for offer in offers] == [
-        "OECD Creditor Reporting System (CRS)",
-        "IATI",
-    ]
+    assert _summary(offers) == [(_CRS, True, (2024,)), (_IATI, True, (2024,))]
 
 
 @pytest.mark.usefixtures("listing")
@@ -175,7 +175,7 @@ def test_a_sector_answer_offers_iati_and_not_dac2a(monkeypatch: pytest.MonkeyPat
     )
 
     assert result.status == "definite"
-    assert _summary(offers) == [(_IATI, "disbursements", False, (2024,))]
+    assert _summary(offers) == [(_IATI, False, (2024,))]
 
 
 @pytest.mark.usefixtures("listing")
@@ -243,7 +243,7 @@ def test_a_no_observations_answer_offers_the_dataset_holding_the_place(
     )
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
-    assert _summary(offers) == [(_IATI, "disbursements", True, (2024,))]
+    assert _summary(offers) == [(_IATI, True, (2024,))]
 
 
 @pytest.mark.usefixtures("listing")
@@ -296,3 +296,55 @@ def test_the_late_family_needs_the_declared_equivalence():
     undeclared = parse_index(_document(), source="fixture", equivalences=())
     crs = undeclared.family_by_dcid[_CRS_DISBURSEMENTS]
     assert late_families_of(crs, index=undeclared) == ()
+
+
+@pytest.mark.usefixtures("listing")
+@pytest.mark.parametrize(
+    ("variable", "members", "entities", "offered"),
+    [
+        (
+            "ODA",
+            (_DAC2A_NET_ODA, _IATI_DISBURSEMENTS, _CRS_DISBURSEMENTS),
+            (_TO_KENYA,),
+            [_CRS, _IATI],
+        ),
+        (
+            "basic nutrition aid",
+            (_CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS),
+            (_TO_KENYA,),
+            [_IATI],
+        ),
+        ("ODA", (_DAC2A_NET_ODA, _IATI_DISBURSEMENTS), (_TO_UGANDA,), [_IATI]),
+    ],
+    ids=["dac2a-answer", "crs-answer", "no-observations"],
+)
+def test_an_offer_names_the_measure_its_posted_input_answers_on(
+    variable: str,
+    members: tuple[str, ...],
+    entities: tuple[ExtractedEntity, ...],
+    offered: list[str],
+):
+    """Each offer's input, posted unchanged through the dataset_resubmit door, answers on
+    the measure the offer names. The graph of "ODA to Kenya" holds the CRS series too, which
+    the re-ask within the CRS recalls."""
+    date = ExtractedDate(kind="point", start="2024")
+    graph = _graph(variable, *members)
+    places = " ".join(f"{entity.cue} {entity.text}" for entity in entities)
+    response = _resolve(
+        f"{variable} {places} in 2024",
+        _DefaultSeatLLM(variable, date=date, entities=entities),
+        graph,
+    )
+    (part,) = response.parts
+    assert [option.dataset.ref for option in part.dataset_options] == offered
+
+    for option in part.dataset_options:
+        reask = offline_resolve(
+            ResolveRequest(input=option.input),
+            graph=graph,
+            llm=_DefaultSeatLLM(variable, date=date, entities=entities),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
+        (answer,) = reask.parts
+        assert isinstance(answer, DefinitePart), (option.dataset.ref, answer)
+        assert answer.spec.resolved.measure_label == option.measure_label, option.dataset.ref

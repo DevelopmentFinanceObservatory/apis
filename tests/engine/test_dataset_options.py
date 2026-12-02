@@ -1,30 +1,25 @@
-"""The dataset options a definite part offers and the requests they post
-(`dataset_options.with_dataset_options`, called from `envelope.make_response`), and the
-same offers on a `no_observations` refusal (`conjoin._options`)."""
+"""The dataset options a definite part or a `no_observations` refusal offers and the
+requests they post (`dataset_options.with_dataset_options`, called from
+`envelope.make_response`)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 import pytest
 
-from origin_catalogue import DFO, Catalogue
-from origin_catalogue.catalogue import DatasetRef
-from search.engine import conjoin
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response
-from search.engine.region.result import DatasetOffer, RegionResult
+from search.engine.region.result import DatasetOffer
 from search.models import (
     DatasetResubmitInput,
     DefinitePart,
-    ParsedInput,
+    NoDataPart,
     ParsedPart,
     Part,
     Resolution,
     ResolveRequest,
 )
 from tests.conftest import base_response, minimal_spec
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _IATI = DatasetOffer(
     dataset="dataset/InternationalAidTransparencyInitiative",
@@ -98,28 +93,31 @@ def _asked_within(restatement: dict, offer: DatasetOffer) -> dict:
     }
 
 
+def _summary(part: Part) -> list[dict]:
+    """Each option of `part` less its input: the dataset's ref and label, the measure, whether
+    it differs and the years."""
+    return [option.model_dump(mode="json", exclude={"input"}) for option in part.dataset_options]
+
+
+def _offered(*offers: DatasetOffer) -> list[dict]:
+    return [
+        {
+            "dataset": {"ref": offer.dataset, "label": offer.dataset_label},
+            "measure_label": offer.measure_label,
+            "measure_differs": offer.measure_differs,
+            "years": list(offer.years),
+        }
+        for offer in offers
+    ]
+
+
 def test_a_single_part_posts_its_restatement_naming_each_offered_dataset():
     parts = _parts(_definite("ODA", restatement=_ODA_TO_KENYA))
 
     (part,) = _respond(parts, [(_IATI, _CRS)]).parts
 
     assert isinstance(part, DefinitePart)
-    assert [
-        option.model_dump(mode="json", exclude={"input"}) for option in part.dataset_options
-    ] == [
-        {
-            "dataset": {"ref": _IATI.dataset, "label": _IATI.dataset_label},
-            "measure_label": "ODA disbursements",
-            "measure_differs": True,
-            "years": [2022],
-        },
-        {
-            "dataset": {"ref": _CRS.dataset, "label": _CRS.dataset_label},
-            "measure_label": "ODA gross disbursements",
-            "measure_differs": True,
-            "years": [2022],
-        },
-    ]
+    assert _summary(part) == _offered(_IATI, _CRS)
     assert [option.input.model_dump(mode="json") for option in part.dataset_options] == [
         {
             "kind": "dataset_resubmit",
@@ -130,11 +128,13 @@ def test_a_single_part_posts_its_restatement_naming_each_offered_dataset():
     ]
 
 
-def test_every_other_part_posts_the_entry_that_keeps_its_answer():
-    """The other parts' entries are those dfo-website's `buildDatasetEntries` posts: a
-    definite part's identity with its groups, operations and assumptions, and a no_data
-    part's placeholder with its operations, each with its `separate` flag."""
-    health = {"variable_text": "health aid", "entities": [{"text": "Kenya"}]}
+_HEALTH = {"variable_text": "health aid", "entities": [{"text": "Kenya"}]}
+
+
+def test_every_other_part_posts_the_entry_that_keeps_or_restates_its_answer():
+    """A definite part of another spec posts its identity with its groups, operations and
+    assumptions; a no_data part posts its restatement as a parsed entry, and a placeholder
+    with its operations when it has none, each non-parsed entry with its `separate` flag."""
     spec = minimal_spec("s-health aid")
     spec["resolved"]["entity_groups"] = {"origin": _EU}
     parts = _parts(
@@ -145,10 +145,11 @@ def test_every_other_part_posts_the_entry_that_keeps_its_answer():
             "assumptions": [_ASSUMED],
             "separate": True,
         },
-        {**_no_data("debt", restatement=health), "operations": [_RANK]},
+        {**_no_data("debt", restatement=_HEALTH), "operations": [_RANK]},
+        {**_no_data("grants", restatement=None), "operations": [_RANK]},
     )
 
-    response = _respond(parts, [(_IATI,), (), ()])
+    response = _respond(parts, [(_IATI,), (), (), ()])
 
     (option,) = response.parts[0].dataset_options
     assert option.input == DatasetResubmitInput.model_validate(
@@ -164,9 +165,10 @@ def test_every_other_part_posts_the_entry_that_keeps_its_answer():
                     "operations": [_RANK],
                     "assumptions": [_ASSUMED],
                 },
+                {"entry_kind": "parsed", "part": _HEALTH},
                 {
                     "entry_kind": "placeholder",
-                    "variable_text": "debt",
+                    "variable_text": "grants",
                     "status": "no_data",
                     "reason": "no_observations",
                     "operations": [_RANK],
@@ -178,6 +180,27 @@ def test_every_other_part_posts_the_entry_that_keeps_its_answer():
     assert [part.model_dump(mode="json").get("dataset_options") for part in response.parts[1:]] == [
         None,
         None,
+        None,
+    ]
+
+
+def test_a_folded_part_posts_its_own_restatement():
+    """A part folded into the offering part shares its spec_id, so its identity answers for
+    the offering part's places too. It posts its own restatement instead."""
+    parts = _parts(
+        _definite("ODA", restatement=_ODA_TO_KENYA),
+        {**_definite("health aid", restatement=_HEALTH), "spec": minimal_spec("s-ODA")},
+    )
+
+    response = _respond(parts, [(_IATI,), ()])
+
+    (option,) = response.parts[0].dataset_options
+    assert [entry.model_dump(mode="json") for entry in option.input.entries] == [
+        _asked_within(_ODA_TO_KENYA, _IATI),
+        {
+            "entry_kind": "parsed",
+            "part": ParsedPart.model_validate(_HEALTH).model_dump(mode="json"),
+        },
     ]
 
 
@@ -188,9 +211,9 @@ def test_every_other_part_posts_the_entry_that_keeps_its_answer():
         pytest.param(
             [
                 _definite("ODA", restatement=_ODA_TO_KENYA),
-                _no_data("debt", restatement=None),
+                {**_definite("health aid", restatement=None), "spec": minimal_spec("s-ODA")},
             ],
-            id="sibling-neither-definite-nor-restated",
+            id="folded-sibling-restatement-null",
         ),
     ],
 )
@@ -218,29 +241,33 @@ def test_a_built_input_validates_as_a_resolve_request_and_round_trips():
     assert [entry.entry_kind for entry in posted.input.entries] == ["parsed", "identity"]
 
 
-def test_a_no_observations_refusal_offers_each_dataset_as_an_option(
-    bind_catalogue: Callable[[Catalogue], None],
-):
-    publisher = "provenance/IATIUKForeignCommonwealthAndDevelopmentOffice"
-    dataset = DatasetRef(ref=_IATI.dataset, label="IATI data")
-    bind_catalogue(
-        FakeCatalogue(provenances={publisher: provenance_row(publisher, DFO, dataset=dataset)})
-    )
-    region = RegionResult(
-        variable_text="ODA",
-        status="no_data",
-        specs=(),
-        no_data_reason="no_observations",
-        warnings=(),
-        timing_by_step={},
-        parsed_form=ParsedPart.model_validate(_ODA_TO_KENYA),
-        dataset_offers=(_IATI,),
+def test_a_no_observations_part_carries_its_options_with_the_complete_input():
+    """A no_observations refusal carries `dataset_options` as an answer does, each with the
+    complete request, and a sibling answer posts its identity. Its no_data.options stay
+    empty."""
+    parts = _parts(
+        _no_data("ODA", restatement=_ODA_TO_KENYA),
+        _definite("health aid", restatement=None),
     )
 
-    (option,) = conjoin._options(region, asked={})
+    response = _respond(parts, [(_IATI,), ()])
 
-    assert option.mentions == ["ODA"]
-    assert option.label == "International Aid Transparency Initiative: ODA disbursements"
-    assert option.data_query == ParsedInput.model_validate(
-        {"parts": [_asked_within(_ODA_TO_KENYA, _IATI)["part"]]}
+    part = response.parts[0]
+    assert isinstance(part, NoDataPart)
+    assert part.no_data.options == []
+    assert _summary(part) == _offered(_IATI)
+    (option,) = part.dataset_options
+    assert option.input == DatasetResubmitInput.model_validate(
+        {
+            "entries": [
+                _asked_within(_ODA_TO_KENYA, _IATI),
+                {
+                    "entry_kind": "identity",
+                    "variable_text": "health aid",
+                    "identity": minimal_spec()["definition"]["identity"],
+                    "assumptions": [],
+                },
+            ],
+            "raw_query": _QUERY,
+        }
     )
