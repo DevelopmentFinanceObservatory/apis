@@ -580,8 +580,8 @@ def test_a_sibling_entry_breaking_the_doors_bounds_lists_nothing(variable_text: 
     built = _with_sources(parts, [None, None])
 
     assert built[0].sources == []
-    assert [part.model_dump(exclude={"sources", "dataset_options"}) for part in built] == [
-        part.model_dump(exclude={"sources", "dataset_options"}) for part in parts
+    assert [part.model_dump(exclude={"sources"}) for part in built] == [
+        part.model_dump(exclude={"sources"}) for part in parts
     ]
 
 
@@ -757,8 +757,7 @@ def test_a_switch_and_back_on_one_of_two_merged_parts_keeps_both_menus(
     """DAC2a's ODA from the UK to Kenya and to Uganda answer one merged Spec. Switching
     Kenya to IATI and back merges the two again, and each part, both carrying an origin
     then, posts its own answer before the merge beside the other's rows, so both list the
-    rows they listed first. Each list's deprecated `dataset_options` is its offered
-    equivalent rows."""
+    rows they listed first."""
     patch_coverage(
         monkeypatch,
         [
@@ -787,11 +786,6 @@ def test_a_switch_and_back_on_one_of_two_merged_parts_keeps_both_menus(
     assert all(part.origin is not None for part in returned)
     assert [_menu(part) for part in returned] == [_menu(part) for part in first]
     assert [_rows(part) for part in returned] == [_rows(part) for part in first]
-    for part in returned:
-        offered = [row for row in part.sources if row.kind == "equivalent" and row.request]
-        assert [(option.dataset.ref, option.input) for option in part.dataset_options] == [
-            (row.key, row.request) for row in offered
-        ]
 
 
 def test_a_click_on_a_lone_part_keeps_two_merged_parts_as_they_were(
@@ -1199,7 +1193,6 @@ def test_a_part_restated_as_a_placeholder_lists_its_rows_beside_the_edited_part(
         assert kenya.origin == edited[0].origin
         assert isinstance(restated, ResubmitIdentityEntry)
         assert restated.excluded_sources == excluded
-    assert [option.input for option in edited[1].dataset_options] == offered
 
 
 def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows():

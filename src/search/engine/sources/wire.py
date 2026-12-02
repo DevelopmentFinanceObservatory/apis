@@ -7,8 +7,7 @@ part of the response, so the rows are built once every part is: the entry doors 
 on the assembled response, off the event loop (`response_with_sources`), with this part as
 the row's identity entry, carrying the origin, and every other part as the entry that
 reproduces it as it stands, built once from the part and its own region before any
-same-shape merge (`PartReading.entry`). A part's offered equivalent rows are also listed in the deprecated
-`dataset_options` shape (`models.response.dataset_options`).
+same-shape merge (`PartReading.entry`).
 """
 
 from __future__ import annotations
@@ -49,7 +48,6 @@ from search.models import (
     ResubmitPlaceholderEntry,
     Spec,
     UnsupportedPart,
-    dataset_options,
 )
 from search.scope.composite import composite_exclusions
 from series_coverage.shared import CoverageSnapshot
@@ -301,17 +299,15 @@ def with_sources(
 ) -> list[Part]:
     """`parts` with each definite or no_data part's `sources`, minted from its reading in
     `readings`, given in part order, against `coverage`, the request's snapshot
-    (`sources_of`), and its offered equivalent rows as its deprecated `dataset_options`.
-    Both are set on every such part, [] where it lists none, so no part keeps rows whose
-    requests were built beside another response's parts."""
+    (`sources_of`). Set on every such part, [] where it lists none, so no part keeps rows
+    whose requests were built beside another response's parts."""
     built: list[Part] = []
     for index, part in enumerate(parts):
         if not isinstance(part, DefinitePart | NoDataPart):
             built.append(part)
             continue
         rows = sources_of(parts, readings, index, echo=echo, coverage=coverage)
-        listed = {"sources": rows, "dataset_options": dataset_options(rows)}
-        built.append(part.model_copy(update=listed))
+        built.append(part.model_copy(update={"sources": rows}))
     return built
 
 
