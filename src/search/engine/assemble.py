@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
+from code_index.shared import get_index
 from dfo_platform import Cause
 from dfo_platform.roles import FlowFamily
+from search.engine.asked import part_asked
 from search.engine.closest_match import spec_closest_match_fact, substituted_readings_fact
 from search.engine.departures import (
     NO_ENTITY_WORDS,
@@ -46,6 +48,7 @@ from search.models import (
     Operation,
     Ordering,
     ParsedPart,
+    PartOrigin,
     PartScope,
     ResolvedQualifier,
     RoleAxis,
@@ -74,6 +77,7 @@ from search.render.no_data import (
 from search.render.plan import render_sentence_plan
 from search.render.tokens import plan_words, sentence_from_plan
 from search.scope.basis import offers_basis_of, with_deflation_basis
+from search.scope.composite import composite_exclusions
 from skills_index import SkillsIndex
 
 if TYPE_CHECKING:
@@ -460,6 +464,10 @@ def build_definite_part(
     own_spec: Spec | None = None,
     members_in_words: bool = False,
     scope_choices: PartScope | None = None,
+    named_measure: Collection[tuple[str, str]] = (),
+    posted_identity: bool = False,
+    origin: PartOrigin | None = None,
+    excluded_sources: frozenset[str] = frozenset(),
 ) -> DefinitePart:
     """Build a definite part around its answering spec.
 
@@ -481,6 +489,15 @@ def build_definite_part(
     ``members_in_words`` is whether the part's door asks for a flow side's members in the
     question's words (`RegionResult.members_in_words`). ``scope_choices`` is how the part
     was counted (`RegionResult.scope_choices`), attached to ``spec`` when given.
+    ``named_measure``, ``posted_identity`` and ``origin`` say what the request asked of the
+    answer's measure and window (`asked.part_asked`): the measure values its words or basis
+    entry named (`RegionResult.named_measure`), whether a dataset_resubmit identity entry
+    posted the identity, and the first answer that entry switched the part from, which the
+    part carries back.
+    ``excluded_sources`` are the member provenances the part excludes
+    (`RegionResult.excluded_sources`). The part echoes those that belong to a composite's
+    component tables (`composite.composite_exclusions`), and its `asked` records the
+    datasets they belong to.
     """
     # A definite spec must carry at least one confirmed StatVar.
     assert spec.resolved.members, "definite Spec has empty stat_vars"
@@ -499,6 +516,14 @@ def build_definite_part(
         restatement=restatement,
         entity_refs=list(entity_refs),
         operations=list(operations),
+        origin=origin,
+        asked=part_asked(
+            spec,
+            named=named_measure,
+            posted=posted_identity,
+            origin=origin,
+            excluded=excluded_sources,
+        ),
         departures=definite_departures(
             spec,
             variable_text=variable_text,
@@ -515,6 +540,7 @@ def build_definite_part(
             operations=operations,
             own_spec=own_spec,
         ),
+        excluded_sources=composite_exclusions(excluded_sources, get_index()),
     )
 
 

@@ -114,6 +114,7 @@ from search.scope.composite import (
     ServedComponent,
     component_years,
     donor_years,
+    excluded_availability,
     served_components,
 )
 from search.scope.edits import (
@@ -272,7 +273,9 @@ def provider_rule(
     (`PROVIDER_SCOPE_RULES`) on the CRS or where no row declares the scope. A fresh search's
     `record` names the rule that settled its option (`settle_provider`), which the table
     names for that option, so a resubmit, which settles no convention, names the option's
-    own rule. The table of `base` is read once per scope build."""
+    own rule. An option binding a composite one of whose component tables the part's source
+    mentions exclude is unavailable (`composite.excluded_availability`). The table of `base`
+    is read once per scope build."""
     key = "provider_table:" + base.model_dump_json(exclude_none=True)
     table = facts.remembered(key, lambda: _table(base, facts))
     if table is None or record is None or table.option(record.active) is None:
@@ -582,7 +585,9 @@ def _bilateral_option(identity: BaseIdentity, rule: DestinationRule, facts: Scop
     `_latest_sibling_option`, each `option_not_covered`): available when they cover every
     year the part's answer holds, partial over their latest run when they cover fewer, and
     unavailable when they cover none, as for a donor whose total ODA holds no breakdown by
-    recipient. Where the part names the total of both sides, the composite reads the total
+    recipient. It is unavailable before any of these where the part's source mentions exclude
+    the composite's table (`composite.excluded_availability`). Where the part names the total
+    of both sides, the composite reads the total
     of the bilateral side in its place, and its label says so (`_rebound_label`)."""
     key = f"bilateral_option:{rule.source.composite}:" + identity.model_dump_json(exclude_none=True)
     return facts.remembered(key, lambda: _read_bilateral_option(identity, rule, facts))
@@ -593,6 +598,8 @@ def _read_bilateral_option(
 ) -> Option:
     source = rule.source
     binding = ProviderBinding(scope="bilateral", provenance=source.composite)
+    if (withheld := excluded_availability(source.composite, facts)) is not None:
+        return _option("bilateral", withheld, binding=binding, label=source.label)
     if rule.multilateral is not None:
         return _option(
             "bilateral",
@@ -803,12 +810,14 @@ def bilateral_default_withheld(
     `destination_unclassified` for an unavailable population, `slot_not_served` naming the
     slot where the composite cannot serve one `identity` binds, and `option_not_covered` where
     it does not cover every year the answer holds. A part with a provider axis states the reason on its
-    bilateral option instead. None where the default applies or does not reach `identity`."""
+    bilateral option instead. None where the default applies or does not reach `identity`, and
+    where the part's source mentions exclude the composite's table (`source_excluded`), since
+    the part asked to leave out what the default would read."""
     defaulted = _default_bilateral_option(identity, facts)
     if defaulted is None:
         return None
     availability = defaulted[1].availability
-    if availability.status == "available":
+    if availability.status == "available" or availability.code == "source_excluded":
         return None
     stated = selection.entries_on("provider")
     if stated and stated[0].option_id == CONTRIBUTIONS:
@@ -1128,8 +1137,9 @@ def without_uncounted_inclusive(
     The rule is the one a fresh search reads: the provider table of the identity's
     bilateral line (`provider_rule`) offers the inclusive option, so the providers it names
     can take the imputed share (`_inclusive_option`, and on a published total
-    `_published_row`). Where it does not, as for a part naming no provider, or a provider
-    whose total already counts the multilaterals' outflows, the identity is served its
+    `_published_row`), and none of the composite's tables is excluded (`source_excluded`, an
+    exclusion a resubmit echoes). Where it does not, as for a part naming no provider, or a
+    provider whose total already counts the multilaterals' outflows, the identity is served its
     bilateral line: the table the composite stacks on (`_without_provider_composite`), read
     as a fresh search reads it (`with_bilateral_default`), so DAC2a's total ODA reads the
     bilateral destinations alone. `provider:inclusive` joins its entries as a carried entry
@@ -1145,7 +1155,10 @@ def without_uncounted_inclusive(
     bilateral = _without_provider_composite(identity, ref)
     table = provider_rule(bilateral, None, facts)
     option = table.option(INCLUSIVE) if table is not None else None
-    if option is not None and option.availability.code != "provider_not_offered":
+    if option is not None and option.availability.code not in (
+        "provider_not_offered",
+        "source_excluded",
+    ):
         return identity, entries
     held = list(entries or ())
     if not any(entry.axis == "provider" for entry in held):
@@ -1243,7 +1256,9 @@ def _inclusive_option(
     identity without it. It is not offered for what `_not_offered` and
     `_providers_not_offered` refuse, or where the imputed line cannot serve a slot
     `bilateral` binds (why `slot_not_served`, `_composite_fault`), even when the part holds
-    it. For a part asking for the latest year it
+    it. Otherwise it is unavailable with no window where the part's source mentions exclude
+    one of the composite's tables (`composite.excluded_availability`), held or not. For a
+    part asking for the latest year it
     is available over the year `inclusive_reach` elects, which its window states
     (`elect_latest_window`). Otherwise it is available when both lines cover every year the
     bilateral answer holds; partial over the latest run of years they cover, with that run as
@@ -1257,6 +1272,8 @@ def _inclusive_option(
         return _option("inclusive", _composite_fault(bilateral, exc, uncovered="imputed_coverage"))
     if why is not None:
         return _option("inclusive", _unavailable("provider_not_offered", {"why": why}))
+    if (withheld := excluded_availability(source.composite, facts)) is not None:
+        return _option("inclusive", withheld, source=source.composite)
     measure = held_measure(bilateral)
     label = (
         OPTION_LABELS.provider_inclusive_net

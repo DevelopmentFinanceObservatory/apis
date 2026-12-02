@@ -122,6 +122,7 @@ from spec_registry.errors import (
 from spec_registry.reader import StoredDefinition
 from tests.code_index.aid_identity import IMPUTED_PROVENANCE, imputed_education_aid_identity
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.fixtures.provenance import arc_targets
 from tests.graph_release.support import release_at_revision
 from tests.materialise._canonical_frame import (
@@ -1411,6 +1412,21 @@ def test_load_labels_a_node_of_several_names_as_the_node_door_does(bind_catalogu
     resolved = store.load(frame_ref=frame_ref)
 
     assert resolved.labels["country/ETH"] == "Federal Democratic Republic of Ethiopia"
+
+
+def test_load_labels_a_place_the_mixer_names_only_in_a_batch(bind_catalogue):
+    """The dev mixer answers a one-dcid `->name` read empty for some named places; a card still
+    labels each place by its name when the graph client reads every dcid alone."""
+    snapshots, artifacts, frame_ref, _digest = _happy_path_fixture()
+    names = {"country/ETH": "Ethiopia", "MalariaGrantDisbursements": "Malaria grants"}
+    graph = lone_name_client(names, node_arc_chunk_size=1)
+    store = _store(snapshots=snapshots, artifacts=artifacts, graph=graph)
+    bind_catalogue(FakeCatalogue(build_id="build-1"))
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    assert resolved.labels["country/ETH"] == "Ethiopia"
+    assert resolved.labels["dcid:MalariaGrantDisbursements"] == "Malaria grants"
 
 
 def test_load_labels_the_entities_and_members_a_coverage_warning_counts():

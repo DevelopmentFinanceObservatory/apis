@@ -1141,6 +1141,7 @@ def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monke
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=sdmx,

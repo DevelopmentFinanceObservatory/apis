@@ -51,6 +51,8 @@ from origin_catalogue import (
 )
 from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables, WalkPage, WalkPages
 from origin_catalogue.graph import (
+    DUPLICATE_LONE_NODE_READS_ENV,
+    UN_DUPLICATE_LONE_NODE_READS_ENV,
     OriginGraphClient,
     UnGeneration,
     build_graph_client,
@@ -67,6 +69,7 @@ from statvar_members.enumerate import (
     _enumerate_resolved,
 )
 from statvar_members.types import EMPTY_READINGS, FiveTuple
+from tests.dc_graph.lone_name_mixer import wire_nodes
 from tests.graph_release.support import origin_release
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue, un_mirror, un_variable
 from tests.origin_catalogue.support import build_arc_tables
@@ -327,7 +330,7 @@ class _Graph:
         for request in self.on(host):
             if request.method == "POST":
                 payload = json.loads(request.content)
-                sent.extend(payload.get("nodes", []))
+                sent.extend(wire_nodes(payload) if "nodes" in payload else [])
                 sent.extend(payload.get("variable", {}).get("dcids", []))
             else:
                 sent.extend(request.url.params.get_list("variable.dcids"))
@@ -707,7 +710,7 @@ def test_subject_reads_naming_no_series_the_un_tables_hold_route_as_before(
     client.node_subjects(
         "count", property="measuredProperty", filters={"populationType": "Person"}, max_results=10
     )
-    assert [json.loads(r.content)["nodes"] for r in graph.on(_OURS_HOST)] == [["count"]]
+    assert [wire_nodes(json.loads(r.content)) for r in graph.on(_OURS_HOST)] == [["count"]]
     assert graph.on(_UN_HOST) == []
 
     client.node_subjects(
@@ -1772,6 +1775,58 @@ def test_factory_sends_the_token_to_our_mixer_only_and_reads_the_un_by_get(
     assert un.method == "GET"
 
 
+@pytest.mark.parametrize(
+    ("ours_env", "un_env", "ours_sent", "un_sent"),
+    [
+        (None, None, ["a"], ["a"]),
+        ("true", None, ["a", "a"], ["a"]),
+        (None, "true", ["a"], ["a", "a"]),
+        ("TRUE", "false", ["a", "a"], ["a"]),
+    ],
+)
+def test_the_factory_doubles_lone_reads_for_the_backends_its_settings_name(
+    monkeypatch: pytest.MonkeyPatch,
+    ours_env: str | None,
+    un_env: str | None,
+    ours_sent: list[str],
+    un_sent: list[str],
+) -> None:
+    """Each backend names a lone dcid twice only when its own environment setting is on."""
+    for name, value in (
+        (DUPLICATE_LONE_NODE_READS_ENV, ours_env),
+        (UN_DUPLICATE_LONE_NODE_READS_ENV, un_env),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    sent: dict[str, list[str]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent[request.url.host] = json.loads(request.content)["nodes"]
+        return httpx.Response(200, json={"data": {}})
+
+    with build_graph_client(
+        base_url=f"https://{_OURS_HOST}/core/api",
+        token=None,
+        un_base_url=f"https://{_UN_HOST}/core/api",
+        transport=httpx.MockTransport(handler),
+    ) as origin:
+        origin.post("/v2/node", {"nodes": ["a"], "property": "->*"})
+        origin._un.post("/v2/node", {"nodes": ["a"], "property": "->*"})
+
+    assert sent == {_OURS_HOST: ours_sent, _UN_HOST: un_sent}
+
+
+def test_the_factory_refuses_a_lone_read_setting_it_cannot_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(DUPLICATE_LONE_NODE_READS_ENV, "yes")
+
+    with pytest.raises(ValueError, match=DUPLICATE_LONE_NODE_READS_ENV):
+        build_graph_client(base_url=f"https://{_OURS_HOST}/core/api", token=None)
+
+
 def test_the_catalogue_protocol_carries_what_routing_reads() -> None:
     catalogue: Catalogue = _catalogue(un_system_enabled=False)
 
@@ -2001,4 +2056,4 @@ def test_declared_methods_read_unheld_variables_in_one_request(
             )
         }
     }
-    assert [json.loads(r.content)["nodes"] for r in graph.on(_OURS_HOST)] == [unheld]
+    assert [wire_nodes(json.loads(r.content)) for r in graph.on(_OURS_HOST)] == [unheld]

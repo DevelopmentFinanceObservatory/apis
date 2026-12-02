@@ -21,6 +21,11 @@ Store errors become `DatasetsStoreUnavailable` after the transaction exits, exce
 
 `record_version` uses `RETURNING` to report whether its insert created the
 row. Concurrent first writes have one winner, without a racy existence read.
+Every artifact link names the frame read from its file in the transaction that links it
+(`_insert_link_name`, `datasets.rendering_name`), keeping a name already on record.
+`record_rendering_names` inserts the names a mint or a poll lists, for files linked before the
+table existed, under the link locks of their versions, and `LiveVersionLister.read_rendering_name`
+reads one back.
 `record_artifact` adds an idempotent rendering in its own transaction, and
 `record_replacement_artifact` does the same while copying the references of the digest it
 replaces.
@@ -102,6 +107,7 @@ from datasets_api.description_store import (
     insert_description,
     read_description,
 )
+from datasets_api.frame_name import link_name
 from datasets_api.manifest import version_body, with_held_back, with_stat_vars_within_trace
 from datasets_api.manifest_models import DERIVED_JUDGED, year_coverage_counted
 from datasets_api.store_errors import DatasetsStoreUnavailable
@@ -120,6 +126,7 @@ from datasets_api.versions import (
     ListedVersion,
     MaterialisationRecord,
     ReadRendering,
+    RenderingName,
     StoredHeadRead,
     SubjectHead,
     VersionDescriber,
@@ -282,6 +289,18 @@ def insert_move_facts(
     )
 
 
+class ArtifactLinkMissing(Exception):
+    """The link `_insert_artifact` just upserted is not there inside its own transaction. The
+    store broke its contract, so a retry cannot help: it propagates as raised, not as
+    `DatasetsStoreUnavailable`, and answers 500."""
+
+    def __init__(self, *, subject_id: str, content_version: str) -> None:
+        super().__init__(
+            f"the artifact link of subject_id {subject_id!r} content_version "
+            f"{content_version!r} is missing inside the transaction that wrote it"
+        )
+
+
 def _insert_artifact(
     tx: Transaction,
     *,
@@ -291,8 +310,8 @@ def _insert_artifact(
     now: datetime,
     head_content_version: str | None = None,
     code_index_stamp: str | None = None,
-) -> None:
-    """Link `artifact` under its rendering key. An existing link is kept while its digest has
+) -> str:
+    """Link `artifact` under its rendering key and return the digest the link holds. An existing link is kept while its digest has
     a servable location, so a version lists the same bytes under one key for as long as they
     can be served. A link whose digest has none is replaced: re-rendered bytes can differ once
     the graph metadata a bundle reads has changed, and a stale link would otherwise hide them
@@ -322,6 +341,10 @@ def _insert_artifact(
     row is final for its key, so whichever render or refill wrote it first, the same bytes
     under the same key hold the same facts. The link's own `move_facts` column is left as it
     is.
+
+    The frame read from the linked file is named in the same transaction
+    (`_insert_link_name`), under the digest the upsert left linked, so a link never commits
+    without its name.
     """
     lock_version_links(tx, subject_id=subject_id, content_version=content_version)
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
@@ -348,6 +371,23 @@ def _insert_artifact(
             now - WORKING_TIER_RETENTION,
         ),
     )
+    # The upsert keeps a link whose digest is servable, so the linked digest is read.
+    linked = tx.fetch_one(
+        "SELECT artifact_digest FROM datasets.version_artifact "
+        "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+        (subject_id, content_version, key),
+    )
+    if linked is None:
+        raise ArtifactLinkMissing(subject_id=subject_id, content_version=content_version)
+    linked_digest = cast(str, linked["artifact_digest"])
+    _insert_link_name(
+        tx,
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact=artifact,
+        artifact_digest=linked_digest,
+        now=now,
+    )
     if artifact.move_facts is not None:
         insert_move_facts(
             tx,
@@ -357,7 +397,7 @@ def _insert_artifact(
             now=now,
         )
     if head_content_version is None:
-        return
+        return linked_digest
     tx.execute(
         "INSERT INTO datasets.version_artifact_head "
         "(subject_id, content_version, rendering_key, head_content_version, code_index_stamp) "
@@ -366,6 +406,41 @@ def _insert_artifact(
         "DO UPDATE SET code_index_stamp = EXCLUDED.code_index_stamp "
         "WHERE EXCLUDED.code_index_stamp IS NOT NULL",
         (subject_id, content_version, key, head_content_version, code_index_stamp),
+    )
+    return linked_digest
+
+
+def _insert_link_name(
+    tx: Transaction,
+    *,
+    subject_id: str,
+    content_version: str,
+    artifact: ArtifactRecord,
+    artifact_digest: str,
+    now: datetime,
+) -> None:
+    """Insert the name of the frame read from the file `artifact_digest` linked under
+    `artifact`'s key (`frame_name.link_name`), keeping a row already there. The stamp is the
+    link's enrichment digest, the `enrichment_stamp` its manifest entry states, unless that is
+    `NO_PARTY_ROLE`. The first link or mint to write a name dates it.
+
+    `_insert_artifact` holds the version's link lock (`lock_version_links`) here, and the mint
+    and poll repair (`LiveVersionRecordWriter.record_rendering_names`) takes the lock of every
+    version it names before it inserts, so every writer of a name holds its version's lock
+    first and the name rows of one version are written by one transaction at a time."""
+    stamp = artifact.enrichment_digest
+    name = link_name(
+        spec_id=subject_id,
+        content_version=content_version,
+        rendering=artifact.rendering,
+        artifact_digest=artifact_digest,
+        enrichment_stamp=None if stamp == NO_PARTY_ROLE else stamp,
+    )
+    if name is None:
+        return
+    tx.execute(
+        _INSERT_RENDERING_NAMES_SQL.format(rows="(%s, %s, %s, %s, %s, %s, %s)"),
+        (*_rendering_name_values(name), now),
     )
 
 
@@ -789,7 +864,7 @@ class LiveVersionRecordWriter:
         try:
             with self._store.transaction() as tx:
                 created = _insert_version(tx, record, trace_id=trace_id, now=recorded_at)
-        except DescriptionDiverges:
+        except (DescriptionDiverges, ArtifactLinkMissing):
             raise
         except Exception as exc:
             # Save only safe diagnostics, then raise after leaving this exception handler.
@@ -841,7 +916,7 @@ class LiveVersionRecordWriter:
                     judged_built_at=write.judged_built_at,
                 )
                 written = WrittenVersion(created=created, state=_state(tx, record))
-        except DescriptionDiverges:
+        except (DescriptionDiverges, ArtifactLinkMissing):
             raise
         except Exception as exc:
             failure = (
@@ -865,26 +940,18 @@ class LiveVersionRecordWriter:
         now = self._now()
         failure: str | None = None
         sqlstate: str | None = None
-        linked: Mapping[str, object] | None = None
+        linked: str | None = None
         try:
             with self._store.transaction() as tx:
-                _insert_artifact(
+                linked = _insert_artifact(
                     tx,
                     subject_id=subject_id,
                     content_version=content_version,
                     artifact=artifact,
                     now=now,
                 )
-                # The upsert keeps a link whose digest is servable, so the linked digest is read.
-                linked = tx.fetch_one(
-                    "SELECT artifact_digest FROM datasets.version_artifact "
-                    "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-                    (
-                        subject_id,
-                        content_version,
-                        enriched_rendering_key(artifact.rendering, artifact.enrichment_digest),
-                    ),
-                )
+        except ArtifactLinkMissing:
+            raise
         except Exception as exc:
             failure = (
                 f"recording artifact subject_id {subject_id!r} content_version "
@@ -893,8 +960,8 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        assert linked is not None, "artifact link missing inside the transaction that wrote it"
-        return cast(str, linked["artifact_digest"])
+        assert linked is not None
+        return linked
 
     def record_move_facts(
         self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
@@ -1045,10 +1112,48 @@ class LiveVersionRecordWriter:
                 )
                 if frame_sha256 is not None:
                     tx.execute(_FILL_FRAME_SHA256_SQL, (frame_sha256, subject_id, content_version))
+        except ArtifactLinkMissing:
+            raise
         except Exception as exc:
             failure = (
                 f"recording replacement artifact subject_id {subject_id!r} content_version "
                 f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+    def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
+        """See `VersionRecordWriter.record_rendering_names`. A name already on record keeps its
+        row, so the first link or mint to write a name dates it.
+
+        The transaction first takes the link lock (`lock_version_links`) of every version the
+        names hold, in `(spec_id, content_version)` order, as a link write holds its version's
+        lock while it names the link (`_insert_link_name`). One statement then inserts every
+        name, in `(spec_id, frame_version)` order. Two repairs take their locks in one order, and
+        a repair and a link write meet on the version lock before either touches a name row."""
+        ordered = sorted({(name.spec_id, name.frame_version): name for name in names}.items())
+        if not ordered:
+            return
+        now = self._now()
+        rows = [(*_rendering_name_values(name), now) for _key, name in ordered]
+        versions = sorted({(name.spec_id, name.content_version) for _key, name in ordered})
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                for spec_id, content_version in versions:
+                    lock_version_links(tx, subject_id=spec_id, content_version=content_version)
+                tx.execute(
+                    _INSERT_RENDERING_NAMES_SQL.format(
+                        rows=", ".join(["(%s, %s, %s, %s, %s, %s, %s)"] * len(rows))
+                    ),
+                    tuple(value for row in rows for value in row),
+                )
+        except Exception as exc:
+            failure = (
+                f"recording the rendering names of subject_id {names[0].spec_id!r} "
+                f"content_version {names[0].content_version!r} failed: {safe_diagnostics(exc)}"
             )
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
@@ -1072,6 +1177,25 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+
+_INSERT_RENDERING_NAMES_SQL = (
+    "INSERT INTO datasets.rendering_name "
+    "(spec_id, frame_version, content_version, rendering, artifact_digest, enrichment_stamp, "
+    "created_at) VALUES {rows} "
+    "ON CONFLICT (spec_id, frame_version) DO NOTHING"
+)
+
+
+def _rendering_name_values(name: RenderingName) -> tuple[object, ...]:
+    return (
+        name.spec_id,
+        name.frame_version,
+        name.content_version,
+        dict(name.rendering),
+        name.artifact_digest,
+        name.enrichment_stamp,
+    )
 
 
 _FILL_FRAME_SHA256_SQL = (
@@ -1559,6 +1683,39 @@ class LiveVersionLister:
                     recorded_at,
                 ),
             ),
+        )
+
+    def read_rendering_name(self, spec_id: str, frame_version: str) -> RenderingName | None:
+        """See `VersionLister.read_rendering_name`."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        row: Mapping[str, object] | None = None
+        try:
+            with self._store.transaction() as tx:
+                row = tx.fetch_one(
+                    "SELECT spec_id, frame_version, content_version, rendering, "
+                    "artifact_digest, enrichment_stamp, created_at "
+                    "FROM datasets.rendering_name WHERE spec_id = %s AND frame_version = %s",
+                    (spec_id, frame_version),
+                )
+        except Exception as exc:
+            failure = (
+                f"reading the rendering name of spec_id {spec_id!r} frame_version "
+                f"{frame_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        if row is None:
+            return None
+        return RenderingName(
+            spec_id=str(row["spec_id"]),
+            frame_version=str(row["frame_version"]),
+            content_version=str(row["content_version"]),
+            rendering=cast("Mapping[str, object]", row["rendering"]),
+            artifact_digest=cast("str | None", row["artifact_digest"]),
+            enrichment_stamp=cast("str | None", row["enrichment_stamp"]),
+            created_at=cast(datetime, row["created_at"]),
         )
 
     def _root_read_statement[T](

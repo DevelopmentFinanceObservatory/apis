@@ -67,6 +67,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import math
+import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -124,6 +125,27 @@ UN_BASE_URL_ENV: Final[str] = "UN_GRAPH_BASE_URL"
 catalogue job and every serving surface. The job records UN rows and the
 places the UN front door refuses from the deployment it read, so serving
 must read the same one."""
+
+DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "GRAPH_DUPLICATE_LONE_NODE_READS"
+"""Turns on `dc_graph.GraphClient`'s `duplicate_lone_node_reads` for our mixer when `true`."""
+
+UN_DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "UN_GRAPH_DUPLICATE_LONE_NODE_READS"
+"""Turns on `dc_graph.GraphClient`'s `duplicate_lone_node_reads` for the UN deployment when
+`true`."""
+
+
+def duplicate_lone_node_reads_from_env(name: str) -> bool:
+    """The `GraphClient` setting `duplicate_lone_node_reads` that the environment variable
+    `name` (`DUPLICATE_LONE_NODE_READS_ENV` or `UN_DUPLICATE_LONE_NODE_READS_ENV`) holds:
+    unset, empty or `false` is off, `true` is on, and any other value raises. Every builder of
+    a client to that backend reads it here."""
+    value = os.environ.get(name, "").strip().lower()
+    if value in ("", "false"):
+        return False
+    if value == "true":
+        return True
+    raise ValueError(f"{name} must be true or false, got {value!r}")
+
 
 UN_OBSERVATION_GET_URL_BUDGET_BYTES: Final[int] = 7_000
 """Query-string budget for UN observation GETs. The UN front door answers
@@ -1665,6 +1687,8 @@ def build_graph_client(
     un_base_url: str = UN_BASE_URL,
     un_observation_get_url_budget_bytes: int = UN_OBSERVATION_GET_URL_BUDGET_BYTES,
     un_availability: UnAvailabilityClient | None = None,
+    duplicate_lone_node_reads: bool | None = None,
+    un_duplicate_lone_node_reads: bool | None = None,
     **options: Unpack[GraphClientOptions],
 ) -> OriginGraphClient:
     """Build the origin client. `base_url` and `token` address our mixer,
@@ -1672,13 +1696,30 @@ def build_graph_client(
     observations by GET under `un_observation_get_url_budget_bytes`, and
     keys its caches on `UnGeneration`, the request's bound build and the UTC
     date. `un_availability` is the UN deployment's SDMX client, which the
-    client closes with its backends."""
-    ours = GraphClient(base_url=base_url, token=token, generation=generation, **options)
+    client closes with its backends. `duplicate_lone_node_reads` and
+    `un_duplicate_lone_node_reads` set each backend's `GraphClient` setting of that name, read
+    from `DUPLICATE_LONE_NODE_READS_ENV` and `UN_DUPLICATE_LONE_NODE_READS_ENV` when `None`."""
+    if duplicate_lone_node_reads is None:
+        duplicate_lone_node_reads = duplicate_lone_node_reads_from_env(
+            DUPLICATE_LONE_NODE_READS_ENV
+        )
+    if un_duplicate_lone_node_reads is None:
+        un_duplicate_lone_node_reads = duplicate_lone_node_reads_from_env(
+            UN_DUPLICATE_LONE_NODE_READS_ENV
+        )
+    ours = GraphClient(
+        base_url=base_url,
+        token=token,
+        generation=generation,
+        duplicate_lone_node_reads=duplicate_lone_node_reads,
+        **options,
+    )
     try:
         un = GraphClient(
             base_url=un_base_url,
             generation=UnGeneration(),
             observation_get_url_budget_bytes=un_observation_get_url_budget_bytes,
+            duplicate_lone_node_reads=un_duplicate_lone_node_reads,
             **options,
         )
     except BaseException:
@@ -1689,11 +1730,13 @@ def build_graph_client(
 
 __all__ = [
     "ARCS_CACHE_SIZE",
+    "DUPLICATE_LONE_NODE_READS_ENV",
     "LABEL_TYPE_CACHE_SIZE",
     "OBS_CACHE_SIZE",
     "OBS_PROPERTIES_CACHE_SIZE",
     "UN_BASE_URL",
     "UN_BASE_URL_ENV",
+    "UN_DUPLICATE_LONE_NODE_READS_ENV",
     "UN_OBSERVATION_GET_URL_BUDGET_BYTES",
     "GraphClientOptions",
     "OriginGraphClient",
@@ -1702,6 +1745,7 @@ __all__ = [
     "admit_facets",
     "arcs_mirrored",
     "build_graph_client",
+    "duplicate_lone_node_reads_from_env",
     "is_un_dcid",
     "mirrored_arcs",
 ]

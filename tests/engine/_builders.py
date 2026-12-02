@@ -355,6 +355,7 @@ def materialise_alternates(
         **kwargs,
         selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
     )
     return read.candidates, read.blocking
 

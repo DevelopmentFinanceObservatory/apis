@@ -1130,7 +1130,7 @@ class _RelaxationProbeContext:
     # The groups the request named, kept because a relaxation keeps their entities.
     named_groups: tuple[NamedGroup, ...]
     # The scope facts every relaxation's provider election shares (`reading.ElectionFacts`),
-    # over `coverage` and `operations`.
+    # over `coverage`, `operations` and `excluded`.
     election_facts: ElectionFacts
     # The part's source scope when it posted source mentions, so a suggestion's identity
     # binds the provenances that serve it as the scope admits them (`spec_build.build_spec`).
@@ -1139,6 +1139,8 @@ class _RelaxationProbeContext:
     # the catalogue its composite is minted under (`reading.decide_read_scope`).
     scope_selection: ScopeState = dataclasses.field(default_factory=ScopeState)
     operations: Sequence[Operation] = ()
+    # The member provenances the part's source mentions exclude (`SourceScope.excluded`).
+    excluded: frozenset[str] = frozenset()
     request_catalogue: Catalogue | None = None
 
 
@@ -1547,6 +1549,7 @@ def _relaxed_binding_suggestion(
                 reading,
                 selection=ctx.scope_selection,
                 operations=ctx.operations,
+                excluded=ctx.excluded,
                 coverage=ctx.coverage,
                 catalogue=ctx.request_catalogue,
             )
@@ -1657,6 +1660,7 @@ def _suggest_nearest_real(
     level: tuple[ShapeDraft, Relaxation] | None = None,
     scope_selection: ScopeState,
     operations: Sequence[Operation],
+    excluded: frozenset[str],
     request_catalogue: Catalogue | None,
 ) -> tuple[
     list[NearestRealSpec], list[Warning], dict[str, SuggestionRead], ConsultedPresence | None
@@ -1737,10 +1741,11 @@ def _suggest_nearest_real(
         measure_elected_properties=measure_elected_properties,
         defaulted_properties=defaulted_properties,
         named_groups=named_groups,
-        election_facts=ElectionFacts(coverage=coverage, operations=operations),
+        election_facts=ElectionFacts(coverage=coverage, operations=operations, excluded=excluded),
         pin_scope=pin_scope,
         scope_selection=scope_selection,
         operations=operations,
+        excluded=excluded,
         request_catalogue=request_catalogue,
     )
     suggestions: list[NearestRealSpec] = []

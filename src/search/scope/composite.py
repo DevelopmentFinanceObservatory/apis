@@ -33,6 +33,7 @@ from functools import cached_property
 from typing import cast
 
 from code_index.composites import (
+    DECLARED_COMPOSITES,
     ComponentIdentity,
     CompositeNotServable,
     component_identities,
@@ -74,6 +75,7 @@ from search.models import (
     HeadlineYear,
     ObservationSeries,
     ObservationsOmissionReason,
+    OptionAvailability,
     PreviewOrder,
     ProvenanceRef,
     ResolvedEntity,
@@ -251,6 +253,56 @@ def table_document(identity: BaseIdentity, index: CodeIndex) -> dict[str, object
         )
     except CompositeNotServable:
         return None
+
+
+def excluded_component(ref: str, index: CodeIndex, excluded: frozenset[str]) -> str | None:
+    """The table of the first component of composite `ref` (`CodeIndex.composite`) one of
+    whose members (`source_scope.read_provenances`) is in `excluded`, the member provenances
+    a part's source mentions exclude (`PartFacts.excluded`), None when none is or `ref`
+    names no composite. Every component is required, so a composite reading an excluded
+    table is not offered. Each component reads with no source scope but its own pin
+    (`served_components`), which would bring the excluded table back."""
+    declaration = index.composite(ref) if excluded else None
+    if declaration is None:
+        return None
+    return next(
+        (
+            recipe.dataset
+            for recipe in declaration.components
+            if read_provenances({recipe.dataset}, code_index=index) & excluded
+        ),
+        None,
+    )
+
+
+def composite_exclusions(excluded: frozenset[str], index: CodeIndex) -> list[str]:
+    """The provenances of `excluded` that are members of a component table of a composite
+    `index` serves, sorted. These are all that `excluded_component` reads of a part's
+    exclusions, so a dataset_resubmit entry echoing them
+    (`ResubmitIdentityEntry.excluded_sources`) withholds what the part's own search
+    withheld."""
+    components = {
+        member
+        for ref in DECLARED_COMPOSITES
+        if (declaration := index.composite(ref)) is not None
+        for recipe in declaration.components
+        for member in read_provenances({recipe.dataset}, code_index=index)
+    }
+    return sorted(excluded & components)
+
+
+def excluded_availability(ref: str, facts: ScopeFacts) -> OptionAvailability | None:
+    """The availability of an option binding composite `ref` on a part whose source mentions
+    exclude one of its component tables (`excluded_component`, `PartFacts.excluded`):
+    unavailable, `source_excluded`, with `source` naming the table. None when they exclude
+    none. The provider and measure-basis rules read it before any coverage, so the option is
+    withheld with no window, even where the part holds it."""
+    source = excluded_component(ref, facts.index, facts.part.excluded)
+    if source is None:
+        return None
+    return OptionAvailability(
+        status="unavailable", code="source_excluded", detail={"source": source}
+    )
 
 
 @dataclass(frozen=True, slots=True)

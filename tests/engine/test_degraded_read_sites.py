@@ -146,7 +146,9 @@ def _relaxation_ctx(**changes: object) -> SimpleNamespace:
             "coverage": None,
             "scope_selection": ScopeState(),
             "operations": (),
-            "election_facts": ElectionFacts(coverage=cast(Any, None), operations=()),
+            "election_facts": ElectionFacts(
+                coverage=cast(Any, None), operations=(), excluded=frozenset()
+            ),
             **changes,
         }
     )
@@ -763,6 +765,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch, recorder: _NearestRealRecorde
         coverage=None,
         scope_selection=ScopeState(),
         operations=(),
+        excluded_sources=frozenset(),
         request_catalogue=None,
         unsettled_place=None,
         pin_scope=None,

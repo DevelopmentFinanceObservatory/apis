@@ -62,8 +62,8 @@ and the part states the continuation and held-back runs those plans serve
 (`composite_answer.settled_composite`). A definite part read as its own
 identity states the `bilateral_reading_unavailable` warning a fresh answer of it states
 (`_with_withheld_reading`). A posted identity, as a posted candidate, is read as a fresh
-search of it would serve it (`dataset_entries.served_posted_identity`): a flow side it leaves open binds its dataset's
-containing total, and an inclusive composite whose providers a fresh search would not offer
+search of it would serve it (`resubmit_request.served_posted_identity`). A flow side it
+leaves open binds its dataset's containing total, and an inclusive composite whose providers a fresh search would not offer
 the inclusive scope answers its bilateral line, its scope reporting the inclusive scope
 dropped as a carried entry. A
 posted one asking for the latest year reads the year its tables elect, as a compiled one does
@@ -110,7 +110,6 @@ from search.engine.entry.dataset_entries import (
     check_candidates_ceiling,
     resolve_candidates_entry,
     resolve_parsed_entries,
-    served_posted_identity,
     spec_resubmit_input_for_identity,
 )
 from search.engine.entry.multi import _stream_combined_regions
@@ -128,6 +127,7 @@ from search.engine.region.composite_answer import (
 )
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.promote_relaunch import bind_relaunches
+from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import (
     any_degraded,
     unserved_scope_refusal,
@@ -138,6 +138,7 @@ from search.engine.region.sentence_events import answer_events, response_sentenc
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
+from search.engine.sources.wire import listed_sources
 from search.models import (
     BaseIdentity,
     DatasetResubmitInput,
@@ -191,11 +192,14 @@ def _served_entry(
     entry: ResubmitIdentityEntry, *, index: int, coverage: CoverageSnapshot
 ) -> tuple[ResubmitIdentityEntry, PartScope | None]:
     """`entry` with its identity and scope entries as a fresh search of the identity would
-    serve them (`dataset_entries.served_posted_identity`), so a no-op resubmit of a fresh
+    serve them (`resubmit_request.served_posted_identity`), so a no-op resubmit of a fresh
     answer answers the same Spec, and the scope its scope entries compile to
     (`_compiled_scope`), or its whole's where it asks for one; None when it posts neither."""
     identity, entries = served_posted_identity(
-        entry.identity, entry.scope_entries, coverage=coverage
+        entry.identity,
+        entry.scope_entries,
+        excluded=frozenset(entry.excluded_sources),
+        coverage=coverage,
     )
     if identity is not entry.identity:
         entry = entry.model_copy(update={"identity": identity, "scope_entries": entries})
@@ -226,6 +230,7 @@ def _compiled_scope(
             operations=tuple(entry.operations),
             entity_groups=groups,
             datasets=() if dataset is None else (dataset,),
+            excluded=frozenset(entry.excluded_sources),
         ),
     )
     built = build_part_scope(base=entry.identity, entries=posted, records=records, facts=facts)
@@ -282,7 +287,12 @@ def _with_withheld_reading(
         selection=ScopeState(
             entries=tuple((entry.scope_entries or ()) if scope is None else scope.entries)
         ),
-        facts=scope_facts(spec, operations=entry.operations, coverage=coverage),
+        facts=scope_facts(
+            spec,
+            operations=entry.operations,
+            excluded=frozenset(entry.excluded_sources),
+            coverage=coverage,
+        ),
     )
     if warning is None or warning_key(warning) in set(map(warning_key, region.warnings)):
         return region
@@ -392,6 +402,8 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
             timing_by_step={},
             earliest_index=index,
             separate=entry.separate,
+            origin=entry.origin,
+            excluded_sources=frozenset(entry.excluded_sources),
         )
     assert entry.code is not None, (
         "ResubmitPlaceholderEntry's own validator requires code when status is unsupported"
@@ -588,10 +600,12 @@ async def handle(
             region,
             timing_by_step={**region.timing_by_step, **steps},
             assumption_echo=None if entry.assumptions is None else tuple(entry.assumptions),
+            origin=entry.origin,
             variable_text=entry.variable_text,
             earliest_index=index,
             separate=entry.separate,
             scope_choices=_served_scope(scope, region),
+            excluded_sources=frozenset(entry.excluded_sources),
             posted_identity=True,
         )
         # Refused before a composite's components are read.
@@ -769,6 +783,9 @@ async def handle(
             llm_usage=total_usage,
             echo=echo,
         )
+        response = await listed_sources(
+            response, [region], coverage=params.coverage, deadline=trailing_deadline
+        )
         if not params.stream_option_coverage and not params.stream_observations:
             for ev in response_sentence_events(response):
                 yield ev
@@ -791,6 +808,7 @@ async def handle(
                 incomplete_out=[],
                 response=response,
                 answered=[region],
+                coverage=params.coverage,
             )
         ) as events:
             async for ev in events:

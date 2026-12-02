@@ -15,6 +15,7 @@ from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_id import compute_spec_id
 from search.models import BindingSet, BindingUnbound, BindingValue
+from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.engine._base_identity import PERSON_COUNT_SHAPE
 from tests.fixtures import FakeGraph
 
@@ -153,6 +154,30 @@ def test_no_warning_when_all_labels_resolve():
 
     assert len(entity_objects_data) == 2
     assert warnings == []
+
+
+@pytest.mark.parametrize("dcid", ["country/JPN", "country/UKR"])
+def test_a_place_the_mixer_names_only_in_a_batch_grounds_with_its_name(dcid):
+    """The dev mixer answers a one-dcid `->name` read empty for some named places. Grounding one
+    of them when the client reads every dcid alone still labels it by its name and warns of no
+    unresolved label."""
+    graph = lone_name_client(
+        {"country/JPN": "Japan", "country/UKR": "Ukraine"}, single_arc_batch_chunk_size=1
+    )
+
+    result = _ground_answer(
+        SHAPE_DRAFT,
+        bindings=[],
+        sv_dcids=[],
+        roles={dcid: "observationAbout"},
+        graph=graph,
+        open_axes=frozenset(),
+    )
+
+    assert [(er.ref, er.label) for _rd, er, _etr in result[5]] == [
+        (dcid, {"country/JPN": "Japan", "country/UKR": "Ukraine"}[dcid])
+    ]
+    assert result[9] == []
 
 
 def test_spec_id_distinguishes_two_different_missed_entities():

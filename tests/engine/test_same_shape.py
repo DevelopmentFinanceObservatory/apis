@@ -660,3 +660,32 @@ def test_a_merged_answer_states_the_union_of_its_members_runs_under_their_opt_in
     window = merged.spec.definition.identity.requested_window
     assert (window.kind, window.include) == ("range", include)
     assert merged.spec.resolved.coverage.held_back == held
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "merged"),
+    [
+        pytest.param(frozenset({"imputed"}), frozenset({"imputed"}), True, id="same"),
+        pytest.param(frozenset({"imputed"}), frozenset(), False, id="one-excludes"),
+        pytest.param(frozenset({"imputed"}), frozenset({"dac2a"}), False, id="different"),
+    ],
+)
+def test_parts_excluding_different_sources_keep_their_own_answers(
+    first: frozenset[str], second: frozenset[str], merged: bool
+):
+    """A merged scope reads one set of exclusions (`PartFacts.excluded`), so two recipients
+    merge only when their parts exclude the same sources, and the merge keeps them."""
+    r_a = _role_bound_region("country/KEN", origin_dcids=frozenset(), earliest_index=0)
+    r_b = _role_bound_region("country/UGA", origin_dcids=frozenset(), earliest_index=1)
+
+    effective, _residual = collapse_same_shape(
+        [
+            dataclasses.replace(r_a, excluded_sources=first),
+            dataclasses.replace(r_b, excluded_sources=second),
+        ]
+    )
+
+    assert len(effective) == (1 if merged else 2)
+    assert [region.excluded_sources for region in effective] == (
+        [first] if merged else [first, second]
+    )

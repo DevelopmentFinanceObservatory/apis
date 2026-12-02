@@ -1486,6 +1486,7 @@ def test_an_alternate_whose_bindings_no_member_holds_together_is_dropped_unread(
         coverage=empty_coverage_snapshot(),
         selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
     )
 
     assert (read.candidates, read.blocking) == ([], None)
