@@ -173,8 +173,8 @@ class PartSource(StrictModel):
         default=None,
         exclude_if=_is_none,
         description=(
-            "why a greyed row offers no request: source_excluded (the part's "
-            "excluded_sources hold the dataset's table), role_not_published (no figure on a "
+            "why a greyed row offers no request: source_excluded (the origin's "
+            "asked.excluded_datasets hold the dataset), role_not_published (no figure on a "
             "side the "
             "origin binds a place or party on, or on a side its question asked to break "
             "down by member, as 'by recipient' asks), no_counterpart (a bound code reads as a "

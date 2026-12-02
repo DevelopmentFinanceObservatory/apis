@@ -137,7 +137,11 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
             entity_groups=_entity_groups(flagged),
             assumptions=part.assumptions,
             asked=part_asked(
-                flagged, named=region.named_measure, posted=region.posted_identity, origin=None
+                flagged,
+                named=region.named_measure,
+                posted=region.posted_identity,
+                origin=None,
+                excluded=region.excluded_sources,
             ),
         ),
     )
@@ -475,8 +479,8 @@ def _sibling_entry(
     entry of its restatement, and None without either. A candidates part
     posts its candidate set. A no_data or unsupported part posts a parsed entry of its
     restatement, which keeps its refusal's detail, and a placeholder without one, a no_data
-    placeholder carrying the part's origin so the part it restates lists its sources again,
-    built beside the response the row answers. Every
+    placeholder carrying the part's origin and excluded sources so the part it restates
+    lists its sources again, built beside the response the row answers. Every
     identity, candidates and placeholder entry carries the part's operations and
     `separate` flag."""
     part, sibling = parts[index], parts[other]
@@ -537,6 +541,7 @@ def _sibling_entry(
             separate=sibling.separate,
             operations=operations,
             origin=sibling.origin or readings[other].origin,
+            excluded_sources=sorted(readings[other].excluded),
         )
     return ResubmitPlaceholderEntry(
         variable_text=variable_text,

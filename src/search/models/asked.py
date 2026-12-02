@@ -6,6 +6,10 @@ from .base import StrictModel
 from .identity import IdentityString
 from .vocab import MeasureAskedKind, WindowAskedKind
 
+# The datasets the code index declares, the most a request excludes. A test pins the
+# relation.
+MAX_EXCLUDED_DATASETS = 32
+
 
 class AskedMeasure(StrictModel):
     """One measure-axis value an answer reads, and whether the request named it or the
@@ -36,8 +40,8 @@ class AskedMeasure(StrictModel):
 
 
 class PartAsked(StrictModel):
-    """What the request asked of an answer's measure and window, beside what the answer
-    reads. Kept outside the identity and its `spec_id`."""
+    """What the request asked of an answer's measure and window, and the datasets it
+    excluded, beside what the answer reads. Kept outside the identity and its `spec_id`."""
 
     measure: list[AskedMeasure] = Field(
         default_factory=list,
@@ -56,4 +60,14 @@ class PartAsked(StrictModel):
             "elects, since the Datasets mint refuses a composite's latest window. This "
             "field is the one record that such a part asked for the latest year"
         )
+    )
+    excluded_datasets: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_EXCLUDED_DATASETS,
+        description=(
+            "the declared datasets the request's source mentions excluded, sorted: each "
+            "dataset one of whose member provenances an exclusion removes. The sources "
+            "listed beside the answer grey each one source_excluded. [] when the request "
+            "excluded none"
+        ),
     )

@@ -49,7 +49,6 @@ from search.engine.retrieval.bound_values import (
     served_members,
 )
 from search.engine.retrieval.coverage import ServedRow
-from search.engine.source_scope import read_provenances
 from search.engine.spec_build import measure_label_for_partition
 from search.engine.spec_id import identity_spec_id
 from search.models import (
@@ -169,9 +168,10 @@ def mint_sources(
 
     `variable_text` and `operations` are the part's, which each entry echoes, and so is
     `excluded`, the provenances the part's source mentions exclude that a composite reads as
-    a component table (`DefinitePart.excluded_sources`). A dataset whose table it excludes
-    greys `source_excluded`, and a minted identity is served with no composite reading
-    one (`PartFacts.excluded`), as the part's own search served it. A dataset
+    a component table (`DefinitePart.excluded_sources`). A minted identity is served with
+    no composite reading one (`PartFacts.excluded`), as the part's own search served it. A
+    dataset the origin's request excluded (`PartAsked.excluded_datasets`) greys
+    `source_excluded`. A dataset
     other than the origin's mints its identity from the origin's (`_mint`), and the
     origin's own row posts the origin identity as it is. Every entry carries `origin`, so
     the part it rebuilds offers this same menu. The identities read the bound release's
@@ -302,7 +302,7 @@ def _mint(context: _Context, target: str) -> MintedSource:
     def grey(reason: GreyReason) -> GreyedSource:
         return GreyedSource(dataset=target, reason=reason, caveats=tuple(caveats))
 
-    if read_provenances({target}, code_index=index) & context.excluded:
+    if target in context.origin.asked.excluded_datasets:
         return grey("source_excluded")
     held = target_rows(index, quantity, target)
     if not held.every:

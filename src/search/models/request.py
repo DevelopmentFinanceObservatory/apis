@@ -1036,6 +1036,16 @@ class ResubmitPlaceholderEntry(StrictModel):
             "beside this response's other parts. A client posts it as received"
         ),
     )
+    excluded_sources: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty_list,
+        max_length=_MAX_EXCLUDED_SOURCES,
+        description=(
+            "the provenances the restated no_data part's sources exclude that a declared "
+            "composite reads as a component table, which the rebuilt part keeps, so the "
+            "requests of its sources post them again. [], the default, excludes none"
+        ),
+    )
 
     @model_validator(mode="after")
     def _check_status_reason_code_pairing(self) -> ResubmitPlaceholderEntry:

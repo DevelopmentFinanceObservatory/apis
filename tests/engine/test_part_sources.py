@@ -835,19 +835,29 @@ def test_a_same_series_switch_keeps_the_other_publishers_and_the_way_back(
     assert _menu(returned) == _menu(first)
 
 
-def test_a_part_restated_as_a_placeholder_lists_its_rows_beside_the_edited_part():
+@pytest.mark.parametrize("excluded", [[], [_DAC2A]], ids=["none", "dac2a"])
+def test_a_part_restated_as_a_placeholder_lists_its_rows_beside_the_edited_part(
+    excluded: list[str],
+):
     """DAC2a's ODA from the UK to Kenya answers, and to Uganda finds no observations and
     lists IATI from its flagged series. Switching Kenya to IATI restates Uganda as a
-    placeholder carrying its origin, so the rebuilt Uganda part lists the same rows, and
-    each of its requests posts Kenya's edited entry, not the one it was first built
-    beside."""
+    placeholder carrying its origin and its excluded sources, so the rebuilt Uganda part
+    lists the same rows, and each of its requests posts Kenya's edited entry, not the one
+    it was first built beside, and Uganda's exclusions."""
     uganda = _dac2a("DAC2aAidType206")
     uganda["entities"] = {"origin": [_GBR], "destination": [_UGA]}
     first = _respond(
         DatasetResubmitInput(
             entries=[
-                ResubmitIdentityEntry(variable_text="aid", identity=BaseIdentity.model_validate(d))
-                for d in (_dac2a("DAC2aAidType206"), uganda)
+                ResubmitIdentityEntry(
+                    variable_text="aid",
+                    identity=BaseIdentity.model_validate(_dac2a("DAC2aAidType206")),
+                ),
+                ResubmitIdentityEntry(
+                    variable_text="aid",
+                    identity=BaseIdentity.model_validate(uganda),
+                    excluded_sources=excluded,
+                ),
             ]
         )
     )
@@ -863,11 +873,13 @@ def test_a_part_restated_as_a_placeholder_lists_its_rows_beside_the_edited_part(
     offered = [row.request for row in edited[1].sources if row.request is not None]
     assert offered
     for request in offered:
-        (kenya, _) = request.entries
+        (kenya, restated) = request.entries
         assert isinstance(kenya, ResubmitIdentityEntry)
         assert kenya.identity == edited[0].spec.definition.identity
         assert kenya.identity != first[0].spec.definition.identity
         assert kenya.origin == edited[0].origin
+        assert isinstance(restated, ResubmitIdentityEntry)
+        assert restated.excluded_sources == excluded
     assert [option.input for option in edited[1].dataset_options] == offered
 
 
@@ -886,15 +898,28 @@ def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows():
     _assert_every_request_answers_its_row([named], 0)
 
 
-def test_a_question_excluding_a_table_offers_no_row_from_it_and_every_click_keeps_it_out():
+@pytest.mark.parametrize(
+    ("named", "excluded", "echoed"),
+    [(None, _DAC2A, [_DAC2A]), (_CRS, _IATI, [])],
+    ids=["dac2a", "iati"],
+)
+def test_a_question_excluding_a_table_offers_no_row_from_it_and_every_click_keeps_it_out(
+    named: str | None, excluded: str, echoed: list[str]
+):
     """ "ODA to Kenya in 2024, excluding DAC2a" answers the CRS. DAC2a, the table its
     bilateral composite reads, greys `source_excluded`, and every offered row's request
-    posts the exclusion, so each click answers its row and lists DAC2a greyed again."""
+    posts the exclusion, so each click answers its row and lists DAC2a greyed again.
+    "ODA to Kenya from the CRS in 2024, excluding IATI" posts no exclusion, since no
+    composite reads IATI: IATI greys from what the first answer's request asked
+    (`PartAsked.excluded_datasets`), which each click carries back in its origin."""
+    mentions = [SourceMention(text=excluded, ref=excluded, polarity="exclude")]
+    if named is not None:
+        mentions.insert(0, SourceMention(text=named, ref=named, polarity="include"))
     part = ParsedPart(
         variable_text="ODA",
         entities=[ParsedEntity(text="Kenya", role_text="to")],
         time_text="2024",
-        sources=[SourceMention(text="DAC2a", ref=_DAC2A, polarity="exclude")],
+        sources=mentions,
     )
     response = offline_resolve(
         ResolveRequest(input=ParsedInput(parts=[part]), response_options=ResolveOptions()),
@@ -904,8 +929,9 @@ def test_a_question_excluding_a_table_offers_no_row_from_it_and_every_click_keep
     )
     (answer,) = _definite(response.parts)
 
-    assert answer.excluded_sources == [_DAC2A]
-    assert (_row(answer, _DAC2A).status, _row(answer, _DAC2A).reason) == (
+    assert answer.excluded_sources == echoed
+    assert answer.asked is not None and answer.asked.excluded_datasets == [excluded]
+    assert (_row(answer, excluded).status, _row(answer, excluded).reason) == (
         "greyed",
         "source_excluded",
     )
@@ -914,8 +940,10 @@ def test_a_question_excluding_a_table_offers_no_row_from_it_and_every_click_keep
     for row in offered:
         (entry,) = row.request.entries  # type: ignore[union-attr]
         assert isinstance(entry, ResubmitIdentityEntry)
-        assert entry.excluded_sources == [_DAC2A], row.key
+        assert entry.excluded_sources == echoed, row.key
         (clicked,) = _definite(_respond(row.request))  # type: ignore[arg-type]
-        assert clicked.excluded_sources == [_DAC2A], row.key
-        assert _row(clicked, _DAC2A).reason == "source_excluded", row.key
+        assert clicked.excluded_sources == echoed, row.key
+        assert clicked.asked is not None, row.key
+        assert clicked.asked.excluded_datasets == [excluded], row.key
+        assert _row(clicked, excluded).reason == "source_excluded", row.key
     _assert_every_request_answers_its_row([answer], 0)

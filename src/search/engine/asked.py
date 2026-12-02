@@ -3,8 +3,10 @@
 The sources offered beside an answer are minted from its first answer, and two facts of
 that answer are not in its identity: whether the request named each measure value or the
 measure election chose it, and whether a one-year window was a named year or the latest
-year a provider composite elected (`scope.provider.elect_latest_window`). `part_asked`
-records both on the part, outside the identity and its `spec_id`.
+year a provider composite elected (`scope.provider.elect_latest_window`). A third, the
+datasets its source mentions excluded, travels with the part only as the provenances a
+composite reads (`DefinitePart.excluded_sources`). `part_asked` records all three on the
+part, outside the identity and its `spec_id`.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 
 from code_index.scope_conventions import NETTING_BASIS_SLOT, BasisMeasure
-from code_index.shared import get_measure_index
+from code_index.shared import get_index, get_measure_index
 from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS
 from search.models import (
     AskedMeasure,
@@ -66,9 +68,10 @@ def part_asked(
     named: Collection[tuple[str, str]],
     posted: bool,
     origin: PartOrigin | None,
+    excluded: Collection[str],
 ) -> PartAsked:
     """What the request of a definite part answering with `spec` asked of its measure and
-    window.
+    window, and the datasets it excluded.
 
     Each measure-axis value the identity holds reads as named when the request named it. On
     a part a question answers, that is a value in ``named`` (`RegionResult.named_measure`)
@@ -80,7 +83,12 @@ def part_asked(
     The window is the origin's where the entry carries one, since a switch keeps the first
     answer's years. Otherwise a request asking for the latest year reads "latest" whatever
     window the identity holds, and an identity's window reads "named" for a range, "latest"
-    for a latest window and "all" for none."""
+    for a latest window and "all" for none.
+
+    The excluded datasets are the origin's where the entry carries one, since an entry
+    echoes only the exclusions a composite reads. Otherwise they are the declared datasets
+    of ``excluded``, the member provenances the part's source mentions remove
+    (`RegionResult.excluded_sources`)."""
     identity = spec.definition.identity
     if origin is not None:
         named_values = {
@@ -103,7 +111,17 @@ def part_asked(
         if origin is not None
         else _window(identity, spec.resolved.trace.requested_window)
     )
-    return PartAsked(measure=measure, window=window)
+    excluded_datasets = (
+        origin.asked.excluded_datasets if origin is not None else excluded_datasets_of(excluded)
+    )
+    return PartAsked(measure=measure, window=window, excluded_datasets=excluded_datasets)
+
+
+def excluded_datasets_of(excluded: Collection[str]) -> list[str]:
+    """The declared datasets (`CodeIndex.datasets`) holding one of the member provenances
+    `excluded`, sorted."""
+    index = get_index()
+    return sorted({index.dataset_of(ref) for ref in excluded} & index.datasets.keys())
 
 
 def _words_bound(slot_filters: Sequence[ResolvedFilter]) -> set[tuple[str, str]]:

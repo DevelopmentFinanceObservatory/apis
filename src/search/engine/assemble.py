@@ -496,7 +496,8 @@ def build_definite_part(
     part carries back.
     ``excluded_sources`` are the member provenances the part excludes
     (`RegionResult.excluded_sources`). The part echoes those that belong to a composite's
-    component tables (`composite.composite_exclusions`).
+    component tables (`composite.composite_exclusions`), and its `asked` records the
+    datasets they belong to.
     """
     # A definite spec must carry at least one confirmed StatVar.
     assert spec.resolved.members, "definite Spec has empty stat_vars"
@@ -516,7 +517,13 @@ def build_definite_part(
         entity_refs=list(entity_refs),
         operations=list(operations),
         origin=origin,
-        asked=part_asked(spec, named=named_measure, posted=posted_identity, origin=origin),
+        asked=part_asked(
+            spec,
+            named=named_measure,
+            posted=posted_identity,
+            origin=origin,
+            excluded=excluded_sources,
+        ),
         departures=definite_departures(
             spec,
             variable_text=variable_text,
