@@ -477,7 +477,7 @@ def test_exists_batch_propagates_singleton_confirmation_errors(monkeypatch) -> N
     def fake_post(self, path, payload, *, deadline=None):
         nodes = list(payload["nodes"])
         calls.append(nodes)
-        if len(nodes) == 1:
+        if payload["property"] == "->*":
             raise GraphReadError("singleton probe failed", upstream_status=503)
         return {"data": {dcid: {"arcs": {}} for dcid in nodes}}
 
@@ -773,7 +773,7 @@ def test_node_observation_properties_batch_present_arc_returns_tuple_in_api_orde
     monkeypatch,
 ) -> None:
     def fake_post(self, path, payload, *, deadline=None):
-        assert payload["property"] == "->observationProperties"
+        assert payload["property"] == "->[observationProperties]"
         return {
             "data": {
                 "sv/ROLE_BEARING": {

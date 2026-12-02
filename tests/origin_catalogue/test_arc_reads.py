@@ -498,7 +498,9 @@ def test_every_resolver_index_node_is_held_or_held_absent_and_routes_with_no_rea
     assert built.tables.dfo[DROPPED] == ()
     assert set(built.tables.base) == {BASE_HELD, INDEXED}
     assert (built.index_absent, built.index_held_by_mixer, built.index_base) == (1, 1, 2)
-    type_reads = [request["nodes"] for request in un.requests if request["property"] == "->typeOf"]
+    type_reads = [
+        request["nodes"] for request in un.requests if request["property"] == "->[typeOf]"
+    ]
     assert type_reads == [sorted([BASE_HELD, DROPPED]), *lone_reads]
     catalogue = restrictive_catalogue(dfo_variables=[ODA], arcs=built.tables)
     for dcid in (DROPPED, BASE_HELD, INDEXED):

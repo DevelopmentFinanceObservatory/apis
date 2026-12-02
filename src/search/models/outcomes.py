@@ -176,9 +176,7 @@ class NoDataOption(StrictModel):
             "'Excluding' for a source the part excludes; for role_not_resolved the "
             "direction the option reads, such as 'France to Germany' or 'To Kenya and "
             "Uganda'; for a role currency the role's currency, such as \"recipient's "
-            'currency"; for no_observations the later dataset and the measure it shows, '
-            "such as 'International Aid Transparency Initiative: gross disbursements'. "
-            "Clients must not parse it"
+            'currency". Clients must not parse it'
         )
     )
     data_query: ParsedInput = Field(
@@ -503,11 +501,9 @@ class NoData(StrictModel):
             "unstated, so that every axis the shape declares a role on and the part does "
             "not ask open holds a place, offered while that gives at most six readings. A "
             "unit option names one of unit_alternatives in place of the ambiguous currency "
-            "words. A no_observations refusal for years after the last its series' "
-            "datasets publish carries one option when a dataset declared to answer such "
-            "years answers the part on another measure, such as IATI's gross "
-            "disbursements beside DAC2a's net ODA: the part with a source naming that "
-            "dataset by its ref. An option whose part breaks the ParsedPart bounds, or states a "
+            "words. A no_observations refusal offers its datasets in "
+            "NoDataPart.dataset_options. An option whose part breaks "
+            "the ParsedPart bounds, or states a "
             "direction its own wording contradicts, is left out. Empty for other reasons; "
             "when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved "
             "refusal with more than six readings, with no reading that leaves a place on "

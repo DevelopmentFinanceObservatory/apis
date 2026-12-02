@@ -1362,7 +1362,7 @@ def test_node_arcs_many_single_property_uses_unbracketed_arc_spec():
     reader.node_arcs_many(["country/KEN"], properties=("typeOf",))
 
     payload = json.loads(requests[0].content)
-    assert payload["property"] == "->typeOf"
+    assert payload["property"] == "->[typeOf]"
 
 
 def _names_body(dcid: str, *, name: Sequence[str] = (), alternate: Sequence[str] = ()) -> dict:
@@ -1489,7 +1489,7 @@ def test_arc_spec_rejects_unsafe_char_multi_property(bad_char: str):
 
 
 def test_arc_spec_legitimate_single_property_unchanged():
-    assert _arc_spec(("typeOf",)) == "->typeOf"
+    assert _arc_spec(("typeOf",)) == "->[typeOf]"
 
 
 def test_arc_spec_legitimate_multi_property_unchanged():

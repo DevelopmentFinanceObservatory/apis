@@ -398,7 +398,7 @@ def held_by_mixer(
             graph,
             nodes,
             deadline=deadline,
-            arc="->typeOf",
+            arc="->[typeOf]",
             per_request=_TYPE_NODES_PER_REQUEST,
             reread_empty=reread_empty,
         )

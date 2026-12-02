@@ -134,7 +134,7 @@ def _subjects_post(posts: list[dict]):
                     for dcid in payload["nodes"]
                 }
             }
-        if payload["property"] == "->typeOf":
+        if payload["property"] == "->[typeOf]":
             return {
                 "data": {
                     dcid: {"arcs": {"typeOf": {"nodes": [{"dcid": "Thing"}]}}}

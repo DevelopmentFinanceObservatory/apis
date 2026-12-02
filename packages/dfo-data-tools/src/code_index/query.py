@@ -33,6 +33,7 @@ from code_index.types import (
     IndexStamp,
     LevelOption,
     MeasureClassDeclaration,
+    MeasureEquivalence,
     PartlyStatedValue,
     PartyClass,
     PartyKind,
@@ -447,6 +448,7 @@ class CodeIndex:
         "_dataset_by_provenance",
         "_default_families",
         "_default_families_by_five_tuple",
+        "_equivalent_datasets",
         "_implied_by_measure",
         "_members_by_source_code",
         "_partly_stated_by_five_tuple",
@@ -471,6 +473,7 @@ class CodeIndex:
         "listed_by_five_tuple",
         "listed_statvars",
         "measure_classes",
+        "measure_equivalences",
         "parties",
         "partly_stated_values",
         "party_types",
@@ -514,9 +517,18 @@ class CodeIndex:
         value_parents: Mapping[str, str] | None = None,
         whole_total_sets: Iterable[WholeTotalSet] = (),
         composites: Iterable[CompositeDeclaration] = (),
+        measure_equivalences: Iterable[MeasureEquivalence] = (),
     ) -> None:
         self.stamp = stamp
         self._composites = {composite.provenance: composite for composite in composites}
+        self.measure_equivalences = tuple(measure_equivalences)
+        """The groups of datasets whose families on a shared five-tuple measure the same
+        quantity (`MeasureEquivalence`), each holding the datasets the index declares."""
+        self._equivalent_datasets = {
+            dataset: frozenset(group.datasets) - {dataset}
+            for group in self.measure_equivalences
+            for dataset in group.datasets
+        }
         self.shape_slot_defaults = tuple(shape_slot_defaults)
         """The open-slot defaults declared per `populationType` for properties outside the
         code systems, in declaration order."""
@@ -876,6 +888,11 @@ class CodeIndex:
             )
             self._default_families[key] = found
         return found
+
+    def equivalent_datasets(self, dataset: str) -> frozenset[str]:
+        """The other datasets of the group `dataset` sits in (`measure_equivalences`). Empty
+        for a dataset no group lists."""
+        return self._equivalent_datasets.get(dataset, frozenset())
 
     def dataset_of(self, provenance: str) -> str:
         """The id of the declared dataset `provenance` is a member of, or `provenance` itself

@@ -182,12 +182,15 @@ def _catalogue():
 
 @pytest.fixture
 def sent(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
-    """Every HTTP request the process sends, each answered as an empty graph read."""
+    """Every HTTP request the process sends, each answered as an empty graph read: a node
+    read answers each requested node with an empty entry, as the mixer answers a node it does
+    not hold."""
     requests: list[httpx.Request] = []
 
     def send(self: httpx.Client, request: httpx.Request, **_kwargs: object) -> httpx.Response:
         requests.append(request)
-        return httpx.Response(200, json={"data": {}}, request=request)
+        nodes = json.loads(request.content).get("nodes", []) if request.content else []
+        return httpx.Response(200, json={"data": {node: {} for node in nodes}}, request=request)
 
     monkeypatch.setattr(httpx.Client, "send", send)
     return requests

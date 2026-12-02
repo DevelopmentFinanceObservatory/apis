@@ -875,7 +875,12 @@ def assemble_region(
         llm_usage=llm_usage,
     )
     return make_response(
-        echo, diag, [part], include_skills=include_skills, skills_index=skills_index
+        echo,
+        diag,
+        [part],
+        include_skills=include_skills,
+        skills_index=skills_index,
+        dataset_offers=[region.dataset_offers],
     )
 
 
@@ -997,6 +1002,7 @@ def combine_collapsed(
     )
     echo = echo if echo is not None else make_query_echo(query, extract_skipped=False)
 
+    ordered = sorted(regions, key=lambda r: r.earliest_index)
     parts = [
         _build_part(
             r,
@@ -1008,7 +1014,7 @@ def combine_collapsed(
             skills_index=skills_index,
             envelope_warnings=envelope_warnings,
         )
-        for r in sorted(regions, key=lambda r: r.earliest_index)
+        for r in ordered
     ]
     # Stamped once the parts are built, so the total covers their assembly.
     diag = make_diagnostics(
@@ -1019,6 +1025,11 @@ def combine_collapsed(
         llm_usage=llm_usage,
     )
     response = make_response(
-        echo, diag, parts, include_skills=include_skills, skills_index=skills_index
+        echo,
+        diag,
+        parts,
+        include_skills=include_skills,
+        skills_index=skills_index,
+        dataset_offers=[r.dataset_offers for r in ordered],
     )
     return response, effective
