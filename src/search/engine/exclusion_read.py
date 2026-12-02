@@ -371,9 +371,14 @@ def _runs(
     (`source_scan.read_source_exclusion`), with the offsets in `text` where its occurrences
     start and the read of its first, its offsets counted from the stretch's start. With no
     `sources`, or where the stretch would run over the whole text, an occurrence ends where
-    the phrase does and names no source past it."""
+    the phrase does and names no source past it. An occurrence inside the stretch of one
+    before it belongs to that stretch: "excluding data" in "excluding data from the CRS and
+    excluding data from DAC2a" is one stretch, which `_pieces` splits at its second cue."""
     groups: dict[str, tuple[str, list[int], SourceExclusion]] = {}
+    covered = 0
     for start, end in found:
+        if start < covered:
+            continue
         sourced = SourceExclusion(end=end)
         if sources is not None:
             sourced = read_source_exclusion(
@@ -387,6 +392,7 @@ def _runs(
                     sources=tuple(sourced.sources[i] for i in kept),
                     spans=tuple(sourced.spans[i] for i in kept),
                 )
+        covered = sourced.end
         words = text[start : sourced.end]
         entry = groups.setdefault(words.casefold(), (words, [], _shifted(sourced, by=-start)))
         entry[1].append(start)

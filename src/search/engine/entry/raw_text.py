@@ -1064,6 +1064,21 @@ class _ExtractionPrep:
             self.qualifier_warnings, self.dropped_qualifier_phrases, regions
         ) + [warning for warning, _ in self._unmet_exclusions(regions, parts=range(len(regions)))]
 
+    def keyed_exclusions(self) -> tuple[tuple[LeftOut, tuple[int, ...]], ...]:
+        """The stretches the layer-2 key states (`response_cache_keys.layer2_key`), each with
+        the positions in `unique` of the parts it qualifies: those a part judges or discloses,
+        then each other stretch whose sources may name a party its answer warns for
+        (`organisation_exclusions`). "Excluding the World Bank" is one, and "excluding data
+        from the World Bank", which blanks alike, is not."""
+        return (
+            *zip(self.exclusions, self.exclusion_targets, strict=True),
+            *(
+                (o.stretch, o.targets)
+                for o in self.organisation_exclusions
+                if o.stretch not in self.exclusions
+            ),
+        )
+
     def dropped_phrases_of(self, i: int) -> list[str]:
         """The dropped phrases the part of `unique[i]` reads: the request's, then its own."""
         return [*self.dropped_qualifier_phrases, *self.per_variable_dropped_phrases[i]]
@@ -1152,10 +1167,11 @@ def _shown_specs(region: RegionResult, *, max_candidates: int) -> tuple[Spec, ..
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _OrganisationExclusion:
-    """A stretch that leaves out sources alone (`LeftOut.sources_alone`) and names some of
-    them in bare wording that may name an organisation as a party to the flow
-    (`StretchSource.publisher` false): "excluding the World Bank", where "excluding data
-    from the World Bank" names the publisher alone. `organisations` holds each such source's
+    """A stretch that leaves out sources (`LeftOut.sources`) and names some of them in bare
+    wording that may name an organisation as a party to the flow (`StretchSource.publisher`
+    false), whatever else it leaves out: "excluding the World Bank" and "excluding debt
+    relief and the World Bank", where "excluding data from the World Bank" names the
+    publisher alone. `organisations` holds each such source's
     words with the parties the entity pack stores for them (`organisations_named`): IDA and
     IBRD for the World Bank. Search excludes no party (C170a), so a reading that counts one
     of them on a flow axis (`source_choice.parties_counted`) still holds the organisation in
@@ -1204,11 +1220,12 @@ _PARTY_ROLE_NOUNS: dict[RoleAxis, str] = {"origin": "donor", "destination": "rec
 def _organisation_exclusions(
     left_out: Sequence[LeftOut], targets: Sequence[tuple[int, ...]]
 ) -> tuple[_OrganisationExclusion, ...]:
-    """Each of `left_out`, parallel to its `targets`, that leaves out sources alone and
-    names an organisation the entity pack knows in bare wording (`_OrganisationExclusion`)."""
+    """Each of `left_out`, parallel to its `targets`, that leaves out an organisation the
+    entity pack knows in bare wording (`_OrganisationExclusion`). Each source's own flags
+    decide, since the source scope leaves out every source a blanked stretch names."""
     found: list[_OrganisationExclusion] = []
     for stretch, qualified in zip(left_out, targets, strict=True):
-        if stretch.at is None or not stretch.sources_alone:
+        if stretch.at is None:
             continue
         bare = dict.fromkeys(
             source.text
@@ -2369,10 +2386,7 @@ async def handle(
         cached = await scope.lookup_parsed(
             query=query,
             text=text,
-            exclusions=(
-                *zip(prep.exclusions, prep.exclusion_targets, strict=True),
-                *((o.stretch, o.targets) for o in prep.organisation_exclusions),
-            ),
+            exclusions=prep.keyed_exclusions(),
             variables=prep.unique,
             entities=_scoping_parts(
                 extraction.entities, variables=extraction.variables, parts=prep.unique

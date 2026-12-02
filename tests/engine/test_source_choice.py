@@ -996,6 +996,30 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     )
 
 
+@pytest.mark.parametrize(
+    ("served", "counted"),
+    [
+        pytest.param(("2000", "2010"), ("destination",), id="inside-the-window"),
+        pytest.param(("1960", "1970"), (), id="before-the-window"),
+        pytest.param(None, (), id="no-served-years"),
+    ],
+)
+def test_a_windowed_whole_total_counts_a_party_only_in_its_years(monkeypatch, served, counted):
+    """All Recipients, Total holds every official recipient in DAC2a from 1984 alone, so an
+    answer binding it counts Nigeria only where the years its data serve meet that window."""
+    monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({_DAC2A}))
+    date_range = None if served is None else SimpleNamespace(start=served[0], end=served[1])
+    spec = SimpleNamespace(
+        spec_id="spec_a",
+        resolved=SimpleNamespace(
+            entities=[SimpleNamespace(role="destination", ref="DACAllRecipients")],
+            stat_vars=SimpleNamespace(data_date_range=date_range),
+        ),
+    )
+
+    assert parties_counted(cast(Spec, spec), frozenset({"country/NGA"})) == counted
+
+
 _NUMERATE = "Percent_Person_Numerate"
 
 

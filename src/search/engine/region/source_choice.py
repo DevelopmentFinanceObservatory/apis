@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Literal
 from code_index.composites import provenance_datasets
 from code_index.query import CodeIndex
 from code_index.shared import get_index
+from code_index.types import WholeMarker
 from dfo_platform.roles import role_key_axis
 from materialise.roles import RoleAxis, roles_by_axis
 from origin_catalogue import UN_SYSTEM, Catalogue, current_catalogue, scoped_reads
@@ -788,9 +789,12 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
     publish the party on the axis, and `spec` must bind there the party itself, a party above
     it (`CodeIndex.party_ancestors`), or a whole total whose marker in that dataset covers its
     class (`PartyRow.marker_over`): "ODA to Nigeria" from DAC2a binds Official Donors, Total,
-    which holds IDA and IBRD, the World Bank's donor rows. An axis `spec` binds no party on,
-    or binds only other parties or totals without a marker, counts none, since the index
-    cannot show the party is among what it reads."""
+    which holds IDA and IBRD, the World Bank's donor rows. The party's class is that of each
+    kind it takes in the dataset (`PartyRow.kinds_over`, which reads a composite as its
+    tables), and a marker with a year window holds only where the years `spec`'s data serve
+    meet it (`_marker_holds`). An axis `spec` binds no party on, or binds only other parties
+    or totals without a marker that holds, counts none, since the index cannot show the
+    party is among what it reads."""
     index = get_index()
     datasets = served_datasets(spec)
     bound: dict[RoleAxis, list[str]] = {}
@@ -807,7 +811,10 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
             if any(ref in above for ref in refs) or any(
                 (total := index.parties.get(ref)) is not None
                 and (marker := total.marker_over(dataset)) is not None
-                and row.class_of(row.kind_in(dataset)) in marker.covers
+                and _marker_holds(marker, spec)
+                and any(
+                    row.class_of(kind) in marker.covers for kind in row.kinds_over(axis, (dataset,))
+                )
                 for ref in refs
                 for dataset in datasets
                 if row.publishes(axis, (dataset,))
@@ -815,6 +822,23 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
                 counted.append(axis)
                 break
     return tuple(axis for axis in ("origin", "destination") if axis in counted)
+
+
+def _marker_holds(marker: WholeMarker, spec: Spec) -> bool:
+    """Whether `marker` holds in a year `spec` reads: in every year for a marker with no
+    window, else where the years `spec`'s data serve (`ResolvedStatVars.data_date_range`)
+    meet the window. A spec stating no served years reads none the window can be shown to
+    hold in."""
+    if marker.years is None:
+        return True
+    served = spec.resolved.stat_vars.data_date_range
+    if served is None:
+        return False
+    years = [(date or "")[:4] for date in (served.start, served.end)]
+    if not all(year.isdigit() for year in years):
+        return False
+    first, last = marker.years
+    return int(years[0]) <= last and first <= int(years[1])
 
 
 def _join_words(words: Sequence[str]) -> str:

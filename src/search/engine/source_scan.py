@@ -38,10 +38,10 @@ stand elsewhere as a party stays ("World Bank data on aid from the World Bank").
 The scan reads the text with each stretch that asks to leave something out blanked
 (`exclusion_read.admit_exclusions`), so every source it finds there is asked for. The
 sources a stretch names were read before the blank, by the read that also decides where the
-blank ends (`read_source_exclusion`, `LeftOut.sources`): each item of its list whose
-left-out words a source covers, so "excluding the CRS, Norway and DAC2a" leaves out the CRS
-and DAC2a, "without IMF credit", whose "credit" no source covers, leaves out no IMF, and
-"excluding data from the CRS and DAC2a" leaves out both under one cue.
+blank ends (`read_source_exclusion`, `LeftOut.sources`): each item of its list that reads as
+cue words then a source, so "excluding the CRS, Norway and DAC2a" leaves out the CRS and
+DAC2a, "without IMF credit", where "credit" makes the IMF's name a longer thing, leaves out
+no IMF, and "excluding data from the CRS and DAC2a" leaves out both under one cue.
 
 An occurrence of an entity's words inside an occurrence of a longer entity's words belongs
 to the longer entity: in "World Bank data on World Bank IDA disbursements" the entity
@@ -60,7 +60,7 @@ door to add as an entity, attached to measures by the same rule.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
@@ -112,6 +112,15 @@ _SOURCE_CUES: tuple[tuple[str, ...], ...] = (
     ("as", "reported", "to"),
     ("reported", "to"),
     ("as", "published", "by"),
+    ("published", "by"),
+    ("reported", "by"),
+    ("provided", "by"),
+    ("produced", "by"),
+    ("compiled", "by"),
+    ("sourced", "from"),
+    ("that", "comes", "from"),
+    ("that", "come", "from"),
+    ("coming", "from"),
     ("selon",),
     ("según",),
 )
@@ -122,12 +131,21 @@ _DATA_WORDS = frozenset(
 )
 """Words that, just after an organisation, make it the source of the numbers."""
 
+_LINKS = frozenset({"from", "of", "by"})
+"""Words that join data words to the source that publishes them: "data of the World Bank"."""
+
+_FILLERS = _ARTICLES | _QUANTIFIERS | {"also"}
+"""Words a list may carry between its cue and a source that add nothing to either."""
+
+_CONTRASTS = frozenset({"but", "versus", "vs"})
+"""Words that set one noun phrase against the next: "not from the OECD but from the CRS"."""
 
 _SOURCE_PHRASE_WORDS = frozenset(
     {word for cue in _SOURCE_CUES for word in cue}
     | _FILLER_BEFORE_SOURCE
     | _DATA_WORDS
-    | _QUANTIFIERS
+    | _LINKS
+    | _FILLERS
     | _INCLUSION_WORDS
 )
 """The words a phrase may carry beside a source's own and still only name that source."""
@@ -564,12 +582,13 @@ class SourceScan:
 class StretchSource:
     """A source a stretch names (`read_source_exclusion`): its words, whether the stretch
     leaves out its numbers or asks for them (`polarity`), and whether the wording names it
-    as the publisher of the numbers (`publisher`). A data word before it, "from" closing them ("data from the World Bank",
-    "figures from the IMF"), or a data word just after it ("World Bank data") names a
-    publisher, and so do the data words before the first source of a list, which every later
-    item writing no cue or data word of its own shares ("data from the CRS and DAC2a").
-    Other wording ("excluding the World Bank") may name the organisation as a party to the
-    flow."""
+    as the publisher of the numbers (`publisher`). A publisher cue before it ("published by",
+    "according to", `_SOURCE_CUES`), data words joined to it by "from", "of" or "by" ("data
+    from the World Bank", "the figures of the IMF") or data words just after it, possessive
+    or not ("World Bank data", "the World Bank's figures"), name a publisher. A source whose
+    item writes no data word or publisher cue of its own takes the flag of the source before
+    it in its list ("data from the CRS and DAC2a"). Other wording ("excluding the World
+    Bank") may name the organisation as a party to the flow."""
 
     text: str
     polarity: Literal["include", "exclude"]
@@ -590,20 +609,59 @@ class SourceExclusion:
     others: tuple[tuple[int, int], ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class _SourceItem:
-    """One item of a list the grammar reads (`_source_item`): its source, the offset its
-    words for the source end at, its data words after the source included, whether
-    the noun phrase ends before the item does, whether the item writes a cue of its own and
-    the polarity that cue gives, and whether it names a publisher in its own words, before the
-    source (`publisher_before`) or after it (`publisher_after`)."""
+type _TokenKind = Literal[
+    "source",
+    "connector",
+    "stop",
+    "possessive",
+    "negation",
+    "inclusion",
+    "publisher",
+    "data",
+    "link",
+    "filler",
+    "other",
+]
 
-    hit: SourceHit
+_LEXICON: frozenset[_TokenKind] = frozenset(
+    {"negation", "inclusion", "publisher", "data", "link", "filler"}
+)
+"""The kinds of token a list may carry before each of its sources."""
+
+_GAP_CONNECTORS = frozenset(",()&/")
+"""Punctuation between two words that joins two items of a list."""
+
+_APOSTROPHES = frozenset({"'", "\N{RIGHT SINGLE QUOTATION MARK}"})
+
+_GAP_JOINERS = _APOSTROPHES | {"-"}
+"""Punctuation between two words that neither joins nor ends a list."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Token:
+    """One token of the text a stretch reads (`_tokens`): its kind, its characters `start`
+    to `end`, its words casefolded, and for a source the hit it is."""
+
+    kind: _TokenKind
+    start: int
     end: int
+    folded: str
+    hit: SourceHit | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _ItemRead:
+    """One item of a list read by the grammar (`_read_item`): the tokens before its first
+    source (`lead`), each source with whether data words follow it, the offset its read
+    words end at (`end`), the span of the words a possessive source owns that name no source
+    (`owned`, "IDA" in "the World Bank's IDA"), and whether its noun phrase ends before the
+    item does (`closes`, "the CRS in 2022")."""
+
+    lead: tuple[_Token, ...]
+    sources: tuple[tuple[SourceHit, bool], ...]
+    end: int
+    owned: tuple[int, int] | None
     closes: bool
-    cue: Literal["include", "exclude"] | None
-    publisher_before: bool
-    publisher_after: bool
 
 
 def read_source_exclusion(
@@ -616,31 +674,38 @@ def read_source_exclusion(
 ) -> SourceExclusion:
     """The sources the stretch the read found at `span` of `text` names, and where it ends.
 
-    From the stretch's start the text splits into the items of a list, at commas and at
-    "and", "or" and "nor" (`_list_items`). Each item the read's phrase holds whole names its
-    sources when each of its left-out words (`things`), less the words a phrase may carry
-    beside a source's own (`_SOURCE_PHRASE_WORDS`: articles, "from", data words such as
-    "data", "figures" and "database"), lies in a source it names: "excluding the CRS
-    database" leaves out the CRS, and in "excluding the CRS, Norway and DAC2a" "Norway" is
-    one of `others`.
+    The text from the stretch's start is read as tokens (`_tokens`): each source name whole,
+    by the longest key the dictionary holds, so "Food and Agriculture Organization of the
+    United Nations" is one token, then one cue lexicon of negation, inclusion and publisher
+    cues, data words, links ("from", "of", "by"), fillers, connectors and the possessive. The
+    tokens split into the items of a list at connectors ("and", "or", "nor", commas,
+    parentheses), and each item reads as lexicon tokens, then a source whose noun phrase
+    ends there, by data words, a possessive or the item's end (`_read_item`). A source a
+    word outside the lexicon continues names a longer thing ("the IMF programme countries",
+    "IMF credit") and is no source.
 
-    The phrase may end before its list does, and the stretch then runs on through each item
-    that names a source. An item the phrase cuts names one when its words are cues,
-    articles, "all", "any", data words and "from", then a source that ends its noun phrase,
-    then any data words (`_source_item`); an item after the phrase, when it writes articles
-    alone before such a source. "excluding data" in "ODA excluding data from the CRS and
-    DAC2a" leaves out both, under one cue. The list ends at any other item after the phrase,
-    which the scan reads in the text ("and including DAC2a" and ", from DAC2a" ask for
-    DAC2a), and after an item whose noun phrase ends before it does ("from the CRS in
-    2022"). An item the phrase cuts that the grammar does not read ends the stretch at the
-    phrase: "excluding debt data" in "excluding debt data from the CRS", which may leave out
-    debt data within the CRS, and "excluding data" in "excluding data from the IMF programme
-    countries" name no source.
+    Inside the read's phrase, a word it leaves out (`things`) that is no lexicon word and
+    lies in no source makes its item one of `others` ("Norway" in "excluding the CRS, Norway
+    and DAC2a"); any other word of the phrase may stand before a source as its cue ("sin el
+    CRS"). Every source an item of the phrase reads is read, whatever `things` holds.
 
-    A source takes its item's cue, else the polarity of the item before: "not including"
-    leaves out, and "including" inside a stretch asks for what follows it."""
+    The list a negation opens runs past the phrase when the phrase named a source or holds
+    lexicon words alone ("excluding data" in "excluding data from the CRS and DAC2a"), through
+    each item that reads as lexicon words then a source: "and DAC2a", "nor from DAC2a",
+    "and not from DAC2a", "and excluding DAC2a", ", DAC2a" and "(and DAC2a)" each leave out
+    DAC2a. It ends before an item with an inclusion cue ("and including DAC2a", "but"), one
+    holding a word outside the lexicon ("and debt relief", "and the IMF programme
+    countries"), and past punctuation that closes the clause, and after an item whose noun
+    phrase ends before it does ("the CRS in 2022"). The item the phrase cuts reads the same
+    way, so "excluding debt relief" names no source and opens no list. Where that item reads
+    not, but a source past the phrase stands after lexicon words alone, the stretch runs
+    through it as one of `others`, disclosed and asked for by no one: "excluding debt data"
+    in "excluding debt data from the CRS", which may mean the CRS's debt data.
+
+    A source takes the polarity of the cue before it, a negation leaving out even beside an
+    inclusion cue ("not including"), else that of the source before; its publisher flag
+    follows `StretchSource`."""
     start, end = span
-    words = [word for word in _words(text) if word.start >= start]
     hits = [
         replace(hit, start=start + hit.start, end=start + hit.end)
         for hit in find_source_hits(
@@ -648,165 +713,240 @@ def read_source_exclusion(
         )
     ]
     asked = {word for thing in things for word in _folded(thing)} - _SOURCE_PHRASE_WORDS
-    negated = [match.span() for match in NEGATION_CUE.finditer(text)]
+
+    def asks(token: _Token) -> bool:
+        return token.kind == "other" and token.end <= end and token.folded in asked
+
+    def cue_word(token: _Token) -> bool:
+        # A word of the phrase that names nothing it leaves out may be its cue.
+        if token.end <= end and token.kind in {"other", "possessive"}:
+            return not asks(token)
+        return token.kind in _LEXICON
+
     sources: list[StretchSource] = []
     spans: list[tuple[int, int]] = []
     others: list[tuple[int, int]] = []
     reach = end
     polarity: Literal["include", "exclude"] = "exclude"
-    shared = False
-    for item in _list_items(text, words, end):
-        if item[-1].end <= end:
-            held = [hit for hit in hits if any(hit.start <= w.start < hit.end for w in item)]
-            if any(
-                word.folded in asked and not any(h.start <= word.start < h.end for h in held)
-                for word in item
-            ):
-                others.append((item[0].start, item[-1].end))
-                continue
-            if not asked or not held:
-                continue
-            polarity = _item_cue(item, held[0], negated) or polarity
-            shared = shared or (not sources and _data_from(_before(item, held[0])))
-            for hit in held:
-                publisher = _names_publisher(text, item, hit, shared=shared)
-                sources.append(StretchSource(hit.text, polarity, publisher))
-                spans.append((hit.start, hit.end))
+    publisher = False
+    pending: list[_Token] = []
+    heads_only = True
+    closed = False
+
+    def record(read: _ItemRead) -> None:
+        nonlocal polarity, publisher, pending, closed
+        lead = [*pending, *read.lead]
+        pending = []
+        if any(token.kind == "negation" for token in lead):
+            polarity = "exclude"
+        elif any(token.kind == "inclusion" for token in lead):
+            polarity = "include"
+        if any(token.kind in {"publisher", "data"} for token in lead):
+            publisher = _names_publisher(lead)
+        for hit, data_after in read.sources:
+            publisher = publisher or data_after
+            sources.append(StretchSource(hit.text, polarity, publisher))
+            spans.append((hit.start, hit.end))
+        if read.owned is not None:
+            others.append(read.owned)
+        closed = read.closes
+
+    for item, stopped in _items(_tokens(text, start, hits)):
+        first, last = item[0], item[-1]
+        if last.end <= end:
+            read = _read_item(item, lead_ok=cue_word)
+            if read is None or any(asks(token) for token in item):
+                others.append((first.start, last.end))
+                heads_only = False
+            elif read.sources:
+                record(read)
+            else:
+                pending += read.lead
             continue
-        hit = next((h for h in hits if item[0].start <= h.start < item[-1].end), None)
-        read = None if hit is None else _source_item(text, item, hit, negated)
-        before = [] if hit is None else _before(item, hit)
-        cut = item[0].start < end
-        # An item after the phrase joins its list with articles alone before its source: "and
-        # including DAC2a" and ", from DAC2a" ask for DAC2a, and "and excluding data from
-        # DAC2a" opens a stretch of its own.
-        if read is None or (not cut and any(w.folded not in _ARTICLES for w in before)):
-            inside = [word for word in item if word.end <= end]
-            if (hit is not None and hit.start < end) or any(w.folded in asked for w in inside):
-                others.append((item[0].start, end))
+        if first.start < end:
+            read = _read_item(item, lead_ok=cue_word)
+            if read is not None and not any(asks(token) for token in item):
+                if not read.sources:
+                    pending += read.lead
+                    continue
+                record(read)
+                reach = max(reach, read.end)
+                if read.closes:
+                    break
+                continue
+            through = _source_past(item, end)
+            if through is not None:
+                others.append((first.start, through))
+                reach = max(reach, through)
+            elif any(t.kind == "source" and t.start < end for t in item) or any(map(asks, item)):
+                others.append((first.start, end))
             break
-        polarity = read.cue or polarity
-        shared = shared or (not sources and read.publisher_before)
-        own = read.publisher_before or read.publisher_after
-        sources.append(StretchSource(read.hit.text, polarity, own or (shared and not cut)))
-        spans.append((read.hit.start, read.hit.end))
+        if stopped or closed or polarity != "exclude" or not (sources or heads_only):
+            break
+        read = _read_item(item, lead_ok=lambda token: token.kind in _LEXICON)
+        if read is None or not read.sources or any(t.kind == "inclusion" for t in read.lead):
+            break
+        record(read)
         reach = max(reach, read.end)
         if read.closes:
             break
     return SourceExclusion(
-        end=reach, sources=tuple(sources), spans=tuple(spans), others=tuple(others)
+        end=reach,
+        sources=tuple(sources),
+        spans=tuple(spans),
+        others=tuple(others),
     )
 
 
-def _list_items(text: str, words: Sequence[_Word], end: int) -> list[list[_Word]]:
-    """`words` split into the items of a list, at commas and at "and", "or" and "nor", which
-    no item holds. Past the offset `end`, where the read's phrase ends, the list ends at any
-    other punctuation between two words but an apostrophe or hyphen."""
-    items: list[list[_Word]] = [[]]
-    previous: _Word | None = None
-    for word in words:
-        gap = "" if previous is None else text[previous.end : word.start]
-        if word.start >= end and _closes(gap.replace(",", "")):
-            break
-        if word.folded in _COORDINATORS or "," in gap:
-            items.append([])
-        if word.folded not in _COORDINATORS:
-            items[-1].append(word)
-        previous = word
-    return [item for item in items if item]
+def _tokens(text: str, start: int, hits: Sequence[SourceHit]) -> list[_Token]:
+    """The tokens of `text` from offset `start`. Each source hit is one token, its words
+    whole. A publisher cue run (`_SOURCE_CUES`) is one token. Between two words a comma,
+    parenthesis, "&" or "/" is a connector, an apostrophe before "s" makes it the possessive,
+    and any other punctuation but an apostrophe or hyphen is a stop. Each other word takes
+    its kind from the lexicon (`_word_kind`)."""
+    words = [word for word in _words(text) if word.start >= start]
+    starting = {hit.start: hit for hit in hits}
+    negated = [match.span() for match in NEGATION_CUE.finditer(text)]
+    cues = sorted(_SOURCE_CUES, key=len, reverse=True)
+    tokens: list[_Token] = []
+    position = 0
+    while position < len(words):
+        word = words[position]
+        if tokens:
+            gap = text[tokens[-1].end : word.start]
+            marks = {char for char in gap if unicodedata.category(char).startswith("P")}
+            if marks - _GAP_CONNECTORS - _GAP_JOINERS:
+                tokens.append(_Token("stop", tokens[-1].end, word.start, gap))
+            elif word.folded == "s" and marks & _APOSTROPHES:
+                tokens.append(_Token("possessive", word.start, word.end, word.folded))
+                position += 1
+                continue
+            elif marks & _GAP_CONNECTORS:
+                tokens.append(_Token("connector", tokens[-1].end, word.start, gap))
+        if (hit := starting.get(word.start)) is not None:
+            tokens.append(_Token("source", hit.start, hit.end, hit.text.casefold(), hit))
+            while position < len(words) and words[position].start < hit.end:
+                position += 1
+            continue
+        ahead = tuple(w.folded for w in words[position : position + len(cues[0])])
+        cue = next((cue for cue in cues if ahead[: len(cue)] == cue), None)
+        if cue is not None:
+            last = words[position + len(cue) - 1]
+            tokens.append(_Token("publisher", word.start, last.end, " ".join(cue)))
+            position += len(cue)
+            continue
+        tokens.append(_Token(_word_kind(word, negated), word.start, word.end, word.folded))
+        position += 1
+    return tokens
 
 
-def _closes(gap: str) -> bool:
-    """Whether the characters `gap` between two words end a noun phrase: punctuation other
-    than an apostrophe or hyphen."""
-    return bool(gap.strip(" \t\n'\u2019-"))
+def _word_kind(word: _Word, negated: Sequence[tuple[int, int]]) -> _TokenKind:
+    """The lexicon kind of `word`, one no source or cue run holds, given the `negated` spans
+    `function_words.NEGATION_CUE` finds."""
+    folded = word.folded
+    if folded in _COORDINATORS:
+        return "connector"
+    if folded in _NEGATION_LEADS or any(s <= word.start < e for s, e in negated):
+        return "negation"
+    if folded in _INCLUSION_WORDS or folded in _CONTRASTS:
+        return "inclusion"
+    if folded in _DATA_WORDS:
+        return "data"
+    if folded in _LINKS:
+        return "link"
+    if folded in _FILLERS:
+        return "filler"
+    return "other"
 
 
-def _source_item(
-    text: str, item: Sequence[_Word], hit: SourceHit, negated: Sequence[tuple[int, int]]
-) -> _SourceItem | None:
-    """`item` read as cues, articles, "all", "any", data words and "from", then `hit`, a
-    source that ends its noun phrase, then any data words, else `None`. The noun phrase ends
-    at the item's end, at punctuation (`_closes`), or before a function word, a restricting
-    preposition or a number; any other word continues the source's name into a longer thing
-    ("the IMF programme countries")."""
-    before = _before(item, hit)
-    if any(
-        word.folded not in _SOURCE_PHRASE_WORDS and not _negates(word, negated) for word in before
-    ):
+def _items(tokens: Sequence[_Token]) -> list[tuple[list[_Token], bool]]:
+    """`tokens` split at connectors and stops into the items of a list, each with whether a
+    stop stands before it."""
+    items: list[tuple[list[_Token], bool]] = []
+    current: list[_Token] = []
+    stopped = False
+    for token in tokens:
+        if token.kind in {"connector", "stop"}:
+            if current:
+                items.append((current, stopped))
+                current, stopped = [], False
+            stopped = stopped or token.kind == "stop"
+            continue
+        current.append(token)
+    if current:
+        items.append((current, stopped))
+    return items
+
+
+def _read_item(item: Sequence[_Token], *, lead_ok: Callable[[_Token], bool]) -> _ItemRead | None:
+    """`item` read as tokens `lead_ok` admits, then a source, any data words, and a
+    possessive that owns a further source, data words or a noun; else `None`. A source
+    with no lexicon word after it ends its noun phrase at the item's end or before a
+    function word, a restricting preposition, a contrast or a number (`_ends_noun_phrase`);
+    another word or a second source continues it into a longer thing. An item of lead
+    tokens alone reads with no source."""
+    position = 0
+    while position < len(item) and item[position].kind != "source":
+        if not lead_ok(item[position]):
+            return None
+        position += 1
+    lead = tuple(item[:position])
+    if position == len(item):
+        return _ItemRead(lead, (), item[-1].end, None, closes=False)
+    sources: list[tuple[SourceHit, bool]] = []
+    owned: tuple[int, int] | None = None
+    while True:
+        hit = item[position].hit
+        assert hit is not None
+        position += 1
+        reached, data_after = hit.end, False
+        while position < len(item) and item[position].kind == "data":
+            reached, data_after = item[position].end, True
+            position += 1
+        if position < len(item) and item[position].kind == "possessive":
+            position += 1
+            if position < len(item) and item[position].kind == "source":
+                sources.append((hit, data_after))
+                continue
+            while position < len(item) and item[position].kind == "data":
+                reached, data_after = item[position].end, True
+                position += 1
+            noun = position
+            while noun < len(item) and _continues(item[noun]):
+                noun += 1
+            if noun > position:
+                owned = (item[position].start, item[noun - 1].end)
+                reached, position = item[noun - 1].end, noun
+        sources.append((hit, data_after))
+        break
+    if position < len(item) and (item[position].kind == "source" or _continues(item[position])):
         return None
-    after = next((i for i, word in enumerate(item) if word.start >= hit.end), len(item))
-    last = after
-    while (
-        last < len(item)
-        and item[last].folded in _DATA_WORDS
-        and not _closes(text[item[last - 1].end : item[last].start])
-    ):
-        last += 1
-    closes = last < len(item)
-    if closes and not (
-        _closes(text[item[last - 1].end : item[last].start]) or _ends_noun_phrase(item[last].folded)
-    ):
-        return None
-    return _SourceItem(
-        hit=hit,
-        end=item[last - 1].end,
-        closes=closes,
-        cue=_item_cue(item, hit, negated),
-        publisher_before=_data_from(before),
-        publisher_after=last > after,
-    )
+    return _ItemRead(lead, tuple(sources), reached, owned, closes=position < len(item))
 
 
-def _before(item: Sequence[_Word], hit: SourceHit) -> list[_Word]:
-    """The words of `item` before `hit`."""
-    return [word for word in item if word.end <= hit.start]
+def _continues(token: _Token) -> bool:
+    """Whether `token`, just after a source, continues its noun phrase: a word outside the
+    lexicon that ends no noun phrase (`_ends_noun_phrase`)."""
+    return token.kind == "other" and not _ends_noun_phrase(token.folded)
 
 
-def _negates(word: _Word, negated: Sequence[tuple[int, int]]) -> bool:
-    """Whether `word` lies in one of the `negated` spans (`function_words.NEGATION_CUE`) or
-    opens a negated list (`_NEGATION_LEADS`)."""
-    return word.folded in _NEGATION_LEADS or any(s <= word.start < e for s, e in negated)
+def _source_past(item: Sequence[_Token], end: int) -> int | None:
+    """Where the source of `item` past the offset `end` ends its read words, when the item's
+    tokens past `end` are lexicon tokens and then that source (`_read_item`), else `None`."""
+    past = [token for token in item if token.start >= end]
+    read = _read_item(past, lead_ok=lambda token: token.kind in _LEXICON) if past else None
+    return read.end if read is not None and read.sources else None
 
 
-def _item_cue(
-    item: Sequence[_Word], hit: SourceHit, negated: Sequence[tuple[int, int]]
-) -> Literal["include", "exclude"] | None:
-    """The polarity the cue `item` writes before `hit` gives it: a negation leaves out, even
-    beside an inclusion cue ("not including"), an inclusion cue alone asks for it, and
-    `None` where it writes neither."""
-    before = _before(item, hit)
-    if any(_negates(word, negated) for word in before):
-        return "exclude"
-    if any(word.folded in _INCLUSION_WORDS for word in before):
-        return "include"
-    return None
-
-
-def _data_from(before: Sequence[_Word]) -> bool:
-    """Whether `before`, the words of an item before its source, name the numbers and then
-    their publisher: a data word, then "from" and any articles last."""
-    folded = [word.folded for word in before]
-    while folded and folded[-1] in _ARTICLES:
-        folded.pop()
-    return bool(folded) and folded[-1] == "from" and any(w in _DATA_WORDS for w in folded)
-
-
-def _names_publisher(text: str, item: Sequence[_Word], hit: SourceHit, *, shared: bool) -> bool:
-    """Whether `item`, an item the read's phrase holds whole, names `hit` as the publisher of
-    the numbers: a data word just after it, data words and "from" before it, or, under the
-    list's `shared` data words, nothing before it but "from" and articles."""
-    before = _before(item, hit)
-    following = next((word for word in item if word.start >= hit.end), None)
-    if following is not None and following.folded in _DATA_WORDS:
-        return not _closes(text[hit.end : following.start])
-    if _data_from(before):
+def _names_publisher(lead: Sequence[_Token]) -> bool:
+    """Whether the tokens `lead`, before a source, name it as the publisher of the numbers:
+    a publisher cue, or data words then a link ("from", "of", "by") and any fillers last."""
+    if any(token.kind == "publisher" for token in lead):
         return True
-    return shared and all(word.folded in _FILLER_BEFORE_SOURCE for word in before)
-
-
-_CONTRASTS = frozenset({"but", "versus", "vs"})
-"""Words that set one noun phrase against the next: "not from the OECD but from the CRS"."""
+    kinds = [token.kind for token in lead]
+    while kinds and kinds[-1] == "filler":
+        kinds.pop()
+    return bool(kinds) and kinds[-1] == "link" and "data" in kinds
 
 
 def _ends_noun_phrase(word: str) -> bool:
