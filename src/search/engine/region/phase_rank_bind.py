@@ -1285,7 +1285,6 @@ _COPIED_FIELDS = frozenset(
         "source_code",
         "code_pinned",
         "scope_removed_readings",
-        "unexcluded_lead",
         "scope_settled",
         "pin_scope",
         "query_qualifier_ties",
@@ -1711,7 +1710,6 @@ async def _prune_and_rank(
         # offered neither way, a leaf of a root larger than the menu or a shape past the
         # last seat, is no loss to the part.
         unexcluded, (menu, siblings) = menu, _seat_menu_and_siblings(in_scope, top_k)
-        state.unexcluded_lead = unexcluded[0] if unexcluded else None
         seated = {shape.shape_id for shape in menu}
         state.scope_removed_readings = any(shape.shape_id not in seated for shape in unexcluded)
         ranked_shapes = in_scope

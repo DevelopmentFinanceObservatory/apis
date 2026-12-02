@@ -65,6 +65,7 @@ from typing import TYPE_CHECKING, Literal
 
 from code_index.query import CodeIndex
 from entity_resolution.pack import is_organisation_name, longest_name_words, written_as_stored
+from search.engine.function_words import FUNCTION_WORDS, RESTRICTING_PREPOSITIONS
 from search.engine.qualifier_match import read_by_vocabulary
 from search.engine.source_scope import (
     SourceCollection,
@@ -87,6 +88,10 @@ _COORDINATORS = frozenset({"and", "or", "nor"})
 """Words that end one item of a stretch's list and start the next."""
 
 _ARTICLES = frozenset({"the", "a", "an", "le", "la", "el"})
+
+_CONTENT_FREE_WORDS = frozenset({"including", "all", "any"})
+"""Words that may stand between a negation cue and a data word and add nothing to what the
+stretch leaves out: "not including data", "excluding all data"."""
 
 _FILLER_BEFORE_SOURCE = _ARTICLES | {"from"}
 """Words that may stand between a cue and the source it introduces."""
@@ -111,6 +116,7 @@ _SOURCE_PHRASE_WORDS = frozenset(
     {word for cue in _SOURCE_CUES for word in cue}
     | _FILLER_BEFORE_SOURCE
     | _DATA_WORDS
+    | _CONTENT_FREE_WORDS
     | {word for cue in _INCLUSION_CUES for word in cue}
 )
 """The words a phrase may carry beside a source's own and still only name that source."""
@@ -288,30 +294,71 @@ def _key_runs(
 
 
 def names_only_data(words: Sequence[str]) -> bool:
-    """Whether `words` name the numbers alone and no source or thing of their own: each is an
-    article or a data word (`_DATA_WORDS`), and one is a data word. "data" and "the figures"
-    do, "debt data" does not."""
+    """Whether `words` name the numbers alone and no source or thing of their own: each is a
+    data word (`_DATA_WORDS`), an article or a word that adds no content
+    (`_CONTENT_FREE_WORDS`), and one is a data word. "data", "the figures" and "including
+    all data" do. "debt data" does not, so "excluding debt data from the CRS", which may
+    leave out debt data within the CRS rather than the CRS, keeps its source outside."""
     folded = [word for text in words for word in _folded(text)]
     return any(word in _DATA_WORDS for word in folded) and all(
-        word in _DATA_WORDS or word in _ARTICLES for word in folded
+        word in _DATA_WORDS or word in _ARTICLES or word in _CONTENT_FREE_WORDS for word in folded
     )
 
 
 def source_after(text: str, at: int, dictionary: SourceDictionary) -> tuple[int, int] | None:
-    """The span of the source `text` names just after its character `at`, introduced by
-    "from" and any articles and written as a dictionary key over whole words, as the scan
-    reads one: "the CRS" in " from the CRS in 2022" after "excluding data". `None` when the
-    text after `at` starts any other way."""
+    """The span of the source `text` names just after its character `at`: "from", any
+    articles, then a dictionary key, as the scan matches one (`_key_matches`), that ends the
+    noun phrase, with any data words after it. "the CRS" in " from the CRS in 2022" and "the
+    CRS database" in " from the CRS database" after "excluding data". A key the next word
+    continues names a longer thing, as an item of a stretch whose words no source covers
+    does (`left_out_sources`), so " from the IMF programme countries" names no source. The
+    noun phrase ends at punctuation, at the text's end, or before a function word, a
+    restricting preposition, a data word or a number. `None` when the text after `at` starts
+    any other way."""
     words = [word for word in _words(text) if word.start >= at]
     if not words or words[0].folded != "from" or text[at : words[0].start].strip():
         return None
     first = 1
     while first < len(words) and words[first].folded in _ARTICLES:
         first += 1
-    runs = _key_runs(words[first:], dictionary)
-    if not runs or runs[0][0] != 0:
+    if first == len(words):
         return None
-    return words[1].start, words[first + len(runs[0][1]) - 1].end
+    ends = [
+        end
+        for end in range(first + 1, len(words) + 1)
+        if end == len(words)
+        or text[words[end - 1].end : words[end].start].strip()
+        or _ends_noun_phrase(words[end].folded)
+    ]
+    end = next(
+        (
+            end
+            for end in reversed(ends)
+            if " ".join(w.folded for w in words[first:end]) in dictionary.keys
+            and _key_matches(tuple(w.folded for w in words[first:end]), words[first:end])
+        ),
+        None,
+    )
+    if end is None:
+        return None
+    while (
+        end < len(words)
+        and words[end].folded in _DATA_WORDS
+        and not text[words[end - 1].end : words[end].start].strip()
+    ):
+        end += 1
+    return words[1].start, words[end - 1].end
+
+
+def _ends_noun_phrase(word: str) -> bool:
+    """Whether `word` stands after a noun phrase rather than in it: a function word, a
+    restricting preposition, a data word or a number."""
+    return (
+        word in FUNCTION_WORDS
+        or word in RESTRICTING_PREPOSITIONS
+        or word in _DATA_WORDS
+        or word.isdigit()
+    )
 
 
 def find_source_hits(

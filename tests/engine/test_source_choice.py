@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Literal, cast
 
@@ -27,11 +27,14 @@ from search.engine.clients.graph import (
 )
 from search.engine.conjoin import _build_part, _unbound_terms
 from search.engine.core import resolve_async
+from search.engine.entry import raw_text
 from search.engine.entry.parsed import _dedupe_parts_with_indices
+from search.engine.exclusion_read import LeftOut
 from search.engine.fanout import restated_sources
 from search.engine.options import surface as surface_module
 from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.quantity_read import QuantityOutput
+from search.engine.region import source_choice as source_choice_module
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.facets import _resolved_facets
 from search.engine.region.named_source import with_named_source
@@ -40,6 +43,7 @@ from search.engine.region.result import RegionResult, source_refusal_result
 from search.engine.region.source_choice import (
     allows_un_system,
     idle_exclusion_warnings,
+    parties_counted,
     with_idle_exclusions,
 )
 from search.engine.retrieval.bound_values import identity_query, shape_for_part, shape_query
@@ -72,6 +76,7 @@ from search.models import (
     Slot,
     SlotKey,
     SourceMention,
+    Spec,
 )
 from search.observations import provenance_facet_ref
 from series_coverage.shared import CoverageSnapshot
@@ -949,6 +954,48 @@ def test_a_part_excluding_a_source_that_publishes_none_of_its_shapes_answers_and
     assert answered.restatement.sources == [excluded]
 
 
+_IDA = "InternationalDevelopmentAssociation"
+_IBRD = "InternationalBankForReconstructionAndDevelopment"
+
+
+@pytest.mark.parametrize(
+    ("served", "bound", "counted"),
+    [
+        pytest.param(_DAC2A, [("origin", "DACOfficialDonors")], ("origin",), id="whole-total"),
+        pytest.param(_DAC2A, [("origin", _IDA)], ("origin",), id="the-party"),
+        pytest.param(_DAC2A, [("origin", "country/FRA")], (), id="another-donor"),
+        pytest.param(_DAC2A, [("destination", "country/NGA")], (), id="no-donor-bound"),
+        pytest.param(_CRS, [("origin", "DACOfficialDonors")], (), id="no-marker-there"),
+    ],
+)
+def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
+    monkeypatch, served, bound, counted
+):
+    """ "ODA to Nigeria excluding the World Bank" leaves out the World Bank's datasets, and
+    the World Bank's donor rows, IDA and IBRD, stay in DAC2a. An answer counts them where it
+    binds one of them, or a whole total whose marker in its dataset covers them, on the axis
+    the dataset publishes them on, and then it warns `query_qualifier_dropped` with the
+    stretch's `measure_not_applied` departure. A donor it binds by name, or no donor, counts
+    neither, and the answer says nothing."""
+    monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
+    spec = SimpleNamespace(
+        resolved=SimpleNamespace(
+            entities=[SimpleNamespace(role=role, ref=ref) for role, ref in bound]
+        )
+    )
+    stretch = LeftOut("excluding the World Bank", ("World Bank",), 15, "excluding the World Bank")
+    party = raw_text._PartyExclusion(
+        stretch=stretch, words="World Bank", parties=frozenset({_IDA, _IBRD}), targets=(0,)
+    )
+
+    warning = party.counted_by(cast(RegionResult, SimpleNamespace(specs=[spec])))
+
+    assert parties_counted(cast(Spec, spec), party.parties) == counted
+    assert (warning is not None and warning.code) == (
+        "query_qualifier_dropped" if counted else False
+    )
+
+
 _NUMERATE = "Percent_Person_Numerate"
 
 
@@ -1196,55 +1243,6 @@ def test_an_exclusion_ranks_on_the_evidence_the_unscoped_question_reaches(
         assert result.source_scope == scope
         (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("gap_fill ")]
         assert "un_pass=skipped:source_scope " in line
-
-
-@dataclasses.dataclass(frozen=True)
-class _PublishersCatalogue(FakeCatalogue):
-    """A fake catalogue that knows which provenances hold each variable."""
-
-    held_by: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
-
-    def variable_provenances(self, variable: str) -> tuple[ProvenanceRow, ...]:
-        return tuple(_row(p) for p in self.held_by.get(variable, ()))
-
-
-@pytest.mark.parametrize(
-    ("nominal_publishers", "excluded", "served", "warns"),
-    [
-        ((_WEO,), _WDI, [(_NOMINAL_GDP, _WEO)], True),
-        ((_WEO, _CENSUS), _WEO, [(_NOMINAL_GDP, _CENSUS)], False),
-    ],
-    ids=["publishes-only-a-lower-reading", "publishes-the-lead"],
-)
-def test_an_exclusion_that_leaves_the_lead_reading_warns_that_the_answer_is_unchanged(
-    bind_catalogue, nominal_publishers, excluded, served, warns
-):
-    """ "GDP of Kenya" ranks nominal GDP first and real GDP, which the WDI alone publishes,
-    second. Excluding the WDI removes a recalled reading, so it is no idle exclusion, but
-    the part answers nominal GDP from the WEO as it does without the exclusion, and warns
-    `query_qualifier_dropped` that the exclusion left the answer unchanged. Excluding one
-    of nominal GDP's two publishers takes the reading the part leads with, and the part
-    answers from the other without that warning."""
-    publishers = {_NOMINAL_GDP: nominal_publishers, _REAL_GDP: (_WDI,)}
-    rows = {p: _row(p) for p in (_WEO, _WDI, _CENSUS)}
-    catalogue = _PublishersCatalogue(provenances=rows, held_by=publishers)
-    bind_catalogue(catalogue)
-    scope = compile_sources(
-        [SourceMention(ref=excluded, polarity="exclude")],
-        catalogue=catalogue,
-        pointers=["/sources/0"],
-    )
-    assert isinstance(scope, SourceScope)
-
-    result = _resolve_gdp(_gdp_graph(nominal_publishers, scores=(0.9, 0.85)), scope)
-
-    assert [
-        (member.ref.ref, spec.resolved.facets["provenance"].ref)
-        for spec in result.specs
-        for member in spec.resolved.members
-    ] == served
-    dropped = [w for w in result.warnings if w.code == "query_qualifier_dropped"]
-    assert len(dropped) == warns
 
 
 def test_an_exclusion_whose_prunes_leave_no_reading_refuses_the_variable(bind_catalogue):

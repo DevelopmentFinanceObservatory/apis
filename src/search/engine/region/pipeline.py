@@ -118,7 +118,6 @@ from search.engine.region.source_choice import (
     allows_un_system,
     answer_provenances,
     idle_inclusion_warnings,
-    unchanged_exclusion_warnings,
     with_idle_inclusions,
 )
 from search.engine.region.state import EngineOptions, PartExclusions, ResolveState
@@ -520,7 +519,6 @@ async def resolve_variable(
                         if kept_ours:
                             enter_phase("dataset_offers")
                             result = _with_dataset_offers(result, state)
-                            result = _with_unchanged_exclusions(result, state)
                     finally:
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
@@ -1188,19 +1186,6 @@ def _defaulted_facts(
     if asked is None or answered is None:
         return (), "kept:measure_unlabelled"
     return (measure_shown_instead(read=asked, shown=answered), defaulted), "answered:measure"
-
-
-def _with_unchanged_exclusions(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result`, an answer of `state`'s reading, with a `query_qualifier_dropped` warning
-    for each source the part excludes that may publish none of the reading its menu seats
-    first without the exclusion (`source_choice.unchanged_exclusion_warnings`): the part
-    answers as it would without that exclusion."""
-    if not result.specs or state.scope is None or state.unexcluded_lead is None:
-        return result
-    warnings = unchanged_exclusion_warnings(state.scope, state.unexcluded_lead)
-    if not warnings:
-        return result
-    return dataclasses.replace(result, warnings=(*result.warnings, *warnings))
 
 
 def _with_dataset_offers(result: RegionResult, state: ResolveState) -> RegionResult:

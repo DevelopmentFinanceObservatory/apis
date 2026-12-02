@@ -1344,11 +1344,6 @@ class ResolveState:
     # (`phase_rank_bind._phase_prune_and_rank`). A part left with no reading it accepts
     # refuses naming its sources only then (`phase_rank_bind._declined_terminal`).
     scope_removed_readings: bool = False
-    # The reading the menu of a part that only excludes sources would seat first without
-    # the exclusion (`phase_rank_bind._phase_prune_and_rank`), `None` for any other part.
-    # An excluding mention that may publish none of it leaves the answer as it would be
-    # without the mention (`source_choice.unchanged_exclusion_warnings`).
-    unexcluded_lead: ShapeDraft | None = None
     # Whether the part, which only excludes sources, refused `qualifier_not_bound` on its
     # exclusion (`phase_rank_bind.exclusion_records`, the one place that sets it): the
     # exclusion left no reading that seats, the model declined what it left, or the scoped
