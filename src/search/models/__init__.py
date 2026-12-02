@@ -115,6 +115,7 @@ from .observations import (
     SeriesEntityRef,
     SeriesFacetRef,
     SeriesStatVarRef,
+    ServedLatest,  # noqa: F401
     SpecObservations,
     omitted_observations,
 )

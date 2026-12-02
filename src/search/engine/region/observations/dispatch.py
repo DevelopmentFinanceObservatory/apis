@@ -120,7 +120,9 @@ def _observations_events(
             years=years,
         )
     # Empty previews carry an omission reason in the payload. The event fires.
-    event = ObservationsEvent(spec_id=spec_id, observations=observations)
+    event = ObservationsEvent(
+        spec_id=spec_id, observations=observations, headline=observations.headline
+    )
     events = (event.stating_degraded(lost.degraded),)
     warns: list[Warning] = []
     if warn is not None:
@@ -343,8 +345,8 @@ def _attach_observations(
     `CoverageExact.evidence` as `observed` only when points are included and at least one
     series was delivered. Failed or empty previews leave coverage unchanged. A `latest`
     preview that found no row in the year its plan elected, and served the newest period
-    across the read, restates the headline at that period's year and series
-    (`SpecObservations.served_latest`); its `recent_years` stay the coverage index's counts.
+    across the read, restates the headline at that period (`SpecObservations.headline`), as
+    the streamed path's trailing event does (`ObservationsEvent.headline`).
     """
     observations, warn = result
     if warn is not None:
@@ -368,17 +370,10 @@ def _attach_observations(
     ships_observations = include_points
     if ships_observations:
         update["observations"] = observations
-    if (served := observations.served_latest) is not None and spec.resolved.headline is not None:
+    if observations.headline is not None and spec.resolved.headline is not None:
         # No read held the year the plan elected, so the preview served the newest period
         # across the read, as a mint of the Spec does, and the headline states that period.
-        update["headline"] = spec.resolved.headline.model_copy(
-            update={
-                "year": served.year,
-                "observations": served.series,
-                "series": served.series,
-                "role_counts": dict(served.role_counts),
-            }
-        )
+        update["headline"] = observations.headline
     if (
         ships_observations
         and observations.series

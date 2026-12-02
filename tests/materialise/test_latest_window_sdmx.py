@@ -710,9 +710,9 @@ def test_a_latest_group_reads_once_per_chunk_whatever_its_members_end_at():
 def test_a_latest_fallback_reads_the_latest_chunks_alone_under_a_budget_of_its_own():
     """C reads every year of R1 in a chunk of its own: 60 raw rows, four of its bound facet.
     The index dates A's one series to 2018, so the group elects 2018, which SDMX holds no
-    row of, and the group reads A's chunk again at `LATEST`, serving 2017. C is not read
-    again, and the second read starts a raw-row budget of its own: ceiling 5 allows 100 raw
-    rows, which C's 60 read twice would pass."""
+    row of, and the group reads A's chunk again at `LATEST`: 51 raw rows, one of its bound
+    facet, serving 2017. Ceiling 5 allows 100 raw rows a pass. Each pass stays under it,
+    111 rows together pass it, and so would a second pass reading C again."""
     bare_c = "LatestWindowMemberC"
     a_held = {"country/R1": {"2016": "1", "2017": "2"}}
     reads: list[tuple[str, str | None]] = []
@@ -734,9 +734,16 @@ def test_a_latest_fallback_reads_the_latest_chunks_alone_under_a_budget_of_its_o
                 for i in range(60)
             )
         elif period == "LATEST":
+            body += _row(stat_var=_BARE_A, recipient="country/R1", year="2017", value="2")
             body += "".join(
-                _row(stat_var=_BARE_A, recipient=r, year="2017", value="2")
-                for r in params["c[recipient]"].split(",")
+                _row(
+                    stat_var=_BARE_A,
+                    recipient="country/R1",
+                    year="2017",
+                    value="5",
+                    facet_id=f"other{i}",
+                )
+                for i in range(50)
             )
         return httpx.Response(
             200, text=body, headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"}

@@ -29,6 +29,7 @@ import pytest
 import rfc8785
 from dfo_frame_grammar import build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN, UnitRequest
+from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import SnapshotRevoked
@@ -1408,23 +1409,16 @@ def _store_latest_window(store: FakeVersionRecordDatasetStore, content_version: 
         )
 
 
-@pytest.mark.parametrize(
-    ("named", "rendering"),
-    [
-        pytest.param("raw", {"columns": [], "groupby": _STAT_VARS_SUM}, id="raw-with-groupby"),
-        pytest.param(
-            "summed", {"columns": [], "groupby": _STAT_VARS_SUM}, id="summed-with-groupby"
-        ),
-        pytest.param("summed", {"columns": []}, id="summed-version-itself"),
-    ],
-)
-def test_a_recorded_sum_of_a_latest_frame_spanning_several_years_is_refused(
-    named: str, rendering: dict
-) -> None:
-    """A dataset version and the summed version a groupby recorded from it both store a
-    `latest` window spanning 2021 to 2023. A root reading the recorded sum, through the
-    groupby or by naming the summed version, refuses `rollup_not_summable` on `stat_var`
-    before the recorded version is served."""
+_KEPT_STAT_VARS = {"by": ["time_period", "stat_var"], "op": "sum"}
+
+
+def _latest_spanning_versions() -> tuple[
+    TestClient, str, dict[str, str], FakeVersionRecordDatasetStore
+]:
+    """A client over a dataset version (`raw`), the versions a StatVar sum recorded from it in
+    Parquet (`summed`) and in CSV (`summed_csv`), and one a sum keeping `stat_var` recorded
+    (`kept`), each storing a `latest` window spanning 2021 to 2023 after it was minted. Its
+    two members decode to one StatVar on a summed axis, so every groupby adds them."""
     store = FakeVersionRecordDatasetStore()
     client = _client(
         graph=_graph(),
@@ -1437,13 +1431,55 @@ def test_a_recorded_sum_of_a_latest_frame_spanning_several_years_is_refused(
     )
     spec_id, sidecar = _spec_id_and_sidecar()
     versions = {
-        "raw": _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)["content_version"],
-        "summed": _mint(
-            client, spec_id=spec_id, sidecar=sidecar, options={**_BARE, "groupby": _STAT_VARS_SUM}
-        )["content_version"],
+        name: _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)["content_version"]
+        for name, options in (
+            ("raw", _BARE),
+            ("summed", {**_BARE, "groupby": _STAT_VARS_SUM}),
+            ("summed_csv", {"format": "csv", "bundle": False, "groupby": _STAT_VARS_SUM}),
+            ("kept", {**_BARE, "groupby": _KEPT_STAT_VARS}),
+        )
     }
     for content_version in versions.values():
         _store_latest_window(store, content_version)
+    return client, spec_id, versions, store
+
+
+@pytest.mark.parametrize(
+    ("named", "rendering", "refused"),
+    [
+        pytest.param(
+            "raw", {"columns": [], "groupby": _STAT_VARS_SUM}, True, id="raw-with-groupby"
+        ),
+        pytest.param(
+            "summed", {"columns": [], "groupby": _STAT_VARS_SUM}, True, id="summed-with-groupby"
+        ),
+        pytest.param("summed", {"columns": []}, True, id="summed-version-itself"),
+        pytest.param("summed", {}, True, id="summed-version-without-columns"),
+        pytest.param("summed_csv", {"columns": []}, True, id="summed-version-minted-as-csv"),
+        pytest.param("kept", {"columns": []}, True, id="a-sum-keeping-stat-var"),
+        pytest.param("raw", {"columns": []}, False, id="raw-unsummed"),
+        pytest.param("unknown", {"columns": []}, False, id="a-version-not-known-to-be-summed"),
+    ],
+)
+def test_a_recorded_sum_of_a_latest_frame_spanning_several_years_is_refused(
+    named: str, rendering: dict, refused: bool
+) -> None:
+    """A dataset version and the versions groupbys recorded from it store a `latest` window
+    spanning 2021 to 2023. A root reading a groupby's sum, through the groupby or by naming
+    the summed version in any rendering, refuses `rollup_not_summable` on `stat_var` before
+    the recorded version is served, as a render of the sum refuses
+    (`render._reshape_groupby_collapse`). A groupby keeping `stat_var` still adds the family's members
+    the frame's StatVars decode to: here it records the very version the StatVar sum does.
+    The dataset version unsummed serves, and so does the summed version whose record does not
+    say its frame is summed (`frame_summed` null)."""
+    client, spec_id, versions, store = _latest_spanning_versions()
+    if named == "unknown":
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.version_record SET frame_summed = NULL WHERE content_version = %s",
+                (versions["summed"],),
+            )
+        named = "summed"
     tree = {
         "verb": "aggregate",
         "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
@@ -1458,6 +1494,9 @@ def test_a_recorded_sum_of_a_latest_frame_spanning_several_years_is_refused(
 
     response = client.post("/api/datasets/analysis", json={"tree": tree})
 
+    if not refused:
+        assert response.status_code == 200, response.text
+        return
     assert response.status_code == 422, response.text
     body = response.json()
     assert body["code"] == "rollup_not_summable"
@@ -2013,7 +2052,7 @@ _FOLD_FINGERPRINTS = {
     4: "73fa6edacaafceda7a1513eb10d0a173cdbb8f3fb78be7e3e6d285ce409ecdd2",
     5: "47760bdba7d24fb09b74383c8ce024342ef0ff1c497c021ce2757a44f6892f31",
     6: "97a590d26c362c0a54fcc4939f35608ba0d97ce82e2e4bca6240dada344b3e7c",
-    7: "85b16740afaab19f539e4dca4d8b23ace65742071e91d4b9bac764e292382fb2",
+    7: "5e9a5b5d563be4cb8033302a3826ac71704cd72f63ef4ed592ed5ea66f4cd245",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

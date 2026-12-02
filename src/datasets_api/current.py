@@ -239,6 +239,7 @@ from materialise.dependencies import (
     dependency_changes,
     refreshed_dependencies,
     run_imported_data,
+    served_latest_years,
 )
 from materialise.errors import (
     DefaultFacetUndefinedError,
@@ -2019,12 +2020,15 @@ def _import_replaced(head: SubjectHead) -> bool:
     return keyed is not None and bound is not None and keyed != bound.imported_data
 
 
-def _fingerprint_unreadable(head: SubjectHead) -> bool:
-    """Whether `head` records a dependency fingerprint this build does not decode
-    (`materialise.dependencies.decode_dependencies`), as one of an earlier
-    `DEPENDENCIES_SCHEMA`. Its next mint rebuilds on `schema` (`_fingerprint_changes`), so its
-    version is not served stale meanwhile. A head recording no fingerprint has none to read."""
-    return head.dependencies is not None and decode_dependencies(head.dependencies) is None
+def _serves_mixed_latest_years(head: SubjectHead) -> bool:
+    """Whether `head`'s version serves its `latest` members at different years: its
+    fingerprint records them served at more than one year (`served_latest_years`, read
+    whatever the fingerprint's schema), or, with no fingerprint, its version record stores a
+    `latest` window spanning several years (`SubjectHead.mixed_latest_window`). Such a
+    version was minted before a `latest` read served one year, and its next mint rebuilds."""
+    if head.dependencies is None:
+        return head.mixed_latest_window
+    return len(served_latest_years(head.dependencies)) > 1
 
 
 def _max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:
@@ -2070,13 +2074,13 @@ def stored_head_servable(
     version's revocation is read: a head keyed on no import, or on the one the bound release
     carries, confirmed inside `recheck_interval` or materialised less than
     `serve_stale_max_age` (`head_serve_stale_max_age_seconds`) ago. No head, a replaced import,
-    a fingerprint this build does not decode (`_fingerprint_unreadable`) and a head past that
-    ceiling do not serve.
+    a version serving its `latest` members at different years (`_serves_mixed_latest_years`)
+    and a head past that ceiling do not serve.
 
     `serve_stored_head`, `stored_head_version` and the stored-head check
     (`stored_heads.dataset_heads`) judge a head by this one rule, so the check answers the
     version a `latest: "stored"` read serves."""
-    if head is None or _import_replaced(head) or _fingerprint_unreadable(head):
+    if head is None or _import_replaced(head) or _serves_mixed_latest_years(head):
         return False
     return (
         now - head.confirmed_at < recheck_interval

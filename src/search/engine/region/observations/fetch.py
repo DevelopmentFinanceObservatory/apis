@@ -100,6 +100,11 @@ from search.engine.region.observations.served_years import (
     year_count,
 )
 from search.engine.region.result import FacetAxisFilter
+from search.engine.retrieval.coverage import (
+    coverage_exclusions,
+    headline_from_coverage_index,
+    held_rows,
+)
 from search.engine.retrieval.facet_election import ranked_facet
 from search.engine.retrieval.read_plan import (
     Admits,
@@ -115,7 +120,10 @@ from search.engine.retrieval.read_plan import (
     year_of,
 )
 from search.models import (
+    Headline,
+    HeadlineYear,
     IdentityUnitRequest,
+    ServedLatest,
     SpecObservations,
     TimeWindow,
     Warning,
@@ -1921,6 +1929,90 @@ def _fetch_pair_observations(
 
 
 def _build_observations(
+    plan: ReadPlan | None,
+    sv_dcids: list[str],
+    obs_entities: Mapping[str, Sequence[str]],
+    *,
+    graph: EngineGraphClient,
+    materialise_graph: GraphReader | None,
+    materialise_sdmx: MaterialiseSdmxClient | None,
+    facet_filter: Mapping[str, FacetAxisFilter] | None = None,
+    scope: BulkScope | None = None,
+    sdmx: EngineSdmxClient | None = None,
+    deadline: float | None = None,
+    member_facts: Mapping[str, MemberFacts] | None = None,
+    rate_cache: RateTableCache | None = None,
+    unit_request: IdentityUnitRequest | None = None,
+    elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None = None,
+    coverage: CoverageSnapshot,
+    years: frozenset[int] | None = None,
+) -> tuple[SpecObservations, Warning | None]:
+    """The preview `_read_observations` reads, with the headline it restates when its plan's
+    `latest` read fell back to the newest period across the read (`_restated_headline`)."""
+    observations, warning = _read_observations(
+        plan,
+        sv_dcids,
+        obs_entities,
+        graph=graph,
+        materialise_graph=materialise_graph,
+        materialise_sdmx=materialise_sdmx,
+        facet_filter=facet_filter,
+        scope=scope,
+        sdmx=sdmx,
+        deadline=deadline,
+        member_facts=member_facts,
+        rate_cache=rate_cache,
+        unit_request=unit_request,
+        elected=elected,
+        coverage=coverage,
+        years=years,
+    )
+    served = observations.served_latest
+    if plan is not None and served is not None:
+        observations = observations.stating_headline(
+            _restated_headline(plan, served, coverage.index)
+        )
+    return observations, warning
+
+
+def _restated_headline(
+    plan: ReadPlan, served: ServedLatest, coverage_index: CoverageIndex
+) -> Headline:
+    """The headline of a `latest` read of `plan` that served the newest period across the
+    read, `served`, in place of the year its plan elected: that year and its served series and
+    role counts, as a mint of the Spec serves them, beside the coverage index's counts of the
+    three years ending at it (`retrieval.coverage.headline_from_coverage_index`, each member
+    electing the served year)."""
+    assert plan.roles is not None
+    counted = headline_from_coverage_index(
+        coverage_index,
+        variables=plan.members,
+        bound=plan.roles.bound,
+        role_dcid_by_coverage_role=plan.roles.role_names,
+        date_request=None,
+        served=held_rows(plan),
+        excluded=coverage_exclusions(plan),
+        last_year=served.year,
+        elected=dict.fromkeys(plan.members, served.year),
+    )
+    year = HeadlineYear(
+        year=served.year,
+        observations=served.series,
+        series=served.series,
+        role_counts=dict(served.role_counts),
+    )
+    recent = counted.recent_years if counted is not None and counted.recent_years else [year]
+    return Headline(
+        year=year.year,
+        year_named=False,
+        observations=year.observations,
+        series=year.series,
+        role_counts=year.role_counts,
+        recent_years=recent,
+    )
+
+
+def _read_observations(
     plan: ReadPlan | None,
     sv_dcids: list[str],
     obs_entities: Mapping[str, Sequence[str]],

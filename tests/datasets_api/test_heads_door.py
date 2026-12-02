@@ -36,7 +36,6 @@ from datasets_api.version_store import LiveHeadStore
 from datasets_api.versions import StoredHeadRead
 from dfo_platform.timings import count
 from graph_release.context import current_release
-from materialise.dependencies import DEPENDENCIES_SCHEMA
 from materialise.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry, recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
@@ -143,14 +142,28 @@ class _Rig:
         age: timedelta = _FRESH,
         imported_data: str | None = None,
         recorded: bool = True,
+        served_years: tuple[int | None, ...] = (),
+        fingerprint: bool = True,
+        window: tuple[int, int] | None = None,
     ) -> None:
         """Write `subject_id`'s head at `content_version`, materialised and confirmed `age`
         before `_NOW`, keyed on `imported_data` when given, with its version record unless
-        `recorded` is false."""
+        `recorded` is false. `served_years` are the years the fingerprint records each of its
+        `latest` members served, a head with no `fingerprint` reads none, and `window` is
+        the `latest` window its version record stores."""
         record = materialisation_record(subject_id=subject_id, content_version=content_version)
         if imported_data is not None:
             record = replace(
                 record, dependencies={**record.dependencies, "imported_data": imported_data}
+            )
+        if served_years:
+            latest_years = [
+                {"stat_var": f"dcid:M{n}", "elected": year, "served": year}
+                | {"facet_ids": [], "omitted": []}
+                for n, year in enumerate(served_years)
+            ]
+            record = replace(
+                record, dependencies={**record.dependencies, "latest_years": latest_years}
             )
         written = LiveHeadStore(store=self.store, now=lambda: _NOW - age).advance_head(
             materialisation=record,
@@ -159,13 +172,33 @@ class _Rig:
             expected_materialisation_id=None,
         )
         assert written is not None
+        if not fingerprint:
+            # A head whose run is not recorded reads with no fingerprint.
+            with self.store.transaction() as tx:
+                tx.execute(
+                    "UPDATE datasets.subject_head SET materialisation_id = NULL "
+                    "WHERE subject_id = %s",
+                    (subject_id,),
+                )
         if recorded:
+            coverage = (
+                None
+                if window is None
+                else {
+                    "window": {
+                        "kind": "latest",
+                        "start_year": window[0],
+                        "end_year": window[1],
+                        "origin": "query",
+                    }
+                }
+            )
             with self.store.transaction() as tx:
                 tx.execute(
                     "INSERT INTO datasets.version_record (subject_id, subject_kind, "
-                    "content_version, schema_version, immutable_body, recorded_at) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)",
-                    (subject_id, "spec", content_version, 1, {}, _NOW - age),
+                    "content_version, schema_version, immutable_body, recorded_at, coverage) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    (subject_id, "spec", content_version, 1, {}, _NOW - age, coverage),
                 )
 
     def revoke(self, subject_id: str, content_version: str) -> None:
@@ -223,6 +256,17 @@ def test_each_spec_answers_the_version_a_stored_read_serves_or_null(rig: _Rig) -
     assert posted != served
     rig.head(served, _cv(9))
     unregistered = _unregistered(1)
+    # A head whose members served different `latest` years does not serve, fresh or not, and
+    # nor does one with no fingerprint whose version stores a `latest` window of several
+    # years. A fingerprint of an earlier schema serves stale as any other.
+    mixed = rig.register()
+    rig.head(mixed, _cv(10), served_years=(2023, 2024))
+    one_year = rig.register()
+    rig.head(one_year, _cv(11), age=_PAST_WINDOW, served_years=(2024, 2024, None))
+    unprinted_mixed = rig.register()
+    rig.head(unprinted_mixed, _cv(12), age=_PAST_WINDOW, fingerprint=False, window=(2021, 2023))
+    unprinted_one_year = rig.register()
+    rig.head(unprinted_one_year, _cv(13), age=_PAST_WINDOW, fingerprint=False, window=(2023, 2023))
     expected = {
         fresh: _cv(1),
         past_window: _cv(2),
@@ -235,6 +279,10 @@ def test_each_spec_answers_the_version_a_stored_read_serves_or_null(rig: _Rig) -
         quarantined: None,
         posted: _cv(9),
         unregistered: None,
+        mixed: None,
+        one_year: _cv(11),
+        unprinted_mixed: None,
+        unprinted_one_year: _cv(13),
     }
 
     resp = rig.get(list(expected))
@@ -469,28 +517,19 @@ class _RecordedVersions:
 
 
 @pytest.mark.parametrize(
-    ("age", "imported_data", "head_exists", "schema"),
+    ("age", "imported_data", "head_exists"),
     [
-        pytest.param(_FRESH, None, True, None, id="inside-the-window"),
-        pytest.param(_PAST_WINDOW, None, True, None, id="past-the-window-inside-the-ceiling"),
-        pytest.param(_PAST_CEILING, None, True, None, id="past-the-ceiling"),
-        pytest.param(_FRESH, "sha256:replaced-import", True, None, id="replaced-import"),
-        pytest.param(_FRESH, "bound", True, None, id="keyed-on-the-bound-import"),
-        pytest.param(_FRESH, None, False, None, id="no-head"),
-        pytest.param(
-            _PAST_WINDOW,
-            None,
-            True,
-            DEPENDENCIES_SCHEMA - 1,
-            id="past-the-window-fingerprint-of-another-schema",
-        ),
+        pytest.param(_FRESH, None, True, id="inside-the-window"),
+        pytest.param(_PAST_WINDOW, None, True, id="past-the-window-inside-the-ceiling"),
+        pytest.param(_PAST_CEILING, None, True, id="past-the-ceiling"),
+        pytest.param(_FRESH, "sha256:replaced-import", True, id="replaced-import"),
+        pytest.param(_FRESH, "bound", True, id="keyed-on-the-bound-import"),
+        pytest.param(_FRESH, None, False, id="no-head"),
     ],
 )
 def test_the_check_and_stored_head_version_judge_a_head_alike(
-    age: timedelta, imported_data: str | None, head_exists: bool, schema: int | None
+    age: timedelta, imported_data: str | None, head_exists: bool
 ) -> None:
-    """A head whose fingerprint is of a schema this build does not decode serves only once
-    it is rebuilt, as a head keyed on a replaced import does: neither serves stale."""
     store = FakeVersionRecordDatasetStore()
     head_store = LiveHeadStore(store=store, now=lambda: _NOW - age)
     spec_id = _unregistered(7)
@@ -499,8 +538,6 @@ def test_the_check_and_stored_head_version_judge_a_head_alike(
         if imported_data is not None:
             keyed = current_release().imported_data if imported_data == "bound" else imported_data
             record = replace(record, dependencies={**record.dependencies, "imported_data": keyed})
-        if schema is not None:
-            record = replace(record, dependencies={**record.dependencies, "schema": schema})
         head_store.advance_head(
             materialisation=record,
             family=UNKNOWN_FAMILY,
@@ -533,8 +570,6 @@ def test_the_check_and_stored_head_version_judge_a_head_alike(
     )
 
     assert checked == served
-    if schema is not None:
-        assert served is None
     assert stored_head_servable(
         head,
         now=_NOW,

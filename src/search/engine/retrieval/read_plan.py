@@ -80,8 +80,7 @@ from search.engine.retrieval.facet_election import (
     select_role_candidate,
     window_of,
 )
-from search.models import HeldKind, TimeWindow, in_window
-from search.models.observations import ServedLatest
+from search.models import HeldKind, ServedLatest, TimeWindow, in_window
 from search.observations import PreviewMode, preview_mode
 from search.scope_window import read_range as _read_range
 from search.scope_window import role_read_years

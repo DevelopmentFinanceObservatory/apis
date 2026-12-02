@@ -733,8 +733,10 @@ class SubjectHead:
     `None` on a head no write has reached since the column was added.
 
     `labels_incomplete` says whether the head's version record holds an output profile whose
-    labels were not read (`ManifestFacts.labels_incomplete`). A head a write returns is read
-    back in the write's transaction, so it states what a later head read states.
+    labels were not read (`ManifestFacts.labels_incomplete`). `mixed_latest_window` says
+    whether that record stores a `latest` applied window (`coverage.window`) whose start and
+    end years differ. A head a write returns is read back in the write's transaction, so it
+    states what a later head read states.
     """
 
     subject_id: str
@@ -745,6 +747,7 @@ class SubjectHead:
     dependencies: Mapping[str, object] | None
     family: RecordedFamily | None = None
     labels_incomplete: bool | None = None
+    mixed_latest_window: bool = False
 
 
 @dataclass(frozen=True)

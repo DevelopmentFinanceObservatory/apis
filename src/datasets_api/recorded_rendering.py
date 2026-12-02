@@ -35,6 +35,7 @@ from typing import cast
 from pydantic import ValidationError
 
 from dataset_store.snapshot import ManifestFacts, StoredVersion
+from datasets_api.groupby import latest_window_spans_years, refuse_mixed_latest_sum
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.party_totals import TRACE_KEY, PartyTotalsCut
 from datasets_api.render import (
@@ -157,6 +158,32 @@ def mintings_rendered_under(
         if link.rendered_under.get(head_content_version)
         == link_stamp(code_index_stamp, link.rendering)
     )
+
+
+def refuse_summed_version(
+    version: StoredVersion | None,
+    applied_window: Mapping[str, object] | None,
+    renderings: Iterable[Mapping[str, object]],
+) -> None:
+    """Refuse a read of `version`, a derived version whose frame holds a groupby's summed rows
+    (`frame_summed` true), when a rendering linked under it, of `renderings`, records a
+    groupby and its stored applied window `applied_window`, its base's, is `latest` and spans
+    several years (`groupby.refuse_mixed_latest_sum`), as a render of that groupby refuses
+    (`groupby.refuse_stored_mixed_latest_sum`). A version recording `frame_summed` as unknown
+    (`None`) and a party-totals cut pass.
+
+    Raises:
+        RollupNotSummableError: `version` sums the StatVars of such a frame.
+    """
+    if (
+        version is None
+        or version.base_content_version is None
+        or version.frame_summed is not True
+        or not latest_window_spans_years(applied_window)
+    ):
+        return
+    if any(minting.groupby is not None for minting in recorded_mintings(renderings)):
+        refuse_mixed_latest_sum(applied_window)
 
 
 def records_plain_file(renderings: Iterable[Mapping[str, object]]) -> bool:

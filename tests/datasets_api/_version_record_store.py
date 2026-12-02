@@ -17,7 +17,6 @@ from datetime import date, datetime
 from dataset_store import DEFAULT_TRANSACTION_BOUNDS
 from datasets_api.version_store import _ROLE_COLUMNS_SQL
 from datasets_api.versions import MaterialisationRecord, Trigger
-from materialise.dependencies import Dependencies
 
 from ._operation_store import _OPERATION_SCHEMA, _lease_end, _to_sqlite_paramstyle
 
@@ -498,8 +497,7 @@ TEST_BASIS = "test-basis"
 def materialisation_record(
     *, subject_id: str, content_version: str, trigger: Trigger = "get"
 ) -> MaterialisationRecord:
-    """A run record for head-store tests, carrying a fingerprint of this build's schema that
-    names no source, recipe or window."""
+    """A run record for head-store tests, carrying a fixed schema-1 fingerprint."""
     return MaterialisationRecord(
         subject_id=subject_id,
         content_version=content_version,
@@ -510,13 +508,7 @@ def materialisation_record(
         origin_catalogue_build_id="test-catalogue",
         coverage_stamp=None,
         graph_generation=None,
-        dependencies=Dependencies(
-            members=f"sha256:{content_version}",
-            sources=(),
-            conversion_sources=(),
-            recipes=(),
-            window=None,
-        ).as_json(),
+        dependencies={"schema": 1, "members": f"sha256:{content_version}"},
         selection={"facets": []},
         conversion=None,
         trace_id=None,

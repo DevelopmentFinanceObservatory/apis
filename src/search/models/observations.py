@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from .base import StrictModel
+from .coverage import Headline
 from .grammar import DataCommonsRef, ProvenanceRef, SourceRef
 from .vocab import EntityRoleKey, ObservationsOmissionReason, PartyKind, PreviewOrder
 
@@ -460,6 +461,10 @@ class SpecObservations(StrictModel):
     # (`observations.dispatch._attach_observations`), as a mint of the Spec serves that
     # period; it reaches the wire there alone.
     _served_latest: ServedLatest | None = PrivateAttr(default=None)
+    # The headline the answer states once the preview fell back (`fetch._restated_headline`):
+    # the buffered path replaces the Spec's with it (`dispatch._attach_observations`) and the
+    # streamed path sends it with the trailing event (`ObservationsEvent.headline`).
+    _headline: Headline | None = PrivateAttr(default=None)
 
     @property
     def served_latest(self) -> ServedLatest | None:
@@ -471,6 +476,17 @@ class SpecObservations(StrictModel):
         """A copy whose `served_latest` is `served`."""
         stated = self.model_copy()
         stated._served_latest = served
+        return stated
+
+    @property
+    def headline(self) -> Headline | None:
+        """The headline a fallback restates, None when the preview served the elected year."""
+        return self._headline
+
+    def stating_headline(self, headline: Headline | None) -> SpecObservations:
+        """A copy whose `headline` is `headline`."""
+        stated = self.model_copy()
+        stated._headline = headline
         return stated
 
     @property

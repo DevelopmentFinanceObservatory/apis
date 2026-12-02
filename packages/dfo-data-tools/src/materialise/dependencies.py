@@ -334,6 +334,22 @@ def _is_text_list(values: object) -> bool:
     return isinstance(values, list) and all(isinstance(value, str) for value in values)
 
 
+def served_latest_years(encoded: Mapping[str, object]) -> frozenset[int]:
+    """The years the `latest_years` of a stored fingerprint `encoded`, of any schema, record
+    its members served, each a member's `served` that is a year. A fingerprint recording
+    no `latest_years`, or malformed ones, records none."""
+    entries = encoded.get("latest_years")
+    if not isinstance(entries, list):
+        return frozenset()
+    return frozenset(
+        served
+        for entry in entries
+        if isinstance(entry, Mapping)
+        and isinstance(served := cast("Mapping[str, object]", entry).get("served"), int)
+        and not isinstance(served, bool)
+    )
+
+
 def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] | None:
     """A stored `latest_years` list as sorted `(stat_var, LatestYear)` pairs, or `None` when
     malformed."""

@@ -16,7 +16,9 @@ mints every StatVar together through `materialise_group`.
 from __future__ import annotations
 
 import logging
-from typing import cast
+from collections.abc import Coroutine
+from dataclasses import replace
+from typing import Any, cast
 
 import pytest
 
@@ -30,8 +32,11 @@ from materialise import (
 from materialise.facets import FacetBinding, UnitRequest
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
+from search.engine.concurrency import scoped_concurrency
+from search.engine.events import ObservationsEvent
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations.fetch import _at_latest_periods, _SeriesRead
+from search.engine.region.state import EngineOptions
 from search.models import TimeWindow, Warning
 from tests.engine import _answer_invariants_world as world_module
 from tests.engine._answer_invariants_world import (
@@ -425,6 +430,71 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     }
 
 
+@pytest.mark.parametrize(
+    "route",
+    [pytest.param("discovered_pair", id="per-pair"), pytest.param("discovered_bulk", id="bulk")],
+)
+def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
+    route: str, search_settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The index elects 2024 for the total and the part, which SDMX holds to 2023 and 2022, so
+    the read serves the total's 2023. The buffered answer's headline states 2023, its five
+    series and the three years ending at it, and a streamed answer's trailing observations
+    event carries that same headline for the client to state in place of the response's."""
+    search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
+    ends = {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2024, 2023, 2023, 2023, 2023)}
+    reads = {_TOTAL: (2023,) * 5, _PART: (2022,) * 5}
+    world = World(
+        route=route,
+        rows=tuple(
+            row
+            for stat_var, held in ends.items()
+            for row in _creditor_rows(stat_var, held, reads[stat_var])
+        ),
+        stat_vars=dict.fromkeys(ends, ("latestParityAmount", None)),
+    )
+    with world_module.door_loop():
+        buffered = world.first([BLAND], DATES["latest"], preview=True, unit_text=None)
+    (spec,) = buffered.specs
+    stated = spec.resolved.headline
+    assert stated is not None and (stated.year, stated.series) == (2023, 5)
+    assert stated.recent_years[0].year == 2023
+
+    buffering = World._options
+
+    def streaming(self: World, *, preview: bool) -> EngineOptions:
+        return replace(buffering(self, preview=preview), stream_observations=True)
+
+    running = world_module._run_to_completion
+
+    def scoped[T](main: Coroutine[Any, Any, T]) -> T:
+        # A streamed answer launches its trailing task in a request scope, as
+        # `core.resolve_events` opens one.
+        async def within() -> T:
+            async with scoped_concurrency():
+                return await main
+
+        return running(within())
+
+    monkeypatch.setattr(World, "_options", streaming)
+    monkeypatch.setattr(world_module, "_run_to_completion", scoped)
+    with world_module.door_loop():
+        streamed = world.first([BLAND], DATES["latest"], preview=True, unit_text=None)
+        region = streamed.result
+        assert region is not None, streamed.error
+        assert region.observations_relaunch is not None
+        relaunch = region.observations_relaunch
+
+        async def trailing() -> tuple[object, ...]:
+            events, _warnings = await relaunch(spec.spec_id)
+            return events
+
+        (event,) = world_module._run_to_completion(trailing())
+
+    assert isinstance(event, ObservationsEvent)
+    assert event.headline == stated
+
+
 def _minted_by_stat_var(
     world: World, stat_vars: tuple[str, ...], *, role: str
 ) -> dict[str, set[tuple[str, str]]]:
@@ -694,19 +764,29 @@ def test_a_bulk_read_falls_back_to_the_newest_period_any_returned_series_holds(
     assert answer.recorder.counts()["sdmx.role_series"] == 1
 
 
-def test_a_bulk_fallback_reads_every_bound_place_for_the_newest_period(search_settings) -> None:
+@pytest.mark.parametrize(
+    ("route", "bland_creditor"),
+    [
+        pytest.param("named_bulk", CREDITOR, id="bound-places"),
+        pytest.param("discovered_bulk", _ALTCRED, id="every-role-open"),
+    ],
+)
+def test_a_bulk_fallback_reads_every_place_for_the_newest_period(
+    route: str, bland_creditor: str, search_settings
+) -> None:
     """The index dates the flow at Aland to 2024 and at Bland to 2023, so it elects 2024 and
     the bulk read dispatches Aland's pair alone. SDMX holds Aland to 2022 and Bland to 2023.
     No pair holds 2024, so the read serves the newest period across it, Bland's 2023, which
-    it finds by reading `LATEST` again over every place the answer binds, as a mint of the
-    flow does."""
+    it finds by reading `LATEST` again over every place the answer binds, or, with every
+    role open, over the narrowest role of every pair the flow holds in any year, here both
+    creditors, as a mint of the flow does."""
     search_settings(obs_preview_max_pairs=1)
     flow = "TESTFIXTURE/LatestParity/Flow"
     world = World(
-        route="named_bulk",
+        route=route,
         rows=(
             Row(flow, "f-ids", ALAND, _TO_2024, sdmx_years=_TO_2022),
-            Row(flow, "f-ids", BLAND, _TO_2023),
+            Row(flow, "f-ids", BLAND, _TO_2023, creditor=bland_creditor),
         ),
         stat_vars={flow: ("latestParityAmount", None)},
     )

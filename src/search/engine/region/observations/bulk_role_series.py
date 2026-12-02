@@ -1036,14 +1036,31 @@ def _bound_entities(plan: BulkPlan, fetch_plan: _RoleBulkFetchPlan) -> Mapping[s
     """The read filter of a `ranked` fallback read: every entity the plan binds on each of its
     bound roles (`PlanRoles.bound`), by graph role, the open roles unfiltered, where the
     dispatched pairs' filter (`_RoleBulkFetchPlan.entities_for_series`) names only the
-    entities of pairs dated in the elected year. A plan binding no role keeps that filter."""
-    if plan.roles is None or not plan.roles.bound:
-        return fetch_plan.entities_for_series
-    return {
-        plan.roles.role_names[role]: sorted(dcids)
-        for role, dcids in plan.roles.bound.items()
-        if role in plan.roles.role_names
-    }
+    entities of pairs dated in the elected year. With every role open, the narrowest role
+    every pair of the plan carries in any year (`_narrowest_common_role` over
+    `_every_pair`), since the newest period can sit at a pair holding no point in that year."""
+    if plan.roles is not None and plan.roles.bound:
+        return {
+            plan.roles.role_names[role]: sorted(dcids)
+            for role, dcids in plan.roles.bound.items()
+            if role in plan.roles.role_names
+        }
+    if pairs := _every_pair(plan):
+        return _narrowest_common_role(pairs)
+    return fetch_plan.entities_for_series
+
+
+def _every_pair(plan: BulkPlan) -> list[tuple[str, RoleTuple]]:
+    """Every (sv, role_tuple) pair of `plan`'s served members with data in any year, under
+    the facets the read dispatches (`BulkPlan.member_pairs`), each once."""
+    pairs: dict[tuple[str, RoleTuple], None] = {}
+    for sv, candidate, _years in plan.member_pairs():
+        held = candidate.pairs.n_with_data(first_year=None, last_year=None)
+        for role_tuple, _n_obs in candidate.pairs.head(
+            held, first_year=None, last_year=None, with_data=True
+        ):
+            pairs.setdefault((sv, role_tuple), None)
+    return list(pairs)
 
 
 def _holds_year(pair_points: _PairRows, year: int) -> bool:

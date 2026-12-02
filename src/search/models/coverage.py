@@ -217,7 +217,11 @@ class Headline(StrictModel):
             "least half as many series hold as the fullest of the three, and with several "
             "variables the newest year any of them elects. When the preview finds no row in "
             "that year and serves the newest period across the read, it is that period's "
-            "year and the counts are its series'. For a named window it is the "
+            "year, the counts are its series' and `recent_years` end at it; a streamed "
+            "answer states that headline in its trailing observations event. A bulk preview "
+            "in the `fixed` order reads no other period, so there the elected year stays "
+            "unconfirmed: the preview serves nothing and coverage `evidence` is not "
+            "`observed`. For a named window it is the "
             "latest year any served series has an observation inside the window"
         )
     )
