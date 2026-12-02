@@ -94,9 +94,11 @@ async def _stream_combined_regions(
             response, effective = await combine_call
         else:
             response, effective = await _await_bounded(combine_call, deadline=params.deadline)
-        response = await asyncio.to_thread(
-            response_with_sources, response, regions, coverage=params.coverage
-        )
+        # A timed-out fan-out spent its deadline, so its partial answer lists no sources.
+        if not timed_out:
+            response = await asyncio.to_thread(
+                response_with_sources, response, regions, coverage=params.coverage
+            )
 
         # A merged region is new, and a buffered one read its preview in the combine.
         answered_ids = {id(region) for region in regions}

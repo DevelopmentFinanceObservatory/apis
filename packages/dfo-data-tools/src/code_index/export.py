@@ -832,19 +832,37 @@ def _build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[s
     }
 
 
-def _synonym_groups(concepts: Sequence[Concept]) -> list[list[tuple[str, str]]]:
-    """Each concept's single-code `exact` members as `(code_system, dcid)` pairs, the codes
-    `_apply_concept_groups` gives each other's texts."""
-    return [
-        [
-            (member.codes[0].code_system, member.codes[0].codes[0])
-            for member in concept.members
-            if member.relation == "exact"
-            and len(member.codes) == 1
-            and len(member.codes[0].codes) == 1
-        ]
-        for concept in concepts
-    ]
+def _synonym_groups(
+    concepts: Sequence[Concept], codes: Sequence[Mapping[str, object]]
+) -> list[list[tuple[str, str]]]:
+    """Each concept's `exact` members of one code system as `(code_system, dcid)` pairs, the
+    codes `_apply_concept_groups` gives each other's texts. A member of one code reads as
+    that code. A member of several codes reads as their parent among `codes` where they are
+    every child it has, as the CRS's purposes 720, 730 and 740 read as its humanitarian aid
+    (700), and otherwise takes no part."""
+    children: dict[tuple[str, str], set[str]] = {}
+    for row in codes:
+        if isinstance(parent := row.get("parent"), str):
+            children.setdefault((str(row["code_system"]), parent), set()).add(str(row["dcid"]))
+    groups: list[list[tuple[str, str]]] = []
+    for concept in concepts:
+        group: list[tuple[str, str]] = []
+        for member in concept.members:
+            if member.relation != "exact" or len(member.codes) != 1:
+                continue
+            system, member_codes = member.codes[0].code_system, member.codes[0].codes
+            if len(member_codes) == 1:
+                group.append((system, member_codes[0]))
+                continue
+            parents = [
+                parent
+                for (held, parent), kids in children.items()
+                if held == system and kids == set(member_codes)
+            ]
+            if len(parents) == 1:
+                group.append((system, parents[0]))
+        groups.append(group)
+    return groups
 
 
 def _check_concepts(
@@ -907,16 +925,16 @@ def _apply_concept_groups(
     concepts: Sequence[Concept],
     exported_systems: Collection[str],
 ) -> None:
-    """Give the code row of each single-code `exact` member of each of `concepts` the union of
-    those rows' labels and synonyms as its synonyms, its own label left out. A member of a code
-    system the export does not enumerate (`exported_systems`) is skipped.
+    """Give the code row each `exact` member of each of `concepts` reads as (`_synonym_groups`)
+    the union of those rows' labels and synonyms as its synonyms, its own label left out. A
+    member of a code system the export does not enumerate (`exported_systems`) is skipped.
 
     Raises:
         ExportRefused: `_check_concepts` refuses `concepts`.
     """
     _check_concepts(codes, concepts, exported_systems)
     by_dcid = {row["dcid"]: row for row in codes}
-    for group in _synonym_groups(concepts):
+    for group in _synonym_groups(concepts, codes):
         rows = [by_dcid[dcid] for system, dcid in group if system in exported_systems]
         texts = {text for row in rows for text in (row["label"], *row["synonyms"])}
         for row in rows:

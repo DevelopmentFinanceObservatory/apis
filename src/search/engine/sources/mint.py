@@ -323,7 +323,14 @@ def _mint(context: _Context, target: str) -> MintedSource:
     if (scope := _scope_caveat(context, target, bound)) is not None:
         caveats.append(scope)
 
-    partitions = held.partitions(held.select(index, bound))
+    # A row whose family holds no code on a system the origin binds would read the code's
+    # whole table, so it cannot answer the origin's codes.
+    selected = held.select(index, bound)
+    for system in bound:
+        selected &= held.holding.get(system, frozenset())
+    if not selected:
+        return grey("not_declared")
+    partitions = held.partitions(selected)
     values = _asked_values(context)
     wanted = tuple((axis.axis, values.get(axis.axis)) for axis in context.axes)
     measure_differs = wanted not in partitions
@@ -761,8 +768,9 @@ def _document(
 ) -> dict[str, object]:
     """The identity document of a row: a slot for each of `properties`, bound where `bound`
     binds it and open otherwise, the partition's value on each measure axis, the origin's
-    window, or the latest year where its request asked for it, and its facets less its
-    provenance pin, measured on the partition's basis (`measure_basis.edit_basis`)."""
+    window, or the latest year where its request asked for it with the held-back years the
+    origin's window includes, and its facets less its provenance pin, measured on the
+    partition's basis (`measure_basis.edit_basis`)."""
     identity = context.origin.identity
     origin = identity.model_dump(mode="json", exclude_none=True)
     slots: list[dict[str, object]] = []
@@ -784,11 +792,10 @@ def _document(
             shape[MEASURE_AXIS_SHAPE_FIELDS[axis.axis]] = value
         else:
             slots.append({"property": axis.axis, "binding": {"state": "value", "ref": value}})
-    window = (
-        {"kind": "latest"}
-        if context.origin.asked.window == "latest"
-        else origin["requested_window"]
-    )
+    window = origin["requested_window"]
+    if context.origin.asked.window == "latest":
+        include = window.get("include")
+        window = {"kind": "latest", **({"include": include} if include else {})}
     document: dict[str, object] = {
         "identity_version": origin["identity_version"],
         "shape": shape,

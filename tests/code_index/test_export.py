@@ -3675,14 +3675,21 @@ def test_export_refuses_a_five_tuple_read_still_truncated_after_every_code_axis(
         _export_blocks(graph)
 
 
+_FIXTURE_CODES = [
+    {"dcid": row.dcid, "code_system": row.code_system, "parent": row.parent}
+    for row in load_index(INDEX_FIXTURE).codes
+]
+
+
 @pytest.mark.parametrize(
     "group",
-    [group for group in _synonym_groups(CONCEPTS) if len(group) > 1],
+    [group for group in _synonym_groups(CONCEPTS, _FIXTURE_CODES) if len(group) > 1],
     ids=lambda group: "+".join(d for _s, d in group),
 )
 def test_every_code_of_a_concept_group_reads_the_same_texts(group):
     """Codes of different tables that name one concept exactly carry one set of texts in the
-    fixture index, so a query phrase reads on all of them or none."""
+    fixture index, so a query phrase reads on all of them or none: DAC2a's humanitarian aid
+    (216) reads as the CRS's humanitarian aid (700), the parent of its three purposes."""
     index = load_index(INDEX_FIXTURE)
     rows = [index.code_by_dcid(dcid) for _system, dcid in group]
     assert all(row is not None for row in rows)
@@ -3743,11 +3750,35 @@ def test_a_malformed_concept_refuses(concepts, message):
         _apply_concept_groups(rows, concepts, {"sysA", "sysB", "sysC"})
 
 
-def test_a_multi_code_or_inexact_member_takes_no_other_codes_texts():
-    """Only single-code `exact` members share labels and synonyms."""
+@pytest.mark.parametrize(
+    ("siblings", "synonyms"),
+    [
+        pytest.param(("A1", "A2"), [["b1"], [], [], ["a0"], []], id="every-child"),
+        pytest.param(("A1", "A2", "A3"), [[], [], [], [], []], id="some-children"),
+    ],
+)
+def test_a_multi_code_member_reads_as_the_parent_of_every_child_and_inexact_takes_none(
+    siblings: tuple[str, ...], synonyms: list[list[str]]
+):
+    """`exact` members share labels and synonyms: a single-code member as its code, and a
+    multi-code member as the parent whose every child it binds. A member binding some
+    children of a parent, and a narrower member, take no other code's texts."""
     rows = [
-        {"dcid": dcid, "code_system": system, "label": dcid.lower(), "synonyms": []}
-        for system, dcid in (("sysA", "A1"), ("sysA", "A2"), ("sysB", "B1"), ("sysC", "C1"))
+        {"dcid": "A0", "code_system": "sysA", "label": "a0", "synonyms": [], "parent": None},
+        *(
+            {
+                "dcid": dcid,
+                "code_system": "sysA",
+                "label": dcid.lower(),
+                "synonyms": [],
+                "parent": "A0",
+            }
+            for dcid in siblings
+        ),
+        *(
+            {"dcid": dcid, "code_system": system, "label": dcid.lower(), "synonyms": []}
+            for system, dcid in (("sysB", "B1"), ("sysC", "C1"))
+        ),
     ]
     concept = Concept(
         id="x",
@@ -3762,7 +3793,8 @@ def test_a_multi_code_or_inexact_member_takes_no_other_codes_texts():
 
     _apply_concept_groups(rows, [concept], {"sysA", "sysB", "sysC"})
 
-    assert [row["synonyms"] for row in rows] == [[], [], [], []]
+    by_dcid = {row["dcid"]: row["synonyms"] for row in rows}
+    assert [by_dcid[dcid] for dcid in ("A0", "A1", "A2", "B1", "C1")] == synonyms
 
 
 @pytest.mark.parametrize(

@@ -12,6 +12,7 @@ Uganda, each in 2022 to 2025.
 
 from __future__ import annotations
 
+import dataclasses
 import weakref
 from collections.abc import Iterable, Mapping, Sequence
 
@@ -461,6 +462,56 @@ def test_a_table_holding_one_flow_scope_is_narrower_than_an_open_answer():
     }
     assert offers[_CRS].caveats == ()
     assert "crsTypeOfFlow" not in _slots(offers[_CRS])
+
+
+def test_a_target_whose_rows_hold_no_code_on_a_bound_system_greys(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "Basic nutrition aid to Kenya" binds a CRS purpose. Where IATI's rows held no
+    purpose at all, a row on them would read IATI's every purpose and answer its total,
+    so IATI greys `not_declared` and the CRS still offers its row."""
+    built = mint_module.target_rows
+
+    def without_purposes(index, quantity, dataset):
+        held = built(index, quantity, dataset)
+        if dataset != _IATI:
+            return held
+        return dataclasses.replace(
+            held,
+            by_code={k: v for k, v in held.by_code.items() if k != "crsPurpose"},
+            holding={k: v for k, v in held.holding.items() if k != "crsPurpose"},
+            families=tuple((props - {"crsPurpose"}, rows) for props, rows in held.families),
+        )
+
+    origin = _ORIGINS["basic-nutrition-aid-to-kenya"]()
+    assert _IATI in _offers(_menu(origin))
+    monkeypatch.setattr(mint_module, "target_rows", without_purposes)
+
+    menu = _menu(origin)
+
+    assert _greyed(menu)[_IATI] == "not_declared"
+    assert _CRS in _offers(menu)
+
+
+@pytest.mark.parametrize("include", [None, ["partial"]], ids=["none", "partial"])
+def test_a_latest_answer_mints_the_latest_year_with_its_held_back_years(
+    include: list[str] | None,
+):
+    """ "ODA to Kenya" asked for the latest year mints each other dataset's row on the
+    latest year, keeping the held-back years the origin's window includes."""
+    origin = _ORIGINS["oda-to-kenya-latest"]()
+    window = origin.identity.requested_window.model_copy(update={"include": include})
+    origin = origin.model_copy(
+        update={"identity": origin.identity.model_copy(update={"requested_window": window})}
+    )
+
+    offers = _offers(_menu(origin))
+
+    for dataset, offer in offers.items():
+        if offer.origin:
+            continue
+        posted = offer.entry.identity.requested_window
+        assert (posted.kind, posted.include) == ("latest", include), dataset
 
 
 def _usd_pinned(start: int) -> dict:
