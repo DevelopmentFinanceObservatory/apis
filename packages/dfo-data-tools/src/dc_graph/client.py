@@ -761,7 +761,9 @@ class GraphClient:
         the front door's refusal raises `FrontDoorRefused`; without it, the read error it raises
         has a `FrontDoorRefused` cause (`_post_node`). A bound request deadline narrows
         `deadline` (`dfo_platform.request_deadline`). A read `_sent_payload` doubled whose answer
-        carries a `nextToken` is read again as given, and that answer stands."""
+        carries a `nextToken` is read again as given, and that answer stands. The reread counts
+        as an attempt of the same `max_attempts` budget, and always runs once, so a failed
+        reread is retried only while attempts remain."""
         deadline = bounded_deadline(deadline)
         sent = self._sent(path, payload)
         attempt = 0
@@ -828,7 +830,6 @@ class GraphClient:
                 ) from exc
             if sent is not payload and _carries_token(body):
                 sent = payload
-                attempt = 0
                 continue
             return body
 
@@ -847,8 +848,8 @@ class GraphClient:
         """Send one streamed request and return its body with its byte count. The cap error fires
         once `already_read` plus this body's bytes exceed `max_bytes`, so split reads share one cap.
         `front_door_refusals`, the bound request deadline and the reread as given of a doubled
-        read whose answer carries a `nextToken` follow `_request`; the reread's bytes count
-        toward the cap after the doubled answer's.
+        read whose answer carries a `nextToken` follow `_request`; the discarded doubled answer
+        counts toward no cap, and only the reread's bytes are returned.
         """
         deadline = bounded_deadline(deadline)
         sent = self._sent(path, payload)
@@ -864,17 +865,17 @@ class GraphClient:
         )
         if sent is payload or not _carries_token(body):
             return body, total
-        body, again = self._stream_capped(
+        del body
+        return self._stream_capped(
             method,
             path,
             sent=payload,
             params=params,
             max_bytes=max_bytes,
-            already_read=already_read + total,
+            already_read=already_read,
             deadline=deadline,
             front_door_refusals=front_door_refusals,
         )
-        return body, total + again
 
     def _stream_capped(
         self,
