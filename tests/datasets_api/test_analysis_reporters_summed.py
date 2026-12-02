@@ -43,7 +43,7 @@ from datasets_api.derived import (
     manifest_body,
     read_derived_manifest,
 )
-from datasets_api.description_store import read_description
+from datasets_api.description_store import LiveDescriptionStore, read_description
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
 from datasets_api.move_facts import serving_facts_stamp
@@ -58,6 +58,7 @@ from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
 from description.facts import CaveatFact
 from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
+from tests.description._kit import validate_description
 from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, ledger_index
 
 from ._analysis_doubles import (
@@ -513,6 +514,40 @@ def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_co
     assert record is not None and record.steps is not None
     assert [one.reporters_combined for one in record.steps] == [MISSING, 2]
     assert record.caveats == [CaveatFact(kind="reporters_combined", count=2)]
+
+
+def test_an_answer_stored_before_answers_warned_reporters_combined_is_not_served(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An answer stored under format 11 by an image that raised no `reporters_combined` states
+    no warning. The request keys of the current format (`analysis.ANSWER_FORMAT`) never name
+    it, so the same tree is computed again and warns."""
+    store = FakeVersionRecordDatasetStore()
+    client = _ledger_client(
+        declared=_APART,
+        absent_zero=True,
+        version_store=store,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    root = {"spec_id": spec_id, "content_version": raw["content_version"]}
+    tree = {
+        "verb": "rank",
+        "arguments": {"rank_by": ["recipient"], "aggregation": "sum"},
+        "inputs": {"data": {**root, "rendering": {"columns": []}}},
+    }
+    with monkeypatch.context() as earlier:
+        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/11")
+        earlier.setattr(analysis, "analysis_warnings", lambda *_args, **_kwargs: [])
+        stored = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    answered = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert stored.status_code == answered.status_code == 200, answered.text
+    assert stored.json()["warnings"] == []
+    assert answered.json()["warnings"] == _COMBINED
 
 
 def test_a_filter_over_a_raw_frame_of_two_reporters_keeping_both_warns_reporters_combined() -> None:
@@ -1206,3 +1241,66 @@ def test_two_instances_serving_different_overlap_policies_each_answer_their_own_
     ]:
         assert answers(client) == warned
     assert len(pairs) == 1
+
+
+def test_a_computed_frame_s_description_states_the_caveat_its_derived_manifest_serves() -> None:
+    """One frame of two reporters side by side, run under a code index declaring the Ledger's
+    overlap and then under one declaring none. Each instance's description of the frame states
+    the `reporters_combined` caveat, and the count on its last step, that the derived manifest
+    it serves states, read from the serving policy's run row (`derived.frame_warnings`), not
+    the steps the first run published."""
+    store, specs = FakeVersionRecordDatasetStore(), FakeDatasetStore()
+    artifacts = _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+
+    def instance(overlapping: bool) -> Any:
+        return _client(
+            graph=_ledger_graph(declared=_APART),
+            sdmx_transport=_ledger_sdmx_transport(_APART),
+            store=specs,
+            version_store=store,
+            artifact_store=artifacts,
+            release=IndexServingRelease(
+                _ledger_code_index(replace(_APART, overlapping=overlapping), absent_zero=True)
+            ),
+            coverage=_ledger_coverage_service(_APART),
+            recipe_store=LiveRecipeStore(store=store),
+            version_lister=LiveVersionLister(store=store),
+            description_store=LiveDescriptionStore(store=store),
+        )
+
+    declaring, plain = instance(True), instance(False)
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(declaring, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    root = {
+        "spec_id": spec_id,
+        "content_version": raw["content_version"],
+        "rendering": {"columns": []},
+    }
+    tree = {
+        "verb": "rank",
+        "arguments": {"rank_by": ["recipient"], "aggregation": "sum"},
+        "inputs": {"data": root},
+    }
+
+    def described(client: Any) -> tuple[list[dict[str, Any]], list[Any], list[Any]]:
+        answered = client.post("/api/datasets/analysis", json={"tree": tree})
+        assert answered.status_code == 200, answered.text
+        (member,) = answered.json()["ref"]["members"]
+        pair = (member["spec"]["spec_id"], member["content_version"])
+        manifest = client.get(f"/api/datasets/derived/{pair[0]}/{pair[1]}")
+        description = client.get(f"/api/datasets/{pair[0]}/{pair[1]}/description")
+        assert description.status_code == 200, description.text
+        validate_description(description.json())
+        return (
+            manifest.json()["warnings"],
+            [
+                caveat.get("count")
+                for caveat in description.json()["caveats"]
+                if caveat["kind"] == "reporters_combined"
+            ],
+            [step.get("reporters_combined") for step in description.json()["steps"]],
+        )
+
+    assert described(declaring) == (_COMBINED, [2], [None, 2])
+    assert described(plain) == ([], [], [None, None])
+    assert described(declaring) == (_COMBINED, [2], [None, 2])

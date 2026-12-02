@@ -1726,7 +1726,7 @@ def test_a_cached_frame_rereads_its_words_once_its_stamps_change_or_age(
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=clock,
     )
@@ -1783,7 +1783,7 @@ def test_a_failed_refresh_of_stale_words_keeps_the_cached_words_until_a_later_re
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=clock,
     )
@@ -1837,7 +1837,7 @@ def test_a_failed_refresh_keeps_its_retry_wait_through_a_citation_retry(
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=_Clock(),
     )
@@ -1876,7 +1876,7 @@ def _stale_words_store(
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=_Clock(),
     )
@@ -1981,7 +1981,7 @@ def test_a_load_caches_its_frame_only_over_the_entry_it_read():
         artifacts=artifacts,
         graph=graph,
         description_reader=_RecordReader(
-            DescriptionRecord.model_construct(computed=None, variables=None)
+            DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
         ),
         now=_Clock(),
     )
@@ -4013,11 +4013,64 @@ def test_a_dataset_record_s_combined_caveat_is_the_one_its_stored_warnings_give(
     assert resolved.overlapping_reporters == {"provenance/North", "provenance/South"}
 
 
+@pytest.mark.parametrize(
+    ("first", "then", "caveats"),
+    [
+        pytest.param(
+            [], [_COMBINED_TWO], [CaveatFact(kind="reporters_combined", count=2)], id="added"
+        ),
+        pytest.param([_COMBINED_TWO], [], [], id="removed"),
+    ],
+)
+def test_a_cached_frame_s_record_follows_its_version_s_stored_warnings(
+    first: list[dict], then: list[dict], caveats: list[CaveatFact]
+):
+    """A backfill writes a version's warnings after a card loaded and cached its frame. The
+    next load states the caveat the version's warnings give now, from the cached record and
+    with no frame fetched again."""
+    frame_ref = malaria_ethiopia_frame_ref()
+    artifacts = _FakeArtifactStore()
+    data = json.dumps(
+        build_frame_doc(role_keys=("recipient",), rows=malaria_ethiopia_rows())
+    ).encode("utf-8")
+    digest = artifacts.seed(tier=Tier.working, data=data)
+    key = (frame_ref.spec_id, frame_ref.content_version)
+    version = _version(frame_ref)
+    snapshots = _FakeSnapshotReader(
+        versions={key: replace(version, facts=replace(version.facts, warnings=first))},
+        locations={key: [_location(digest=digest, tier=Tier.working.value)]},
+    )
+    stored = _computed_record(_published_ops_frame_ref()).model_copy(
+        update={
+            "id": frame_ref.spec_id,
+            "content_version": frame_ref.content_version,
+            "computed": None,
+            "basis": "mint",
+            "caveats": [],
+        }
+    )
+    store = _store(
+        snapshots=snapshots,
+        artifacts=artifacts,
+        graph=_FakeGraphReader(labels={}),
+        description_reader=_RecordReader(stored),
+        code_index=_LEDGER_INDEX,
+    )
+    store.load(frame_ref=frame_ref)
+    snapshots.versions[key] = replace(version, facts=replace(version.facts, warnings=then))
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    assert resolved.description_record is not None
+    assert resolved.description_record.caveats == caveats
+    assert artifacts.calls.count(("get", Tier.working, digest)) == 1
+
+
 def test_a_failed_record_read_fails_the_load_before_the_frame_is_fetched():
     """A store outage on the record read raises, so no frame loads without the record its
     version holds; the next load reads the record and fetches the frame once."""
     snapshots, artifacts, frame_ref, digest = _happy_path_fixture()
-    record = DescriptionRecord.model_construct(computed=None, variables=None)
+    record = DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
     reader = _FailingOnceDescriptionReader(record, raise_first=_store_unavailable)
     store = _store(snapshots=snapshots, artifacts=artifacts, description_reader=reader)
 
@@ -4034,7 +4087,7 @@ def test_load_caches_a_frame_with_no_record_when_its_stored_record_fails_validat
     """A stored record that fails validation is logged once as an error, and the frame loads
     and is cached with none, since reading it again returns the same record."""
     snapshots, artifacts, frame_ref, _ = _happy_path_fixture()
-    record = DescriptionRecord.model_construct(computed=None, variables=None)
+    record = DescriptionRecord.model_construct(computed=None, variables=None, caveats=[], steps=[])
     reader = _FailingOnceDescriptionReader(record, raise_first=_invalid_stored_record)
     store = _store(snapshots=snapshots, artifacts=artifacts, description_reader=reader)
 
@@ -4223,7 +4276,9 @@ def test_a_root_frame_s_full_citation_is_read_only_once_the_frame_holds_a_record
 
     undescribed = store.load(frame_ref=frame_ref)
     reads_undescribed = list(_citation_requests(graph))
-    reader.record = DescriptionRecord.model_construct(computed=None, variables=None)
+    reader.record = DescriptionRecord.model_construct(
+        computed=None, variables=None, caveats=[], steps=[]
+    )
     clock.pass_recheck()
     timings = PhaseTimings()
     with collecting(timings):

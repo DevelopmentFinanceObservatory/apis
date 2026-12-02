@@ -668,11 +668,20 @@ _NORTH = "provenance/LedgerNorth"
 _SOUTH = "provenance/LedgerSouth"
 _SOLO = "dataset/Solo"
 _SOLO_MEMBER = "provenance/SoloMember"
+_EAST = "provenance/LedgerEast"
+_WEST = "provenance/LedgerWest"
 _MEMBERS = (_NORTH, _SOUTH, _SOLO_MEMBER)
-_FACETS_BY_MEMBER = {_NORTH: "facetNorth", _SOUTH: "facetSouth", _SOLO_MEMBER: "facetSolo"}
+_FACETS_BY_MEMBER = {
+    _NORTH: "facetNorth",
+    _SOUTH: "facetSouth",
+    _SOLO_MEMBER: "facetSolo",
+    _EAST: "facetEast",
+    _WEST: "facetWest",
+}
 _LEDGER_PUBLISHER = "dc/s/LedgerPublisher"
 _SECOND_RECIPIENT = "country/UGA"
-_RECIPIENT_LABELS = {_RECIPIENT: "Kenya", _SECOND_RECIPIENT: "Uganda"}
+_THIRD_RECIPIENT = "country/TZA"
+_RECIPIENT_LABELS = {_RECIPIENT: "Kenya", _SECOND_RECIPIENT: "Uganda", _THIRD_RECIPIENT: "Tanzania"}
 
 
 @dataclass(frozen=True)
@@ -717,6 +726,17 @@ _APART_SOLO = _Declared(
     (
         (_MEMBER_A, _SOLO_MEMBER, _RECIPIENT, 1000),
         (_MEMBER_B, _SOLO_MEMBER, _SECOND_RECIPIENT, 500),
+    ),
+)
+# `_FOUR` files four reporters: North and South at Kenya, whose total by recipient adds both,
+# East at Uganda and West at Tanzania, each a total of its own.
+_FOUR = _Declared(
+    _LEDGER,
+    (
+        (_MEMBER_A, _NORTH, _RECIPIENT, 1000),
+        (_MEMBER_B, _SOUTH, _RECIPIENT, 500),
+        (_MEMBER_A, _EAST, _SECOND_RECIPIENT, 300),
+        (_MEMBER_B, _WEST, _THIRD_RECIPIENT, 200),
     ),
 )
 
@@ -768,7 +788,9 @@ def _ledger_graph(
                     "lastDataRefreshDate": (refreshed,),
                 }
                 for member, refreshed in zip(
-                    declared.members, ("2026-03-01", "2026-05-01"), strict=False
+                    declared.members,
+                    ("2026-03-01", "2026-05-01", "2026-05-02", "2026-05-03"),
+                    strict=False,
                 )
             },
         },

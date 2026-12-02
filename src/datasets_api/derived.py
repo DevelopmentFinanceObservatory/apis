@@ -338,6 +338,16 @@ def frame_warnings(
     return served
 
 
+def served_run_warnings(
+    reader: RecipeReader, *, spec_id: str, content_version: str, serving_policy: frozenset[str]
+) -> list[dict[str, Any]]:
+    """The warnings the pair's derived manifest serves under `serving_policy`, from its run
+    warning rows (`frame_warnings`), none for a pair holding no recipe. A computed version's
+    description states its reporter verdict from them (`description_record.served_record`)."""
+    stored = reader.read_recipe_with_warnings(spec_id=spec_id, content_version=content_version)
+    return [] if stored is None else frame_warnings(stored[1], serving_policy=serving_policy)
+
+
 def _warns_under(row: RunWarnings, serving_policy: frozenset[str]) -> bool:
     """Whether `row` warns under `serving_policy` (`frame_warnings`)."""
     return not row.summed_reporters or any(

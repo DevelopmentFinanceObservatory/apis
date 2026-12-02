@@ -224,7 +224,7 @@ from dataset_store.snapshot import (
 from datasets_api.allowance import AllowanceExhausted, SharedAllowanceLedger
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
-from datasets_api.derived import recipe_citation
+from datasets_api.derived import recipe_citation, served_run_warnings
 from datasets_api.description_record import composed_variables, served_record, title_named
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.manifest import (
@@ -1102,19 +1102,28 @@ class LiveFrameStore:
     def _with_stored_record(
         self, cache_key: tuple[str, str], frame: ResolvedFrame, stored: StoredVersion
     ) -> ResolvedFrame:
-        """`frame` with the `incomplete_after` its version stores, read with the version
-        every load reads. A later mint of a dataset version replaces it
-        (`datasets_api.version_store`), so a cached frame takes the new record on its next
-        load, as it takes a version's changed continuations, and the cache keeps the frame
-        that holds it. A frame already holding it is returned as cached."""
+        """`frame` with the `incomplete_after` its version stores, and for a dataset version
+        the reporter verdict its stored warnings give (`description_record.served_record`),
+        both read with the version every load reads. A later mint of a dataset version replaces
+        the first (`datasets_api.version_store`) and a backfill the warnings
+        (`datasets-maintenance backfill-reporters-combined`), so a cached frame takes them on
+        its next load, as it takes a version's changed continuations, and the cache keeps the
+        frame that holds them. Neither reads a frame. A frame already holding both is returned
+        as cached."""
         held = stored.facts.incomplete_after
         record = None if held is None else [dict(entry) for entry in held]
-        if frame.manifest.get("incomplete_after") == record:
+        described = frame.description_record
+        if described is not None and isinstance(stored.facts, ManifestFacts):
+            described = served_record(described, warnings=stored.facts.warnings)
+        if (
+            frame.manifest.get("incomplete_after") == record
+            and described is frame.description_record
+        ):
             return frame
         manifest = {k: v for k, v in frame.manifest.items() if k != "incomplete_after"}
         if record is not None:
             manifest["incomplete_after"] = record
-        updated = replace(frame, manifest=manifest)
+        updated = replace(frame, manifest=manifest, description_record=described)
         entry = self._cache_get(cache_key)
         if entry is not None and entry.resolved is frame:
             self._cache_put(cache_key, replace(entry, resolved=updated), expected=entry)
@@ -1193,17 +1202,29 @@ class LiveFrameStore:
                 self._refreshing.discard(cache_key)
                 self._refresh_ended.notify_all()
 
-    @staticmethod
     def _served_record(
-        record: DescriptionRecord | None, *, stored: StoredVersion
+        self, record: DescriptionRecord | None, *, stored: StoredVersion, frame_ref: FrameRef
     ) -> DescriptionRecord | None:
-        """`record` with the `reporters_combined` caveat the version's stored warnings give, as
-        the description door serves it (`description_record.served_record`)."""
+        """`record` with the reporter verdict the version's manifest serves, as the description
+        door states it (`description_record.served_record`): a dataset version's stored
+        warnings, which reads nothing, or a computed version's derived manifest warnings from
+        its serving run row (`derived.served_run_warnings`), left as stored with no
+        `recipe_reader`."""
         if record is None:
             return None
         facts = stored.facts
+        if isinstance(facts, ManifestFacts):
+            return served_record(record, warnings=facts.warnings)
+        if self._recipe_reader is None:
+            return record
         return served_record(
-            record, warnings=facts.warnings if isinstance(facts, ManifestFacts) else ()
+            record,
+            warnings=served_run_warnings(
+                self._recipe_reader,
+                spec_id=frame_ref.spec_id,
+                content_version=frame_ref.content_version,
+                serving_policy=overlapping_reporters(self._code_index),
+            ),
         )
 
     def _resolve(
@@ -1235,7 +1256,7 @@ class LiveFrameStore:
             record, inputs, description_final = self._description_records(frame_ref)
             data = self._fetch_bytes(canonical)
             doc, size_bytes = _decode_frame(data, location=canonical, max_rows=self._frame_max_rows)
-            record = self._served_record(record, stored=stored)
+            record = self._served_record(record, stored=stored, frame_ref=frame_ref)
             continuation = frame_continuation(manifest=document)
             structural_view = _structural_view(doc, continuation=continuation, location=canonical)
             graph_generation, catalogue_build = self._read_under()
@@ -1285,7 +1306,7 @@ class LiveFrameStore:
             record, inputs = frame.description_record, frame.input_records
             if cached.description_due(now):
                 record, inputs, description_final = self._description_records(frame_ref)
-                record = self._served_record(record, stored=stored)
+                record = self._served_record(record, stored=stored, frame_ref=frame_ref)
                 recheck_at = (
                     None
                     if description_final and continuation_known(manifest=document)

@@ -4025,8 +4025,10 @@ def compute_analysis(
 # on the frame file's link holds (`derived_facts_stamp`), and a stored body is a hit only while
 # that record stands against the request's roots, so every stored answer misses once and its
 # recompute writes the record. Format 11 carries `warnings` (`analysis_warnings`) and keys the
-# overlap policy of the request's roots (`request_policy`).
-ANSWER_FORMAT = "analysis_answer/11"
+# overlap policy of the request's roots (`request_policy`). Format 12 states
+# `reporters_combined` where the frame sets two or more reporting organisations side by side
+# (`framed_reporters`), which no answer of format 11 states.
+ANSWER_FORMAT = "analysis_answer/12"
 
 
 def _keyed_tree(node: object) -> object:

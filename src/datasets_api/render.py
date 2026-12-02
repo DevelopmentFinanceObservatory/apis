@@ -96,6 +96,7 @@ from code_index.labels import PRICES_BY_QUALIFIER, family_label
 from code_index.members import (
     absent_member_reads_zero,
     absent_reads_zero_in,
+    overlapping_reporters,
     reports_overlapping_accounts,
 )
 from code_index.query import CodeIndex
@@ -843,6 +844,7 @@ def _reshape_groupby_collapse(
             else None,
             coverage=member_coverage,
             member_provenances=code_index.provenances_of(dataset) if dataset is not None else (),
+            overlapping=overlapping_reporters(code_index),
         )
         if reports_overlapping_accounts(code_index, dataset)
         and REPORTING_ORGANISATION_COLUMN in table.columns
@@ -3087,7 +3089,7 @@ def _decoded_code_systems(decode_plan: DecodePlan | None) -> tuple[str, ...]:
     return tuple(code_system for _entity_column, code_system in decode_plan.requests)
 
 
-def groupby_collapse_sha256(
+def groupby_collapse_of(
     frame_chunks: Callable[[], Iterator[Frame]],
     *,
     options: MintOptions,
@@ -3097,11 +3099,12 @@ def groupby_collapse_sha256(
     provenance_refs: Sequence[str],
     subject_id: str,
     member_coverage: MemberCoverage | None = None,
-) -> str | None:
-    """The hash of the frame `options.groupby` collapses the frame `frame_chunks` passes over
-    to, folded as `render_and_store` folds it, or `None` when the groupby sums no `stat_var` or
-    its sum is no grammar frame. Reads no graph name and stores nothing. Raises
-    `RollupNotSummableError` as a render's groupby does."""
+) -> GroupbyCollapseRendering | None:
+    """The collapse `options.groupby` folds the frame `frame_chunks` passes over to, as
+    `render_and_store` folds it: its frame's hash and the reporting organisations its
+    `groupby.ReporterCheck` counted (`GroupbyCollapseRendering`), or `None` when the groupby
+    sums no `stat_var` or its sum is no grammar frame. Reads no graph name and stores nothing.
+    Raises `RollupNotSummableError` as a render's groupby does."""
     chunks = _reslice_chunks(frame_chunks())
     first_chunk = next(chunks, None)
     if first_chunk is None:
@@ -3126,7 +3129,7 @@ def groupby_collapse_sha256(
         frame_chunks=itertools.chain((first_chunk,), chunks),
         member_coverage=member_coverage,
     )
-    return outcome.collapse.frame_sha256 if outcome.collapse is not None else None
+    return outcome.collapse
 
 
 def requests_default_enrichment_alone(

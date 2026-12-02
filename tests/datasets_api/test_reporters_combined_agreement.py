@@ -22,9 +22,11 @@ import pytest
 from artifact_store import LiveArtifactInventory, Tier
 from assembler.ports import FrameRef
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from datasets_api import maintenance
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.maintenance import run_backfill_reporters_combined
 from datasets_api.reporter_counts import overlapping_reporters
+from datasets_api.warnings import reporters_combined_message
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry.reader import LiveSpecReader
 from tests.description._kit import validate_description
@@ -34,12 +36,19 @@ from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_serve_groupby_collapse import (
     _APART,
     _APART_SOLO,
+    _EAST,
+    _FOUR,
+    _NORTH,
     _RECIPIENT,
     _SECOND_RECIPIENT,
+    _SOUTH,
+    _THIRD_RECIPIENT,
     _TWO_MEMBERS,
+    _WEST,
     _Declared,
     _ledger_client,
     _ledger_code_index,
+    _ledger_coverage_service,
     _ledger_spec,
     _mint,
 )
@@ -147,8 +156,12 @@ def _read_everywhere(rig: _Rig, spec_id: str, content_version: str) -> list[Any]
     ]
 
 
+_REPORTER_CODES = ("reporters_summed", "reporters_combined")
+
+
 def _without_reporter_warnings(rig: _Rig, spec_id: str, content_version: str) -> None:
-    """Rewrite the version row as an image that counted no reporters stored it."""
+    """Rewrite the version row as an image that counted no reporters stored it, holding
+    neither reporter warning."""
     with rig.store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT warnings, immutable_body FROM datasets.version_record "
@@ -159,12 +172,12 @@ def _without_reporter_warnings(rig: _Rig, spec_id: str, content_version: str) ->
         kept = [
             warning
             for warning in cast("list[dict]", row["warnings"])
-            if warning["code"] != "reporters_combined"
+            if warning["code"] not in _REPORTER_CODES
         ]
         body = cast("dict", row["immutable_body"])
         body = {
             **body,
-            "warnings": [w for w in body["warnings"] if w["code"] != "reporters_combined"],
+            "warnings": [w for w in body["warnings"] if w["code"] not in _REPORTER_CODES],
         }
         tx.execute(
             "UPDATE datasets.version_record SET warnings = %s, immutable_body = %s "
@@ -215,20 +228,37 @@ def test_every_read_of_a_version_states_the_verdict_it_stores(
     assert _read_everywhere(rig, spec_id, minted["content_version"]) == [verdict] * 3
 
 
-def _backfilled(rig: _Rig, *, dry_run: bool, capsys: pytest.CaptureFixture[str]) -> dict:
+def _backfilled(
+    rig: _Rig,
+    *,
+    dry_run: bool,
+    capsys: pytest.CaptureFixture[str],
+    overlapping: frozenset[str] | None = None,
+    budget: int = 1 << 30,
+) -> dict:
+    """Run the backfill under `overlapping`, the rig's code index's policy by default, with the
+    coverage the rig's mints read, and return its counts line."""
     capsys.readouterr()
-    assert (
-        run_backfill_reporters_combined(
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(
+            maintenance,
+            "get_coverage_service",
+            lambda: _ledger_coverage_service(rig.declared),
+        )
+        failed = run_backfill_reporters_combined(
             store=rig.store,
             artifact_store=rig.artifacts,
-            overlapping=overlapping_reporters(
+            code_index=_ledger_code_index(rig.declared, absent_zero=rig.absent_zero),
+            overlapping=overlapping
+            if overlapping is not None
+            else overlapping_reporters(
                 _ledger_code_index(rig.declared, absent_zero=rig.absent_zero)
             ),
-            budget=1 << 30,
+            budget=budget,
+            fold_max_rows=1_000_000,
             dry_run=dry_run,
         )
-        == 0
-    )
+    assert failed == 0
     [counts] = [
         line
         for line in map(json.loads, capsys.readouterr().out.splitlines())
@@ -248,36 +278,161 @@ def _stored_warnings(rig: _Rig, spec_id: str, content_version: str) -> tuple[Any
     return row["warnings"], cast("dict", row["immutable_body"])["warnings"]
 
 
-@pytest.mark.parametrize("options", [{}, _SUM], ids=["raw", "collapse"])
+def _store_warnings(rig: _Rig, spec_id: str, content_version: str, warnings: list) -> None:
+    """Write `warnings` to the version row's column and body alike."""
+    with rig.store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT immutable_body FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (spec_id, content_version),
+        )
+        assert row is not None
+        body = {**cast("dict", row["immutable_body"]), "warnings": warnings}
+        tx.execute(
+            "UPDATE datasets.version_record SET warnings = %s, immutable_body = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (json.dumps(warnings), json.dumps(body), spec_id, content_version),
+        )
+
+
+def _reporter_codes(warnings: list) -> list[tuple[str, int | None]]:
+    return [
+        (warning["code"], warning.get("reporting_organisation_count"))
+        for warning in warnings
+        if warning["code"] in ("reporters_summed", "reporters_combined")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("declared", "recipients", "options", "verdict"),
+    [
+        pytest.param(
+            _APART, (_RECIPIENT, _SECOND_RECIPIENT), {}, [("reporters_combined", 2)], id="raw"
+        ),
+        pytest.param(
+            _APART,
+            (_RECIPIENT, _SECOND_RECIPIENT),
+            _SUM,
+            [("reporters_combined", 2)],
+            id="collapse-keeping-them-apart",
+        ),
+        pytest.param(
+            _FOUR,
+            (_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT),
+            _SUM,
+            [("reporters_summed", 2)],
+            id="collapse-adding-two-beside-two-apart",
+        ),
+    ],
+)
 def test_the_backfill_gives_a_version_stored_before_the_count_what_a_fresh_mint_stores(
-    options: dict, capsys: pytest.CaptureFixture[str]
+    declared: _Declared,
+    recipients: tuple[str, ...],
+    options: dict,
+    verdict: list[tuple[str, int | None]],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A dry run counts the row and writes nothing. The run writes, in the column and the
     body, the warnings a fresh mint of the same frame stores, after which every read states
-    what it states for a fresh mint. A second run changes nothing. A version of one reporter
-    is counted and left."""
-    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
-    rig = _rig(_APART, absent_zero=True)
+    what it states for a fresh mint, and a second run changes nothing. A collapse whose
+    Kenya total adds North's and South's rows and keeps East and West apart warns
+    `reporters_summed`, its stored frame's Kenya cell null: the backfill folds the base frame
+    again, as the mint did, to see it."""
+    spec_id, sidecar = _ledger_spec(recipients=recipients)
+    rig = _rig(declared, absent_zero=True)
     minted = _mint(
         rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **options}
     )
     content_version = minted["content_version"]
     fresh = copy.deepcopy(_stored_warnings(rig, spec_id, content_version))
+    assert _reporter_codes(fresh[0]) == verdict
     fresh_reads = _read_everywhere(rig, spec_id, content_version)
     _without_reporter_warnings(rig, spec_id, content_version)
     before = _stored_warnings(rig, spec_id, content_version)
 
     dry = _backfilled(rig, dry_run=True, capsys=capsys)
-    assert (dry["combined"], dry["under_two"]) == (1, 0)
+    assert dry["added"] == 1
     assert _stored_warnings(rig, spec_id, content_version) == before
 
     run = _backfilled(rig, dry_run=False, capsys=capsys)
-    assert run["combined"] == 1
+    assert run["added"] == 1
     assert _stored_warnings(rig, spec_id, content_version) == fresh
-    assert _read_everywhere(rig, spec_id, content_version) == fresh_reads == [_COMBINED_TWO] * 3
+    assert _read_everywhere(rig, spec_id, content_version) == fresh_reads
 
     again = _backfilled(rig, dry_run=False, capsys=capsys)
-    assert (again["combined"], again["under_two"], again["failed"]) == (0, 0, 0)
+    assert (again["added"], again["restated"], again["removed"], again["failed"]) == (0, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("policy", "outcome", "verdict"),
+    [
+        pytest.param(
+            frozenset({_NORTH, _SOUTH, _EAST, _WEST}),
+            "restated",
+            [("reporters_combined", 4)],
+            id="two-to-four",
+        ),
+        pytest.param(frozenset({_NORTH}), "removed", [], id="two-to-below-two"),
+    ],
+)
+def test_a_rerun_under_another_policy_recounts_a_stored_reporters_combined(
+    policy: frozenset[str],
+    outcome: str,
+    verdict: list[tuple[str, int | None]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A version stored warning `reporters_combined` counting 2, under a policy that named two
+    of its four reporters, is counted again under the current policy: the warning is rewritten
+    to the new count, or removed when fewer than two remain."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT))
+    rig = _rig(_FOUR, absent_zero=True)
+    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    content_version = minted["content_version"]
+    warnings, _body = _stored_warnings(rig, spec_id, content_version)
+    kept = [w for w in warnings if w["code"] != "reporters_combined"]
+    _store_warnings(
+        rig,
+        spec_id,
+        content_version,
+        [
+            *kept,
+            {
+                "code": "reporters_combined",
+                "severity": "warn",
+                "message": reporters_combined_message(2),
+                "reporting_organisation_count": 2,
+            },
+        ],
+    )
+
+    counts = _backfilled(rig, dry_run=False, capsys=capsys, overlapping=policy)
+
+    assert counts[outcome] == 1
+    column, body = _stored_warnings(rig, spec_id, content_version)
+    assert _reporter_codes(column) == _reporter_codes(body) == verdict
+    assert [w for w in column if w["code"] != "reporters_combined"] == kept
+
+
+def test_the_backfill_never_touches_a_stored_reporters_summed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Under a policy naming one of the collapse's reporters, the run counts the raw base
+    version alone, removing its `reporters_combined`, and passes over the collapse."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT))
+    rig = _rig(_FOUR, absent_zero=True)
+    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **_SUM})
+    before = _stored_warnings(rig, spec_id, minted["content_version"])
+    assert _reporter_codes(before[0]) == [("reporters_summed", 2)]
+
+    counts = _backfilled(rig, dry_run=False, capsys=capsys, overlapping=frozenset({_NORTH}))
+
+    assert {key: counts[key] for key in ("added", "restated", "removed", "unchanged")} == {
+        "added": 0,
+        "restated": 0,
+        "removed": 1,
+        "unchanged": 0,
+    }
+    assert _stored_warnings(rig, spec_id, minted["content_version"]) == before
 
 
 def test_the_backfill_leaves_a_version_whose_frame_names_one_reporter(
@@ -288,27 +443,10 @@ def test_the_backfill_leaves_a_version_whose_frame_names_one_reporter(
     minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     _without_reporter_warnings(rig, spec_id, minted["content_version"])
     before = _stored_warnings(rig, spec_id, minted["content_version"])
-    # A policy naming one of the two reporters.
-    (one, *_rest) = sorted(overlapping_reporters(_ledger_code_index(_APART, absent_zero=True)))
 
-    capsys.readouterr()
-    assert (
-        run_backfill_reporters_combined(
-            store=rig.store,
-            artifact_store=rig.artifacts,
-            overlapping=frozenset({one}),
-            budget=1 << 30,
-            dry_run=False,
-        )
-        == 0
-    )
+    counts = _backfilled(rig, dry_run=False, capsys=capsys, overlapping=frozenset({_NORTH}))
 
-    [counts] = [
-        line
-        for line in map(json.loads, capsys.readouterr().out.splitlines())
-        if line.get("event") == "datasets_reporters_combined_backfilled"
-    ]
-    assert (counts["combined"], counts["under_two"]) == (0, 1)
+    assert (counts["added"], counts["unchanged"]) == (0, 1)
     assert _stored_warnings(rig, spec_id, minted["content_version"]) == before
 
 
@@ -336,8 +474,10 @@ def test_the_backfill_logs_and_leaves_a_version_it_cannot_read(
         run_backfill_reporters_combined(
             store=rig.store,
             artifact_store=rig.artifacts,
+            code_index=_ledger_code_index(_APART, absent_zero=True),
             overlapping=overlapping_reporters(_ledger_code_index(_APART, absent_zero=True)),
             budget=budget,
+            fold_max_rows=1_000_000,
             dry_run=False,
         )
         == 0

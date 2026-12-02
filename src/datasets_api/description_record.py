@@ -1097,27 +1097,52 @@ def _reporters_caveat(
 def served_record(
     record: DescriptionRecord, *, warnings: Sequence[Mapping[str, object]]
 ) -> DescriptionRecord:
-    """`record`, a dataset version's, with the `reporters_combined` caveat its stored
-    `warnings` give, the list its manifest serves: one caveat naming nothing and counting the
-    `reporting_organisation_count` of a `reporters_combined` warning, none where the warnings
-    hold `reporters_summed` or no `reporters_combined`. A pure function of the warnings a
-    snapshot read serves, so a description and its manifest agree, and the one path that
-    states the caveat of a dataset version: neither a mint nor a backfill stores it. A computed
-    version's caveats come from its run's steps, and `record` is returned as it is, as it is
-    for warnings giving no caveat, since no record stores one."""
-    if any(warning.get("code") == REPORTERS_SUMMED for warning in warnings):
+    """`record` with the `reporters_combined` verdict `warnings` give, the warnings the version's
+    manifest serves: a dataset version's stored warnings, a computed version's derived manifest
+    warnings from its serving run row (`derived.served_run_warnings`). One caveat naming nothing
+    counts the `reporting_organisation_count` of a `reporters_combined` warning, and a computed
+    version's last step, the step whose result is the frame, states the same count
+    (`Step.reporters_combined`). Neither is stated where the warnings hold `reporters_summed`
+    or no `reporters_combined`, or where the record states `reporters_summed`, since the two
+    kinds exclude each other. Any the record holds otherwise, as a computed record's first run
+    stated, gives way, so the description and the manifest agree. A pure function of the
+    warnings, reading no frame; neither a mint nor a backfill stores a dataset version's
+    caveat. A record whose caveats are unknown is returned as it is."""
+    if record.caveats is None:
         return record
-    combined = _combined_caveats(warnings)
-    if not combined or record.computed is not None or record.caveats is None:
-        return record
-    kept = [*(caveat for caveat in record.caveats if caveat.kind != _COMBINED), *combined]
-    if kept == record.caveats:
+    steps = record.steps
+    summed = (
+        any(warning.get("code") == REPORTERS_SUMMED for warning in warnings)
+        or any(caveat.kind == "reporters_summed" for caveat in record.caveats)
+        or any(step.reporters_summed is not MISSING for step in steps or ())
+    )
+    combined = [] if summed else _combined_caveats(warnings)
+    caveats = [*(caveat for caveat in record.caveats if caveat.kind != _COMBINED), *combined]
+    if record.computed is not None and record.steps:
+        counted = combined[0].count if combined else MISSING
+        *earlier, last = record.steps
+        steps = [
+            *(
+                step.model_copy(update={"reporters_combined": MISSING})
+                if step.reporters_combined is not MISSING
+                else step
+                for step in earlier
+            ),
+            last
+            if last.reporters_combined == counted
+            else last.model_copy(update={"reporters_combined": counted}),
+        ]
+    if caveats == record.caveats and steps == record.steps:
         return record
     version = lowest_schema_version(
-        variables=record.variables, series=record.series, steps=record.steps or [], caveats=kept
+        variables=record.variables, series=record.series, steps=steps or [], caveats=caveats
     )
     return record.model_copy(
-        update={"caveats": kept, "schema_version": max(record.schema_version, version)}
+        update={
+            "caveats": caveats,
+            "steps": steps,
+            "schema_version": max(record.schema_version, version),
+        }
     )
 
 
