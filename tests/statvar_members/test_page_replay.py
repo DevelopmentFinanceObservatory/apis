@@ -9,7 +9,9 @@ no page read and no read the walk over the tape did not make."""
 
 from __future__ import annotations
 
+import contextvars
 import json
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -129,11 +131,32 @@ def _recorded_tape() -> tuple[dict[tuple, Any], dict[str, Any]]:
 
 class _BeyondThePage(FlakyMemberArcReader):
     """A reader whose reverse reads leave out `beyond`, as a truncated page leaves out the
-    subjects past it, and mark every page truncated."""
+    subjects past it, and mark every page truncated. Its second forward read, the first after
+    the page read, sets `entered` and waits for `release`."""
 
     def __init__(self, *, beyond: frozenset[str], **flaky: Any) -> None:
         super().__init__(**flaky)
         self._beyond = beyond
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.release.set()
+        self._forward_reads = 0
+
+    def node_arcs_many(
+        self,
+        dcids: Sequence[str],
+        *,
+        properties: Sequence[str],
+        individual_probe_budget: int | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, tuple[str, ...]] | None]:
+        self._forward_reads += 1
+        if self._forward_reads == 2:
+            self.entered.set()
+            assert self.release.wait(timeout=5)
+        return super().node_arcs_many(
+            dcids, properties=properties, individual_probe_budget=individual_probe_budget
+        )
 
     def node_subjects(
         self,
@@ -241,11 +264,13 @@ def test_a_walk_over_a_stored_page_returns_the_walk_over_that_read(case: str):
         assert replay_reads.asked == {k: n for k, n in expected_reads.items() if n}
 
 
-def test_a_walk_over_a_page_that_ends_unsettled_drops_the_page():
+@pytest.mark.parametrize("concurrent", [False, True], ids=["after-the-store", "before-the-store"])
+def test_a_walk_over_a_page_that_ends_unsettled_drops_the_page(concurrent: bool):
     """A page stays stored only while the walks over it end in an outcome the cache stores. A
     seed past the page that takes the family over the member cap refuses, a refusal that can
     rest on a dropped arc, so the page is dropped and the next query of the family reads the
-    graph again."""
+    graph again. A walk over the page that refuses while the walk reading it still runs keeps
+    that walk from storing it."""
     reader = _BeyondThePage(
         beyond=frozenset(
             {
@@ -267,9 +292,24 @@ def test_a_walk_over_a_page_that_ends_unsettled_drops_the_page():
             extra_candidates=seeds,
         )
 
-    assert len(walk().members) == 2
-    with pytest.raises(MemberEnumerationTooLarge):
-        walk("LifeExpectancy_Person_0Years")
+    groups: list[MemberGroup] = []
+    if concurrent:
+        reader.release.clear()
+        first = threading.Thread(
+            target=contextvars.copy_context().run, args=(lambda: groups.append(walk()),)
+        )
+        first.start()
+        assert reader.entered.wait(timeout=5)
+    else:
+        groups.append(walk())
+    try:
+        with pytest.raises(MemberEnumerationTooLarge):
+            walk("LifeExpectancy_Person_0Years")
+    finally:
+        reader.release.set()
+        if concurrent:
+            first.join(timeout=5)
+    assert len(groups[0].members) == 2
     assert reader.calls["node_subjects"] == 1
     walk("LifeExpectancy_Person_Female")
 

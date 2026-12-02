@@ -39,7 +39,9 @@ unchanged walk over a reader that serves a stored page in place of those two rea
 read of the same page. A page is stored only after the walk that read it ended in an
 outcome the group cache stores (`_settles`), and dropped when a later walk over it ends in
 one it would not, so an arc a read dropped stays rereadable. Concurrent misses on one page
-run one read; the others wait as for a group and walk over the page that read recorded.
+run one read (`_PageFlight`). The others wait, under the same bound as for a group, only until
+that read records its page, then walk over it while the reading walk runs on; when that walk
+ends without recording one, a waiter takes the next read in its place.
 A family the release holds reads the release's in-memory reader, which needs no page.
 
 Each walk logs one INFO line, `statvar_members.walk`, whose `cache` field names how the
@@ -205,17 +207,23 @@ class _PageReads:
     else), and the page read is the first batch read of exactly those subjects with no probe
     budget (`_confirm_group` reads them so on the first page, `_read_whole_set` before either
     confirmation). Served, each returns what `page` recorded when asked exactly as it was;
-    any other read goes to `graph`. Recording, `recorded` holds the page once both reads
+    any other read goes to `graph`. Recording, `on_record` takes the page once both reads
     returned. `arcs_complete` answers as `graph` does, and `False` when `graph` is not
     `CompleteArcReads`, as the walk reads such a graph."""
 
-    def __init__(self, graph: MemberArcReader, page: _Page | None = None) -> None:
+    def __init__(
+        self,
+        graph: MemberArcReader,
+        page: _Page | None = None,
+        *,
+        on_record: Callable[[_Page], None] | None = None,
+    ) -> None:
         self._graph = graph
         self._page = page
+        self._on_record = on_record
         self._subjects: tuple[_SubjectsRequest, SubjectPage] | None = None
         self._subjects_read = False
         self._arcs_read = False
-        self.recorded: _Page | None = None
 
     def arcs_complete(self, dcid: str) -> bool:
         return isinstance(self._graph, CompleteArcReads) and self._graph.arcs_complete(dcid)
@@ -274,7 +282,8 @@ class _PageReads:
         if page is not None and page.subjects is subjects and page.properties == tuple(properties):
             return dict(page.arcs)
         arcs = read()
-        self.recorded = _Page(request, subjects, tuple(properties), dict(arcs))
+        if self._on_record is not None:
+            self._on_record(_Page(request, subjects, tuple(properties), dict(arcs)))
         return arcs
 
 
@@ -316,15 +325,30 @@ def _ttu[K](key: K, value: object, now: float) -> float:
 
 @dataclass
 class _Flight:
-    """One key's walk lock, the calls holding or waiting for it, and what the last walk under
-    it left the calls still waiting: the group it returned, stored or not, or the refusal it
-    stored, for a group key; the page it read, stored or not, for a page key."""
+    """One group key's walk lock, the calls holding or waiting for it, and what the last walk
+    under it left the calls still waiting: the group it returned, stored or not, or the refusal
+    it stored."""
 
     lock: threading.Lock = field(default_factory=threading.Lock)
     users: int = 0
     group: MemberGroup | None = None
     refusal: _Refusal | None = None
+
+
+@dataclass
+class _PageFlight:
+    """One page key's read in flight. `released` is set once the reading walk records its
+    page (`page`) or ends without one. `dropped` marks a recorded page that a waiter's walk
+    over it ended in an outcome that drops a stored page (`_settles` is `False`), so the
+    reading walk stores it not, as when the waiter's walk ran after the store."""
+
+    released: threading.Event = field(default_factory=threading.Event)
     page: _Page | None = None
+    dropped: bool = False
+
+    def record(self, page: _Page) -> None:
+        self.page = page
+        self.released.set()
 
 
 class MemberEnumerator:
@@ -349,7 +373,7 @@ class MemberEnumerator:
             maxsize=max_page_weight, ttu=_ttu, timer=timer, getsizeof=_page_weight
         )
         self._flights: dict[_CacheKey, _Flight] = {}
-        self._page_flights: dict[_PageKey, _Flight] = {}
+        self._page_flights: dict[_PageKey, _PageFlight] = {}
         # The release the followed service serves, `None` while following none.
         self._served_release: str | None = None
         # The followed service and the function that unregisters its swap callback.
@@ -512,36 +536,62 @@ class MemberEnumerator:
         window: int,
         deadline: float | None,
     ) -> MemberGroup:
-        """Walk over `page_key`'s stored page, or read it under the page's flight, storing it
-        when the walk's outcome settles it (`_settles`). A call waiting on the flight walks over
-        the page that walk read, stored or not."""
+        """Walk over `page_key`'s stored page, or read it under the page's flight (`_PageFlight`),
+        storing it when the walk's outcome settles it (`_settles`). A call finding the flight
+        waits until `deadline`, narrowed by the bound request deadline (`bounded_deadline`), for
+        its page, and walks over that page, stored or not, while the reading walk runs on. When
+        that walk ends without recording a page, the call tries again: it walks over a page
+        stored since, joins another call's read, or reads the page itself."""
+        deadline = bounded_deadline(deadline)
+        while True:
+            match self._page_or_flight(page_key):
+                case _Page() as page:
+                    return self._replay(page_key, page, graph, walk)
+                case (flight, True):
+                    return self._read_page(page_key, flight, graph, walk)
+                case (flight, False):
+                    timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
+                    if not flight.released.wait(timeout):
+                        raise MemberReadDeadline(
+                            five_tuple=walk.five_tuple,
+                            candidates_considered=0,
+                            candidate_cap=window,
+                        )
+                    if flight.page is not None:
+                        return self._replay(page_key, flight.page, graph, walk)
+
+    def _page_or_flight(self, page_key: _PageKey) -> _Page | tuple[_PageFlight, bool]:
+        """`page_key`'s stored page, else its flight and whether this call opened it."""
         with self._lock:
             page = self._pages.get(page_key)
-        if page is not None:
-            return self._replay(page_key, page, graph, walk)
-        with self._flight(
-            self._page_flights,
-            page_key,
-            five_tuple=walk.five_tuple,
-            window=window,
-            deadline=deadline,
-        ) as flight:
-            with self._lock:
-                page = self._pages.get(page_key) or flight.page
             if page is not None:
-                return self._replay(page_key, page, graph, walk)
-            reads = _PageReads(graph)
+                return page
+            flight = self._page_flights.get(page_key)
+            if flight is not None:
+                return flight, False
+            flight = self._page_flights[page_key] = _PageFlight()
+            return flight, True
+
+    def _read_page(
+        self, page_key: _PageKey, flight: _PageFlight, graph: MemberArcReader, walk: _Walk
+    ) -> MemberGroup:
+        """Walk `graph`, recording the page read into `flight`, which releases its waiters, and
+        storing it when the walk's outcome settles it. Ends the flight, releasing any waiter
+        still waiting."""
+        try:
             try:
-                group = walk.over(reads, cache="miss")
+                group = walk.over(_PageReads(graph, on_record=flight.record), cache="miss")
             except Exception as exc:
-                flight.page = reads.recorded
                 if _settles(exc, slots=walk.slots):
-                    self._store_page(page_key, reads.recorded)
+                    self._store_page(page_key, flight)
                 raise
-            flight.page = reads.recorded
             if _settles(group, slots=walk.slots):
-                self._store_page(page_key, reads.recorded)
+                self._store_page(page_key, flight)
             return group
+        finally:
+            with self._lock:
+                del self._page_flights[page_key]
+            flight.released.set()
 
     def _replay(
         self, page_key: _PageKey, page: _Page, graph: MemberArcReader, walk: _Walk
@@ -558,17 +608,26 @@ class MemberEnumerator:
             self._drop_page(page_key, page)
         return group
 
-    def _store_page(self, page_key: _PageKey, page: _Page | None) -> None:
+    def _store_page(self, page_key: _PageKey, flight: _PageFlight) -> None:
+        page = flight.page
         if page is None:
             return
         with self._lock:
-            if _page_weight(page) <= self._pages.maxsize and self._storable(page_key):
+            if (
+                not flight.dropped
+                and _page_weight(page) <= self._pages.maxsize
+                and self._storable(page_key)
+            ):
                 self._pages[page_key] = page
 
     def _drop_page(self, page_key: _PageKey, page: _Page) -> None:
+        """Drop `page` if stored, or keep its reading walk from storing it."""
         with self._lock:
             if self._pages.get(page_key) is page:
                 del self._pages[page_key]
+            flight = self._page_flights.get(page_key)
+            if flight is not None and flight.page is page:
+                flight.dropped = True
 
     @contextmanager
     def _flight[K](

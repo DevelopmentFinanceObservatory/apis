@@ -457,17 +457,20 @@ def test_the_weight_bound_evicts_the_least_recently_used_group():
 
 class _GatedReader(FlakyMemberArcReader):
     """A reader of the Kenya arcs whose reverse reads wait for `release`, so a walk can be
-    held in flight. `empty_always` empties those dcids' forward reads."""
+    held in flight. `empty_always` empties those dcids' forward reads, and `fail_first` fails
+    the first reverse read once released."""
 
     def __init__(
         self,
         *,
         empty_always: Sequence[str] = (),
         arcs: Mapping[str, Mapping[str, tuple[str, ...]]] = _KENYA_LIFE_EXPECTANCY_ARCS,
+        fail_first: bool = False,
     ) -> None:
         super().__init__(arcs=arcs, empty_always=empty_always)
         self.entered = threading.Event()
         self.release = threading.Event()
+        self._fail_next = fail_first
 
     def node_subjects(
         self,
@@ -483,6 +486,9 @@ class _GatedReader(FlakyMemberArcReader):
         )
         self.entered.set()
         assert self.release.wait(timeout=5)
+        if self._fail_next:
+            self._fail_next = False
+            raise ConnectionError("graph read failed")
         return page
 
 
@@ -582,10 +588,14 @@ def test_a_call_waiting_on_a_refusing_walk_raises_its_refusal_without_walking():
     assert str(second) == str(first)
 
 
-def test_a_call_waiting_on_a_page_read_walks_over_that_page():
+@pytest.mark.parametrize(
+    ("fail_first", "page_reads"), [(False, 1), (True, 2)], ids=["recorded", "read-failed"]
+)
+def test_a_call_waiting_on_a_page_read_walks_over_that_page(fail_first: bool, page_reads: int):
     """A query of the same family with other seeds waits on the walk reading the page it
-    needs, then walks over that page without reading it again."""
-    reader = _GatedReader()
+    needs, then walks over that page without reading it again. When that walk fails before
+    recording the page, the waiting call reads the page itself."""
+    reader = _GatedReader(fail_first=fail_first)
     enumerator = MemberEnumerator()
     seeds = ("LifeExpectancy_Person_Male",)
 
@@ -595,8 +605,56 @@ def test_a_call_waiting_on_a_page_read_walks_over_that_page():
         reader,
     )
 
+    assert reader.calls["node_subjects"] == page_reads
+    if fail_first:
+        assert isinstance(first, ConnectionError)
+    else:
+        assert first == _kenya(MemberEnumerator(), kenya_reader())
+    assert second == _kenya(MemberEnumerator(), kenya_reader(), extra_candidates=seeds)
+
+
+class _GatedAfterPageReader(FakeMemberArcReader):
+    """A Kenya reader whose first single-dcid forward read, which the walk makes after its
+    page read, waits for `release`, so a walk can be held in flight past its page read."""
+
+    def __init__(self) -> None:
+        super().__init__(arcs=_KENYA_LIFE_EXPECTANCY_ARCS)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def node_arcs_many(
+        self,
+        dcids: Sequence[str],
+        *,
+        properties: Sequence[str],
+        individual_probe_budget: int | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, tuple[str, ...]] | None]:
+        if len(dcids) == 1 and not self.entered.is_set():
+            self.entered.set()
+            assert self.release.wait(timeout=5)
+        return super().node_arcs_many(dcids, properties=properties)
+
+
+def test_a_call_waiting_on_a_page_read_returns_while_the_reading_walk_runs_on():
+    """The waiting call needs only the page, so it walks over it once recorded, within its
+    own deadline, while the walk that read it is still held after its page read."""
+    reader = _GatedAfterPageReader()
+    enumerator = MemberEnumerator()
+    seeds = ("LifeExpectancy_Person_Male",)
+    first = threading.Thread(
+        target=contextvars.copy_context().run, args=(lambda: _kenya(enumerator, reader),)
+    )
+    first.start()
+    assert reader.entered.wait(timeout=5)
+
+    try:
+        second = _kenya(enumerator, reader, extra_candidates=seeds, deadline=time.monotonic() + 0.5)
+        assert first.is_alive()
+    finally:
+        reader.release.set()
+        first.join(timeout=5)
     assert reader.calls["node_subjects"] == 1
-    assert first == _kenya(MemberEnumerator(), kenya_reader())
     assert second == _kenya(MemberEnumerator(), kenya_reader(), extra_candidates=seeds)
 
 
