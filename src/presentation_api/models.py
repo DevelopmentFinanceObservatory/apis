@@ -254,8 +254,8 @@ _PERIOD_MODE_DESCRIPTION = (
 _PERIOD_START_DESCRIPTION = (
     "the first period of the window the card draws, a period label in the frame's own grain: "
     "a line or period-mode bar chart's resolved axis window, a table's first row period, an "
-    "entity-mode bar chart's one period, a stat card's period or its change's first basis "
-    "period. Null for a note and a source card"
+    "entity-mode bar chart's one period, a stat card's period or the earlier of its change's "
+    "basis periods. Null for a note and a source card"
 )
 
 _PERIOD_END_DESCRIPTION = (

@@ -1301,6 +1301,20 @@ _STAT_CARD_CHANGE = {
             id="stat-card-change",
         ),
         pytest.param(
+            _stored(
+                "stat_card",
+                window={"start": _back(-4), "end": _LATEST},
+                change={"basis": [_LATEST, _back(-3)]},
+            ),
+            {
+                **_STAT_CARD,
+                "period": "2021",
+                "change": {"derivation": "difference", "basis": ["2024", "2021"], "value": 1.0},
+            },
+            ("2021", "2024", None, "year"),
+            id="stat-card-change-inverted-basis",
+        ),
+        pytest.param(
             {"type": "note_narration", "text": "A note."},
             {"type": "note_narration"},
             (None, None, None, None),

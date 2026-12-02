@@ -335,8 +335,8 @@ def _card_window(*, component: Mapping[str, object]) -> tuple[str, str] | None:
     A line chart states it as `x_axis.window` and a period-mode bar chart as
     `category_axis.window`, each the intent's window resolved and completed from the frame's
     coverage (`assembler.mint.builders.complete_window`). An entity-mode bar chart draws its
-    `category_axis.period`, and a stat card its `period`, or its `change.basis` when it has a
-    change. A table's rows cover every period of its window for each series, a missing one
+    `category_axis.period`, and a stat card its `period`, or the earlier and later of its
+    `change.basis` periods when it has a change. A table's rows cover every period of its window for each series, a missing one
     under a status (`assembler.bind.bind_series`), so its first and last row periods are the
     window's sides."""
     member = component.get("type")
@@ -353,8 +353,10 @@ def _card_window(*, component: Mapping[str, object]) -> tuple[str, str] | None:
         change = component.get("change")
         if isinstance(change, Mapping):
             basis = cast("Sequence[object]", cast("Mapping[str, object]", change).get("basis", ()))
-            if len(basis) == 2 and all(isinstance(one, str) for one in basis):
-                return cast(str, basis[0]), cast(str, basis[1])
+            periods = [one for one in basis if isinstance(one, str)]
+            # A basis can run backwards, from the later period to the earlier.
+            if len(periods) == 2 == len(basis):
+                return min(periods), max(periods)
         period = component.get("period")
         return (period, period) if isinstance(period, str) else None
     if member == "table":
