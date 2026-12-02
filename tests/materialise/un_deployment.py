@@ -87,7 +87,7 @@ class UnDeployments:
 
     def _our_node(self, request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
-        places = set(self.available) if payload["property"] == "->typeOf" else set()
+        places = set(self.available) if payload["property"] == "->[typeOf]" else set()
         return httpx.Response(
             200,
             json={

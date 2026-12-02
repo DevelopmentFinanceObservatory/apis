@@ -1572,7 +1572,7 @@ def _type_read(graph: FakeGraph) -> set[str]:
     return {
         node
         for request in graph.un.requests
-        if request["property"] == "->typeOf"
+        if request["property"] == "->[typeOf]"
         for node in request["nodes"]
     }
 

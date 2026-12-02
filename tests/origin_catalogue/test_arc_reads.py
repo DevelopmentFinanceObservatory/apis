@@ -300,7 +300,7 @@ def test_each_node_an_arc_names_takes_the_label_node_label_gives_it(hazard: str)
     assert built.tables.targets["Alcohol"].name == "Alcohol"
     assert built.tables.targets["Years0"].name == "Years0"
     assert built.labels_read == 2
-    reads = [request["nodes"] for request in un.requests if request["property"] == "->name"]
+    reads = [request["nodes"] for request in un.requests if request["property"] == "->[name]"]
     assert reads == [["Alcohol", "Years0"], ["Alcohol"], ["Years0"]]
 
 
@@ -319,7 +319,7 @@ def test_labels_are_read_500_nodes_a_request() -> None:
 
     built = _labelled_reads(un)
 
-    reads = [request["nodes"] for request in un.requests if request["property"] == "->name"]
+    reads = [request["nodes"] for request in un.requests if request["property"] == "->[name]"]
     assert [len(nodes) for nodes in reads] == [500, 1]
     assert built.tables.labels == {f"g/{i}": f"G{i}" for i in range(501)}
 
@@ -483,7 +483,9 @@ def test_every_resolver_index_node_is_held_or_held_absent_and_routes_with_no_rea
     assert built.tables.dfo[DROPPED] == ()
     assert set(built.tables.base) == {BASE_HELD, INDEXED}
     assert (built.index_absent, built.index_held_by_mixer, built.index_base) == (1, 1, 2)
-    type_reads = [request["nodes"] for request in un.requests if request["property"] == "->typeOf"]
+    type_reads = [
+        request["nodes"] for request in un.requests if request["property"] == "->[typeOf]"
+    ]
     assert type_reads == [sorted([BASE_HELD, DROPPED]), *lone_reads]
     catalogue = restrictive_catalogue(dfo_variables=[ODA], arcs=built.tables)
     for dcid in (DROPPED, BASE_HELD, INDEXED):
