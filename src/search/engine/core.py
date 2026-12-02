@@ -270,7 +270,7 @@ def _log_resolve(
     direct caller of `resolve_events`, `resolve_async` or `resolve`.
 
     The object carries the request's `trace_id`, the input kind, the caller's User-Agent, the
-    posted `include_*` flags (an unposted flag is absent), the transport (`sse` or
+    posted `include_*` flags (an unposted flag is absent), `skip_cache`, the transport (`sse` or
     `buffered`), the response cache outcome, whether the extraction samples agreed
     (`ResolveRecord.extraction_agreed`), the part memo's hits and misses, the envelope's
     `timing_ms` total and `by_step`, and each part's own `by_step`.
@@ -352,6 +352,7 @@ def _log_resolve(
                 "mcp_client": identity.mcp_client,
                 "turn_id": identity.turn_id,
                 **{name: value for name, value in posted.items() if name.startswith("include_")},
+                "skip_cache": options is not None and options.skip_cache,
                 "transport": transport,
                 "cache": record.cache,
                 "extraction_agreed": (

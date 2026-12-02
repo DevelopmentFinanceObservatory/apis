@@ -56,6 +56,7 @@ from dfo_platform import Envelope, HealthResponse, ProblemSpec, health_response,
 from dfo_platform.app import Surface
 from dfo_platform.app import create_app as platform_create_app
 from dfo_platform.build import build_commit
+from dfo_platform.caller import USER_KEY_PREFIX, current_delivery_identity
 from dfo_platform.cloud_logging import log_event, suppress_replay_logs
 from dfo_platform.config import parse_cors_origins
 from dfo_platform.doors import path_registry_endpoints
@@ -221,6 +222,18 @@ def _accepts_sse(request: Request) -> bool:
         if q > 0:
             return True
     return False
+
+
+def _api_key_caller() -> bool:
+    """Whether the request in flight was made with an API key: a vouched `user:` caller, the
+    account key the website names only after it has checked the key
+    (`dfo_platform.caller`)."""
+    identity = current_delivery_identity()
+    return (
+        identity.caller_source == "vouched"
+        and identity.caller is not None
+        and identity.caller.startswith(USER_KEY_PREFIX)
+    )
 
 
 def classify_search_exception(exc: BaseException) -> ProblemSpec | None:
@@ -491,18 +504,30 @@ async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -
                 pointer="/input/query",
             )
 
+    skip_cache = body.response_options is not None and body.response_options.skip_cache
+    if skip_cache and not _api_key_caller():
+        raise EngineInputError(
+            "response_options.skip_cache is open only to requests made with an API key.",
+            code="request_invalid",
+            status=400,
+            pointer="/response_options/skip_cache",
+        )
+
     # Refresh before every generation-keyed cache lookup.
     refresh_t0 = time.monotonic()
     await deps.generation.refresh_if_stale()
     refresh_ms = round((time.monotonic() - refresh_t0) * 1000)
 
+    # A replay compares live calls, and a skip_cache request measures a first-time run, so
+    # neither reads or writes the LLM memo, the extraction store, a cached response or the
+    # part memo. A
+    # replay's arm's client parses the query.
+    uncached = replay_record is not None or skip_cache
     pipeline_deps: _PipelineDeps = {
         "graph": deps.graph,
         "resolver": deps.resolver,
         "admission": deps.admission,
-        # A replay compares live calls, so no stage reads the LLM memo, the extraction store
-        # or a cached response, and its arm's client parses the query.
-        "llm": _llm_mod.uncached(deps.llm) if replay_record is not None else deps.llm,
+        "llm": _llm_mod.uncached(deps.llm) if uncached else deps.llm,
         "sdmx": deps.sdmx,
         "materialise_graph": deps.materialise_graph,
         "materialise_sdmx": deps.materialise_sdmx,
@@ -510,8 +535,8 @@ async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -
         "population_memo": deps.population_memo,
         "place_options_pool": deps.place_options_pool,
         "shared_skills_index": deps.skills_index,
-        "response_cache": None if replay_record is not None else deps.response_cache,
-        "part_memo": None if replay_record is not None else deps.part_memo,
+        "response_cache": None if uncached else deps.response_cache,
+        "part_memo": None if uncached else deps.part_memo,
         "generation": deps.generation,
     }
     if replay_record is not None:

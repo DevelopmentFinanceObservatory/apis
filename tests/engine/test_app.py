@@ -19,6 +19,7 @@ from search.engine.config import settings
 from search.engine.core import RequestBudget, request_budget
 from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region import RegionResult
+from search.engine.response_cache import ResponseCache
 from search.models import Resolution
 from tests.engine._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.engine._builders import value_slot
@@ -520,6 +521,7 @@ class TestSchema:
             "include_observations",
             "include_option_coverage",
             "include_skills",
+            "skip_cache",
         }
 
     def test_include_observations_schema_describes_the_opt_in_default(self):
@@ -1123,6 +1125,98 @@ def test_sse_pipeline_failure_logs_its_traceback_once(monkeypatch):
     frames = _parse_sse(resp.text)
     assert [(event, data["code"]) for event, data in frames] == [("error", "internal_error")]
     assert len([r for r in handler.buffer if r.exc_info and r.exc_info[1] is boom]) == 1
+
+
+# ---------------------------------------------------------------------------
+# response_options.skip_cache
+# ---------------------------------------------------------------------------
+
+_PRINCIPAL = "website-secret"
+_API_KEY_CALLER = {"x-dfo-caller-principal": _PRINCIPAL, "x-dfo-caller": "user:" + "a" * 32}
+
+
+class _CountingLLM(FakeLLM):
+    """`FakeLLM` that counts the model calls a request makes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    async def generate_structured(self, *, prompt, system, schema):
+        self.calls += 1
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+def _cached_client(monkeypatch) -> tuple[TestClient, _CountingLLM]:
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _PRINCIPAL)
+    graph = FakeGraph()
+    llm = _CountingLLM()
+    app = search_app(
+        graph=graph,
+        resolver=make_resolver(graph),
+        llm=llm,
+        sdmx=FakeSdmxClient(),
+        materialise_graph=member_walk_reader(graph),
+        response_cache=ResponseCache(),
+    )
+    return TestClient(app, raise_server_exceptions=True), llm
+
+
+def _post(client: TestClient, *, headers: dict[str, str], skip_cache: bool | None = None):
+    body: dict = {"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}}
+    if skip_cache is not None:
+        body["response_options"] = {"skip_cache": skip_cache}
+    return client.post("/api/search/resolve", json=body, headers=headers)
+
+
+def test_skip_cache_runs_an_api_key_request_again_past_a_cached_answer(monkeypatch):
+    """The default request stores its answer and its repeat is served it. With skip_cache an
+    API-key request runs the pipeline each time, reading and storing nothing, and the
+    stored answer still serves the next default request."""
+    client, llm = _cached_client(monkeypatch)
+    calls: list[int] = []
+    with resolve_log_lines() as lines:
+        for skip_cache in (None, None, True, True, False):
+            before = llm.calls
+            resp = _post(client, headers=_API_KEY_CALLER, skip_cache=skip_cache)
+            assert resp.status_code == 200
+            calls.append(llm.calls - before)
+
+    assert [line["cache"] for line in lines] == [
+        "miss",
+        "hit layer1",
+        "inactive",
+        "inactive",
+        "hit layer1",
+    ]
+    assert [line["skip_cache"] for line in lines] == [False, False, True, True, False]
+    assert calls[0] > 0
+    assert calls[1] == calls[4] == 0
+    assert calls[2] == calls[3] == calls[0]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param({}, id="direct"),
+        pytest.param(
+            {"x-dfo-caller-principal": _PRINCIPAL, "x-dfo-caller": "ip:" + "b" * 32},
+            id="website-visitor",
+        ),
+        pytest.param(
+            {"x-dfo-caller-principal": _PRINCIPAL, "x-dfo-caller": "conversation:" + "c" * 32},
+            id="studio",
+        ),
+    ],
+)
+def test_skip_cache_refuses_a_request_made_without_an_api_key(monkeypatch, headers):
+    client, llm = _cached_client(monkeypatch)
+
+    resp = _post(client, headers=headers, skip_cache=True)
+
+    body = _assert_error(resp, status=400, code="request_invalid")
+    assert body["pointer"] == "/response_options/skip_cache"
+    assert llm.calls == 0
 
 
 # ---------------------------------------------------------------------------
