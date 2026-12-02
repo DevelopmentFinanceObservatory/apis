@@ -670,20 +670,27 @@ class Refusal:
         from `unit_heterogeneous`, which fires when *one* frame itself
         carries more than one unit -- here each side resolved to exactly
         one unit on its own, and it's the pairing across sides that's
-        unsafe to combine. When either side holds a converted unit, the
-        message asks for both sides again in one unit. A composed unit is
+        unsafe to combine. When either side is a growth rate (`RelativeChange`),
+        no pin, binding or quotient makes it agree with another unit, so the message
+        asks for two sides of one kind, whatever the other side holds. Otherwise, when
+        either side holds a converted unit, the message asks for both sides again in
+        one unit. A composed unit is
         written by `quotient_of`, so no `get_data` binding and no pin changes
         it; when either side holds one, the message asks for sides divided
         from inputs in matching units. When the two sides are converted to one
         currency, price basis and base year but on different deflation bases,
         no unit binding makes them agree, since each dataset's
         conversion fixes its own basis, so the message asks for both sides in
-        current prices. When either side is a growth rate (`RelativeChange`), no
-        pin makes it agree with another unit, so the message asks for two sides
-        of one kind.
+        current prices.
         """
         units = (left_unit, right_unit)
-        if _deflated_apart(left_unit, right_unit):
+        if any(is_relative_change(unit) for unit in units):
+            retry = (
+                "A growth rate (RelativeChange, a fraction of its start value) and a value in "
+                "another unit measure different things, and no unit pin turns one into the "
+                "other. Retry with two sides of the same kind."
+            )
+        elif _deflated_apart(left_unit, right_unit):
             retry = (
                 "The two sides are on different deflation bases, so their "
                 "constant-price amounts measure different things. Call get_data for both "
@@ -700,12 +707,6 @@ class Refusal:
             retry = (
                 "Call get_data for both sides with scope.facets binding the same unit, "
                 "then retry with the new frame_refs."
-            )
-        elif any(is_relative_change(unit) for unit in units):
-            retry = (
-                "A growth rate (RelativeChange, a fraction of its start value) and a value in "
-                "another unit measure different things, and no unit pin turns one into the "
-                "other. Retry with two sides of the same kind."
             )
         else:
             retry = "Retry with both sides pinned to the same unit."

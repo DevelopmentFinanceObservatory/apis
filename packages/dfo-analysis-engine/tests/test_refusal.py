@@ -151,6 +151,33 @@ def test_two_units_are_deflated_apart_when_only_their_stated_bases_differ(
     assert _deflated_apart(left, right) is apart
 
 
+def _retry(left: object, right: object) -> str:
+    """The advice a `cross_frame_unit_mismatch` gives after the units it names."""
+    message = Refusal.cross_frame_unit_mismatch(
+        left_label="left", left_unit=left, right_label="right", right_unit=right
+    ).message
+    return message.split("inconvenient. ", 1)[1]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(_NGN_DONOR, id="converted"),
+        pytest.param(_PER_HEAD, id="composed"),
+    ],
+)
+@pytest.mark.parametrize("growth_side", ["left", "right"])
+def test_a_growth_rate_side_gets_the_growth_advice_whatever_the_other_unit(
+    other: object, growth_side: str
+) -> None:
+    """No get_data binding or quotient turns a growth rate into another unit, so the
+    advice a growth beside a plain declared unit gets wins over the converted- and
+    composed-unit advice."""
+    pair = ("RelativeChange", other) if growth_side == "left" else (other, "RelativeChange")
+
+    assert _retry(*pair) == _retry("RelativeChange", "dcid:USDollar")
+
+
 _FAMILY = StatVarUnresolvedError(reason="several", distinct_stat_vars=["dcid:A", "dcid:B"])
 _COMPOSITE = (
     CompositeComponent(role="bilateral", stat_vars=("dcid:A",)),
