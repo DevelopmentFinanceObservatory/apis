@@ -792,12 +792,11 @@ class RecipeFrozen(Refusal):
 
 
 class RecipeOutdated(Refusal):
-    """A derived root's stored recipe was recorded before the current output version of a
-    verb its tree holds (`execution_identity.outdated_verbs`): that verb's output reads on
-    another scale or rule now, so a parameter the recipe saved over it, such as a filter
-    threshold over a growth recorded as a fraction, would mean something else if expanded.
-    Maps to `recipe_outdated` (422). Building the frame again from its question gives a recipe
-    recorded under the current versions, which expands."""
+    """A derived root's stored recipe saves a threshold over values a verb wrote on a scale
+    that verb has since left (`RESCALED_VERBS`): a filter over a growth recorded as a fraction
+    reads it in per cent now, so `value >= 0.30` would keep rows it left out. Maps to
+    `recipe_outdated` (422). Building the frame again from its question gives a recipe
+    recorded at the current scale, which expands."""
 
     code = "recipe_outdated"
 
@@ -806,22 +805,58 @@ class RecipeOutdated(Refusal):
         self.content_version = content_version
         self.verbs = verbs
         super().__init__(
-            f"the recipe of {spec_id}, {content_version} was recorded before the current "
-            f"output of {', '.join(verbs)}, so a parameter it saved, such as a filter "
-            "threshold, may read on another scale now; build the frame again from its "
-            "question and name the new frame"
+            f"the recipe of {spec_id}, {content_version} saves a threshold over the output "
+            f"of {', '.join(verbs)} recorded on an earlier scale, so it would keep other rows "
+            "now; build the frame again from its question and name the new frame"
         )
+
+
+# The verbs whose output version changed the numbers they write: `growth` 1 writes per cent
+# where 0 wrote a fraction. `compare` 1 states its difference of per-cent sides in
+# `PercentagePoints`, and `share_of` and `quotient_of` 1 refuse a side they once computed;
+# each writes the numbers it wrote before, so a threshold over them keeps its meaning.
+RESCALED_VERBS: frozenset[str] = frozenset({"growth"})
 
 
 def _refuse_outdated(node: DerivedRoot, stored: Mapping[str, Any]) -> None:
-    """Refuse `RecipeOutdated` when `stored`, the recipe of `node`, was recorded under an
-    engine version older than the output version of any verb its tree holds."""
+    """Refuse `RecipeOutdated` when `stored`, the recipe of `node`, holds a filter with a
+    threshold on `value` over a rescaled verb (`RESCALED_VERBS`) whose output version is past
+    the one `stored` records. A recipe inlines the recipes of the derived roots it read, so its
+    own tree and recorded version hold every step a threshold of it read. A threshold over a
+    time period, a category match and a rank's order read no rescaled number, so they expand."""
     recorded = str(stored.get("execution_identity", "")).partition("|")[0]
-    verbs = outdated_verbs(recorded, recipe_verbs(stored.get("tree")))
-    if verbs:
+    below = {
+        verb
+        for filtered in _value_thresholded_inputs(stored.get("tree"))
+        for verb in recipe_verbs(filtered)
+        if verb in RESCALED_VERBS
+    }
+    if verbs := outdated_verbs(recorded, below):
         raise RecipeOutdated(
             spec_id=node.spec_id, content_version=node.content_version, verbs=verbs
         )
+
+
+def _value_thresholded_inputs(node: object) -> Iterator[object]:
+    """The inputs of each filter step of the stored recipe tree `node` that holds an
+    `ordered_threshold` predicate on the `value` column."""
+    if isinstance(node, Mapping):
+        op_spec = node.get("op_spec")
+        if isinstance(op_spec, Mapping) and op_spec.get("verb") == "filter":
+            parameters = op_spec.get("parameters")
+            predicates = parameters.get("predicates") if isinstance(parameters, Mapping) else None
+            if isinstance(predicates, list) and any(
+                isinstance(predicate, Mapping)
+                and predicate.get("kind") == "ordered_threshold"
+                and predicate.get("column") == "value"
+                for predicate in predicates
+            ):
+                yield node.get("inputs")
+        for value in node.values():
+            yield from _value_thresholded_inputs(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _value_thresholded_inputs(value)
 
 
 def _recipe_roots(
@@ -3308,7 +3343,7 @@ def plan_roots(
         FrameUnavailable: A derived root's recipe is not stored, or reads a root in a rendering
             the runner does not reproduce.
         RecipeNotMigrated, RecipeFrozen: As `_recipe_roots` raises them.
-        RecipeOutdated: A derived root's recipe predates a verb's output version.
+        RecipeOutdated: A derived root's recipe saves a threshold over a rescaled value.
         AnalysisTooLarge: The tree holds more than `bounds.max_nodes` nodes.
     """
     tree, plan = _planned_request(
