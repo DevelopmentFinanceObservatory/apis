@@ -22,8 +22,7 @@ One frame carrying more than one unit or facet value refuses
 `fix["disambiguation"]`; two sides that each resolve to one value and
 disagree refuse `cross_frame_unit_mismatch`, `cross_frame_unit_unbound` (one
 side declares no unit) or `cross_frame_facet_mismatch` (one StatVar from two
-facet selections); two sides in one unit that are different ratios, a growth
-rate and a share, refuse `cross_frame_ratio_mismatch`. A unit refusal's `fix["units"]` lists each candidate in the
+facet selections). A unit refusal's `fix["units"]` lists each candidate in the
 form the pin parameter accepts: a unit ref as its string, a converted unit as
 its request object, a composed unit as its `{numerator, denominator}` object.
 `role_ambiguous` names the calling verb's own column parameter in
@@ -124,6 +123,7 @@ from dfo_analysis_engine.place_type import (
     enrichment_role,
     whole_column,
 )
+from dfo_analysis_engine.unit_refs import PERCENT_CHANGE_UNIT, PERCENTAGE_POINTS_UNIT
 from dfo_analysis_engine.units import unit_json, unit_name
 
 __all__ = [
@@ -163,7 +163,6 @@ class RefusalCode(StrEnum):
     GROWTH_GAP_YEAR = "growth_gap_year"
     CROSS_FRAME_UNIT_MISMATCH = "cross_frame_unit_mismatch"
     CROSS_FRAME_UNIT_UNBOUND = "cross_frame_unit_unbound"
-    CROSS_FRAME_RATIO_MISMATCH = "cross_frame_ratio_mismatch"
     CROSS_FRAME_FACET_MISMATCH = "cross_frame_facet_mismatch"
     SHARE_OF_GRAIN_MISMATCH = "share_of_grain_mismatch"
     FILTER_PREDICATE_TYPE_MISMATCH = "filter_predicate_type_mismatch"
@@ -203,6 +202,8 @@ RETRY_MODE_BY_CODE: Mapping[RefusalCode, RetryMode] = {
 
 # Caps the candidates a disambiguation payload carries in a refusal's `fix`.
 _DISAMBIGUATION_CANDIDATE_CAP = 10
+
+_COMPUTED_PER_CENT_UNITS = frozenset({PERCENT_CHANGE_UNIT, PERCENTAGE_POINTS_UNIT})
 
 # The longest label a disambiguation candidate carries.
 MAX_LABEL_CHARS = 200
@@ -679,7 +680,9 @@ class Refusal:
         currency, price basis and base year but on different deflation bases,
         no unit binding makes them agree, since each dataset's
         conversion fixes its own basis, so the message asks for both sides in
-        current prices.
+        current prices. When either side is in a unit a verb writes for a per-cent
+        value (`unit_refs.PERCENT_CHANGE_UNIT`, `unit_refs.PERCENTAGE_POINTS_UNIT`), no pin
+        makes them agree, so the message asks for two sides of one kind.
         """
         units = (left_unit, right_unit)
         if _deflated_apart(left_unit, right_unit):
@@ -700,6 +703,12 @@ class Refusal:
                 "Call get_data for both sides with scope.facets binding the same unit, "
                 "then retry with the new frame_refs."
             )
+        elif any(isinstance(unit, str) and unit in _COMPUTED_PER_CENT_UNITS for unit in units):
+            retry = (
+                "A growth rate (PercentChange), a share (Percent) and a change in percentage "
+                "points (PercentagePoints) measure different things, and no unit pin turns one "
+                "into another. Retry with two sides of the same kind."
+            )
         else:
             retry = "Retry with both sides pinned to the same unit."
         return cls(
@@ -713,25 +722,6 @@ class Refusal:
                 left_label: unit_json(left_unit),
                 right_label: unit_json(right_unit),
             },
-        )
-
-    @classmethod
-    def cross_frame_ratio_mismatch(
-        cls, *, left_kinds: Sequence[str], right_kinds: Sequence[str]
-    ) -> Self:
-        """`compare` or `sum_of` sides that are different ratios, such as a relative growth
-        and a share: both state `Percent`, so `cross_frame_unit_mismatch` does not fire, yet
-        a growth rate minus a share measures nothing. `fix` names each side's ratios."""
-        return cls(
-            code=RefusalCode.CROSS_FRAME_RATIO_MISMATCH,
-            message=(
-                f"left is a {' and '.join(left_kinds).replace('_', ' ')} and right a "
-                f"{' and '.join(right_kinds).replace('_', ' ')}: both are in per cent, but a "
-                "change in one measure and a share of another do not add or subtract. Retry "
-                "with two sides that are the same kind of ratio, or with the measures they "
-                "were computed from."
-            ),
-            fix={"left": list(left_kinds), "right": list(right_kinds)},
         )
 
     @classmethod

@@ -1,8 +1,8 @@
 {
  "content_version": "ocv_bc13bf48c01b746c1d71df9ed6894a31",
  "expected": {
-  "frame_content_version": "cv_f1785e895b10052438e0c78d923d8a51",
-  "output_digest": "out_dc7a9255de11e78e9cd8a52980a123ee"
+  "frame_content_version": "cv_d1250a65632d9d9e062f0a7d04b6df15",
+  "output_digest": "out_88226ac6c0502ab230f8cd36bbfe3735"
  },
  "origin": "synthetic",
  "recipe": {

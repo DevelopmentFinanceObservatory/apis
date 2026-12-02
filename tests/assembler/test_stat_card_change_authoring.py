@@ -438,4 +438,4 @@ def test_a_card_over_a_relative_growth_binds_its_value_in_percent(
     component = revision_store.read_revision(
         component_id=created.component_id, revision=1
     ).resolved_payload["component"]
-    assert (component["value"], component["unit"]) == (pytest.approx(31.58), "Percent")
+    assert (component["value"], component["unit"]) == (pytest.approx(31.58), "PercentChange")

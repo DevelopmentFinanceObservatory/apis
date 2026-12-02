@@ -41,6 +41,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 
 _ROOT = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
 _OTHER_ROOT = FrameRef(spec_id="spec_" + "b" * 32, content_version="cv_" + "2" * 32)
+_THIRD_ROOT = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "3" * 32)
 _LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
 
 
@@ -1118,53 +1119,86 @@ _ODA_GROWTH = _node(
 )
 
 
+_SHARE = _node("share_of", {"frame_ref": _root(0)}, numerator_by=["reporter"])
+_SPAN_SHARE = _node("share_of", {"frame_ref": _root(2)}, numerator_by=["reporter"])
+
+
 @pytest.mark.parametrize(
-    ("other", "difference"),
+    ("left", "right", "units"),
     [
+        pytest.param(_ODA_GROWTH, _SPAN_SHARE, ["PercentChange", "Percent"], id="growth-and-share"),
         pytest.param(
-            _node("share_of", {"frame_ref": _root(0)}, numerator_by=["reporter"]),
-            None,
-            id="share",
+            _node(
+                "filter",
+                {
+                    "frame_ref": _node(
+                        "join", {"frame_ref": _ODA_GROWTH, "right_frame_ref": _root(1)}
+                    )
+                },
+                predicates=[
+                    {"kind": "category_match", "column": "stat_var", "values": ["dcid:Oda"]}
+                ],
+            ),
+            _SPAN_SHARE,
+            ["PercentChange", "Percent"],
+            id="growth-joined-then-filtered-and-share",
         ),
-        pytest.param(_root(1), 4.0 - 50.0, id="published-percent"),
         pytest.param(
             _node(
                 "growth",
-                {
-                    "frame_ref": _node(
-                        "share_of", {"frame_ref": _root(0)}, numerator_by=["reporter"]
-                    )
-                },
+                {"frame_ref": _SHARE},
                 window_start="2020",
                 window_end="2021",
                 entity_by=["reporter"],
+                change="absolute",
             ),
-            0.0 - 50.0,
-            id="growth-of-a-share",
+            _SPAN_SHARE,
+            ["PercentagePoints", "Percent"],
+            id="absolute-growth-of-a-share-and-share",
         ),
     ],
 )
-def test_a_relative_growth_compares_with_a_published_percent_and_not_with_a_share(
-    other: dict[str, Any], difference: float | None
+def test_two_sides_in_different_per_cent_units_refuse_a_compare(
+    left: dict[str, Any], right: dict[str, Any], units: list[str]
 ) -> None:
-    """Both sides state `Percent`. A share is another ratio than a growth, so the pair refuses
-    before anything is subtracted; a source's own per cent carries no ratio kind and pairs, and
-    a growth of a share is a relative growth, as the growth it is compared with is."""
+    """A relative growth is in `PercentChange`, a share in `Percent` and a change of a per-cent
+    value in `PercentagePoints`, so subtracting one from another refuses on its units, through
+    any verb that carries the rows' units, such as a join and a filter. The share is over the
+    growth's own span, so the two sides share a period."""
     oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
-    tree = _node("compare", {"frame_ref": _ODA_GROWTH, "right_frame_ref": other})
+    tree = _node("compare", {"frame_ref": left, "right_frame_ref": right})
     roots = {
         0: RootFrame(ref=_ROOT, frame=oda),
         1: RootFrame(ref=_OTHER_ROOT, frame=_percent_growth_of_gdp()),
+        2: RootFrame(ref=_THIRD_ROOT, frame=_reporter_years([("dcid:USA", "2020/2021", 30.0)])),
     }
 
-    if difference is None:
-        with pytest.raises(AnalysisRefused) as refusal:
-            evaluate(tree, roots)
-        assert refusal.value.code is RefusalCode.CROSS_FRAME_RATIO_MISMATCH
-        assert refusal.value.refusal.fix == {"left": ["relative_growth"], "right": ["share"]}
-    else:
-        evaluation = evaluate(tree, roots)
-        assert evaluation.frame.table.column("value").to_pylist() == [difference]
+    with pytest.raises(AnalysisRefused) as refusal:
+        evaluate(tree, roots)
+
+    assert refusal.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert refusal.value.refusal.fix == dict(zip(("left", "right"), units, strict=True))
+
+
+def test_two_relative_growths_compare_in_percentage_points() -> None:
+    """A growth of a share is a relative growth, in `PercentChange` as the growth it is
+    compared with, and the difference of two per-cent values is in `PercentagePoints`."""
+    oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
+    growth_of_share = _node(
+        "growth",
+        {"frame_ref": _SHARE},
+        window_start="2020",
+        window_end="2021",
+        entity_by=["reporter"],
+    )
+    tree = _node("compare", {"frame_ref": _ODA_GROWTH, "right_frame_ref": growth_of_share})
+
+    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=oda)})
+
+    assert evaluation.frame.table.column("value").to_pylist() == [0.0 - 50.0]
+    assert [cell["ref"] for cell in evaluation.frame.table.column("unit").to_pylist()] == [
+        "PercentagePoints"
+    ]
 
 
 @pytest.mark.parametrize(

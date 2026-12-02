@@ -5037,7 +5037,10 @@ def verify_analysis(
             `render.Frame1PastDecodeBound` and `render.FoldPastCeiling` among them.
         MintBackpressure: A reservation cannot be taken now.
     """
-    identity = asdict(current_execution_identity())
+    # The identity the tree runs under: that of its verbs (`_tree_verbs`), those of the stored
+    # recipes it expands included once it is planned, so a verification computing nothing
+    # states the identity a computed one would.
+    identity = asdict(current_execution_identity(verbs=_tree_verbs(request.tree)))
     named = (
         FrameRef(spec_id=request.tree.spec_id, content_version=request.tree.content_version)
         if isinstance(request.tree, DerivedRoot)
@@ -5054,6 +5057,7 @@ def verify_analysis(
     except AnalysisRefused as refused:
         refusal = _refusal_of(refused)
     else:
+        identity = asdict(current_execution_identity(verbs=_tree_verbs(working)))
         roots = plan.planned()
         unproven = tuple(plan.shared)
         while True:

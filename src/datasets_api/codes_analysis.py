@@ -31,8 +31,6 @@ _ENGINE_DEFINITIONS: Mapping[RefusalCode, str] = {
     RefusalCode.GROWTH_GAP_YEAR: "A growth window's endpoint has no value.",
     RefusalCode.CROSS_FRAME_UNIT_MISMATCH: "A two-sided step's sides hold different units.",
     RefusalCode.CROSS_FRAME_UNIT_UNBOUND: "One side of a two-sided step declares no unit.",
-    RefusalCode.CROSS_FRAME_RATIO_MISMATCH: "A two-sided step's sides are different ratios in "
-    "one unit, such as a growth rate and a share.",
     RefusalCode.CROSS_FRAME_FACET_MISMATCH: "A two-sided step's sides read one variable under "
     "different facet selections.",
     RefusalCode.SHARE_OF_GRAIN_MISMATCH: "A share's numerator and denominator hold different "
