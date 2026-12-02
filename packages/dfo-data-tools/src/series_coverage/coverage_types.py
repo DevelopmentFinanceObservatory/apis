@@ -6,7 +6,7 @@ avoid importing `series_coverage.index` and its bit arithmetic.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
@@ -21,6 +21,20 @@ AXIS_COVERAGE_ROLES: Final[Mapping[RoleAxis, Role]] = {
 """The coverage role whose party column holds each flow axis (`COVERAGE_ROLE_AXES`)."""
 # Missing role keys leave that axis open. An empty frozenset matches no rows.
 BoundRoles = Mapping[Role, frozenset[str]]
+
+
+@dataclass(frozen=True)
+class SeriesSelection:
+    """The series of one part of a read a family election counts
+    (`series_coverage.index.CoverageIndex.elected_family_year`): those of `variables` under
+    `bound`, selected by `served` and `excluded` as `CoverageIndex.series_years` selects
+    them. Parts of a read that bind their roles alike share one selection, and parts that
+    bind them apart, as StatVars whose role names differ do, take one each."""
+
+    variables: Sequence[str]
+    bound: BoundRoles = field(default_factory=dict)
+    served: Iterable[tuple[str, str, str | None, str | None]] | None = None
+    excluded: Iterable[tuple[str, Role, str]] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +162,7 @@ __all__ = [
     "FacetSpan",
     "Headline",
     "Role",
+    "SeriesSelection",
     "ServedExtent",
     "VariableCoverage",
     "YearCount",

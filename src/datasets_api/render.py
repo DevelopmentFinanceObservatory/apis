@@ -135,6 +135,7 @@ from datasets_api.groupby import (
     refuse_decode_gaps,
     refuse_frameless_sum,
     refuse_groupby_stat_vars,
+    refuse_mixed_latest_sum,
     refuse_no_summable_axis,
     refuse_provenance_disagreement,
     refuse_stat_var_collision,
@@ -717,6 +718,7 @@ def _reshape_groupby_collapse(
     check_only: bool = False,
     frame_layout: bool = False,
     member_coverage: MemberCoverage | None = None,
+    applied_window: Mapping[str, object] | None = None,
 ) -> _Collapsed:
     """Collapses `stat_var` then each requested axis. With `selection`, a `groupby.codes`
     selection on axes the frame decodes, a sum checks the groups it sums. `provenance_refs`
@@ -756,8 +758,13 @@ def _reshape_groupby_collapse(
     reporting organisations filed raises `reporters_summed` (`groupby.ReporterCheck`). Appends
     decode, streaming and reporter warnings to `warnings` and returns any unconsumed decode
     plan. A grammar frame requires `subject_id` unless one member
-    contributed and `kept` is empty."""
+    contributed and `kept` is empty.
+
+    `applied_window` is the applied window the frame's version stored (`coverage.window`). A
+    `latest` one spanning more than one year, which a group minted before it elected one year
+    for every member stored, refuses the sum first (`groupby.refuse_mixed_latest_sum`)."""
     refuse_provenance_disagreement(provenance_refs=provenance_refs)
+    refuse_mixed_latest_sum(applied_window)
     # `refuse_provenance_disagreement` leaves one dataset at most: the one the frame was served
     # from, which is the elected one for an index-resolved family, or the composite its
     # components were composed into.
@@ -1183,6 +1190,7 @@ def _reshape_groupby(
     deadline: float | None = None,
     check_only: bool = False,
     member_coverage: MemberCoverage | None = None,
+    applied_window: Mapping[str, object] | None = None,
 ) -> _GroupbyOutcome:
     """Applies `groupby` when options and `code_index` are set. Otherwise inputs pass through.
     Unknown `by` axes fail before frame classification. The collapse set is the frame's decoded,
@@ -1301,6 +1309,7 @@ def _reshape_groupby(
             check_only=check_only,
             frame_layout=options.layout == FRAME_LAYOUT,
             member_coverage=member_coverage,
+            applied_window=applied_window,
         )
 
     return _GroupbyOutcome(
@@ -1489,6 +1498,7 @@ def _reshape(
     frame_chunks: Iterable[Table] | None = None,
     decoded: bool = False,
     member_coverage: MemberCoverage | None = None,
+    applied_window: Mapping[str, object] | None = None,
 ) -> ReshapeResult:
     """Applies decode, groupby, selection, enrichment, and pivot before rendering. Inert transforms
     leave the input table unchanged.
@@ -1520,6 +1530,7 @@ def _reshape(
         subject_id=subject_id,
         frame_chunks=frame_chunks,
         member_coverage=member_coverage,
+        applied_window=applied_window,
     )
     return _reshape_select_pivot_enrich(
         groupby_outcome.table,
@@ -3059,6 +3070,7 @@ def groupby_collapse_sha256(
     provenance_refs: Sequence[str],
     subject_id: str,
     member_coverage: MemberCoverage | None = None,
+    applied_window: Mapping[str, object] | None = None,
 ) -> str | None:
     """The hash of the frame `options.groupby` collapses the frame `frame_chunks` passes over
     to, folded as `render_and_store` folds it, or `None` when the groupby sums no `stat_var` or
@@ -3087,6 +3099,7 @@ def groupby_collapse_sha256(
         subject_id=subject_id,
         frame_chunks=itertools.chain((first_chunk,), chunks),
         member_coverage=member_coverage,
+        applied_window=applied_window,
     )
     return outcome.collapse.frame_sha256 if outcome.collapse is not None else None
 
@@ -3271,6 +3284,7 @@ def check_summed_read(
     deadline: float | None,
     stat_vars: int | None = None,
     member_coverage: MemberCoverage | None = None,
+    applied_window: Mapping[str, object] | None = None,
 ) -> CodesCollapse | None:
     """Runs the checks of the summed read an analysis root makes of the frame `frame_chunks`
     passes over (`_SUMMED_READ`), as `_reshape_stream` runs them for a render of that groupby,
@@ -3335,6 +3349,7 @@ def check_summed_read(
         deadline=deadline,
         check_only=True,
         member_coverage=member_coverage,
+        applied_window=applied_window,
     ).checked
 
 
@@ -3357,6 +3372,7 @@ def _reshape_stream(
     output_profile: OutputProfile | None = None,
     decoded: bool = False,
     member_coverage: MemberCoverage | None = None,
+    applied_window: Mapping[str, object] | None = None,
 ) -> _StreamedRender:
     """Reslices chunks, then dispatches the frame through one of four paths:
 
@@ -3423,6 +3439,7 @@ def _reshape_stream(
             subject_id=subject_id,
             frame_chunks=_within_fold_ceiling(rest_of_frame_chunks, cap=fold_max_rows),
             member_coverage=member_coverage,
+            applied_window=applied_window,
         )
         if options.pivot is not None:
             return _StreamedRender(
@@ -3595,6 +3612,7 @@ def render_and_store(
     facts_sum_priced: bool = False,
     move_facts: bool = True,
     member_coverage: MemberCoverage | None = None,
+    applied_window: Mapping[str, object] | None = None,
     facts_stamp: str | None,
 ) -> RenderedDefinition:
     """Renders one definition to a stored artifact and returns its reshape warnings.
@@ -3783,6 +3801,7 @@ def render_and_store(
             # A summed frame's collapse decoded its codes.
             decoded=frame_mode is FrameMode.SUMMED and options.groupby is not None,
             member_coverage=member_coverage,
+            applied_window=applied_window,
         )
         chunks_for_writer = streamed.chunks_for_writer
         stated_rows = _known_frame_rows(frame_chunks, stated=frame_rows, cut=cut)
@@ -3806,6 +3825,7 @@ def render_and_store(
                 groupby_fold_max_rows=groupby_fold_max_rows,
                 sum_priced=facts_sum_priced,
                 member_coverage=member_coverage,
+                applied_window=applied_window,
                 reading_budget_s=_MOVE_FACTS_BUDGET_S,
                 reading_deadline=(
                     deadline - _MOVE_FACTS_MARGIN_S if deadline is not None else None
@@ -4034,6 +4054,7 @@ def move_facts_tap(
     reading_deadline: float | None = None,
     sum_priced: bool = False,
     member_coverage: MemberCoverage | None = None,
+    applied_window: Mapping[str, object] | None = None,
 ) -> MoveFactsTap:
     """The tap that reads the move facts of a frame-layout file of `options` rendered from the
     frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`), with its
@@ -4062,6 +4083,7 @@ def move_facts_tap(
             deadline=facts_deadline,
             stat_vars=stat_vars,
             member_coverage=member_coverage,
+            applied_window=applied_window,
         )
 
     def root_enrichment(cells: pa.Table, facts_deadline: float) -> pa.Table | None:
@@ -4137,6 +4159,7 @@ def file_move_facts(
     groupby_fold_max_rows: int,
     deadline: float,
     member_coverage: MemberCoverage | None = None,
+    applied_window: Mapping[str, object] | None = None,
 ) -> FileMoveFacts:
     """The move facts of `data`, a frame-layout Parquet file of `options` linked to a version
     served by the stored frame `frame`, which holds what `frame_mode` says of the version
@@ -4197,6 +4220,7 @@ def file_move_facts(
         groupby_fold_max_rows=groupby_fold_max_rows,
         sum_priced=True,
         member_coverage=member_coverage,
+        applied_window=applied_window,
     )
     columns = [name for name in schema.names if name not in UNCELLED]
     for index in range(parquet.num_row_groups):

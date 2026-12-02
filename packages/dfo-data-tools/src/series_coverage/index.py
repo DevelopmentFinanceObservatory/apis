@@ -51,6 +51,7 @@ from series_coverage.coverage_types import (
     FacetSpan,
     Headline,
     Role,
+    SeriesSelection,
     ServedExtent,
     VariableCoverage,
     YearCount,
@@ -1865,21 +1866,62 @@ class CoverageIndex:
         starts = [i for i, name in enumerate(names) if i == 0 or name != names[i - 1]]
         elected: dict[str, int] = {}
         for start, stop in zip(starts, [*starts[1:], len(names)], strict=True):
-            variable = names[start]
-            masks = found.masks[start:stop]
-            held = self._to_build_year(np.bitwise_or.reduce(masks, axis=0))
-            if not held.any():
-                continue
-            newest = int(_year_bounds(held[None, :], self._horizon)[1][0])
-            year = elected_year(
-                {
-                    year: _series_holding(masks, year, self._horizon)
-                    for year in range(newest, newest - _HEADLINE_YEARS, -1)
-                }
-            )
-            assert year is not None  # `newest` holds a series
-            elected[variable] = year
+            year = self._elected_over(found.masks[start:stop])
+            if year is not None:
+                elected[names[start]] = year
         return elected
+
+    def elected_family_year(
+        self,
+        *,
+        selections: Iterable[SeriesSelection],
+        admits: Callable[[str, str], bool] | None = None,
+        include: frozenset[str] = frozenset(),
+    ) -> int | None:
+        """The one year a `latest` read of several variables serves every one of them: the
+        year `elected_year` elects over the pooled series of every selection, counted as
+        `elected_years` counts one variable's, up to `build_year` and less the years a read
+        opting in to `include` holds back. A series is a `(variable, recipient, donor)`
+        key, so the selections' series are disjoint when their variables are. None when no
+        selected series holds a year up to `build_year`.
+
+        A `latest` read serves one period for the whole read: the year the coverage index
+        elects over the pooled series of every member, and a series with no row in that
+        year serves nothing. The Datasets mint of a group (`materialise.generation
+        .family_latest_year`) and its staleness recheck elect through this function, and a
+        read of one variable elects the year `elected_years` gives it."""
+        pooled: list[np.ndarray] = []
+        for selection in selections:
+            found = self.series_years(
+                variables=selection.variables,
+                bound=selection.bound,
+                served=selection.served,
+                excluded=selection.excluded,
+                admits=admits,
+                include=include,
+            )
+            if found is not None:
+                pooled.append(found.masks)
+        if not pooled:
+            return None
+        return self._elected_over(np.concatenate(pooled))
+
+    def _elected_over(self, masks: np.ndarray) -> int | None:
+        """The year `elected_year` elects over the series of `(series, mask_words)` year
+        `masks`, among the three years ending at the newest one any holds up to
+        `build_year`; None when none holds a year that early."""
+        held = self._to_build_year(np.bitwise_or.reduce(masks, axis=0))
+        if not held.any():
+            return None
+        newest = int(_year_bounds(held[None, :], self._horizon)[1][0])
+        year = elected_year(
+            {
+                year: _series_holding(masks, year, self._horizon)
+                for year in range(newest, newest - _HEADLINE_YEARS, -1)
+            }
+        )
+        assert year is not None  # `newest` holds a series
+        return year
 
     def series_by_year(
         self,
@@ -2996,6 +3038,7 @@ __all__ = [
     "ProvenanceShape",
     "Role",
     "SeriesKey",
+    "SeriesSelection",
     "VariableCoverage",
     "YearCount",
 ]

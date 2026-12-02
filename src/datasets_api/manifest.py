@@ -125,7 +125,7 @@ from materialise.statistics import SeriesFigures
 from materialise.trace import ManifestTrace
 from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
 from origin_catalogue import Catalogue, CatalogueNotBound, current_catalogue
-from series_coverage.coverage_types import YearCount
+from series_coverage.coverage_types import SeriesSelection, YearCount
 from series_coverage.index import CoverageIndex, Role
 from spec_registry.reader import StoredDefinition
 
@@ -751,13 +751,15 @@ def year_members(
     cover the series each request's run read (`MaterialisationResult.read_series`): those of
     its StatVar's selected facets, less the entities a conversion omitted.
 
-    Under `latest` each StatVar must have served the year it elected
-    (`MaterialisationResult.latest_years`), since the index's counts otherwise describe
-    other rows than the frame's. A named year states the members a `latest` frame of the
-    requests would: the StatVars must elect one year between them over the series read
-    (`CoverageIndex.elected_years`), at or before the named year, which the index's build
-    year must not precede. An earlier named year states nothing, and neither does a StatVar
-    the index elects no year for, as one of a facet finer than a year.
+    Under `latest` the StatVars must have elected one year between them, the family's
+    (`MaterialisationResult.latest_years`), and each must have served it or nothing, since
+    the index's counts otherwise describe other rows than the frame's. A StatVar with no row
+    in that year serves nothing, and the counts of `recent_years` hold the series it drops. A
+    named year states the members a `latest` frame of the requests would: the family must
+    elect one year over the series read (`CoverageIndex.elected_family_year`), at or before
+    the named year, which the index's build year must not precede. An earlier named year
+    states nothing, and neither do StatVars the index elects no year for, as those of a
+    facet finer than a year.
 
     `recent_years` is `CoverageIndex.headline`'s three calendar years, newest first, up to
     the index's build year, and `elected_year` the newest year a request's StatVar elected.
@@ -816,20 +818,29 @@ def year_members(
     if latest:
         for variable, request in zip(variables, requests, strict=True):
             recorded = result.latest_years.get(request.stat_var)
-            if recorded is None or recorded.elected is None or recorded.served != recorded.elected:
+            if (
+                recorded is None
+                or recorded.elected is None
+                or recorded.served not in (None, recorded.elected)
+            ):
                 return {}
             elected[variable] = recorded.elected
+        if len(set(elected.values())) > 1:
+            return {}
     else:
-        elected = index.elected_years(
-            variables=variables, bound=bound, served=served, excluded=excluded, include=include
+        family = index.elected_family_year(
+            selections=[
+                SeriesSelection(variables=variables, bound=bound, served=served, excluded=excluded)
+            ],
+            include=include,
         )
         if (
-            any(variable not in elected for variable in variables)
-            or len(set(elected.values())) > 1
-            or year < elected[variables[0]]
+            family is None
+            or year < family
             or (index.build_year is not None and year > index.build_year)
         ):
             return {}
+        elected = dict.fromkeys(variables, family)
     counted = functools.partial(
         index.headline,
         variables=variables,

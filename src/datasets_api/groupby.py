@@ -1566,6 +1566,31 @@ def refuse_provenance_disagreement(*, provenance_refs: Sequence[str]) -> None:
         )
 
 
+def refuse_mixed_latest_sum(applied_window: Mapping[str, object] | None) -> None:
+    """Raise `RollupNotSummableError` (`rollup_not_summable`, `latest_mixed_years`) for a sum
+    across the StatVars of a frame whose stored applied window (`coverage.window`) is
+    `latest` and starts and ends in different years.
+
+    A `latest` read serves one period for the whole read, so a frame minted under that rule
+    states one year. A frame a group minted before it elected one year for every member holds
+    each StatVar at its own newest year, and a sum of it would add figures of different years
+    under each year's label. The refusal names one year to ask for, the window's last. A
+    frame of any other window, or with no stored window, passes."""
+    if applied_window is None or applied_window.get("kind") != "latest":
+        return
+    start, end = applied_window.get("start_year"), applied_window.get("end_year")
+    if start == end:
+        return
+    raise RollupNotSummableError(
+        f"groupby refused: this version's latest window holds each StatVar at its own newest "
+        f"year, {start} to {end}, so a sum across its StatVars would add figures of different "
+        f"years; ask for one year, such as {end}, or read the spec again for a version whose "
+        "latest window serves one year for every StatVar",
+        axis=_STAT_VAR_COLUMN,
+        precondition="latest_mixed_years",
+    )
+
+
 SUMMED_READ_BY: tuple[str, ...] = ("time_period",)
 """The `groupby.by` of a summed read of a spec (`{"by": ["time_period"], "op": "sum"}`): every
 StatVar of the frame added into one series per role tuple and period."""

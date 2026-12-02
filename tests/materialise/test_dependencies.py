@@ -661,7 +661,7 @@ def test_build_dependencies_records_what_the_run_dispatched():
     assert dependencies.recipes == (recipe_dependency_fingerprint(_RECIPE_ID),)
     assert dependencies.window == (2015, 2026)
     assert dependencies.as_json() == {
-        "schema": 3,
+        "schema": 4,
         "members": members_digest(["A", "B"]),
         "sources": [
             {"ref": "provenance/W", "token": None},

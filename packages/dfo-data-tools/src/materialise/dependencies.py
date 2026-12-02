@@ -64,7 +64,7 @@ from graph_release.context import bound_release_or_none
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
 from materialise.facets import ProvenanceRefresh, _probe_provenance_refresh
-from materialise.generation import bare_stat_var_ref, elected_latest_year
+from materialise.generation import MemberElection, bare_stat_var_ref, family_latest_year
 from materialise.graph import GraphReader
 from materialise.member_folds import members_of, partial_marks, projection_methods
 from materialise.window import LatestYear, RequestedWindow
@@ -77,7 +77,7 @@ if TYPE_CHECKING:
     from materialise.pipeline import MaterialisationRequest
     from series_coverage.index import CoverageIndex
 
-DEPENDENCIES_SCHEMA = 3
+DEPENDENCIES_SCHEMA = 4
 """The version of `Dependencies.as_json`'s shape. A stored fingerprint of another schema
 compares as changed (`dependency_changes`). A deploy that changes what the materialiser writes
 for unchanged inputs bumps it, since no member moves for a code change and a head keyed on an
@@ -451,14 +451,21 @@ def refreshed_dependencies(
     `build_dependencies` takes them, so an open window ends at the year the requests were
     resolved in.
 
-    Each `latest` request keeps the entry `stored` holds for it with the year `coverage`
-    elects now over the entry's facets and omitted entities (`elected_latest_year`), read
-    under the source scope in context, as the run's was. The year the run served is kept, so
-    a run that served another year than it elected differs only once the index elects
-    another. A `latest` request `stored` holds no entry for elects over every facet the
-    index holds of its StatVar under that scope. If it elects a year, it gains an entry
-    `stored` lacks and so differs in `latest_years`. If it elects none, as a StatVar outside
-    the index or a subject-only request does, it gains none and matches.
+    The `latest` requests elect one year now (`family_latest_year`), the year the run's
+    family election would give: each counts the series of the facets and omitted entities
+    its stored entry names, read under the source scope in context, as the run's were, and a
+    request `stored` holds no entry for counts every facet the index holds of its StatVar
+    under that scope. Each entry keeps `stored`'s with that year as `elected`. A request with
+    no stored entry gains one when the family elects a year, and so differs in
+    `latest_years`, and gains none when it elects none, as a family outside the index or a
+    subject-only one does, and matches.
+
+    A read of one StatVar keeps the year it served, so a run that served another year than it
+    elected differs only once the index elects another. A member of a family serves the
+    family's year or nothing, or every member serves the newest period of the read when no
+    member holds a row of the family's year. A member stored as serving another year than
+    the family's beside members stored at another, which a mint made before the family
+    elected one year did, is recorded as serving nothing and differs, and the head rebuilds.
 
     Each stored composite takes the digest of the declaration deployed now under
     `code_index` (`declared_composite_digest`), `None` for one no longer declared or one
@@ -478,23 +485,35 @@ def refreshed_dependencies(
         return refresh[ref].last_data_refresh_date
 
     recorded = dict(stored.latest_years)
+    latest_requests = [request for request in requests if request.window.kind == "latest"]
 
-    def _elected_now(request: MaterialisationRequest) -> LatestYear | None:
+    def _counted(request: MaterialisationRequest) -> MemberElection:
         latest = recorded.get(request.stat_var)
         if latest is not None:
-            year = elected_latest_year(
-                request, latest.omitted, coverage=coverage, facet_ids=latest.facet_ids
-            )
-            return replace(latest, elected=year)
+            return request, latest.facet_ids, latest.omitted
         held = (
             coverage.facet_spans(variables=[bare_stat_var_ref(request.stat_var)])
             if coverage is not None
             else {}
         )
-        year = elected_latest_year(
-            request, (), coverage=coverage, facet_ids=sorted(facet for _, facet in held)
-        )
-        return replace(_NO_ELECTION, elected=year) if year is not None else None
+        return request, sorted(facet for _, facet in held), ()
+
+    family = len(latest_requests) > 1
+    elected_now = family_latest_year(map(_counted, latest_requests), coverage=coverage)
+    # A family's members serve one year between them: the family's, or, when none holds a
+    # row of it, the newest period of the read. Members stored at several years were minted
+    # before the family elected one year.
+    mixed = len({latest.served for latest in recorded.values() if latest.served is not None}) > 1
+
+    def _elected_now(request: MaterialisationRequest) -> LatestYear | None:
+        latest = recorded.get(request.stat_var)
+        if latest is None:
+            return replace(_NO_ELECTION, elected=elected_now) if elected_now is not None else None
+        if family and mixed and latest.served not in (None, elected_now):
+            # A member stored at a year other than the family's beside members stored at
+            # another is recorded as serving nothing, so the head rebuilds.
+            return replace(latest, elected=elected_now, served=None)
+        return replace(latest, elected=elected_now)
 
     return Dependencies(
         members=members_digest(request.stat_var for request in requests),

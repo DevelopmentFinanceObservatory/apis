@@ -1191,6 +1191,7 @@ def _rendered_from_frame(
             identity=manifest.definition.identity,
             code_index=deps.code_index,
         ),
+        applied_window=manifest.coverage.window,
     )
     return rendered, documentation_complete
 

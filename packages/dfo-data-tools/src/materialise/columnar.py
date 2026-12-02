@@ -316,15 +316,29 @@ def latest_rows(table: pa.Table, *, year: int | None = None) -> pa.Table:
 
 
 def elected_rows(table: pa.Table, *, year: int | None) -> pa.Table:
-    """The rows a `latest` window serves of `table`, one StatVar's rows after `latest_rows`.
-    These are the rows at the newest period in `year`, the year the StatVar elected, or all
-    of `table` when no row falls in `year` or `year` is None. `table` then holds the newest
-    period any series holds alone, which a StatVar whose elected year no row holds falls
-    back to."""
+    """The rows a `latest` window serves of `table`, the rows after `latest_rows` of a StatVar
+    read alone. These are the rows at the newest period in `year`, the year the StatVar
+    elected, or all of `table` when no row falls in `year` or `year` is None. `table` then
+    holds the newest period any series holds alone, which a StatVar whose elected year no row
+    holds falls back to. A member of a family read serves `family_rows` instead, which falls
+    back to nothing."""
     periods = table[_TIME_PERIOD_COLUMN]
     elected = latest_period(pc.unique(periods).to_pylist(), year=year) if year is not None else None
     if elected is None:
         return table
+    return table.filter(pc.equal(periods, pa.scalar(elected, type=pa.string())))
+
+
+def family_rows(table: pa.Table, *, year: int) -> pa.Table:
+    """The rows a `latest` read of a family of StatVars serves of one member's `table`: those
+    at the newest period in `year`, the year the family elected
+    (`materialise.generation.family_latest_year`), and none when no row falls in `year`. A
+    member with no row in the family's year serves nothing, so every member of the read
+    serves the same year."""
+    periods = table[_TIME_PERIOD_COLUMN]
+    elected = latest_period(pc.unique(periods).to_pylist(), year=year)
+    if elected is None:
+        return table.slice(0, 0)
     return table.filter(pc.equal(periods, pa.scalar(elected, type=pa.string())))
 
 
