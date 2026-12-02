@@ -123,9 +123,11 @@ UN_DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "UN_GRAPH_DUPLICATE_LONE_NODE_REA
 `true`."""
 
 
-def _env_flag(name: str) -> bool:
-    """`name`'s value as a flag: unset, empty or `false` is off, `true` is on, and any other
-    value raises."""
+def duplicate_lone_node_reads_from_env(name: str) -> bool:
+    """The `GraphClient` setting `duplicate_lone_node_reads` that the environment variable
+    `name` (`DUPLICATE_LONE_NODE_READS_ENV` or `UN_DUPLICATE_LONE_NODE_READS_ENV`) holds:
+    unset, empty or `false` is off, `true` is on, and any other value raises. Every builder of
+    a client to that backend reads it here."""
     value = os.environ.get(name, "").strip().lower()
     if value in ("", "false"):
         return False
@@ -1644,9 +1646,13 @@ def build_graph_client(
     `un_duplicate_lone_node_reads` set each backend's `GraphClient` setting of that name, read
     from `DUPLICATE_LONE_NODE_READS_ENV` and `UN_DUPLICATE_LONE_NODE_READS_ENV` when `None`."""
     if duplicate_lone_node_reads is None:
-        duplicate_lone_node_reads = _env_flag(DUPLICATE_LONE_NODE_READS_ENV)
+        duplicate_lone_node_reads = duplicate_lone_node_reads_from_env(
+            DUPLICATE_LONE_NODE_READS_ENV
+        )
     if un_duplicate_lone_node_reads is None:
-        un_duplicate_lone_node_reads = _env_flag(UN_DUPLICATE_LONE_NODE_READS_ENV)
+        un_duplicate_lone_node_reads = duplicate_lone_node_reads_from_env(
+            UN_DUPLICATE_LONE_NODE_READS_ENV
+        )
     ours = GraphClient(
         base_url=base_url,
         token=token,
@@ -1685,6 +1691,7 @@ __all__ = [
     "admit_facets",
     "arcs_mirrored",
     "build_graph_client",
+    "duplicate_lone_node_reads_from_env",
     "is_un_dcid",
     "mirrored_arcs",
 ]

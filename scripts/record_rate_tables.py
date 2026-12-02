@@ -30,6 +30,7 @@ import httpx
 from dc_graph import GraphClient
 from dc_sdmx import SdmxClient
 from dfo_platform.cloud_run_auth import cloud_run_auth
+from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _FIXTURES_DIR = _REPO_ROOT / "tests" / "materialise" / "fixtures" / "rate_tables"
@@ -92,7 +93,11 @@ def main() -> None:
     csv_path.write_bytes(csv_bytes)
     print(f"Wrote {csv_path} ({len(csv_bytes)} bytes)")
 
-    graph = GraphClient(base_url=base_url, token=token)
+    graph = GraphClient(
+        base_url=base_url,
+        token=token,
+        duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(DUPLICATE_LONE_NODE_READS_ENV),
+    )
     try:
         arcs = graph.node_arcs_many([args.provenance_id], properties=(_REFRESH_PROPERTY,))
     finally:
