@@ -4,7 +4,7 @@ A part's source mentions compile into a `SourceScope` before the pipeline runs
 (`search.engine.source_scope`). This module holds what the pipeline reads from it. That is
 the unbound-qualifier records that name the scope's sources in a refusal (`scope_records`),
 the mark and warning of an excluding mention that removes nothing (`with_idle_exclusions`,
-`idle_exclusion_warnings`, lifted where the mention withheld a composite from the answer,
+`idle_exclusion_warnings`, lifted where the mention withheld a composite the part was offered,
 `with_withheld_composites`) and of an including mention that serves nothing of the answer
 (`with_idle_inclusions`, `idle_inclusion_warnings`), and whether the scope allows a
 provenance of the UN System Data Commons (`allows_un_system`). It also decides, before a
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -51,6 +51,7 @@ from search.engine.source_scope import (
     SourceRefusal,
     SourceScope,
     normalise_source_text,
+    read_provenances,
     source_label,
 )
 from search.heading.departure_fact import PartyReason
@@ -58,6 +59,7 @@ from search.models import (
     GraphRef,
     IdentityBindingSet,
     IdentityBindingValue,
+    PartScope,
     ResolvedQualifier,
     SourceMention,
     Spec,
@@ -116,7 +118,8 @@ def with_idle_exclusions(
     removes nothing. Any other mention removes nothing when the provenances it stands for
     (`SourceScope.expansions`) may publish none of `shapes` (`_may_publish`): candidacy
     then keeps every shape it would keep without the mention, and no read of them meets a
-    facet of those provenances."""
+    facet of those provenances. The mark stands unless the mention withholds a composite
+    the part is offered (`with_withheld_composites`), which only the answer's scope shows."""
     if scope is None:
         return None
     index = get_index()
@@ -132,41 +135,27 @@ def with_idle_exclusions(
     return dataclasses.replace(scope, idle=idle)
 
 
-def with_withheld_composites(result: RegionResult, scope: SourceScope) -> RegionResult:
-    """`result`, the answer of a part under `scope`, less the warning that an excluding
-    mention was not applied (`idle_exclusion_warnings`) where the mention withheld a
-    composite from its answer: a provider option of the scope choices it states, or one of
-    its Specs states, is unavailable as `provider_not_offered` with `why` `source_excluded`,
-    naming a table whose dataset the mention's expansion holds
-    (`provider._honouring_exclusions`). The mention marked idle at candidacy removed no
-    shape, but it removed a table the composite reads."""
+def with_withheld_composites(scope: SourceScope, stated: Iterable[PartScope | None]) -> SourceScope:
+    """`scope` with no idle mark on an excluding mention that withheld a composite the part
+    was offered: an option of the scope choices the part states (`stated`) is unavailable
+    as `source_excluded`, naming a table one of whose members (`source_scope.read_provenances`)
+    the mention removes (`SourceScope.removed`). The mention removed no recalled shape
+    (`with_idle_exclusions`), but it changed what the part may read, so it is applied. A
+    mention that could withhold a composite the part was not offered stays idle."""
     index = get_index()
-    stated = (result.scope_choices, *(spec.resolved.scope_choices for spec in result.specs))
-    withheld = frozenset(
-        index.dataset_of(option.availability.detail["source"])
+    tables = {
+        option.availability.detail["source"]
         for choices in stated
         if choices is not None
         for choice in choices.choices
         for option in choice.options
-        if option.availability.code == "provider_not_offered"
-        and option.availability.detail.get("why") == "source_excluded"
-    )
-    applied = frozenset(
-        position
-        for position in scope.idle
-        if scope.mentions[position].polarity == "exclude"
-        and not scope.expansions[position].isdisjoint(withheld)
-    )
-    if not applied:
-        return result
-    marked = dataclasses.replace(scope, idle=scope.idle - applied)
-    stale = {w.message for w in idle_exclusion_warnings(scope)} - {
-        w.message for w in idle_exclusion_warnings(marked)
+        if option.availability.code == "source_excluded"
     }
-    warnings = tuple(
-        w for w in result.warnings if not (w.code == QUERY_QUALIFIER_DROPPED and w.message in stale)
-    )
-    return dataclasses.replace(result, warnings=warnings)
+    if not tables or not scope.idle:
+        return scope
+    members = read_provenances(tables, code_index=index)
+    applied = frozenset(position for position in scope.idle if scope.removed(position) & members)
+    return dataclasses.replace(scope, idle=scope.idle - applied) if applied else scope
 
 
 def idle_exclusion_warnings(scope: SourceScope | None) -> list[Warning]:

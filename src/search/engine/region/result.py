@@ -321,6 +321,12 @@ class RegionResult:
     # (`render.assumptions.assumptions_for`). None when the entry echoes none and on every
     # other door.
     assumption_echo: tuple[Assumption, ...] | None = None
+    # The member provenances the part's source mentions exclude (`SourceScope.excluded`), or
+    # those a dataset resubmit entry echoes (`ResubmitIdentityEntry.excluded_sources`), on
+    # every result of the part: a scope rebuilt over its answer reads them
+    # (`PartFacts.excluded`), its part echoes them (`DefinitePart.excluded_sources`), and a
+    # same-shape merge joins only members that agree on them.
+    excluded_sources: frozenset[str] = frozenset()
     # How the part was counted (`ResolvedSpec.scope_choices`), set on a definite result
     # whose request posted scope entries or whose binders settled a scope axis. Its definite
     # part attaches it to its own Spec; a part folded into a same-shape merge does not.

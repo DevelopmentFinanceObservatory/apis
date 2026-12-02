@@ -212,7 +212,6 @@ from search.engine.region.result import RegionResult
 from search.engine.region.seating import is_expansion, seat_menu
 from search.engine.region.sentence_events import _build_shape_event
 from search.engine.region.source_choice import (
-    idle_exclusion_warnings,
     scope_records,
     source_record,
     with_idle_exclusions,
@@ -1012,8 +1011,9 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     Falling
     through leaves ``_phase_bind`` to call the model. An excluding source mention that
     publishes none of the recalled shapes is marked idle on the scope
-    (`with_idle_exclusions`) and warns that it removed nothing (`idle_exclusion_warnings`)
-    on every later outcome, and no refusal names it.
+    (`with_idle_exclusions`), and its pass's outcome warns that it removed nothing unless
+    the answer's scope shows it withheld a composite (`pipeline._stating_idle_exclusions`),
+    and no refusal names it.
 
     A part whose run seats no menu, refusing or with only a not-electable list, and whose
     recall holds a shape of a five-tuple a house default dataset publishes, the CRS, DAC1
@@ -1541,7 +1541,6 @@ async def _prune_and_rank(
     released once it seats a menu, and `quantity_reads` the quantity reads of the
     phase's runs (`_read_stated_quantity`)."""
     state.scope = with_idle_exclusions(state.scope, state.shapes_found)
-    state.warnings.extend(idle_exclusion_warnings(state.scope))
     _log_pool_origins(state.shapes_found)
     only_excludes = state.scope is not None and not state.scope.named
     candidates = _dataset_candidates(state.shapes_found, None if only_excludes else state.scope)

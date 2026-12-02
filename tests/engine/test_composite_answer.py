@@ -1662,7 +1662,9 @@ def test_a_merge_of_composite_parts_with_no_axis_states_the_composite_scope(
     monkeypatch.setattr(pipeline, "build_part_scope", lambda **_: single)
     monkeypatch.setattr(pipeline, "scope_facts", lambda *_, **__: facts)
     spec = SimpleNamespace(definition=SimpleNamespace(identity=identity))
-    merged = cast(RegionResult, SimpleNamespace(spec=spec, operations=()))
+    merged = cast(
+        RegionResult, SimpleNamespace(spec=spec, operations=(), excluded_sources=frozenset())
+    )
     group = [cast(RegionResult, SimpleNamespace(scope_choices=single))] * 2
 
     assert pipeline.merged_scope_choices(merged, group, coverage=facts.coverage) == single

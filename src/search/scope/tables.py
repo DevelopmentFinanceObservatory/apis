@@ -9,7 +9,6 @@ from typing import cast
 
 from code_index.query import CodeIndex, IndexFamily
 from origin_catalogue.context import current_source_scope
-from search.engine.source_scope import excluded_sources
 from search.models import EntityGroup, Operation, Option, ScopeAxis
 from search.scope.edits import AXIS_BINDING, PUBLISHED_BINDING, ScopeTableError
 from series_coverage.shared import CoverageSnapshot
@@ -117,12 +116,15 @@ class CompileFacts:
 class PartFacts:
     """What the part asks beside its identity, which a rule reads on both doors alike: its
     operations, the groups its roles stand for by role key (`ResolvedSpec.entity_groups`,
-    or those a dataset_resubmit posts), and the datasets its identity is served from, empty
-    when unknown."""
+    or those a dataset_resubmit posts), the datasets its identity is served from, empty
+    when unknown, and the member provenances its source mentions exclude
+    (`SourceScope.excluded`, or those a dataset_resubmit entry echoes), which withhold a
+    composite reading one (`composite.excluded_component`)."""
 
     operations: tuple[Operation, ...] = ()
     entity_groups: Mapping[str, EntityGroup] = field(default_factory=dict)
     datasets: tuple[str, ...] = ()
+    excluded: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -158,12 +160,12 @@ class ScopeFacts:
         (`composite.component_years` keys the years an identity's family holds on it), the
         source scope bound to the caller's context (`origin_catalogue.current_source_scope`),
         which admits the coverage rows it reads, and the sources the part excludes
-        (`source_scope.excluded_sources`), which withhold a composite reading one. So a read
-        under a part's source scope and one under none keep apart."""
+        (`PartFacts.excluded`), which withhold a composite reading one. So a read under a
+        part's source scope and one under none keep apart, as do two parts' exclusions."""
         scope = current_source_scope()
         scoped = (
             None if scope is None else tuple(sorted(scope)),
-            tuple(sorted(excluded_sources())),
+            tuple(sorted(self.part.excluded)),
             key,
         )
         if scoped not in self._years:

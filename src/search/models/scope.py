@@ -198,8 +198,9 @@ class OptionAvailability(StrictModel):
         description=(
             "the code's parameters: `why` for provider_not_offered, with `slot`, the "
             "property at fault, where why is slot_not_served, `pointer`, the identity "
-            "member at fault, where why is composite_not_servable, and `source`, the table "
-            "the part excludes, where why is source_excluded, `dataset` for "
+            "member at fault, where why is composite_not_servable, `source` for "
+            "source_excluded, the table the part excludes that the option's composite "
+            "reads, `dataset` for "
             "basis_not_published and contributions_counted, `destination` for "
             "multilateral_destination, the multilateral agency the part names as recipient, "
             "whose flows are core contributions, `entry` and `cause` for conflicts_with"

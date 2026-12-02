@@ -19,7 +19,7 @@ from typing import cast
 
 import pytest
 
-from code_index.composites import CompositeNotServable, component_identities
+from code_index.composites import DECLARED_COMPOSITES, CompositeNotServable, component_identities
 from code_index.scope_conventions import (
     BILATERAL_SOURCES,
     INCLUSIVE_SOURCES,
@@ -64,11 +64,13 @@ from search.models import (
     SourceMention,
     Spec,
 )
+from search.models.request import _MAX_EXCLUDED_SOURCES
 from search.render.departures import departure_text
 from search.scope import provider
 from search.scope.basis import BASIS_RULE
 from search.scope.build import build_part_scope
 from search.scope.compile import Refusal
+from search.scope.composite import composite_exclusions
 from search.scope.edits import ScopeTableError, apply_binding
 from search.scope.provider import (
     _not_offered,
@@ -80,7 +82,7 @@ from search.scope.provider import (
 )
 from search.scope.rules import AXIS_RULES
 from search.scope.state import AxisRecord, ScopeState
-from search.scope.tables import AxisTable, ScopeFacts
+from search.scope.tables import AxisTable, PartFacts, ScopeFacts
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import (
     FakeCoverageService,
@@ -100,6 +102,7 @@ _USA = "country/USA"
 _KEN = "country/KEN"
 _CRS = "provenance/OECDCreditorReportingSystem"
 _IMPUTED = "provenance/ONEImputedMultilateralSectors"
+_DAC2A = "provenance/OECDDAC2A"
 _INCLUSIVE_SOURCE = "provenance/ONEBilateralAndImputedMultilateral"
 _ODA = "CRSTypeOfFlow10"
 
@@ -178,13 +181,18 @@ def _ask(message: str, *, time: str | None) -> Spec:
     )
 
 
-def _resubmit(identity: BaseIdentity, entries: list[Entry]) -> Spec:
+def _resubmit(
+    identity: BaseIdentity, entries: list[Entry] | None, *, excluded_sources: Sequence[str] = ()
+) -> Spec:
     return _resolve(
         ResolveRequest(
             input=DatasetResubmitInput(
                 entries=[
                     ResubmitIdentityEntry(
-                        variable_text="health aid", identity=identity, scope_entries=entries
+                        variable_text="health aid",
+                        identity=identity,
+                        scope_entries=entries,
+                        excluded_sources=list(excluded_sources),
                     )
                 ]
             )
@@ -465,52 +473,104 @@ def _ask_part(
 
 _IMPUTED_NAME = "ONE Imputed Multilateral Sectors"
 _DAC2A_NAME = "OECD DAC2a"
+_NAMES = {_CRS: "Creditor Reporting System", _IMPUTED: _IMPUTED_NAME, _DAC2A: _DAC2A_NAME}
+_WITHHELD = ("unavailable", "source_excluded", {"source": _IMPUTED})
+_OFFERED = ("available", None, {})
+_DROPPED = "query_qualifier_dropped"
+
+
+def _excluding(
+    excluded: str, message: str = "total health aid from the United States to Kenya in 2015"
+) -> DefinitePart:
+    """The part asking `message` for 2015 that excludes the source `excluded` names, posted
+    as a mention, as the raw-text door blanks its words from the question."""
+    with bound_catalogue(listing(_NAMES)):
+        return _ask_part(
+            message, time="2015", sources=[SourceMention(text=excluded, polarity="exclude")]
+        )
 
 
 @pytest.mark.parametrize(
-    ("excluded", "source", "inclusive", "dropped"),
+    ("excluded", "source", "inclusive", "echoed", "dropped"),
     [
+        pytest.param(_IMPUTED_NAME, _CRS, _WITHHELD, [_IMPUTED], 0, id="imputed-excluded"),
         pytest.param(
-            _IMPUTED_NAME,
-            _CRS,
-            ("unavailable", "provider_not_offered", {"why": "source_excluded", "source": _IMPUTED}),
-            [],
-            id="imputed-excluded",
-        ),
-        pytest.param(
-            _DAC2A_NAME,
-            _INCLUSIVE_SOURCE,
-            ("available", None, {}),
-            [f'The requested exclusion "{_DAC2A_NAME}" was not applied'],
-            id="other-table-excluded",
+            _DAC2A_NAME, _INCLUSIVE_SOURCE, _OFFERED, [_DAC2A], 1, id="other-table-excluded"
         ),
     ],
 )
 def test_a_composite_reading_an_excluded_table_is_not_offered(
-    monkeypatch, excluded, source, inclusive, dropped
+    monkeypatch, excluded, source, inclusive, echoed, dropped
 ):
     """Each component of a composite reads with no source scope but its own pin, so a part
     excluding the imputed table is not offered the inclusive composite, which would read it
     back: its named donor's covered total reads the CRS alone, and the exclusion, which
-    withheld the composite, does not warn that it was not applied. Excluding a table no
-    component reads leaves the composite and warns as before. The words naming the source
-    are posted as a mention, as the raw-text door blanks them from the question."""
+    withheld the composite, is applied, so it raises no `query_qualifier_dropped`. Excluding
+    DAC2a, whose composites the CRS part reaches none of, leaves the composite and raises
+    it. The part echoes the composite tables it excludes."""
     _cover(monkeypatch, _ALL_YEARS)
-    names = {_CRS: "Creditor Reporting System", _IMPUTED: _IMPUTED_NAME, _DAC2A: _DAC2A_NAME}
 
-    with bound_catalogue(listing(names)):
-        part = _ask_part(
-            "total health aid from the United States to Kenya in 2015",
-            time="2015",
-            sources=[SourceMention(text=excluded, polarity="exclude")],
-        )
+    part = _excluding(excluded)
 
     spec = part.spec
     assert _source(spec) == source
     assert _provider_options(spec)["provider:inclusive"] == inclusive
-    assert [
-        w.message.partition(":")[0] for w in part.warnings if w.code == "query_qualifier_dropped"
-    ] == dropped
+    assert part.excluded_sources == echoed
+    assert [w.code for w in part.warnings].count(_DROPPED) == dropped
+
+
+def test_a_stated_inclusive_scope_beside_the_exclusion_is_dropped(monkeypatch):
+    """A question asking for the inclusive scope while excluding the imputed table reads the
+    CRS alone and reports the stated entry dropped for the exclusion."""
+    _cover(monkeypatch, _ALL_YEARS)
+
+    part = _excluding(
+        _IMPUTED_NAME,
+        "total health aid from the United States to Kenya including multilateral in 2015",
+    )
+
+    scope = _scope(part.spec)
+    assert _source(part.spec) == _CRS
+    assert _provider(part.spec).active == "provider:bilateral"
+    assert [(d.entry.option_id, d.code, d.cause) for d in scope.dropped_entries] == [
+        ("provider:inclusive", "stated_choice_not_applied", "source_excluded")
+    ]
+
+
+@pytest.mark.parametrize("echo", [True, False], ids=["echoed", "not-echoed"])
+def test_a_resubmit_echoing_the_exclusion_offers_what_the_search_offered(monkeypatch, echo):
+    """A switch posted over the part's base with its `excluded_sources` echoed withholds the
+    composite as the search did, and an echoed identity binding the composite is served the
+    CRS line it stacks on. Without the echo the switch offers it, as for any posted identity."""
+    _cover(monkeypatch, _ALL_YEARS)
+    part = _excluding(_IMPUTED_NAME)
+    composite = _ask("total health aid from the United States to Kenya, 2015", time="2015")
+    assert _source(composite) == _INCLUSIVE_SOURCE
+    excluded = part.excluded_sources if echo else []
+
+    switched = _resubmit(_scope(part.spec).base.identity, [], excluded_sources=excluded)
+    posted = _resubmit(composite.definition.identity, None, excluded_sources=excluded)
+
+    assert _provider_options(switched)["provider:inclusive"] == (_WITHHELD if echo else _OFFERED)
+    # Served the bilateral line it stacks on, the CRS family with no pin.
+    assert _source(posted) == (None if echo else _INCLUSIVE_SOURCE)
+
+
+def test_two_parts_excluding_different_tables_read_their_own_provider_tables():
+    """The scope rules read a part's exclusions from its facts (`PartFacts.excluded`), and
+    the memo of one part's tables keys on them, so the same identity under two parts'
+    facts offers the composite to the part that keeps the imputed table alone."""
+    base = _facts()
+    excluding = dataclasses.replace(base, part=PartFacts(excluded=frozenset({_IMPUTED})))
+    keeping = dataclasses.replace(base, part=PartFacts(excluded=frozenset({_DAC2A})))
+
+    tables = [
+        provider_rule(_bilateral_identity(), None, facts)
+        for facts in (excluding, keeping, excluding)
+    ]
+
+    statuses = [table.option("provider:inclusive").availability.code for table in tables if table]
+    assert statuses == ["source_excluded", None, "source_excluded"]
 
 
 @pytest.mark.parametrize(
@@ -2555,7 +2615,6 @@ def test_a_record_of_the_bilateral_scope_strips_the_composite_the_part_holds():
 # imputed multilateral ODA (aid type 106, published gross alone) for the inclusive scope, on
 # gross and net flows. DAC2a reads a missing row as unknown, so the inclusive scope serves the
 # years both lines hold for the part.
-_DAC2A = "provenance/OECDDAC2A"
 _DAC2A_INCLUSIVE = "provenance/ONEDAC2aBilateralAndImputedMultilateral"
 _DAC2A_BILATERAL = "provenance/ONEDAC2aBilateral"
 _EC = "EuropeanCommission"
@@ -3876,3 +3935,22 @@ def test_a_dac2a_answer_whose_provenance_set_names_a_composite_states_no_core_co
     )
 
     assert departures._core_contribution_facts(spec) == []
+
+
+def test_every_composite_table_member_fits_an_echoed_exclusion_list():
+    """A part excluding every source echoes each member of every composite's component
+    tables (`composite.composite_exclusions`), which `ResubmitIdentityEntry.excluded_sources`
+    must hold."""
+    index = get_index()
+    every = frozenset(
+        member
+        for ref in DECLARED_COMPOSITES
+        if (declaration := index.composite(ref)) is not None
+        for recipe in declaration.components
+        for member in index.provenances_of(recipe.dataset)
+    ) | frozenset(index.datasets)
+
+    echoed = composite_exclusions(every, index)
+
+    assert _IMPUTED in echoed
+    assert len(echoed) <= _MAX_EXCLUDED_SOURCES
