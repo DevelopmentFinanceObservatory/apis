@@ -1,0 +1,327 @@
+"""The code index serves the declared quantities (`code_index.types.Quantity`) and concepts
+(`code_index.types.Concept`) the export writes into it, and its code-to-code readers translate
+one table's bound codes into another's (`CodeIndex.counterpart`)."""
+
+from __future__ import annotations
+
+import dataclasses
+import gzip
+import json
+from collections.abc import Callable
+
+import pytest
+
+from code_index import IndexFormatError
+from code_index.declarations import CODE_SYSTEMS, CONCEPTS, QUANTITIES
+from code_index.loader import parse_index
+from code_index.query import CodeIndex
+from code_index.types import ConceptMember, MemberCodes
+from tests.code_index.support import INDEX_FIXTURE, load_index
+
+_CRS = "provenance/OECDCreditorReportingSystem"
+_DAC1 = "provenance/OECDDAC1"
+_DAC2A = "provenance/OECDDAC2A"
+_DAC2B = "provenance/OECDDAC2B"
+_IATI = "dataset/InternationalAidTransparencyInitiative"
+_HUMANITARIAN = ("CRSPurposeCode720", "CRSPurposeCode730", "CRSPurposeCode740")
+
+
+@pytest.fixture(scope="module")
+def index() -> CodeIndex:
+    return load_index(INDEX_FIXTURE)
+
+
+def _document() -> dict:
+    with gzip.open(INDEX_FIXTURE) as handle:
+        return json.load(handle)
+
+
+def test_the_recorded_index_serves_the_declared_quantities_and_concepts(index: CodeIndex):
+    assert index.quantities == QUANTITIES
+    assert index.concepts == CONCEPTS
+    for quantity in QUANTITIES:
+        assert set(quantity.datasets) <= index.datasets.keys(), quantity.id
+
+
+def test_every_concept_member_names_a_code_the_index_holds(index: CodeIndex):
+    for concept in CONCEPTS:
+        for member in concept.members:
+            for entry in member.codes:
+                for dcid in entry.codes:
+                    row = index.code_by_dcid(dcid)
+                    assert row is not None, (concept.id, dcid)
+                    assert row.code_system == entry.code_system, (concept.id, dcid)
+
+
+@pytest.mark.parametrize(
+    ("bindings", "dataset", "status", "target", "relation"),
+    [
+        pytest.param(
+            {"crsTypeOfFlow": ["CRSTypeOfFlow10"]},
+            _DAC2A,
+            "counterpart",
+            {"dac2aAidType": {"DAC2aAidType206"}},
+            "exact",
+            id="oda-crs-to-dac2a",
+        ),
+        pytest.param(
+            {"dac2aAidType": ["DAC2aAidType206"]},
+            _DAC1,
+            "counterpart",
+            {"dac1AidType": {"DAC1AidType1010"}},
+            "exact",
+            id="oda-dac2a-to-dac1",
+        ),
+        pytest.param(
+            {"crsTypeOfFlow": ["CRSTypeOfFlow10"]},
+            _IATI,
+            "counterpart",
+            {"crsTypeOfFlow": {"CRSTypeOfFlow10"}},
+            "exact",
+            id="oda-crs-to-iati-shares-the-code",
+        ),
+        pytest.param(
+            {"crsTypeOfFlow": ["CRSTypeOfFlow10"]},
+            _DAC2B,
+            "absent",
+            None,
+            None,
+            id="oda-crs-to-dac2b",
+        ),
+        pytest.param(
+            {"dac2aAidType": ["DAC2aAidType216"]},
+            _CRS,
+            "counterpart",
+            {"crsPurpose": set(_HUMANITARIAN)},
+            "exact",
+            id="humanitarian-dac2a-to-crs",
+        ),
+        pytest.param(
+            {"crsPurpose": list(reversed(_HUMANITARIAN))},
+            _DAC2A,
+            "counterpart",
+            {"dac2aAidType": {"DAC2aAidType216"}},
+            "exact",
+            id="humanitarian-crs-to-dac2a",
+        ),
+        pytest.param(
+            {"dac2aAidType": ["DAC2aAidType216"]},
+            _DAC1,
+            "absent",
+            None,
+            None,
+            id="humanitarian-dac2a-to-dac1",
+        ),
+        pytest.param(
+            {"crsPurpose": ["CRSPurposeCode110"]},
+            _DAC2A,
+            "absent",
+            None,
+            None,
+            id="education-crs-to-dac2a",
+        ),
+        pytest.param(
+            {"crsPurpose": ["CRSPurposeCode110"]},
+            _IATI,
+            "counterpart",
+            {"crsPurpose": {"CRSPurposeCode110"}},
+            "exact",
+            id="education-crs-to-iati",
+        ),
+        pytest.param(
+            {"dac2aAidType": ["DAC2aAidType201"]},
+            _CRS,
+            "counterpart",
+            {"crsTypeOfFlow": {"CRSTypeOfFlow10"}, "crsTypeOfFinance": {"CRSTypeOfFinance100"}},
+            "narrower",
+            id="oda-grants-dac2a-to-crs-spans-two-systems",
+        ),
+        pytest.param(
+            {"crsPurpose": ["CRSPurposeCode600"]},
+            _DAC2A,
+            "counterpart",
+            {"dac2aAidType": {"DAC2aAidType255"}},
+            "narrower",
+            id="debt-relief-crs-to-dac2a",
+        ),
+        pytest.param(
+            {"crsPurpose": ["CRSPurposeCode930"]},
+            _DAC2A,
+            "undeclared",
+            None,
+            None,
+            id="refugees-crs-to-dac2a-undeclared",
+        ),
+        pytest.param(
+            {"crsPurpose": ["CRSPurposeCode720"]},
+            _DAC2A,
+            "undeclared",
+            None,
+            None,
+            id="one-humanitarian-purpose-reads-as-no-concept",
+        ),
+    ],
+)
+def test_bound_codes_translate_to_the_target_tables_counterpart(
+    index: CodeIndex, bindings, dataset, status, target, relation
+):
+    found = index.counterpart(bindings, dataset=dataset)
+
+    assert found.status == status
+    assert found.relation == relation
+    assert (found.target.bindings() if found.target else None) == target
+
+
+def test_an_absence_and_an_undeclared_pair_say_which_concept_they_read(index: CodeIndex):
+    absent = index.counterpart({"crsTypeOfFlow": ["CRSTypeOfFlow10"]}, dataset=_DAC2B)
+    declared_elsewhere = index.counterpart({"crsPurpose": ["CRSPurposeCode930"]}, dataset=_DAC2A)
+    no_concept = index.counterpart({"crsPurpose": ["CRSPurposeCode720"]}, dataset=_DAC2A)
+
+    assert absent.concept is not None and absent.concept.id == "oda"
+    assert declared_elsewhere.concept is not None
+    assert declared_elsewhere.concept.id == "refugees_in_donor"
+    assert no_concept.concept is None
+
+
+def test_a_member_spanning_two_code_systems_binds_as_one(index: CodeIndex):
+    grants = {
+        "crsTypeOfFlow": ["CRSTypeOfFlow10"],
+        "crsTypeOfFinance": ["CRSTypeOfFinance100"],
+        "crsPurpose": list(_HUMANITARIAN),
+    }
+    standard_grant = {
+        "crsTypeOfFlow": ["CRSTypeOfFlow10"],
+        "crsTypeOfFinance": ["CRSTypeOfFinance110"],
+    }
+
+    assert index.concept_bindings(grants) == (
+        {"crsPurpose": frozenset(_HUMANITARIAN)},
+        {
+            "crsTypeOfFinance": frozenset({"CRSTypeOfFinance100"}),
+            "crsTypeOfFlow": frozenset({"CRSTypeOfFlow10"}),
+        },
+    )
+    assert index.concept_bindings(standard_grant) == (
+        {"crsTypeOfFinance": frozenset({"CRSTypeOfFinance110"})},
+        {"crsTypeOfFlow": frozenset({"CRSTypeOfFlow10"})},
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "ancestor", "within"),
+    [
+        ("DAC2aAidType216", "DAC2aAidType206", True),
+        ("DAC2aAidType201", "DAC2aAidType206", True),
+        ("DAC2aAidType212", "DAC2aAidType206", True),
+        ("DAC2aAidType206", "DAC2aAidType216", False),
+        ("DAC2aAidType216", "DAC2aAidType216", False),
+        ("DAC2aAidType216", "DAC2aAidType201", False),
+    ],
+)
+def test_code_within_reads_graph_parents_and_declared_nestings(
+    index: CodeIndex, code: str, ancestor: str, within: bool
+):
+    assert index.code_within(code, ancestor) is within
+
+
+def test_iati_transaction_types_are_table_local(index: CodeIndex):
+    assert index.is_table_local("iatiTransactionType")
+    assert not index.is_table_local("crsPurpose")
+
+
+def test_the_loader_serves_a_quantity_with_the_datasets_the_index_declares():
+    flows = QUANTITIES[0]
+    index = parse_index(
+        _document(),
+        source="fixture",
+        quantities=(
+            dataclasses.replace(flows, datasets=(_CRS, "provenance/Unknown", _IATI)),
+            dataclasses.replace(flows, id="lonely", datasets=(_DAC2A, "provenance/Gone")),
+        ),
+    )
+
+    assert [quantity.datasets for quantity in index.quantities] == [(_CRS, _IATI)]
+    assert index.quantities[0].scopes == {}
+    assert index.quantities[0].caveats == {_IATI: ("overlapping_reporters",)}
+
+
+def _concept_states_a_system_twice() -> dict:
+    oda = CONCEPTS[0]
+    return {"concepts": (dataclasses.replace(oda, absent=(*oda.absent, "crsTypeOfFlow")),)}
+
+
+def _two_concepts_bind_the_same_codes() -> dict:
+    return {"concepts": (CONCEPTS[0], dataclasses.replace(CONCEPTS[0], id="oda_again"))}
+
+
+def _quantity_scoped_to_no_concept() -> dict:
+    return {"quantities": (dataclasses.replace(QUANTITIES[0], scopes={_DAC2A: "no_such"}),)}
+
+
+def _quantities_share_a_dataset() -> dict:
+    return {"quantities": (QUANTITIES[0], dataclasses.replace(QUANTITIES[0], id="again"))}
+
+
+@pytest.mark.parametrize(
+    "declarations",
+    [
+        _concept_states_a_system_twice,
+        _two_concepts_bind_the_same_codes,
+        _quantity_scoped_to_no_concept,
+        _quantities_share_a_dataset,
+    ],
+    ids=[
+        "system-stated-twice",
+        "same-binding",
+        "unknown-scope",
+        "shared-dataset",
+    ],
+)
+def test_the_loader_refuses_malformed_declarations(declarations: Callable[[], dict]):
+    with pytest.raises(IndexFormatError):
+        parse_index(_document(), source="fixture", **declarations())
+
+
+def test_the_loader_drops_a_member_or_nesting_naming_a_code_the_release_lacks(
+    caplog: pytest.LogCaptureFixture,
+):
+    """A deploy whose declarations name a code the served release predates keeps serving:
+    the member reads as undeclared and the nesting as absent, each logged."""
+    missing = ConceptMember(codes=(MemberCodes("dac2aAidType", ("DAC2aAidTypeMissing",)),))
+    refugees = next(concept for concept in CONCEPTS if concept.id == "refugees_in_donor")
+    concepts = tuple(
+        dataclasses.replace(concept, members=(*concept.members, missing))
+        if concept is refugees
+        else concept
+        for concept in CONCEPTS
+    )
+    code_systems = tuple(
+        dataclasses.replace(
+            config,
+            nested_within=(
+                ("DAC2aAidType216", "DAC2aAidType206"),
+                ("DAC2aAidTypeMissing", "DAC2aAidType206"),
+            ),
+        )
+        if config.code_system == "dac2aAidType"
+        else config
+        for config in CODE_SYSTEMS
+    )
+
+    with caplog.at_level("WARNING", logger="code_index.loader"):
+        index = parse_index(
+            _document(),
+            source="fixture",
+            concepts=concepts,
+            code_systems=code_systems,
+        )
+
+    served = index.concept("refugees_in_donor")
+    assert served is not None and served.members == refugees.members
+    found = index.counterpart({"crsPurpose": ["CRSPurposeCode930"]}, dataset=_DAC2A)
+    assert found.status == "undeclared"
+    assert index.code_within("DAC2aAidType216", "DAC2aAidType206")
+    assert index.declarations["dac2aAidType"].nested_within == (
+        ("DAC2aAidType216", "DAC2aAidType206"),
+    )
+    assert "DAC2aAidTypeMissing" in caplog.text and "refugees_in_donor" in caplog.text
