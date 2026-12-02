@@ -925,7 +925,7 @@ class GraphClient:
         share `node_label`'s cache, and omit dcids with no name.
 
         A dcid the graph leaves out of the read is read once more with the others it left out.
-        One it leaves out again is logged and omitted, uncached; inside
+        One it leaves out again is logged and omitted, uncached. Inside
         `dc_graph.presence.presence_checked()` it raises the configured read error, after the
         dcids read correctly are cached. A failed request raises the read error.
         """
@@ -3381,7 +3381,7 @@ def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
 
 
 def _arc_spec(properties: Sequence[str]) -> str:
-    """`"->[p1,p2,...]"`, bracketed for one property too: the dev mixer answers a one-node
+    """`"->[p1,p2,...]"`, bracketed for one property too. The dev mixer answers a one-node
     `->name` read with an empty entry for nodes that hold a name (`country/NGA`), and answers
     `->[name]` with the name, alone and grouped."""
     for prop in properties:

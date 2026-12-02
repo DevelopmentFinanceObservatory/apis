@@ -126,7 +126,7 @@ def _name(dcid: str, value: str) -> dict:
 
 def test_a_label_read_sends_the_bracketed_name_arc(monkeypatch) -> None:
     """The dev mixer answers `country/NGA` read alone with `->name` as `{}` and with
-    `->[name]` as its name; the label read sends `->[name]` and gets the name in one POST."""
+    `->[name]` as its name. The label read sends `->[name]` and gets the name in one POST."""
     calls: list[tuple[str, list[str]]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
