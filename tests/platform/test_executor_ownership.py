@@ -6,6 +6,7 @@ import asyncio
 import gc
 import logging
 import threading
+import weakref
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -17,6 +18,7 @@ from fastapi.testclient import TestClient
 import dfo_platform.app as platform_app
 from dfo_platform.app import Surface, SurfaceConfigurationError, create_app
 from dfo_platform.executor import SaturationTrackingExecutor
+from dfo_platform.heap import refreeze_heap
 
 
 def _thread_name_surface(prefix: str) -> Surface:
@@ -532,5 +534,48 @@ class TestStartupHeapFreeze:
             async with app.router.lifespan_context(app):
                 assert gc.get_freeze_count() > 0
             assert gc.get_freeze_count() == 0
+
+        asyncio.run(scenario())
+
+    def test_a_swap_collects_the_replaced_builds_cycles_and_freezes_the_new_build(self):
+        """A service that swaps a loaded build calls `refreeze_heap`: a cycle of the replaced
+        build, frozen at startup, is collected, and the new build is frozen."""
+
+        class _Node:
+            pass
+
+        loaded: dict[str, object] = {}
+
+        @asynccontextmanager
+        async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+            loaded["catalogue"] = node = _Node()
+            node.cycle = node  # ty: ignore[unresolved-attribute]
+            # The suspended lifespan would hold the build past the swap.
+            del node
+            yield
+
+        surface = Surface(
+            name="probe",
+            prefix="/api/probe",
+            router=APIRouter(),
+            capability_version="v1",
+            codes={},
+            lifespan=lifespan,
+        )
+        app = create_app([surface])
+
+        async def scenario() -> None:
+            async with app.router.lifespan_context(app):
+                replaced = weakref.ref(loaded["catalogue"])
+                loaded["catalogue"] = [[i] for i in range(1000)]
+                gc.collect()
+                assert replaced() is not None
+                frozen = gc.get_freeze_count()
+
+                refreeze_heap()
+
+                assert replaced() is None
+                # The new build's 1,001 lists join the frozen generation.
+                assert gc.get_freeze_count() > frozen + 900
 
         asyncio.run(scenario())
