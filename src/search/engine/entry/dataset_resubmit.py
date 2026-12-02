@@ -769,6 +769,7 @@ async def handle(
             skills_index=params.skills_index,
             llm_usage=total_usage,
             echo=echo,
+            coverage=params.coverage,
         )
         if not params.stream_option_coverage and not params.stream_observations:
             for ev in response_sentence_events(response):
@@ -792,6 +793,7 @@ async def handle(
                 incomplete_out=[],
                 response=response,
                 answered=[region],
+                coverage=params.coverage,
             )
         ) as events:
             async for ev in events:

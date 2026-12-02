@@ -14,12 +14,20 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from search.engine.assemble import definite_departures
-from search.engine.conjoin import BINDING_FOLDED
+from search.engine.conjoin import BINDING_FOLDED, sources_origin
 from search.engine.departures import NO_ENTITY_WORDS, surviving_facts
 from search.engine.errors import GraphInfraError
-from search.engine.events import Event, LateDepartures, ObservationsEvent, PlaceOptionsEvent
+from search.engine.events import (
+    Event,
+    FacetOptionsEvent,
+    LateDepartures,
+    ObservationsEvent,
+    PartSources,
+    PlaceOptionsEvent,
+)
 from search.engine.region import (
     OBSERVATIONS_TIMED_OUT,
     OPTION_COVERAGE_TIMED_OUT,
@@ -28,7 +36,9 @@ from search.engine.region import (
     _OptionProbeResult,
 )
 from search.engine.region.un_system import refused_places, refused_places_fact
-from search.models import DefinitePart, Resolution, Warning, omitted_observations
+from search.engine.sources.wire import sources_of
+from search.models import DefinitePart, FacetOptions, Resolution, Warning, omitted_observations
+from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +125,7 @@ async def _stream_slot_options(
     response: Resolution | None,
     answered: Sequence[RegionResult],
     place_options_budget_s: float = PLACE_OPTIONS_BUDGET_S,
+    coverage: CoverageSnapshot | None = None,
 ) -> AsyncGenerator[Event]:
     """Stream trailing enrichment events as slot, observation, or place tasks finish.
 
@@ -137,7 +148,9 @@ async def _stream_slot_options(
     part of `response` a finished observations read changes (`late_departures`) to
     `late_departures_out`, for the caller to include in `done`. `answered` holds the
     region each part of `response` was built from, in part order; a `None` response
-    (a caller with no parts to restate) collects no late departures.
+    (a caller with no parts to restate) collects no late departures. A provenance
+    facet_options event carries the complete `sources` of each part answering with its Spec,
+    minted against `coverage`, the request's snapshot (`_with_part_sources`).
     """
     task_kind, task_deadline = _place_options_task_kind_deadlines(
         regions,
@@ -248,6 +261,14 @@ async def _stream_slot_options(
                     if (late := late_departures(source, events=events, warnings=warns)) is not None
                 )
                 for ev in events:
+                    if isinstance(ev, FacetOptionsEvent) and ev.axis == "provenance":
+                        ev = await asyncio.to_thread(
+                            _with_part_sources,
+                            ev,
+                            response=response,
+                            answered=answered,
+                            coverage=coverage,
+                        )
                     yield ev
     finally:
         for t in all_tasks:
@@ -281,6 +302,57 @@ async def stream_place_options(
             if not t.done():
                 t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def _with_part_sources(
+    event: FacetOptionsEvent,
+    *,
+    response: Resolution | None,
+    answered: Sequence[RegionResult],
+    coverage: CoverageSnapshot | None,
+) -> FacetOptionsEvent:
+    """`event`, a provenance facet_options event, carrying the complete `sources` of each
+    definite part of `response` answering with its Spec, rebuilt with the event's options on
+    that Spec (`sources.wire.sources_of`) from the origin each part's region gives
+    (`conjoin.sources_origin`). Unchanged without a response or coverage, and where no part
+    answers with the Spec."""
+    if response is None or coverage is None or len(answered) != len(response.parts):
+        return event
+    parts = list(response.parts)
+    indices = [
+        index
+        for index, part in enumerate(parts)
+        if isinstance(part, DefinitePart) and part.spec.spec_id == event.spec_id
+    ]
+    if not indices:
+        return event
+    streamed = FacetOptions(
+        axis=event.axis, options=event.options, truncated=event.truncated, source="observed"
+    )
+    for index in indices:
+        part = cast("DefinitePart", parts[index])
+        resolved = part.spec.resolved
+        facet_options = [*(o for o in resolved.facet_options if o.axis != event.axis), streamed]
+        spec = part.spec.model_copy(
+            update={"resolved": resolved.model_copy(update={"facet_options": facet_options})}
+        )
+        parts[index] = part.model_copy(update={"spec": spec})
+    origins = [
+        sources_origin(region, part) for region, part in zip(answered, response.parts, strict=True)
+    ]
+    return event.model_copy(
+        update={
+            "sources": [
+                PartSources(
+                    part_index=index,
+                    sources=sources_of(
+                        parts, origins, index, echo=response.query_echo, coverage=coverage
+                    ),
+                )
+                for index in indices
+            ]
+        }
+    )
 
 
 @dataclass(frozen=True)

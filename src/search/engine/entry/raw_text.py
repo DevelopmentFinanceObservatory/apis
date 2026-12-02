@@ -1943,6 +1943,7 @@ async def _handle_single_variable(
         include_skills=params.include_skills,
         skills_index=params.skills_index,
         llm_usage=total_usage,
+        coverage=params.coverage,
     )
     for event in answer_events(response):
         yield event
@@ -1958,6 +1959,7 @@ async def _handle_single_variable(
             incomplete_out=incomplete,
             response=response,
             answered=[answered],
+            coverage=params.coverage,
         )
     ) as events:
         async for ev in events:

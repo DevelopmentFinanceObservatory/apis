@@ -768,6 +768,7 @@ async def handle(
             skills_index=params.skills_index,
             llm_usage=total_usage,
             echo=echo,
+            coverage=params.coverage,
         )
         for event in answer_events(response):
             yield event
@@ -783,6 +784,7 @@ async def handle(
                 incomplete_out=incomplete,
                 response=response,
                 answered=[region],
+                coverage=params.coverage,
             )
         ) as events:
             async for ev in events:

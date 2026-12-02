@@ -119,24 +119,6 @@ class AmbiguousEntity:
 
 
 @dataclass(frozen=True)
-class DatasetOffer:
-    """A dataset declared equivalent to the answer's (`code_index` `MeasureEquivalence`)
-    that holds a requested year at the places the question named, offered beside the
-    part so the question can be asked again within it (`region.dataset_offers`).
-
-    `dataset` is the dataset's ref and `dataset_label` its declared label. `measure_label`
-    names the measure a re-ask within it shows, and `measure_differs` says whether that
-    measure differs from the answer's on a value the question left to convention.
-    `years` are the requested years it holds there, ascending."""
-
-    dataset: str
-    dataset_label: str
-    measure_label: str
-    measure_differs: bool
-    years: tuple[int, ...]
-
-
-@dataclass(frozen=True)
 class RoleNotAdmittedEntity:
     """Resolved entity that no surviving shape can assign to a declared role. A place set
     is named by its node, and one with no node by its first member."""
@@ -288,9 +270,6 @@ class RegionResult:
     # flow axis (`place_roles.direction_readings`). Empty for every other outcome, past
     # `place_roles.MAX_DIRECTION_READINGS` readings, and when no reading holds data.
     role_assignments: tuple[Mapping[str, RoleAxis], ...] = ()
-    # The datasets declared equivalent to the answer's that the question can be asked again
-    # within (`region.dataset_offers`), in declared rank order. Empty when none qualifies.
-    dataset_offers: tuple[DatasetOffer, ...] = ()
     # The denominator the question named and the one the flagged match divides by, set on a
     # `denominator_not_available` refusal after election. `None` on every other outcome.
     denominator: NoDataDenominator | None = None

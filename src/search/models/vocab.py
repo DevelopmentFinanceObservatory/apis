@@ -190,6 +190,19 @@ chose it (see `models.asked.AskedMeasure`)."""
 WindowAskedKind = Literal["named", "latest", "all"]
 """What a request asked of its answer's years: a stated year or range, the most recent year
 with data, or no date (see `models.asked.PartAsked`)."""
+SourceKind = Literal["equivalent", "same_series"]
+"""What one row of a part's sources is (see `models.response.PartSource`): a dataset the
+code index declares to publish the answer's quantity, or another publisher of the answer's
+own StatVars."""
+SourceStatus = Literal["offered", "greyed"]
+"""Whether a row of a part's sources carries a request or says why it cannot."""
+SourceGreyReason = Literal[
+    "role_not_published", "no_counterpart", "not_declared", "measure_not_published", "no_data"
+]
+"""Why a dataset of an answer's quantity offers no request, in the order they are checked:
+it publishes no figure on a side the answer binds a place or party on; a bound code reads
+as a concept its code systems declare absent, or as no concept declared for them; the
+question named a measure value it does not publish; or it holds no series of the request."""
 AssumptionKind = Literal["name_corrected", "declared_default", "open_role", "place_scope"]
 """Every kind of value an answer fills that its request did not ask for (see
 `models.assumption.Assumption`), in the order a part's `assumptions` lists them. A closed

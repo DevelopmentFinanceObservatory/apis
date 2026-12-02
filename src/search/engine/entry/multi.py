@@ -87,6 +87,7 @@ async def _stream_combined_regions(
             ),
             scope_for=functools.partial(merged_scope_choices, coverage=params.coverage),
             preview_reads=preview_reads,
+            coverage=params.coverage,
         )
         # A timed-out fan-out still combines completed regions into its partial answer.
         if timed_out:
@@ -120,6 +121,7 @@ async def _stream_combined_regions(
                 incomplete_out=incomplete,
                 response=response,
                 answered=regions,
+                coverage=params.coverage,
             )
         ) as events:
             async for event in events:

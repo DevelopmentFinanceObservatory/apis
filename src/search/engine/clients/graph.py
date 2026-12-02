@@ -208,25 +208,6 @@ def default_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[Index
     return index.default_families_on(family.five_tuple, family_measure_values(family, index=index))
 
 
-def equivalent_families(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFamily, ...]:
-    """The other families of `family`'s five-tuple that measure the quantity `family`'s
-    datasets publish there (`CodeIndex.quantity_of`, `code_index.types.Quantity`): each
-    family every dataset of which the quantity lists, in serving order. On the FinancialFlow
-    amount five-tuple, DAC2a's family has the CRS's, DAC1's, DAC2b's and IATI's. A family no
-    dataset publishes, or whose five-tuple measures no quantity, has none."""
-    datasets = frozenset(
-        member
-        for dataset in family.datasets
-        if (quantity := index.quantity_of(dataset, family.five_tuple)) is not None
-        for member in quantity.datasets
-    )
-    return tuple(
-        other
-        for other in index.families_by_five_tuple.get(family.five_tuple, ())
-        if other is not family and other.datasets and set(other.datasets) <= datasets
-    )
-
-
 def late_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFamily, ...]:
     """The other families of `family`'s five-tuple every dataset of which declares
     `default_after_others` and among whose default families `family` is

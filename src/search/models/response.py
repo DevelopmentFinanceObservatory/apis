@@ -33,6 +33,9 @@ from .spec import Spec
 from .vocab import (
     SCHEMA_VERSION,
     DeclinedReason,
+    SourceGreyReason,
+    SourceKind,
+    SourceStatus,
     StatusLiteral,
     _require_schema_version_int,
 )
@@ -65,52 +68,124 @@ def _is_empty(value: list[object]) -> bool:
     return not value
 
 
-class DatasetOption(StrictModel):
-    """One dataset the part's question can be asked again within. The code index declares it
-    to measure the same quantity as the part's elected series, though it publishes other
-    StatVars, and it holds data for the question. One entry of DefinitePart.dataset_options
-    or NoDataPart.dataset_options."""
+class PartSourceYears(StrictModel):
+    """The first and last year a source holds for a part's question."""
 
-    dataset: GraphRef = Field(
+    first: int = Field(description="the first year it holds within the question's window")
+    last: int = Field(description="the last year it holds within the question's window")
+
+
+class PartSource(StrictModel):
+    """One source of a part's answer: a dataset the code index declares to publish the
+    quantity the part's first answer showed, or another publisher of the answer's own
+    StatVars. One entry of DefinitePart.sources or NoDataPart.sources."""
+
+    key: str = Field(
         description=(
-            "the dataset the option asks the part again within, as its catalogue Dataset ref "
-            "and display name, such as dataset/InternationalAidTransparencyInitiative, "
-            "International Aid Transparency Initiative"
+            "the source's ref, unique within the list: the declared dataset's ref for an "
+            "equivalent row, such as dataset/InternationalAidTransparencyInitiative, and "
+            "the provenance ref for a same_series row"
         )
     )
-    measure_label: str = Field(
+    label: str = Field(
+        description="the source's display name, such as 'International Aid Transparency Initiative'"
+    )
+    kind: SourceKind = Field(
         description=(
-            "the measure an answer within the dataset shows, as the answer's "
-            "Spec.resolved.measure_label names it, such as 'gross disbursements'. Clients "
-            "must not parse it"
+            "'equivalent' for a dataset the code index declares to publish the quantity of "
+            "the part's first answer (its origin), whose StatVars can differ; 'same_series' "
+            "for another publisher of the answer's own StatVars, from the Spec's "
+            "facet_options entry with axis 'provenance'"
         )
+    )
+    current: bool = Field(
+        description=(
+            "true on the row the part's answer reads: the origin's own dataset on a part "
+            "that is its own origin, else the row whose request answers the part's Spec. "
+            "At most one row is current"
+        )
+    )
+    status: SourceStatus = Field(
+        description=(
+            "'offered' when the row carries a request, or is current; 'greyed' when the "
+            "source cannot answer the question, with the reason in `reason`"
+        )
+    )
+    reason: SourceGreyReason | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "why a greyed row offers no request: role_not_published (no figure on a side the "
+            "origin binds a place or party on), no_counterpart (a bound code reads as a "
+            "concept the dataset declares absent), not_declared (a bound code reads as no "
+            "concept declared for the dataset), measure_not_published (the question named a "
+            "measure value the dataset does not publish) or no_data (no series of the "
+            "request in the coverage snapshot). Left out on an offered row"
+        ),
+    )
+    measure_label: str | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the measure an answer from this row shows, as the answered "
+            "Spec.resolved.measure_label names it, such as 'gross disbursements'; on a "
+            "same_series row, the answer's own. Left out on a greyed row. Clients must not "
+            "parse it"
+        ),
     )
     measure_differs: bool = Field(
+        default=False,
         description=(
-            "true when that measure differs from the part's answer on a value the question "
-            "left to each dataset's convention, such as gross disbursements beside net ODA, "
-            "and false when the two measure alike"
-        )
+            "true when the row's measure is not the origin's: the dataset publishes no "
+            "figure on a measure the origin's measure election chose, and its own election "
+            "chose another, such as gross disbursements beside net ODA. False on a "
+            "same_series row"
+        ),
     )
-    years: list[int] = Field(
+    years: PartSourceYears | None = Field(
+        default=None,
+        exclude_if=_is_none,
         description=(
-            "the requested years the dataset holds data for at the places the question "
-            "named, ascending"
-        )
+            "the first and last year the coverage snapshot holds for the row's request "
+            "within the question's window. Left out on a greyed row and on a same_series row"
+        ),
     )
-    input: DatasetResubmitInput = Field(
+    series: int | None = Field(
+        default=None,
+        exclude_if=_is_none,
         description=(
-            "the complete input of /api/search/resolve that asks the question again with "
-            "this part within the dataset: one dataset_resubmit entry per response part, in "
-            "part order. This part posts as a parsed entry, its restatement with a source "
-            "naming the dataset by its ref. A part folded into this one (sharing its "
-            "spec_id) posts as a parsed entry of its own restatement, and a no_data or "
-            "unsupported part as a parsed entry of its restatement, or a placeholder when it "
-            "has none. Every other part posts as the entry that keeps its answer: a "
-            "definite part its identity, entity groups, operations and assumptions, a "
-            "candidates part its candidate set. Post it unchanged, and the other parts answer "
-            "as they did in this response"
-        )
+            "the series the coverage snapshot holds for the row's request in the last of "
+            "those years. Left out where the snapshot does not count them, on a greyed row "
+            "and on a same_series row"
+        ),
+    )
+    caveats: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=(
+            "machine codes for how the row's figures differ from the origin's beyond the "
+            "measure: the codes the code index declares for the dataset on the quantity, "
+            "such as overlapping_reporters, and concept_narrower, concept_broader or "
+            "concept_overlapping where a translated code, or the dataset's whole table, "
+            "covers less, more or other than the origin's. Left out when empty"
+        ),
+    )
+    request: DatasetResubmitInput | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the complete input of /api/search/resolve that answers the response with this "
+            "part from this source: one dataset_resubmit entry per response part, in part "
+            "order. This part posts as an identity entry carrying `origin`, so the part it "
+            "rebuilds offers the same rows; the origin's own row posts the origin's identity, "
+            "groups and assumptions. Every other part posts the entry that keeps its answer: "
+            "a definite part its identity, entity groups, operations, assumptions and origin, "
+            "or its own pre-merge identity where it shares this part's spec_id; a candidates "
+            "part its candidate set; a no_data or unsupported part a parsed entry of its "
+            "restatement, or a placeholder when it has none. Post it unchanged. Left out on "
+            "the current row, on a greyed row, and on every row when a part sharing this "
+            "part's spec_id has no entry of its own"
+        ),
     )
 
 
@@ -324,17 +399,21 @@ class DefinitePart(_PartBase):
             "reads as latest where the origin's did"
         ),
     )
-    dataset_options: list[DatasetOption] = Field(
+    sources: list[PartSource] = Field(
         default_factory=list,
         exclude_if=_is_empty,
         description=(
-            "the datasets the code index declares to measure what this answer measures "
-            "that the answer did not read, each holding data for a requested year at the "
-            "places the question named, in the datasets' declared order. Each asks this "
-            "part again within its dataset (DatasetOption.input). Offered only on a part "
-            "whose question named no source or series code and that carries a "
-            "restatement, and not when a part folded into this one carries none. Left "
-            "out when empty"
+            "the sources of this answer, minted from the part's first answer (`origin`, or "
+            "the part itself when it carries none) with no model call: one equivalent row "
+            "per dataset the code index declares to publish its quantity, in the datasets' "
+            "serving order, the origin's own included, then one same_series row per other "
+            "publisher of the answer's StatVars in the Spec's provenance facet_options that "
+            "no equivalent row names. The same list follows every switch, with `current` "
+            "moved. On SSE with include_option_coverage the Spec's facet_options stream "
+            "after the response, so the list holds no same_series rows; the provenance "
+            "facet_options event carries the part's complete list instead, which replaces "
+            "this one. Empty where the origin pins a StatVar or measures no declared "
+            "quantity and its Spec lists no other publisher. Left out when empty"
         ),
     )
 
@@ -370,15 +449,14 @@ class NoDataPart(_PartBase):
 
     status: Literal["no_data"] = Field(description="nothing to return")
     no_data: NoData = Field(description="the reason")
-    dataset_options: list[DatasetOption] = Field(
+    sources: list[PartSource] = Field(
         default_factory=list,
         exclude_if=_is_empty,
         description=(
-            "on a no_observations refusal, the datasets the code index declares to "
-            "measure what the elected series measures, each holding data for a requested "
-            "year at the places the question named, in the datasets' declared order, as "
-            "DefinitePart.dataset_options offers them on an answer. Each asks this part "
-            "again within its dataset (DatasetOption.input). Left out when empty"
+            "on a no_observations refusal whose elected series is in no_data.flagged_match, "
+            "and on a part a switch rebuilt (`origin`), the equivalent rows "
+            "DefinitePart.sources lists for the same origin, minted from the flagged "
+            "series or the origin. Left out when empty"
         ),
     )
 
