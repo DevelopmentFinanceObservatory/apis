@@ -939,6 +939,7 @@ def _candidate_answer(
         cand.reading,
         selection=state.scope_selection,
         operations=state.operations,
+        excluded=state.excluded_sources,
         coverage=state.coverage,
         catalogue=state.request_catalogue,
     )

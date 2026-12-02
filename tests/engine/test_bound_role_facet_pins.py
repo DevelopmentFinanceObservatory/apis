@@ -142,11 +142,12 @@ def _fresh():
     return spec
 
 
-def _resubmit(facets: dict, *, include_option_coverage: bool = False):
+def _resubmit(facets: dict, *, include_option_coverage: bool = False, window: dict | None = None):
     fresh = _fresh()
+    identity = fresh.definition.identity.model_dump(mode="python")
     echo = ResubmitIdentityPayload(
         identity=BaseIdentity.model_validate(
-            {**fresh.definition.identity.model_dump(mode="python"), "facets": facets}
+            {**identity, "facets": facets, **({"requested_window": window} if window else {})}
         ),
     )
     return resolve_spec_resubmit(
@@ -183,6 +184,39 @@ def test_a_pin_every_statvar_carries_is_served(facets):
 
     assert result.status == "definite", result.no_data_reason
     assert sorted(sv.ref.ref for sv in result.spec.resolved.members) == sorted(_svs())
+
+
+@pytest.mark.parametrize(
+    ("facets", "reads"),
+    [
+        pytest.param({"provenance": IdentityBindingValue(ref=_IDS)}, [None], id="source-pin"),
+        pytest.param(
+            {"measurementMethod": IdentityFacetValueAbsent(ref=None)},
+            [None, 2020],
+            id="method-pin",
+        ),
+    ],
+)
+def test_the_pin_check_reads_windowed_candidates_only_for_a_method_or_unit_pin(
+    monkeypatch, facets, reads
+):
+    """The bound-pin check reads each member's lifetime candidates, and their candidates in
+    the answer's years only where a method or unit pin is judged on them, so a source pin
+    alone, as on every source-menu click, reads the coverage index once."""
+    import search.engine.region.promote_ground as promote_ground
+
+    read = promote_ground.role_bearing_facet_candidates_of
+    first_years: list[int | None] = []
+
+    def counted(**kwargs):
+        first_years.append(kwargs.get("first_year"))
+        return read(**kwargs)
+
+    monkeypatch.setattr(promote_ground, "role_bearing_facet_candidates_of", counted)
+    result = _resubmit(facets, window={"kind": "range", "start_year": 2020, "end_year": 2021})
+
+    assert result.status == "definite", result.no_data_reason
+    assert first_years == reads
 
 
 def test_a_null_method_pin_constrains_the_provenance_pin_beside_it():

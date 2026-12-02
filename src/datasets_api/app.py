@@ -17,7 +17,8 @@ the recipe door's
 `PUT` and `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` and
 `GET /api/datasets/recipes/replays/{replay_key}`, `POST /api/datasets/analysis` and its
 `/anchor` route, the derived door's `GET /api/datasets/derived/{ops_id}/{content_version}` and its
-`/file`, `GET /api/datasets/{spec_id}/versions`, the stored-head check
+`/file`, `GET /api/datasets/{spec_id}/versions` and the versions door's
+`GET /api/datasets/{spec_id}/renderings/{content_version}`, the stored-head check
 `GET /api/datasets/heads`, and the exports door's `POST /api/datasets/exports` and
 `GET /api/datasets/exports/{export_id}`.
 Registration stores definitions for later materialisation. The mint route handles four input

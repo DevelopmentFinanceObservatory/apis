@@ -30,6 +30,12 @@ mentions of its members is pinned by those members even when they are every memb
 excluded mention whose words match nothing removes nothing: it stays in the scope's
 mentions with no reference and an empty expansion, so the part warns that the exclusion
 was not applied. Included words that match nothing refuse.
+
+The member provenances a part's excluded mentions remove (`SourceScope.excluded`) travel
+with the part (`ResolveState.excluded_sources`, `RegionResult.excluded_sources`, the scope
+rules' `PartFacts.excluded`), so a composite whose component reads an excluded table is not
+offered (`search.scope.composite.excluded_component`), though each component reads with no
+source scope but its own pin.
 """
 
 from __future__ import annotations
@@ -87,6 +93,9 @@ class SourceScope:
     exclusion removes, admits only its other members. `member_named` holds the `allowed`
     datasets the part includes only through mentions of their members, which an answer's
     identity pins by member however many members the dataset has (`admitted_refs`).
+    `removals` holds the member provenances each mention removes, in posted order, empty for
+    an included mention and for an excluded one that resolved to nothing, whether or not an
+    included mention admits them again; `excluded` is their union.
 
     `named` is true when the part includes a source, so election may serve an opt-in
     product the scope allows. `mentions` are the part's mentions in posted order, each
@@ -107,6 +116,17 @@ class SourceScope:
     idle: frozenset[int] = frozenset()
     omitted: frozenset[str] = frozenset()
     member_named: frozenset[str] = frozenset()
+    removals: tuple[frozenset[str], ...] = ()
+
+    @property
+    def excluded(self) -> frozenset[str]:
+        """The member provenances the part's excluded mentions remove (`removals`)."""
+        return frozenset().union(*self.removals)
+
+    def removed(self, position: int) -> frozenset[str]:
+        """The member provenances the mention at `position` removes (`removals`), none for a
+        scope built without them."""
+        return self.removals[position] if position < len(self.removals) else frozenset()
 
     @property
     def provenances(self) -> frozenset[str]:
@@ -540,10 +560,18 @@ def compile_sources(
         if named
         else read_provenances(map(index.dataset_of, dictionary.every), code_index=index)
     )
-    for mention, reference, pointer in zip(mentions, references, pointers, strict=True):
+    removals = tuple(
+        frozenset()
+        if mention.polarity != "exclude" or reference is None
+        else _members(dictionary, reference, include=False)
+        for mention, reference in zip(mentions, references, strict=True)
+    )
+    for mention, reference, removed, pointer in zip(
+        mentions, references, removals, pointers, strict=True
+    ):
         if mention.polarity != "exclude" or reference is None:
             continue
-        admitted -= _members(dictionary, reference, include=False)
+        admitted -= removed
         if not admitted and refuse_empty:
             raise EngineInputError(
                 f"excluding {reference.label!r} leaves no source this part may answer from",
@@ -562,6 +590,7 @@ def compile_sources(
         expansions=expansions,
         omitted=read_provenances(allowed, code_index=index) - admitted,
         member_named=allowed & member_named,
+        removals=removals,
     )
 
 

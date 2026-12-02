@@ -37,7 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
-from dc_graph import FrontDoorRefused, GraphReadError, label_or_self_name
+from dc_graph import NAME_ARC, FrontDoorRefused, GraphReadError, label_or_self_name
 
 READ_CONCURRENCY: Final[int] = 4
 """The most requests `iter_node_arcs` and `iter_node_labels` keep in flight."""
@@ -49,7 +49,7 @@ and a variable carries up to about 15."""
 _NODE_PATH: Final[str] = "/v2/node"
 
 _LABEL_NODES_PER_REQUEST: Final[int] = 500
-"""Nodes named in one `->name` read, as many as `dc_graph.GraphClient.node_labels_batch`
+"""Nodes named in one `NAME_ARC` read, as many as `dc_graph.GraphClient.node_labels_batch`
 names in one."""
 
 MAX_PAGES: Final[int] = 400
@@ -348,13 +348,11 @@ def _answered_arcs(answer: Mapping | None) -> dict[str, list[dict]]:
 
 
 def _labels(run: NodeRun, nodes: Sequence[str]) -> dict[str, str | None]:
-    """Each node's label from its `->name` arcs (`read_arcs`), as
+    """Each node's label from its `name` arcs (`read_arcs` of `NAME_ARC`), as
     `dc_graph.GraphClient.node_label` picks it (`label_or_self_name`), `None`
     for a node a read naming it alone answers with none."""
     found: dict[str, str | None] = {}
-    # Bracketed like `dc_graph.GraphClient`'s single-property reads. The dev mixer answers
-    # a one-node `->name` read empty for nodes that hold a name.
-    for node, arcs in read_arcs(run, nodes, "->[name]").items():
+    for node, arcs in read_arcs(run, nodes, NAME_ARC).items():
         names = [value for entry in arcs.get("name", ()) if (value := entry.get("value"))]
         label = label_or_self_name(names, node)
         found[node] = None if label is None else run.string(label)
@@ -401,7 +399,7 @@ def iter_node_labels(
     graph: NodeGraph, nodes: Sequence[str], *, deadline: float | None = None
 ) -> Iterator[tuple[str, str | None]]:
     """Each of `nodes` with the label `dc_graph.GraphClient.node_label`
-    gives it (`dc_graph.label_or_self_name` over its `->name` arcs), or
+    gives it (`dc_graph.label_or_self_name` over its `name` arcs), or
     `None` for a node with no name. Nodes are read `_LABEL_NODES_PER_REQUEST` a
     request, as `node_labels_batch` reads them, `READ_CONCURRENCY` reads in
     flight, by `read_arcs`' rules, so a node a read naming several leaves

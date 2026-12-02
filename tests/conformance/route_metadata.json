@@ -335,6 +335,15 @@
   {
     "has_description": false,
     "method": "GET",
+    "name": "get_rendering_name",
+    "operation_id": "datasets_get_rendering_name",
+    "path": "/api/datasets/{id}/renderings/{content_version}",
+    "summary": "Get Rendering Name",
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
+    "method": "GET",
     "name": "list_versions",
     "operation_id": "datasets_list_versions",
     "path": "/api/datasets/{id}/versions",

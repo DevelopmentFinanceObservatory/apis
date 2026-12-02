@@ -20,7 +20,7 @@ from code_index.composites import provenance_datasets
 from code_index.declarations import (
     BROAD_READINGS,
     CODE_SYSTEMS,
-    CONCEPT_GROUPS,
+    CONCEPTS,
     CRS_INCLUSIVE,
     DAC2A_BILATERAL,
     DATASETS,
@@ -28,6 +28,7 @@ from code_index.declarations import (
     PARTY_KIND_OVERRIDES,
     PARTY_TYPE_KINDS,
     PRIVATE_PROVIDERS,
+    QUANTITIES,
     TOTAL_GROUPS,
     WHOLE_POPULATION_TOTALS,
     WHOLE_TOTAL_SETS,
@@ -50,8 +51,10 @@ from code_index.export import (
     ExportRefused,
     PartyPublication,
     _apply_concept_groups,
+    _check_quantities,
     _minimal_system_sets,
     _partly_stated_value_to_dict,
+    _synonym_groups,
     _validate_declared_defaults,
     _verify_axis_coverage,
     _verify_constraint_axis_values_preferred,
@@ -78,12 +81,15 @@ from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import (
     BroadReading,
+    Concept,
+    ConceptMember,
     DatasetDeclaration,
     DeclaredDefault,
     ImpliedValue,
     IndexStamp,
     MeasureAxis,
     MeasurePartitionLabel,
+    MemberCodes,
     NationalCurrency,
     PartlyStatedValue,
     PartyClass,
@@ -524,6 +530,18 @@ def test_hierarchical_declared_disagreement_raises_naming_both_values():
     )
     with pytest.raises(ExportRefused, match=r"derived hierarchical=False.*expected value True"):
         export_code_system(graph, wrong)
+
+
+@pytest.mark.parametrize(
+    ("pairs", "message"),
+    [
+        ((("SysFlatA", "SysFlatMissing"),), "does not enumerate"),
+        ((("SysFlatA", "SysFlatA"),), "within themselves"),
+    ],
+)
+def test_the_export_refuses_a_nesting_of_codes_the_system_lacks(pairs, message):
+    with pytest.raises(ExportRefused, match=message):
+        export_code_system(_two_system_graph(), dataclasses.replace(_FLAT, nested_within=pairs))
 
 
 # --- A parent DFO declares where the graph holds none ---
@@ -3657,10 +3675,21 @@ def test_export_refuses_a_five_tuple_read_still_truncated_after_every_code_axis(
         _export_blocks(graph)
 
 
-@pytest.mark.parametrize("group", CONCEPT_GROUPS, ids=lambda group: "+".join(d for _s, d in group))
+_FIXTURE_CODES = [
+    {"dcid": row.dcid, "code_system": row.code_system, "parent": row.parent}
+    for row in load_index(INDEX_FIXTURE).codes
+]
+
+
+@pytest.mark.parametrize(
+    "group",
+    [group for group in _synonym_groups(CONCEPTS, _FIXTURE_CODES) if len(group) > 1],
+    ids=lambda group: "+".join(d for _s, d in group),
+)
 def test_every_code_of_a_concept_group_reads_the_same_texts(group):
-    """Codes of different tables that name one concept carry one set of texts in the
-    fixture index, so a query phrase reads on all of them or none."""
+    """Codes of different tables that name one concept exactly carry one set of texts in the
+    fixture index, so a query phrase reads on all of them or none: DAC2a's humanitarian aid
+    (216) reads as the CRS's humanitarian aid (700), the parent of its three purposes."""
     index = load_index(INDEX_FIXTURE)
     rows = [index.code_by_dcid(dcid) for _system, dcid in group]
     assert all(row is not None for row in rows)
@@ -3673,25 +3702,128 @@ def test_every_code_of_a_concept_group_reads_the_same_texts(group):
     assert all(member == texts[0] for member in texts)
 
 
+def _concept(concept_id: str, *members: tuple[str, ...], absent: tuple[str, ...] = ()) -> Concept:
+    """A concept of single-system members, each `(code_system, *codes)`."""
+    return Concept(
+        id=concept_id,
+        members=tuple(
+            ConceptMember(codes=(MemberCodes(code_system=system, codes=codes),))
+            for system, *codes in members
+        ),
+        absent=absent,
+    )
+
+
 @pytest.mark.parametrize(
-    ("groups", "message"),
+    ("concepts", "message"),
     [
-        pytest.param([(("sysA", "A1"), ("sysA", "A2"))], "one code system", id="one-system"),
         pytest.param(
-            [(("sysA", "A1"), ("sysB", "B1")), (("sysA", "A1"), ("sysC", "C1"))],
-            "more than one group",
-            id="code-in-two-groups",
+            [_concept("x", ("sysA", "A1"), ("sysA", "A2"))], "more than once", id="one-system"
+        ),
+        pytest.param(
+            [_concept("x", ("sysA", "A1"), ("sysB", "B1"), absent=("sysB",))],
+            "more than once",
+            id="member-and-absent",
+        ),
+        pytest.param(
+            [_concept("x", ("sysA", "A1"), ("sysB", "B1")), _concept("y", ("sysA", "A1"))],
+            "same codes",
+            id="code-in-two-concepts",
+        ),
+        pytest.param(
+            [_concept("x", ("sysA", "A1")), _concept("x", ("sysB", "B1"))],
+            "more than once",
+            id="repeated-id",
+        ),
+        pytest.param(
+            [_concept("x", ("sysA", "A9"), ("sysB", "B1"))], "no sysA row", id="missing-code"
         ),
     ],
 )
-def test_a_malformed_concept_group_refuses(groups, message):
+def test_a_malformed_concept_refuses(concepts, message):
     rows = [
         {"dcid": dcid, "code_system": system, "label": dcid.lower(), "synonyms": []}
         for system, dcid in (("sysA", "A1"), ("sysA", "A2"), ("sysB", "B1"), ("sysC", "C1"))
     ]
 
     with pytest.raises(ExportRefused, match=message):
-        _apply_concept_groups(rows, groups, {"sysA", "sysB", "sysC"})
+        _apply_concept_groups(rows, concepts, {"sysA", "sysB", "sysC"})
+
+
+@pytest.mark.parametrize(
+    ("siblings", "synonyms"),
+    [
+        pytest.param(("A1", "A2"), [["b1"], [], [], ["a0"], []], id="every-child"),
+        pytest.param(("A1", "A2", "A3"), [[], [], [], [], []], id="some-children"),
+    ],
+)
+def test_a_multi_code_member_reads_as_the_parent_of_every_child_and_inexact_takes_none(
+    siblings: tuple[str, ...], synonyms: list[list[str]]
+):
+    """`exact` members share labels and synonyms: a single-code member as its code, and a
+    multi-code member as the parent whose every child it binds. A member binding some
+    children of a parent, and a narrower member, take no other code's texts."""
+    rows = [
+        {"dcid": "A0", "code_system": "sysA", "label": "a0", "synonyms": [], "parent": None},
+        *(
+            {
+                "dcid": dcid,
+                "code_system": "sysA",
+                "label": dcid.lower(),
+                "synonyms": [],
+                "parent": "A0",
+            }
+            for dcid in siblings
+        ),
+        *(
+            {"dcid": dcid, "code_system": system, "label": dcid.lower(), "synonyms": []}
+            for system, dcid in (("sysB", "B1"), ("sysC", "C1"))
+        ),
+    ]
+    concept = Concept(
+        id="x",
+        members=(
+            ConceptMember(codes=(MemberCodes(code_system="sysA", codes=("A1", "A2")),)),
+            ConceptMember(codes=(MemberCodes(code_system="sysB", codes=("B1",)),)),
+            ConceptMember(
+                codes=(MemberCodes(code_system="sysC", codes=("C1",)),), relation="narrower"
+            ),
+        ),
+    )
+
+    _apply_concept_groups(rows, [concept], {"sysA", "sysB", "sysC"})
+
+    by_dcid = {row["dcid"]: row["synonyms"] for row in rows}
+    assert [by_dcid[dcid] for dcid in ("A0", "A1", "A2", "B1", "C1")] == synonyms
+
+
+@pytest.mark.parametrize(
+    ("quantities", "message"),
+    [
+        pytest.param(
+            [
+                dataclasses.replace(
+                    QUANTITIES[0], scopes={"provenance/OECDDAC2A": "no_such_concept"}
+                )
+            ],
+            "undeclared concepts",
+            id="unknown-scope",
+        ),
+        pytest.param(
+            [dataclasses.replace(QUANTITIES[0], caveats={"provenance/Other": ("x",)})],
+            "does not name",
+            id="caveat-outside",
+        ),
+        pytest.param(
+            [QUANTITIES[0], dataclasses.replace(QUANTITIES[0], id="again")],
+            "repeats datasets",
+            id="shared-dataset",
+        ),
+    ],
+)
+def test_a_malformed_quantity_refuses(quantities, message):
+    with pytest.raises(ExportRefused, match=message):
+        _check_quantities(quantities, CONCEPTS)
 
 
 # --- Party kinds and the groups totals hold ---

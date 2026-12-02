@@ -13,6 +13,7 @@ from pydantic import (
 
 from dfo_platform import Cause
 
+from .asked import PartAsked
 from .assumption import Assumption
 from .base import StrictModel
 from .departure import Departure, departures_in_precedence_order
@@ -20,16 +21,22 @@ from .envelope import Diagnostics, QueryEcho, Timing, Warning
 from .grammar import GraphRef, SentenceToken
 from .outcomes import CandidateSet, NoData
 from .request import (
+    _MAX_EXCLUDED_SOURCES,
     _OPERATIONS_DESCRIPTION,
     DatasetResubmitInput,
     Operation,
     ParsedPart,
+    PartOrigin,
     _is_false,
+    _is_none,
 )
 from .spec import Spec
 from .vocab import (
     SCHEMA_VERSION,
     DeclinedReason,
+    SourceGreyReason,
+    SourceKind,
+    SourceStatus,
     StatusLiteral,
     _require_schema_version_int,
 )
@@ -62,52 +69,192 @@ def _is_empty(value: list[object]) -> bool:
     return not value
 
 
+class PartSourceYears(StrictModel):
+    """The first and last year a source holds for a part's question."""
+
+    first: int = Field(description="the first year it holds within the question's window")
+    last: int = Field(description="the last year it holds within the question's window")
+
+
 class DatasetOption(StrictModel):
-    """One dataset the part's question can be asked again within. The code index declares it
-    to measure the same quantity as the part's elected series, though it publishes other
-    StatVars, and it holds data for the question. One entry of DefinitePart.dataset_options
-    or NoDataPart.dataset_options."""
+    """Deprecated: read `PartSource`. One offered equivalent row of a part's `sources` that
+    carries a request, in the shape clients read before `sources`. One entry of
+    DefinitePart.dataset_options or NoDataPart.dataset_options."""
+
+    model_config = ConfigDict(json_schema_extra={"deprecated": True})
 
     dataset: GraphRef = Field(
         description=(
-            "the dataset the option asks the part again within, as its catalogue Dataset ref "
-            "and display name, such as dataset/InternationalAidTransparencyInitiative, "
-            "International Aid Transparency Initiative"
+            "the dataset the option answers the part from, as its catalogue Dataset ref and "
+            "display name, the row's `key` and `label`, such as "
+            "dataset/InternationalAidTransparencyInitiative, International Aid Transparency "
+            "Initiative"
         )
     )
     measure_label: str = Field(
         description=(
-            "the measure an answer within the dataset shows, as the answer's "
-            "Spec.resolved.measure_label names it, such as 'gross disbursements'. Clients "
-            "must not parse it"
+            "the row's `measure_label`, the measure an answer from the dataset shows, such "
+            "as 'gross disbursements'. Clients must not parse it"
         )
     )
-    measure_differs: bool = Field(
-        description=(
-            "true when that measure differs from the part's answer on a value the question "
-            "left to each dataset's convention, such as gross disbursements beside net ODA, "
-            "and false when the two measure alike"
-        )
-    )
+    measure_differs: bool = Field(description="the row's `measure_differs`")
     years: list[int] = Field(
-        description=(
-            "the requested years the dataset holds data for at the places the question "
-            "named, ascending"
-        )
+        description="every year from the row's first year to its last, ascending"
     )
     input: DatasetResubmitInput = Field(
-        description=(
-            "the complete input of /api/search/resolve that asks the question again with "
-            "this part within the dataset: one dataset_resubmit entry per response part, in "
-            "part order. This part posts as a parsed entry, its restatement with a source "
-            "naming the dataset by its ref. A part folded into this one (sharing its "
-            "spec_id) posts as a parsed entry of its own restatement, and a no_data or "
-            "unsupported part as a parsed entry of its restatement, or a placeholder when it "
-            "has none. Every other part posts as the entry that keeps its answer: a "
-            "definite part its identity, entity groups, operations and assumptions, a "
-            "candidates part its candidate set. Post it unchanged, and the other parts answer "
-            "as they did in this response"
+        description="the row's `request`, the complete input of /api/search/resolve to post unchanged"
+    )
+
+
+def dataset_options(sources: list[PartSource]) -> list[DatasetOption]:
+    """The deprecated `dataset_options` of a part listing `sources`: each offered equivalent
+    row carrying a request and a measure label, in list order."""
+    return [
+        DatasetOption(
+            dataset=GraphRef(ref=row.key, label=row.label),
+            measure_label=row.measure_label,
+            measure_differs=row.measure_differs,
+            years=[] if row.years is None else list(range(row.years.first, row.years.last + 1)),
+            input=row.request,
         )
+        for row in sources
+        if row.kind == "equivalent" and row.request is not None and row.measure_label is not None
+    ]
+
+
+_DATASET_OPTIONS_DESCRIPTION = (
+    "Deprecated: read `sources`. The offered equivalent rows of `sources` that carry a "
+    "request, each in the shape clients read before `sources` (DatasetOption), in list "
+    "order. Kept until clients read `sources`. Left out when empty"
+)
+
+
+class PartSource(StrictModel):
+    """One source of a part's answer: a dataset the code index declares to publish the
+    quantity the part's first answer showed, or another publisher of the answer's own
+    StatVars. One entry of DefinitePart.sources or NoDataPart.sources."""
+
+    key: str = Field(
+        description=(
+            "the source's ref, unique within the list: 'default' for the default row, the "
+            "declared dataset's ref for an equivalent row, such as "
+            "dataset/InternationalAidTransparencyInitiative, and the provenance ref for a "
+            "same_series row"
+        )
+    )
+    label: str = Field(
+        description="the source's display name, such as 'International Aid Transparency Initiative'"
+    )
+    kind: SourceKind = Field(
+        description=(
+            "'default' for the publisher the origin's election reads, listed first and only "
+            "on a part a same_series switch pinned to another publisher; a part whose "
+            "question named a dataset lists none, since its equivalent rows offer every "
+            "other dataset of its quantity; 'equivalent' for a dataset the code index "
+            "declares to publish the quantity of the part's first answer (its origin), whose "
+            "StatVars can differ; 'same_series' for another publisher of the answer's own "
+            "StatVars, from the Spec's facet_options entry with axis 'provenance'"
+        )
+    )
+    current: bool = Field(
+        description=(
+            "true on the row the part's answer reads: the origin's own dataset on a part "
+            "that is its own origin, else the row whose request answers the part's Spec. "
+            "At most one row is current"
+        )
+    )
+    status: SourceStatus = Field(
+        description=(
+            "'offered' when the row carries a request, or is current; 'greyed' when the "
+            "source cannot answer the question, with the reason in `reason`"
+        )
+    )
+    reason: SourceGreyReason | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "why a greyed row offers no request: source_excluded (the origin's "
+            "asked.excluded_datasets hold the dataset), role_not_published (no figure on a "
+            "side the "
+            "origin binds a place or party on, or on a side its question asked to break "
+            "down by member, as 'by recipient' asks), no_counterpart (a bound code reads as a "
+            "concept the dataset declares absent), not_declared (a bound code reads as no "
+            "concept declared for the dataset), measure_not_published (the question named a "
+            "measure value the dataset does not publish), facet_not_available (the "
+            "answer's facet pins, a unit, method or provenance, admit none of the "
+            "dataset's series of the request), no_data (no series of the request in the "
+            "coverage snapshot) or mint_failed (the row failed to build). Left out on an "
+            "offered row"
+        ),
+    )
+    measure_label: str | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the measure an answer from this row shows, as the answered "
+            "Spec.resolved.measure_label names it, such as 'gross disbursements'; on a "
+            "same_series row, the answer's own. Left out on a greyed row. Clients must not "
+            "parse it"
+        ),
+    )
+    measure_differs: bool = Field(
+        default=False,
+        description=(
+            "true when the row's measure is not the origin's: the dataset publishes no "
+            "figure on a measure the origin's measure election chose, and its own election "
+            "chose another, such as gross disbursements beside net ODA. False on a "
+            "same_series row"
+        ),
+    )
+    years: PartSourceYears | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the first and last year the coverage snapshot holds for the row's request "
+            "within the question's window, counting the series its facet pins admit, or for "
+            "a composite the years its components serve. Left out on a greyed row and on a "
+            "same_series row"
+        ),
+    )
+    series: int | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the series the coverage snapshot holds for the row's request in the last of "
+            "those years, the series the answer's headline counts, a composite's over every "
+            "component serving that year. Left out where the snapshot does not count them, "
+            "on a greyed row and on a same_series row"
+        ),
+    )
+    caveats: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=(
+            "machine codes for how the row's figures differ from the origin's beyond the "
+            "measure: the codes the code index declares for the dataset on the quantity, "
+            "such as overlapping_reporters, and concept_narrower, concept_broader or "
+            "concept_overlapping where a translated code, or the dataset's whole table, "
+            "covers less, more or other than the origin's. Left out when empty"
+        ),
+    )
+    request: DatasetResubmitInput | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the complete input of /api/search/resolve that answers the response with this "
+            "part from this source: one dataset_resubmit entry per response part, in part "
+            "order. This part posts as an identity entry carrying `origin`, so the part it "
+            "rebuilds offers the same rows; the origin's own row posts the origin's identity, "
+            "groups and assumptions. Every other part posts the entry that keeps its answer: "
+            "a definite part its identity, entity groups, operations, assumptions and origin, "
+            "or its own pre-merge identity where it shares this part's spec_id; a candidates "
+            "part its candidate set; a no_data or unsupported part a parsed entry of its "
+            "restatement, or a placeholder carrying its origin when it has none. The default "
+            "row posts the origin's identity with its provenance pin removed, carrying the "
+            "origin. Post it unchanged. Left out on "
+            "the current row, on a greyed row, and on every row when a part sharing this "
+            "part's spec_id has no entry of its own"
+        ),
     )
 
 
@@ -272,6 +419,20 @@ class _PartBase(StrictModel):
         ),
     )
 
+    origin: PartOrigin | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the first answer this part was switched from, echoed from the "
+            "dataset_resubmit identity entry that rebuilt it (ResubmitIdentityEntry.origin), "
+            "so the next switch, the way back included, starts from that first answer. "
+            "Left out on a part that is its own origin: every part a question answers "
+            "directly, and every part rebuilt from an entry that posts none. A part that "
+            "is its own origin reads its origin from its own Spec.definition.identity, "
+            "Spec.resolved.entity_groups, assumptions and asked"
+        ),
+    )
+
     @field_validator("departures")
     @classmethod
     def _departures_in_precedence_order(cls, value: list[Departure]) -> list[Departure]:
@@ -292,17 +453,56 @@ class DefinitePart(_PartBase):
             "differ in assumptions, so a client never dedupes parts by spec_id"
         )
     )
-    dataset_options: list[DatasetOption] = Field(
+    asked: PartAsked | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "what the request asked of the answer's measure and window: each measure-axis "
+            "value the identity holds, named by the request or elected, and whether the "
+            "request named its years, asked for the latest year or named no date. Outside "
+            "the identity and its spec_id, so two parts with one spec_id can differ here. "
+            "Every definite part the engine builds carries it. A part rebuilt from a "
+            "dataset_resubmit identity entry reads every measure value as named, since the "
+            "entry posts each, unless the entry posts an origin: then a value reads as "
+            "named where the origin named the same value on the same axis, and the window "
+            "reads as latest where the origin's did"
+        ),
+    )
+    sources: list[PartSource] = Field(
         default_factory=list,
         exclude_if=_is_empty,
         description=(
-            "the datasets the code index declares to measure what this answer measures "
-            "that the answer did not read, each holding data for a requested year at the "
-            "places the question named, in the datasets' declared order. Each asks this "
-            "part again within its dataset (DatasetOption.input). Offered only on a part "
-            "whose question named no source or series code and that carries a "
-            "restatement, and not when a part folded into this one carries none. Left "
-            "out when empty"
+            "the sources of this answer, minted from the part's first answer (`origin`, or "
+            "the part itself when it carries none) with no model call: one equivalent row "
+            "per dataset the code index declares to publish its quantity, in the datasets' "
+            "serving order, the origin's own included, then one same_series row per other "
+            "publisher of the answer's StatVars that no equivalent row names: those the "
+            "origin's Spec listed in its provenance facet_options (`origin.publishers`), "
+            "then any other the Spec's own lists. The same list follows every switch, with "
+            "`current` moved. On SSE with include_option_coverage the Spec's facet_options stream "
+            "after the response, so the list holds no same_series rows; the provenance "
+            "facet_options event carries the part's complete list instead, which replaces "
+            "this one. Empty where the origin pins a StatVar or measures no declared "
+            "quantity and its Spec lists no other publisher. Left out when empty"
+        ),
+    )
+    dataset_options: list[DatasetOption] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=_DATASET_OPTIONS_DESCRIPTION,
+        json_schema_extra={"deprecated": True},
+    )
+    excluded_sources: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        max_length=_MAX_EXCLUDED_SOURCES,
+        description=(
+            "the provenances this part's sources exclude that a declared composite reads "
+            "as a component table, sorted. A scope option binding such a composite is "
+            "unavailable with source_excluded. A client posting this part's identity, or "
+            "a scope switch over it, as a dataset_resubmit identity entry echoes them as "
+            "the entry's excluded_sources, so the switch offers what this part offered. "
+            "Left out when empty"
         ),
     )
 
@@ -338,16 +538,21 @@ class NoDataPart(_PartBase):
 
     status: Literal["no_data"] = Field(description="nothing to return")
     no_data: NoData = Field(description="the reason")
-    dataset_options: list[DatasetOption] = Field(
+    sources: list[PartSource] = Field(
         default_factory=list,
         exclude_if=_is_empty,
         description=(
-            "on a no_observations refusal, the datasets the code index declares to "
-            "measure what the elected series measures, each holding data for a requested "
-            "year at the places the question named, in the datasets' declared order, as "
-            "DefinitePart.dataset_options offers them on an answer. Each asks this part "
-            "again within its dataset (DatasetOption.input). Left out when empty"
+            "on a no_observations refusal whose elected series is in no_data.flagged_match, "
+            "and on a part a switch rebuilt (`origin`), the equivalent rows "
+            "DefinitePart.sources lists for the same origin, minted from the flagged "
+            "series or the origin. Left out when empty"
         ),
+    )
+    dataset_options: list[DatasetOption] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=_DATASET_OPTIONS_DESCRIPTION,
+        json_schema_extra={"deprecated": True},
     )
 
 
