@@ -258,6 +258,7 @@ from datasets_api.mint_models import (
 from datasets_api.output_digest import minted_variable_names, output_digest, stat_vars
 from datasets_api.pricing import Price
 from datasets_api.publish_models import (
+    MAX_CELL_CHARS,
     MAX_RECIPE_BYTES,
     MAX_RECIPE_LEFT_OUT_SERIES,
     MAX_STEPS,
@@ -800,22 +801,30 @@ class RecipeFrozen(Refusal):
 
 
 class RecipeOutdated(Refusal):
-    """A derived root's stored recipe saves a threshold over values a verb wrote on a scale
-    that verb has since left (`RESCALED_VERBS`): a filter over a growth recorded as a fraction
-    reads it in per cent now, so `value >= 0.30` would keep rows it left out. Maps to
-    `recipe_outdated` (422). Building the frame again from its question gives a recipe
-    recorded at the current scale, which expands."""
+    """A stored recipe saves a threshold over values a verb wrote on a scale that verb has
+    since left (`RESCALED_VERBS`, `outdated_threshold_verbs`): a filter over a growth recorded
+    as a fraction reads it in per cent now, so `value >= 0.30` would keep rows it left out.
+    Maps to `recipe_outdated` (422). Building the frame again from its question gives a recipe
+    recorded at the current scale, which expands. `spec_id` and `content_version` name the
+    derived root whose recipe it is, and are `None` for a recipe `check_recipe` was sent."""
 
     code = "recipe_outdated"
 
-    def __init__(self, *, spec_id: str, content_version: str, verbs: tuple[str, ...]) -> None:
+    def __init__(
+        self,
+        *,
+        spec_id: str | None = None,
+        content_version: str | None = None,
+        verbs: tuple[str, ...],
+    ) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
         self.verbs = verbs
+        recipe = "the recipe" if spec_id is None else f"the recipe of {spec_id}, {content_version}"
         super().__init__(
-            f"the recipe of {spec_id}, {content_version} saves a threshold over the output "
-            f"of {', '.join(verbs)} recorded on an earlier scale, so it would keep other rows "
-            "now; build the frame again from its question and name the new frame"
+            f"{recipe} saves a threshold over the output of {', '.join(verbs)} recorded on an "
+            "earlier scale, so it would keep other rows now; build the frame again from its "
+            "question and name the new frame"
         )
 
 
@@ -826,12 +835,13 @@ class RecipeOutdated(Refusal):
 RESCALED_VERBS: frozenset[str] = frozenset({"growth"})
 
 
-def _refuse_outdated(node: DerivedRoot, stored: Mapping[str, Any]) -> None:
-    """Refuse `RecipeOutdated` when `stored`, the recipe of `node`, holds a filter with a
-    threshold on `value` over a rescaled verb (`RESCALED_VERBS`) whose output version is past
-    the one `stored` records. A recipe inlines the recipes of the derived roots it read, so its
-    own tree and recorded version hold every step a threshold of it read. A threshold over a
-    time period, a category match and a rank's order read no rescaled number, so they expand."""
+def outdated_threshold_verbs(stored: Mapping[str, Any]) -> tuple[str, ...]:
+    """The rescaled verbs (`RESCALED_VERBS`) under a filter of the stored recipe `stored` with a
+    threshold on `value`, whose output version is past the one `stored` records in its
+    `execution_identity`, sorted. Empty when every saved parameter of `stored` still applies.
+    A recipe inlines the recipes of the derived roots it read, so its own tree and recorded
+    version hold every step a threshold of it read. A threshold over a time period, a category
+    match and a rank's order read no rescaled number, so they name no verb."""
     recorded = str(stored.get("execution_identity", "")).partition("|")[0]
     below = {
         verb
@@ -839,10 +849,41 @@ def _refuse_outdated(node: DerivedRoot, stored: Mapping[str, Any]) -> None:
         for verb in recipe_verbs(filtered)
         if verb in RESCALED_VERBS
     }
-    if verbs := outdated_verbs(recorded, below):
+    return outdated_verbs(recorded, below)
+
+
+def _refuse_outdated(node: DerivedRoot, stored: Mapping[str, Any]) -> None:
+    """Refuse `RecipeOutdated` when `stored`, the recipe of `node`, saves a threshold over a
+    rescaled value (`outdated_threshold_verbs`)."""
+    if verbs := outdated_threshold_verbs(stored):
         raise RecipeOutdated(
             spec_id=node.spec_id, content_version=node.content_version, verbs=verbs
         )
+
+
+class RecipeCheck(BaseModel):
+    """`POST /api/datasets/analysis/recipe-check`: the `tree` and `execution_identity` of a
+    stored recipe as `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` answers
+    them, sent before a caller computes that recipe again one step at a time
+    (`check_recipe`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    execution_identity: str = Field(
+        min_length=1,
+        max_length=MAX_CELL_CHARS,
+        description="the execution identity the recipe was recorded under, as stored",
+    )
+    tree: dict[str, JsonValue] = Field(description="the recipe's op-spec tree, as stored")
+
+
+def check_recipe(check: RecipeCheck) -> None:
+    """Refuse `RecipeOutdated` when the recipe `check` names saves a threshold over a rescaled
+    value (`outdated_threshold_verbs`), as expanding it as a derived root refuses. A caller that
+    computes a stored recipe again step by step sends each step fresh frames recorded at the
+    current scale, so only this check reads the scale the recipe was saved at."""
+    if verbs := outdated_threshold_verbs(check.model_dump(mode="json")):
+        raise RecipeOutdated(verbs=verbs)
 
 
 def _value_thresholded_inputs(node: object) -> Iterator[object]:
@@ -5565,6 +5606,7 @@ __all__ = [
     "LocatedRoot",
     "PlannedRoot",
     "PreparedAnalysis",
+    "RecipeCheck",
     "RecipeFrozen",
     "RecipeNotMigrated",
     "RecipeOutdated",
@@ -5587,11 +5629,13 @@ __all__ = [
     "VerificationCharge",
     "answer_prepared",
     "answered_prepared",
+    "check_recipe",
     "column_for",
     "compute_analysis",
     "described_steps",
     "left_out_of",
     "merged_roots",
+    "outdated_threshold_verbs",
     "overlap_policy_key",
     "parsed_populations",
     "plan_roots",
