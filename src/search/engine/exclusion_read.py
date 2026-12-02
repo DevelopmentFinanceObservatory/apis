@@ -19,7 +19,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from itertools import pairwise
 
@@ -40,7 +40,7 @@ from search.engine.extraction_store import extraction_key
 from search.engine.function_words import NEGATION_CUE
 from search.engine.qualifier_match import label_runs
 from search.engine.response_cache_keys import normalise_query
-from search.engine.source_scan import names_only_data, source_after
+from search.engine.source_scan import SourceExclusion, StretchSource, read_source_exclusion
 from search.engine.source_scope import SourceDictionary
 from search.engine.stated_scope import part_scope_intakes, scope_phrase_spans
 from search.scope.state import ScopeIntake
@@ -92,12 +92,16 @@ class LeftOut:
     left, `None` for a stretch the query does not write as read, which is disclosed unblanked;
     and `shown`, the words the blank removed, which are all that is judged
     (`state.exclusion_requirements`). `phrase` and `shown` are one span but for an item after
-    an applied scope phrase that has no negation cue of its own (`_pieces`)."""
+    an applied scope phrase that has no negation cue of its own (`_pieces`). `sources` are
+    the sources its words name (`source_scan.read_source_exclusion`), and `sources_alone`
+    says it names sources and nothing else, so the source scope applies all of it."""
 
     phrase: str
     things: tuple[str, ...]
     at: int | None
     shown: str
+    sources: tuple[StretchSource, ...] = ()
+    sources_alone: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,43 +360,62 @@ def _left_out_words(left_out: list[str], shown: str, *, whole: bool) -> list[str
     ]
 
 
-def _source_of_the_data(
-    text: str, found: tuple[int, int], sources: SourceDictionary
-) -> tuple[int, int] | None:
-    """The span of the source whose numbers the phrase found at `found` in `text` leaves
-    out, when the phrase's words after its last negation cue name only the numbers
-    (`source_scan.names_only_data`) and the text goes on to name their source
-    (`source_scan.source_after`): "the CRS" after "excluding data" in "ODA to Nigeria
-    excluding data from the CRS". The read may end the phrase on its data word, and the
-    source left after the blank would then read as one the query asks for. A phrase with no
-    negation cue runs on through nothing."""
-    phrase = text[slice(*found)]
-    cues = list(NEGATION_CUE.finditer(phrase))
-    if not cues or not names_only_data(
-        [token.text for token in word_tokens(phrase[cues[-1].end() :])]
-    ):
-        return None
-    return source_after(text, found[1], sources)
-
-
-def _runs_on(
-    phrase: str, found: list[tuple[int, int]], text: str, sources: SourceDictionary | None
-) -> list[tuple[str, list[tuple[int, int]], list[str]]]:
-    """The occurrences `found` of `phrase` in `text`, grouped by the stretch each stands
-    for: those that run on through the source the text names next (`_source_of_the_data`),
-    by their words through it and with that source's words, and the rest under `phrase`.
-    An occurrence whose run would cover the whole text runs on through nothing."""
-    groups: dict[str, tuple[str, list[tuple[int, int]], list[str]]] = {}
+def _runs(
+    found: list[tuple[int, int]],
+    text: str,
+    left: list[str],
+    sources: SourceDictionary | None,
+) -> list[tuple[str, list[int], SourceExclusion]]:
+    """The occurrences `found` of a read phrase leaving out `left` in `text`, grouped by the
+    stretch each stands for: its words through the end the source read gives it
+    (`source_scan.read_source_exclusion`), with the offsets in `text` where its occurrences
+    start and the read of its first, its offsets counted from the stretch's start. With no
+    `sources`, or where the stretch would run over the whole text, an occurrence ends where
+    the phrase does and names no source past it."""
+    groups: dict[str, tuple[str, list[int], SourceExclusion]] = {}
     for start, end in found:
-        source = None if sources is None else _source_of_the_data(text, (start, end), sources)
-        if source is not None and source[1] - start < len(text):
-            words = text[start : source[1]]
-            entry = groups.setdefault(words.casefold(), (words, [], []))
-            entry[1].append((start, source[1]))
-            entry[2].append(text[slice(*source)])
-        else:
-            groups.setdefault(phrase.casefold(), (phrase, [], []))[1].append((start, end))
+        sourced = SourceExclusion(end=end)
+        if sources is not None:
+            sourced = read_source_exclusion(
+                text, (start, end), things=left, dictionary=sources, index=get_index()
+            )
+            if sourced.end - start >= len(text):
+                kept = [i for i, (_, e) in enumerate(sourced.spans) if e <= end]
+                sourced = replace(
+                    sourced,
+                    end=end,
+                    sources=tuple(sourced.sources[i] for i in kept),
+                    spans=tuple(sourced.spans[i] for i in kept),
+                )
+        words = text[start : sourced.end]
+        entry = groups.setdefault(words.casefold(), (words, [], _shifted(sourced, by=-start)))
+        entry[1].append(start)
     return list(groups.values())
+
+
+def _shifted(sourced: SourceExclusion, *, by: int) -> SourceExclusion:
+    """`sourced` with its offsets moved `by` characters."""
+    return SourceExclusion(
+        end=sourced.end + by,
+        sources=sourced.sources,
+        spans=tuple((s + by, e + by) for s, e in sourced.spans),
+        others=tuple((s + by, e + by) for s, e in sourced.others),
+    )
+
+
+def _named_in(
+    sourced: SourceExclusion, shown: tuple[int, int]
+) -> tuple[tuple[StretchSource, ...], bool]:
+    """The sources `sourced` reads within the range `shown`, and whether they are all that
+    range names (`LeftOut.sources`, `LeftOut.sources_alone`)."""
+    lo, hi = shown
+    within = tuple(
+        source
+        for source, (s, _) in zip(sourced.sources, sourced.spans, strict=True)
+        if lo <= s < hi
+    )
+    alone = bool(within) and not any(lo <= s < hi for s, _ in sourced.others)
+    return within, alone
 
 
 def admit_exclusions(
@@ -415,12 +438,14 @@ def admit_exclusions(
        what outlives them is blanked, so "not including multilateral or humanitarian aid"
        leaves "not including multilateral ;", which still states the bilateral scope.
 
-    Under `sources`, the dictionary the door scans the query with, each occurrence of a
-    phrase whose words after its cue name only the numbers runs on through the source the
-    query names next (`_source_of_the_data`), each blanked as it reads: "excluding data" in
-    "ODA excluding data from the CRS" is admitted as "excluding data from the CRS", leaving
-    out the CRS. With no `sources` no phrase runs on, as when the read's two samples are
-    compared (`read_exclusions`).
+    Under `sources`, the dictionary the door scans the query with, each occurrence is read
+    for the sources it names before it is blanked (`source_scan.read_source_exclusion`).
+    That read decides where the blank ends, past the phrase where the list the phrase opens
+    runs on through sources ("excluding data" in "ODA excluding data from the CRS and
+    DAC2a" is admitted as "excluding data from the CRS and DAC2a"), and which sources each
+    stretch names (`LeftOut.sources`), which the source scope and the door's warnings read.
+    With no `sources` no phrase runs on and no stretch names a source, as when the read's
+    two samples are compared (`read_exclusions`).
 
     The phrase splits into one stretch per negation cue (`_pieces`), each leaving out the
     read's items its own words hold. A stretch the query does not write as read, even so
@@ -437,6 +462,7 @@ def admit_exclusions(
     things: dict[str, list[str]] = {}
     shown: dict[str, str] = {}
     ranges: dict[str, list[tuple[int, int]]] = {}
+    named: dict[str, tuple[tuple[StretchSource, ...], bool]] = {}
     for exclusion in read.exclusions:
         phrase = base.fold(exclusion.phrase)
         if not phrase or len(phrase) >= len(normal):
@@ -450,31 +476,37 @@ def admit_exclusions(
                 labels = label_runs(normal, get_index(), get_measure_index())
             if any(lo <= s and e <= hi for s, e in found for lo, hi in labels):
                 continue
-            groups = _runs_on(phrase, found, normal, sources)
+            groups = _runs(found, normal, left, sources)
         else:
-            groups = [(phrase, [], [])]
-        for run, spans, source_words in groups:
-            run_left = [*left, *dict.fromkeys(source_words)]
+            groups = [(phrase, [], SourceExclusion(end=len(phrase)))]
+        for run, starts, sourced in groups:
+            extended = [
+                source.text
+                for source, (start, _) in zip(sourced.sources, sourced.spans, strict=True)
+                if start >= len(phrase)
+            ]
+            run_left = [*left, *dict.fromkeys(extended)]
             left_words = frozenset(
                 token.text.casefold() for thing in run_left for token in word_tokens(thing)
             )
             for piece in _pieces(run, intake, left_words):
                 stretch = run[slice(*piece.phrase)]
-                if spans:
+                if starts:
                     ranges.setdefault(stretch, []).extend(
-                        (s + piece.blank[0], s + piece.blank[1]) for s, _ in spans
+                        (s + piece.blank[0], s + piece.blank[1]) for s in starts
                     )
                 words = shown.setdefault(stretch, run[slice(*piece.shown)])
                 things.setdefault(stretch, []).extend(
                     _left_out_words(run_left, words, whole=piece.blank == (0, len(run)))
                 )
+                named.setdefault(stretch, _named_in(sourced, piece.shown))
     if not things:
         return QueryReading(text=query)
     if not ranges:
         return QueryReading(
             text=query,
             left_out=tuple(
-                LeftOut(phrase, tuple(words), None, shown[phrase])
+                LeftOut(phrase, tuple(words), None, shown[phrase], *named[phrase])
                 for phrase, words in things.items()
             ),
         )
@@ -507,7 +539,7 @@ def admit_exclusions(
     return QueryReading(
         text="".join(pieces_out),
         left_out=tuple(
-            LeftOut(phrase, tuple(words), blank_of(phrase), shown[phrase])
+            LeftOut(phrase, tuple(words), blank_of(phrase), shown[phrase], *named[phrase])
             for phrase, words in things.items()
         ),
     )

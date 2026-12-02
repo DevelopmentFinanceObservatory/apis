@@ -36,10 +36,12 @@ covers ("OECD" in "OECD data on education aid") leaves the part's entities
 stand elsewhere as a party stays ("World Bank data on aid from the World Bank").
 
 The scan reads the text with each stretch that asks to leave something out blanked
-(`exclusion_read.admit_exclusions`), so every source it finds there is asked for. A stretch
-is read on its own for the sources it leaves out (`left_out_sources`): each item of its list
-whose left-out words a source covers, so "excluding the CRS, Norway and DAC2a" leaves out the
-CRS and DAC2a, and "without IMF credit", whose "credit" no source covers, leaves out no IMF.
+(`exclusion_read.admit_exclusions`), so every source it finds there is asked for. The
+sources a stretch names were read before the blank, by the read that also decides where the
+blank ends (`read_source_exclusion`, `LeftOut.sources`): each item of its list whose
+left-out words a source covers, so "excluding the CRS, Norway and DAC2a" leaves out the CRS
+and DAC2a, "without IMF credit", whose "credit" no source covers, leaves out no IMF, and
+"excluding data from the CRS and DAC2a" leaves out both under one cue.
 
 An occurrence of an entity's words inside an occurrence of a longer entity's words belongs
 to the longer entity: in "World Bank data on World Bank IDA disbursements" the entity
@@ -65,7 +67,11 @@ from typing import TYPE_CHECKING, Literal
 
 from code_index.query import CodeIndex
 from entity_resolution.pack import is_organisation_name, longest_name_words, written_as_stored
-from search.engine.function_words import FUNCTION_WORDS, RESTRICTING_PREPOSITIONS
+from search.engine.function_words import (
+    FUNCTION_WORDS,
+    NEGATION_CUE,
+    RESTRICTING_PREPOSITIONS,
+)
 from search.engine.qualifier_match import read_by_vocabulary
 from search.engine.source_scope import (
     SourceCollection,
@@ -84,14 +90,19 @@ _ABBREVIATION_MAX_CHARS = 5
 _INCLUSION_CUES: tuple[tuple[str, ...], ...] = (("including",), ("include",), ("includes",))
 """The word runs that, just before a source, ask for it."""
 
+_INCLUSION_WORDS = frozenset(word for cue in _INCLUSION_CUES for word in cue)
+
 _COORDINATORS = frozenset({"and", "or", "nor"})
 """Words that end one item of a stretch's list and start the next."""
 
 _ARTICLES = frozenset({"the", "a", "an", "le", "la", "el"})
 
-_CONTENT_FREE_WORDS = frozenset({"including", "all", "any"})
-"""Words that may stand between a negation cue and a data word and add nothing to what the
-stretch leaves out: "not including data", "excluding all data"."""
+_QUANTIFIERS = frozenset({"all", "any"})
+"""Words that may stand before a data word and add nothing to what it names: "excluding all
+data"."""
+
+_NEGATION_LEADS = frozenset({"neither"})
+"""Words that open a negated list and that `function_words.NEGATION_CUE` does not match."""
 
 _FILLER_BEFORE_SOURCE = _ARTICLES | {"from"}
 """Words that may stand between a cue and the source it introduces."""
@@ -116,8 +127,8 @@ _SOURCE_PHRASE_WORDS = frozenset(
     {word for cue in _SOURCE_CUES for word in cue}
     | _FILLER_BEFORE_SOURCE
     | _DATA_WORDS
-    | _CONTENT_FREE_WORDS
-    | {word for cue in _INCLUSION_CUES for word in cue}
+    | _QUANTIFIERS
+    | _INCLUSION_WORDS
 )
 """The words a phrase may carry beside a source's own and still only name that source."""
 
@@ -291,74 +302,6 @@ def _key_runs(
         runs.append((cursor, key))
         cursor += len(key)
     return runs
-
-
-def names_only_data(words: Sequence[str]) -> bool:
-    """Whether `words` name the numbers alone and no source or thing of their own: each is a
-    data word (`_DATA_WORDS`), an article or a word that adds no content
-    (`_CONTENT_FREE_WORDS`), and one is a data word. "data", "the figures" and "including
-    all data" do. "debt data" does not, so "excluding debt data from the CRS", which may
-    leave out debt data within the CRS rather than the CRS, keeps its source outside."""
-    folded = [word for text in words for word in _folded(text)]
-    return any(word in _DATA_WORDS for word in folded) and all(
-        word in _DATA_WORDS or word in _ARTICLES or word in _CONTENT_FREE_WORDS for word in folded
-    )
-
-
-def source_after(text: str, at: int, dictionary: SourceDictionary) -> tuple[int, int] | None:
-    """The span of the source `text` names just after its character `at`: "from", any
-    articles, then a dictionary key, as the scan matches one (`_key_matches`), that ends the
-    noun phrase, with any data words after it. "the CRS" in " from the CRS in 2022" and "the
-    CRS database" in " from the CRS database" after "excluding data". A key the next word
-    continues names a longer thing, as an item of a stretch whose words no source covers
-    does (`left_out_sources`), so " from the IMF programme countries" names no source. The
-    noun phrase ends at punctuation, at the text's end, or before a function word, a
-    restricting preposition, a data word or a number. `None` when the text after `at` starts
-    any other way."""
-    words = [word for word in _words(text) if word.start >= at]
-    if not words or words[0].folded != "from" or text[at : words[0].start].strip():
-        return None
-    first = 1
-    while first < len(words) and words[first].folded in _ARTICLES:
-        first += 1
-    if first == len(words):
-        return None
-    ends = [
-        end
-        for end in range(first + 1, len(words) + 1)
-        if end == len(words)
-        or text[words[end - 1].end : words[end].start].strip()
-        or _ends_noun_phrase(words[end].folded)
-    ]
-    end = next(
-        (
-            end
-            for end in reversed(ends)
-            if " ".join(w.folded for w in words[first:end]) in dictionary.keys
-            and _key_matches(tuple(w.folded for w in words[first:end]), words[first:end])
-        ),
-        None,
-    )
-    if end is None:
-        return None
-    while (
-        end < len(words)
-        and words[end].folded in _DATA_WORDS
-        and not text[words[end - 1].end : words[end].start].strip()
-    ):
-        end += 1
-    return words[1].start, words[end - 1].end
-
-
-def _ends_noun_phrase(word: str) -> bool:
-    """Whether `word` stands after a noun phrase rather than in it: a function word, a
-    restricting preposition, a data word or a number."""
-    return (
-        word in FUNCTION_WORDS
-        or word in RESTRICTING_PREPOSITIONS
-        or word in _DATA_WORDS
-        or word.isdigit()
-    )
 
 
 def find_source_hits(
@@ -617,49 +560,264 @@ class SourceScan:
     hit_mentions: tuple[Mapping[int, int], ...] = ()
 
 
-def left_out_sources(
-    stretch: LeftOut, *, dictionary: SourceDictionary, index: CodeIndex
-) -> tuple[list[SourceHit], bool]:
-    """The sources `stretch` leaves out, and whether it leaves out nothing else.
+@dataclass(frozen=True, slots=True)
+class StretchSource:
+    """A source a stretch names (`read_source_exclusion`): its words, whether the stretch
+    leaves out its numbers or asks for them (`polarity`), and whether the wording names it
+    as the publisher of the numbers (`publisher`). A data word before it, "from" closing them ("data from the World Bank",
+    "figures from the IMF"), or a data word just after it ("World Bank data") names a
+    publisher, and so do the data words before the first source of a list, which every later
+    item writing no cue or data word of its own shares ("data from the CRS and DAC2a").
+    Other wording ("excluding the World Bank") may name the organisation as a party to the
+    flow."""
 
-    The stretch's own words (`LeftOut.shown`) split into the items of its list, at commas and at "and", "or" and
-    "nor". An item leaves out a source when each of its left-out words (`LeftOut.things`),
-    less the words a phrase may carry beside a source's own (`_SOURCE_PHRASE_WORDS`: articles,
-    "from", data words such as "data", "figures" and "database"), lies in a source the item
-    names: "excluding the CRS database" leaves out the CRS. A stretch the query does not
-    write (`LeftOut.at` `None`) leaves out none."""
-    if stretch.at is None:
-        return [], False
-    named = find_source_hits(
-        stretch.shown, dictionary=dictionary, entity_spans=(), measures=(), index=index
+    text: str
+    polarity: Literal["include", "exclude"]
+    publisher: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SourceExclusion:
+    """What `read_source_exclusion` reads at one occurrence of a stretch: the offset where the
+    stretch ends (`end`), past the read's phrase where the list it opens runs on through
+    sources, the sources its items name (`sources`) with the span of each (`spans`, parallel),
+    and the spans of the items that name more than a source (`others`), all as offsets in
+    the text read."""
+
+    end: int
+    sources: tuple[StretchSource, ...] = ()
+    spans: tuple[tuple[int, int], ...] = ()
+    others: tuple[tuple[int, int], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceItem:
+    """One item of a list the grammar reads (`_source_item`): its source, the offset its
+    words for the source end at, its data words after the source included, whether
+    the noun phrase ends before the item does, whether the item writes a cue of its own and
+    the polarity that cue gives, and whether it names a publisher in its own words, before the
+    source (`publisher_before`) or after it (`publisher_after`)."""
+
+    hit: SourceHit
+    end: int
+    closes: bool
+    cue: Literal["include", "exclude"] | None
+    publisher_before: bool
+    publisher_after: bool
+
+
+def read_source_exclusion(
+    text: str,
+    span: tuple[int, int],
+    *,
+    things: Sequence[str],
+    dictionary: SourceDictionary,
+    index: CodeIndex,
+) -> SourceExclusion:
+    """The sources the stretch the read found at `span` of `text` names, and where it ends.
+
+    From the stretch's start the text splits into the items of a list, at commas and at
+    "and", "or" and "nor" (`_list_items`). Each item the read's phrase holds whole names its
+    sources when each of its left-out words (`things`), less the words a phrase may carry
+    beside a source's own (`_SOURCE_PHRASE_WORDS`: articles, "from", data words such as
+    "data", "figures" and "database"), lies in a source it names: "excluding the CRS
+    database" leaves out the CRS, and in "excluding the CRS, Norway and DAC2a" "Norway" is
+    one of `others`.
+
+    The phrase may end before its list does, and the stretch then runs on through each item
+    that names a source. An item the phrase cuts names one when its words are cues,
+    articles, "all", "any", data words and "from", then a source that ends its noun phrase,
+    then any data words (`_source_item`); an item after the phrase, when it writes articles
+    alone before such a source. "excluding data" in "ODA excluding data from the CRS and
+    DAC2a" leaves out both, under one cue. The list ends at any other item after the phrase,
+    which the scan reads in the text ("and including DAC2a" and ", from DAC2a" ask for
+    DAC2a), and after an item whose noun phrase ends before it does ("from the CRS in
+    2022"). An item the phrase cuts that the grammar does not read ends the stretch at the
+    phrase: "excluding debt data" in "excluding debt data from the CRS", which may leave out
+    debt data within the CRS, and "excluding data" in "excluding data from the IMF programme
+    countries" name no source.
+
+    A source takes its item's cue, else the polarity of the item before: "not including"
+    leaves out, and "including" inside a stretch asks for what follows it."""
+    start, end = span
+    words = [word for word in _words(text) if word.start >= start]
+    hits = [
+        replace(hit, start=start + hit.start, end=start + hit.end)
+        for hit in find_source_hits(
+            text[start:], dictionary=dictionary, entity_spans=(), measures=(), index=index
+        )
+    ]
+    asked = {word for thing in things for word in _folded(thing)} - _SOURCE_PHRASE_WORDS
+    negated = [match.span() for match in NEGATION_CUE.finditer(text)]
+    sources: list[StretchSource] = []
+    spans: list[tuple[int, int]] = []
+    others: list[tuple[int, int]] = []
+    reach = end
+    polarity: Literal["include", "exclude"] = "exclude"
+    shared = False
+    for item in _list_items(text, words, end):
+        if item[-1].end <= end:
+            held = [hit for hit in hits if any(hit.start <= w.start < hit.end for w in item)]
+            if any(
+                word.folded in asked and not any(h.start <= word.start < h.end for h in held)
+                for word in item
+            ):
+                others.append((item[0].start, item[-1].end))
+                continue
+            if not asked or not held:
+                continue
+            polarity = _item_cue(item, held[0], negated) or polarity
+            shared = shared or (not sources and _data_from(_before(item, held[0])))
+            for hit in held:
+                publisher = _names_publisher(text, item, hit, shared=shared)
+                sources.append(StretchSource(hit.text, polarity, publisher))
+                spans.append((hit.start, hit.end))
+            continue
+        hit = next((h for h in hits if item[0].start <= h.start < item[-1].end), None)
+        read = None if hit is None else _source_item(text, item, hit, negated)
+        before = [] if hit is None else _before(item, hit)
+        cut = item[0].start < end
+        # An item after the phrase joins its list with articles alone before its source: "and
+        # including DAC2a" and ", from DAC2a" ask for DAC2a, and "and excluding data from
+        # DAC2a" opens a stretch of its own.
+        if read is None or (not cut and any(w.folded not in _ARTICLES for w in before)):
+            inside = [word for word in item if word.end <= end]
+            if (hit is not None and hit.start < end) or any(w.folded in asked for w in inside):
+                others.append((item[0].start, end))
+            break
+        polarity = read.cue or polarity
+        shared = shared or (not sources and read.publisher_before)
+        own = read.publisher_before or read.publisher_after
+        sources.append(StretchSource(read.hit.text, polarity, own or (shared and not cut)))
+        spans.append((read.hit.start, read.hit.end))
+        reach = max(reach, read.end)
+        if read.closes:
+            break
+    return SourceExclusion(
+        end=reach, sources=tuple(sources), spans=tuple(spans), others=tuple(others)
     )
-    asked = {word for thing in stretch.things for word in _folded(thing)} - _SOURCE_PHRASE_WORDS
-    if not asked:
-        return [], False
+
+
+def _list_items(text: str, words: Sequence[_Word], end: int) -> list[list[_Word]]:
+    """`words` split into the items of a list, at commas and at "and", "or" and "nor", which
+    no item holds. Past the offset `end`, where the read's phrase ends, the list ends at any
+    other punctuation between two words but an apostrophe or hyphen."""
     items: list[list[_Word]] = [[]]
-    previous_end = 0
-    for word in _words(stretch.shown):
-        if word.folded in _COORDINATORS:
+    previous: _Word | None = None
+    for word in words:
+        gap = "" if previous is None else text[previous.end : word.start]
+        if word.start >= end and _closes(gap.replace(",", "")):
+            break
+        if word.folded in _COORDINATORS or "," in gap:
             items.append([])
-        else:
-            if "," in stretch.shown[previous_end : word.start]:
-                items.append([])
+        if word.folded not in _COORDINATORS:
             items[-1].append(word)
-        previous_end = word.end
-    hits: list[SourceHit] = []
-    whole = bool(named)
-    for item in items:
-        held = [hit for hit in named if any(hit.start <= w.start < hit.end for w in item)]
-        rest = [
-            word
-            for word in item
-            if word.folded in asked and not any(h.start <= word.start < h.end for h in held)
-        ]
-        if rest:
-            whole = False
-        else:
-            hits.extend(held)
-    return hits, whole
+        previous = word
+    return [item for item in items if item]
+
+
+def _closes(gap: str) -> bool:
+    """Whether the characters `gap` between two words end a noun phrase: punctuation other
+    than an apostrophe or hyphen."""
+    return bool(gap.strip(" \t\n'\u2019-"))
+
+
+def _source_item(
+    text: str, item: Sequence[_Word], hit: SourceHit, negated: Sequence[tuple[int, int]]
+) -> _SourceItem | None:
+    """`item` read as cues, articles, "all", "any", data words and "from", then `hit`, a
+    source that ends its noun phrase, then any data words, else `None`. The noun phrase ends
+    at the item's end, at punctuation (`_closes`), or before a function word, a restricting
+    preposition or a number; any other word continues the source's name into a longer thing
+    ("the IMF programme countries")."""
+    before = _before(item, hit)
+    if any(
+        word.folded not in _SOURCE_PHRASE_WORDS and not _negates(word, negated) for word in before
+    ):
+        return None
+    after = next((i for i, word in enumerate(item) if word.start >= hit.end), len(item))
+    last = after
+    while (
+        last < len(item)
+        and item[last].folded in _DATA_WORDS
+        and not _closes(text[item[last - 1].end : item[last].start])
+    ):
+        last += 1
+    closes = last < len(item)
+    if closes and not (
+        _closes(text[item[last - 1].end : item[last].start]) or _ends_noun_phrase(item[last].folded)
+    ):
+        return None
+    return _SourceItem(
+        hit=hit,
+        end=item[last - 1].end,
+        closes=closes,
+        cue=_item_cue(item, hit, negated),
+        publisher_before=_data_from(before),
+        publisher_after=last > after,
+    )
+
+
+def _before(item: Sequence[_Word], hit: SourceHit) -> list[_Word]:
+    """The words of `item` before `hit`."""
+    return [word for word in item if word.end <= hit.start]
+
+
+def _negates(word: _Word, negated: Sequence[tuple[int, int]]) -> bool:
+    """Whether `word` lies in one of the `negated` spans (`function_words.NEGATION_CUE`) or
+    opens a negated list (`_NEGATION_LEADS`)."""
+    return word.folded in _NEGATION_LEADS or any(s <= word.start < e for s, e in negated)
+
+
+def _item_cue(
+    item: Sequence[_Word], hit: SourceHit, negated: Sequence[tuple[int, int]]
+) -> Literal["include", "exclude"] | None:
+    """The polarity the cue `item` writes before `hit` gives it: a negation leaves out, even
+    beside an inclusion cue ("not including"), an inclusion cue alone asks for it, and
+    `None` where it writes neither."""
+    before = _before(item, hit)
+    if any(_negates(word, negated) for word in before):
+        return "exclude"
+    if any(word.folded in _INCLUSION_WORDS for word in before):
+        return "include"
+    return None
+
+
+def _data_from(before: Sequence[_Word]) -> bool:
+    """Whether `before`, the words of an item before its source, name the numbers and then
+    their publisher: a data word, then "from" and any articles last."""
+    folded = [word.folded for word in before]
+    while folded and folded[-1] in _ARTICLES:
+        folded.pop()
+    return bool(folded) and folded[-1] == "from" and any(w in _DATA_WORDS for w in folded)
+
+
+def _names_publisher(text: str, item: Sequence[_Word], hit: SourceHit, *, shared: bool) -> bool:
+    """Whether `item`, an item the read's phrase holds whole, names `hit` as the publisher of
+    the numbers: a data word just after it, data words and "from" before it, or, under the
+    list's `shared` data words, nothing before it but "from" and articles."""
+    before = _before(item, hit)
+    following = next((word for word in item if word.start >= hit.end), None)
+    if following is not None and following.folded in _DATA_WORDS:
+        return not _closes(text[hit.end : following.start])
+    if _data_from(before):
+        return True
+    return shared and all(word.folded in _FILLER_BEFORE_SOURCE for word in before)
+
+
+_CONTRASTS = frozenset({"but", "versus", "vs"})
+"""Words that set one noun phrase against the next: "not from the OECD but from the CRS"."""
+
+
+def _ends_noun_phrase(word: str) -> bool:
+    """Whether `word` stands after a noun phrase rather than in it: a function word but the
+    possessive "s", a contrast (`_CONTRASTS`), a restricting preposition or a number."""
+    return (
+        (word in FUNCTION_WORDS and word != "s")
+        or word in _CONTRASTS
+        or word in RESTRICTING_PREPOSITIONS
+        or word.isdigit()
+    )
 
 
 def scan_sources(
@@ -674,7 +832,7 @@ def scan_sources(
     parties: AbstractSet[str] = frozenset(),
 ) -> SourceScan:
     """The sources `find_source_hits` finds in `query`, the text with each of the `left_out`
-    stretches blanked, and those each stretch leaves out (`left_out_sources`), attached to the
+    stretches blanked, and those each stretch names (`LeftOut.sources`), attached to the
     measures they qualify, and the entity spans they cover. A stretch and its sources attach
     to the measures of the clause its blank lies in (`_stretch_attach`). A measure keeps one
     mention per wording and polarity, at most `_PARSED_MAX_PART_SOURCES`, and an entity span
@@ -698,12 +856,11 @@ def scan_sources(
             continue
         targets = _stretch_attach(_folded(stretch.shown), at, query, measures)
         stretch_targets.append(targets)
-        found, whole = left_out_sources(stretch, dictionary=dictionary, index=index)
         hits += [
-            replace(hit, start=at, end=at + 1, polarity="exclude", targets=targets, contested=False)
-            for hit in found
+            SourceHit(at, at + 1, source.text, source.polarity, targets)
+            for source in stretch.sources
         ]
-        if whole:
+        if stretch.sources_alone:
             source_stretches.add(stretch.phrase)
     hits.sort(key=lambda hit: hit.start)
     attached: list[dict[tuple[str, str], SourceMention]] = [{} for _ in measures]

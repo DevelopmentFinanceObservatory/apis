@@ -979,20 +979,20 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     neither and says nothing."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
     spec = SimpleNamespace(
+        spec_id="spec_a",
         resolved=SimpleNamespace(
             entities=[SimpleNamespace(role=role, ref=ref) for role, ref in bound]
-        )
+        ),
     )
     stretch = LeftOut("excluding the World Bank", ("World Bank",), 15, "excluding the World Bank")
-    party = raw_text._PartyExclusion(
-        stretch=stretch, words="World Bank", parties=frozenset({_IDA, _IBRD}), targets=(0,)
-    )
+    parties = frozenset({_IDA, _IBRD})
+    excluded = raw_text._OrganisationExclusion(stretch, (("World Bank", parties),), (0,))
 
-    warning = party.counted_by(cast(RegionResult, SimpleNamespace(specs=[spec])))
+    warnings = excluded.warnings([cast(Spec, spec)])
 
-    assert parties_counted(cast(Spec, spec), party.parties) == counted
-    assert (warning is not None and warning.code) == (
-        "query_qualifier_dropped" if counted else False
+    assert parties_counted(cast(Spec, spec), parties) == counted
+    assert [(w.code, w.spec_id) for w in warnings] == (
+        [("query_qualifier_dropped", "spec_a")] if counted else []
     )
 
 

@@ -316,9 +316,11 @@ def layer2_key(
     part whose words state none, so "ODA to Kenya", "bilateral ODA to Kenya" and "net ODA
     to Kenya" key apart whatever their extractions. The key states them and
     adds nothing when no part states any.
-    `exclusions` are the stretches of the query a part judges or discloses, each with the
-    positions in `variables` of the parts it qualifies. The blanked text no longer holds
-    them, and each moves the departures of the parts it qualifies, so the key states each
+    `exclusions` are the stretches of the query a part judges or discloses, or whose sources
+    may name a party its answer warns for ("excluding the World Bank", which "excluding data
+    from the World Bank" blanks alike), each with the positions in `variables` of the parts
+    it qualifies. The blanked text no longer holds them, and each moves the departures or
+    warnings of the parts it qualifies, so the key states each
     phrase with the words it judges, the words naming what it leaves out and those parts,
     and adds nothing when there is none.
 

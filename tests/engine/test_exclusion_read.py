@@ -1276,10 +1276,7 @@ def test_a_stretch_warns_only_on_the_parts_it_qualifies(met, part, envelope):
         "excluding humanitarian aid", ("humanitarian aid",), 30, "excluding humanitarian aid"
     )
     prep = SimpleNamespace(
-        exclusion_warnings=("w",),
-        exclusions=(stretch,),
-        exclusion_targets=((1,),),
-        party_exclusions=(),
+        exclusion_warnings=("w",), exclusions=(stretch,), exclusion_targets=((1,),)
     )
     regions = [
         SimpleNamespace(
