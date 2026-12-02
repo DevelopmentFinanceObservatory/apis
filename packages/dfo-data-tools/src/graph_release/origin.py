@@ -12,8 +12,8 @@ and the release carries as an `authored` row recorded from the same read
 (`graph_release.authored`). So the DFO table and summaries read here are the job's for the
 same import.
 
-`ReleaseService` builds the view as a release opens, or takes the served release's when the
-release's `series`, `edges` and `nodes` parts are the served release's
+`ReleaseService` builds the view as a release opens, or takes the served release's view when
+both releases hold the same `series`, `edges` and `nodes` parts
 (`graph_release.service.ViewReuse`), and it lives on the `Release`.
 `origin_catalogue.catalogue.CatalogueSnapshot` reads it through `served_origin` for the DFO
 variables' arcs and joins its summaries to the catalogue's base ones.

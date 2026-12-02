@@ -22,14 +22,14 @@ feed the release id, and a stamp that moved with every build would give an uncha
 new part in every release. Its `content_hash` covers the blocks alone, so it moves only when
 the index does.
 
-Each `release_*` view of a published release calls the `ViewBuild` its `*_view_build` gives:
-the function that builds the view, the arguments it takes, and `ViewBuild.key`, which names what
-those arguments hold (`view_build`). Two releases whose view has one key build that view from
+Each `release_*` view of a published release builds from the `ViewBuild` its `*_view_build`
+gives. That holds the function that builds the view, the arguments it takes, and `ViewBuild.key`,
+which names what those arguments hold (`view_build`). Two releases whose view has one key build that view from
 the same arguments, so the release service hands a release the served release's view when
 their keys match (`graph_release.service.ViewReuse`). What a view reads of the bound release at
-request time stays outside its key, and the view reads it from the release each request binds:
-the coverage index's held-back cut maps each provenance to its dataset in the bound code index
-(`series_coverage.index.CoverageIndex._held_facets`). The code index's arguments carry the
+request time stays outside its key, and the view reads it from the release each request binds.
+The coverage index's held-back cut, for one, maps each provenance to its dataset in the bound
+code index (`series_coverage.index.CoverageIndex._held_facets`). The code index's arguments carry the
 release id, so its key differs between any two releases.
 """
 

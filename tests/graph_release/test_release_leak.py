@@ -103,7 +103,7 @@ def _coverage_build(client: TestClient) -> str:
 
 def _publish(root: str, *, revision: str, coverage_taken_over: bool) -> str:
     """A view release whose coverage view the next revision's release takes over when
-    `coverage_taken_over`, and that no other revision's release takes over otherwise."""
+    `coverage_taken_over` and rebuilds otherwise."""
     scaling = None if coverage_taken_over else revision
     return build_view_release(root, dc_serving_revision=revision, facet_scaling=scaling).release_id
 

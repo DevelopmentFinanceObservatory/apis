@@ -21,11 +21,11 @@ and logs `graph_release_recheck_failed`. A release refused for what its bytes ho
 later rechecks skip it while the pointer names it, so they download nothing and enter no
 guard. Any other failure, such as an unreachable bucket, is retried at the next recheck. A
 swap logs `graph_release_swapped` with the time spent entering the guards, the time spent
-building (wall and process CPU, and the milliseconds each view, the origin view and each
-`before_serve` callback took), the views it took from the replaced release (`reused_views`),
-the views it built because they have no key (`unkeyed_views`), and the process's memory after
-the build. The first load logs
-`graph_release_opened` with the same build fields. A guard that takes longer than
+building (wall, process CPU and building-thread CPU, and the milliseconds each view, the
+origin view and each `before_serve` callback took), the views it took from the replaced
+release (`reused_views`), the views it built because they have no key (`unkeyed_views`), and
+the process's memory after the build. The first load logs `graph_release_opened` with the
+same build times and memory. A guard that takes longer than
 `_DRAIN_WARNING_SECONDS` to enter logs `graph_release_drain_slow` at each multiple of it.
 
 Parts live in one `local_dir` by content hash, so consecutive releases share
@@ -158,8 +158,8 @@ def _peak_rss_bytes() -> int:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
-# The view build records its steps in this variable while `_release` collects them; elsewhere
-# `_timed` records nothing.
+# The view build records its steps in this variable while `_release` collects them.
+# Elsewhere `_timed` records nothing.
 _build_ms: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
     "graph_release_build_ms", default=None
 )
@@ -180,7 +180,7 @@ def _timed(name: str, into: dict[str, float] | None = None) -> Iterator[None]:
 
 
 def _callback_names(callbacks: Sequence[Callable[[Release], None]]) -> list[str]:
-    """One key per callback: `module.qualname`, with `#2`, `#3` after a key that repeats."""
+    """One key per callback, `module.qualname`, with `#2`, `#3` after a key that repeats."""
     seen: dict[str, int] = {}
     names: list[str] = []
     for callback in callbacks:
@@ -248,8 +248,8 @@ class ViewReuse:
 
     A view's key digests every argument its build takes, so a view taken over holds what its
     build would give. A view that reads the bound release when a request reaches it reads the
-    release the request binds: the coverage index keeps the held-back cut's dataset mapping
-    per code index (`series_coverage.index.CoverageIndex._held_facets`). Each view the service
+    release the request binds. The coverage index, for one, keeps the held-back cut's dataset
+    mapping per code index (`series_coverage.index.CoverageIndex._held_facets`). Each view the service
     takes over holds Python objects and Arrow and numpy buffers of its own, none mapped from a
     part file, so it keeps nothing of the served release alive. The views keep their own memos
     (the coverage index's admitted facet sets, the origin view's base summaries of the last few

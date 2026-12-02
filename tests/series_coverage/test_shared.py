@@ -35,8 +35,8 @@ def test_a_request_keeps_its_releases_coverage_across_a_swap(
     tmp_path: Path, coverage_taken_over: bool
 ) -> None:
     """A request reads the coverage of the release it bound after the service swaps it out,
-    and the next request reads the new release's, stamped with the new release's id, the
-    same index when the new release took it over."""
+    and the next request reads the new release's. That index carries the new release's id as
+    its stamp, and is the same index when the new release took it over."""
     root = (tmp_path / "releases").as_uri()
     build_view_release(root, dc_serving_revision="first")
     now = [0.0]

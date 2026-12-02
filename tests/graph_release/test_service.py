@@ -696,7 +696,7 @@ _READ_AT = "2026-10-19T00:00:00+00:00"
 
 
 def _same_parts(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
-    """Leaves every part as it is; the release differs by its serving revision alone."""
+    """Leaves every part as it is, so the release differs by its serving revision alone."""
 
 
 def _declarations_noted(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
@@ -727,7 +727,7 @@ _MOVED_INTO = "dataset/InternationalAidTransparencyInitiative"
 def _provenance_moved(blobs: dict[str, bytes]) -> None:
     """A code index part that makes `_MOVED_PROVENANCE`, a plain table the coverage facets
     name, a member of the declared dataset `_MOVED_INTO`. The coverage view reads no code
-    index part, so its inputs stay unchanged. The provenance's source codes go too, since each
+    index part, so its inputs match the served release's. The provenance's source codes go too, since each
     names a variable whose row carries the provenance as its dataset, which the parse refuses
     for a member of another dataset."""
     document = json.loads(gzip.decompress(blobs["code_index_blocks"]))
@@ -878,8 +878,8 @@ class TestViewReuse:
     ):
         """The held-back cut reads each facet's dataset in the code index of the release a read
         binds, so a coverage view taken over by a release whose code index regroups a
-        provenance cuts as a fresh build does, and a read still bound to the replaced release
-        cuts as before."""
+        provenance cuts as a fresh build does, and a read bound to the replaced release
+        cuts by that release's datasets."""
         build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
