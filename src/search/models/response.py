@@ -19,7 +19,13 @@ from .departure import Departure, departures_in_precedence_order
 from .envelope import Diagnostics, QueryEcho, Timing, Warning
 from .grammar import GraphRef, SentenceToken
 from .outcomes import CandidateSet, NoData
-from .request import _OPERATIONS_DESCRIPTION, Operation, ParsedPart, _is_false
+from .request import (
+    _OPERATIONS_DESCRIPTION,
+    DatasetResubmitInput,
+    Operation,
+    ParsedPart,
+    _is_false,
+)
 from .spec import Spec
 from .vocab import (
     SCHEMA_VERSION,
@@ -48,6 +54,54 @@ class EntityRefs(StrictModel):
             "places were bound, a text that resolved to one node gives that node, and a "
             "group or a set read as its members gives []. [] for an ambiguous text and one "
             "that resolved to no node or a node the answer does not bind"
+        )
+    )
+
+
+def _is_empty(value: list[object]) -> bool:
+    return not value
+
+
+class DatasetOption(StrictModel):
+    """One dataset the code index declares to measure the same quantity as a definite
+    part's answer, though it publishes other StatVars, that holds data for the part's
+    question: the part asked again within it. One entry of DefinitePart.dataset_options."""
+
+    dataset: GraphRef = Field(
+        description=(
+            "the dataset the option asks the part again within: its catalogue Dataset ref "
+            "and display name, such as dataset/InternationalAidTransparencyInitiative, "
+            "International Aid Transparency Initiative"
+        )
+    )
+    measure_label: str = Field(
+        description=(
+            "the measure an answer within the dataset shows, as its heading names it, such "
+            "as 'ODA disbursements'. Clients must not parse it"
+        )
+    )
+    measure_differs: bool = Field(
+        description=(
+            "true when that measure differs from the part's answer on a value the question "
+            "left to each dataset's convention, such as gross disbursements beside net ODA; "
+            "false when the two measure alike"
+        )
+    )
+    years: list[int] = Field(
+        description=(
+            "the requested years the dataset holds data for at the places the question "
+            "named, ascending"
+        )
+    )
+    input: DatasetResubmitInput = Field(
+        description=(
+            "the complete input of /api/search/resolve that asks the question again with "
+            "this part within the dataset: one dataset_resubmit entry per response part, in "
+            "part order. This part posts as a parsed entry, its restatement with a source "
+            "naming the dataset by its ref; every other part posts as the entry that keeps "
+            "its answer: a definite part its identity, entity groups, operations and "
+            "assumptions, a candidates part its candidate set, a no_data or unsupported "
+            "part a placeholder. Post it unchanged; the other parts answer as they do now"
         )
     )
 
@@ -232,6 +286,19 @@ class DefinitePart(_PartBase):
             "separate parts can carry one spec_id by request. Parts sharing a spec_id can "
             "differ in assumptions, so a client never dedupes parts by spec_id"
         )
+    )
+    dataset_options: list[DatasetOption] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=(
+            "the datasets the code index declares to measure what this answer measures "
+            "that the answer did not read, each holding data for a requested year at the "
+            "places the question named, in the datasets' declared order. Each asks this "
+            "part again within its dataset (DatasetOption.input). Offered only on a part "
+            "whose question named no source or series code, that carries a restatement, "
+            "and whose answer's other parts are each definite or carry a restatement. "
+            "Left out when empty"
+        ),
     )
 
 

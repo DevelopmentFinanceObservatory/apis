@@ -23,6 +23,7 @@ from search.engine.assemble import (
     skills_index_incomplete_warning,
     skills_index_unavailable_warning,
 )
+from search.engine.dataset_options import dataset_mention
 from search.engine.departures import surviving_facts
 from search.engine.entity_checks import part_entities
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
@@ -581,6 +582,22 @@ def _unit_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption |
     return options
 
 
+def _dataset_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
+    """One option per dataset a `no_observations` refusal offers
+    (`RegionResult.dataset_offers`): the part with a source naming the dataset by its label
+    and ref added (`dataset_options.dataset_mention`), labelled with the dataset and the
+    measure it shows. Its mentions are the part's variable text, the words it asks again.
+    Empty when the region offers none."""
+    return [
+        _option(
+            [part.variable_text],
+            f"{offer.dataset_label}: {offer.measure_label}",
+            part.model_copy(update={"sources": [*part.sources, dataset_mention(offer)]}),
+        )
+        for offer in region.dataset_offers
+    ]
+
+
 _OPTION_BUILDERS: dict[
     NoDataReason, Callable[[RegionResult, ParsedPart], list[NoDataOption | None]]
 ] = {
@@ -588,6 +605,7 @@ _OPTION_BUILDERS: dict[
     "source_code_ambiguous": _source_code_options,
     "role_not_resolved": _role_options,
     "unit_not_resolved": _unit_options,
+    "no_observations": _dataset_options,
 }
 
 
@@ -875,7 +893,12 @@ def assemble_region(
         llm_usage=llm_usage,
     )
     return make_response(
-        echo, diag, [part], include_skills=include_skills, skills_index=skills_index
+        echo,
+        diag,
+        [part],
+        include_skills=include_skills,
+        skills_index=skills_index,
+        dataset_offers=[region.dataset_offers],
     )
 
 
@@ -997,6 +1020,7 @@ def combine_collapsed(
     )
     echo = echo if echo is not None else make_query_echo(query, extract_skipped=False)
 
+    ordered = sorted(regions, key=lambda r: r.earliest_index)
     parts = [
         _build_part(
             r,
@@ -1008,7 +1032,7 @@ def combine_collapsed(
             skills_index=skills_index,
             envelope_warnings=envelope_warnings,
         )
-        for r in sorted(regions, key=lambda r: r.earliest_index)
+        for r in ordered
     ]
     # Stamped once the parts are built, so the total covers their assembly.
     diag = make_diagnostics(
@@ -1019,6 +1043,11 @@ def combine_collapsed(
         llm_usage=llm_usage,
     )
     response = make_response(
-        echo, diag, parts, include_skills=include_skills, skills_index=skills_index
+        echo,
+        diag,
+        parts,
+        include_skills=include_skills,
+        skills_index=skills_index,
+        dataset_offers=[r.dataset_offers for r in ordered],
     )
     return response, effective

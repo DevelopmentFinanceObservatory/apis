@@ -55,6 +55,7 @@ _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (
     (code_index_declarations, "CONTAINING_TOTALS"),
     (code_index_declarations, "DAC_RECIPIENT_LIST_DATASETS"),
     (code_index_declarations, "DECLARED_MEASURE_VALUES"),
+    (code_index_declarations, "MEASURE_EQUIVALENCES"),
     (code_index_declarations, "MEASURE_VALUE_TEXT"),
     (code_index_declarations, "MEASURE_WORD_SYNONYMS_KEPT"),
     (code_index_declarations, "SLOT_PLAIN_NAMES"),
@@ -83,8 +84,9 @@ _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (
     (scope_conventions, "SECTOR_GROUPINGS"),
 )
 """The tables read from their modules rather than passed as arguments, each with its module: the
-`code_index.declarations` tables `code_index.export` reads, the composites
-`code_index.loader.parse_index` serves (`COMPOSITES`), the totals `search` binds on an open flow
+`code_index.declarations` tables `code_index.export` reads, the composites and measure
+equivalences `code_index.loader.parse_index` serves (`COMPOSITES`, `MEASURE_EQUIVALENCES`), the
+totals `search` binds on an open flow
 side (`CONTAINING_TOTALS`), the datasets that read the DAC's developing countries as every recipient
 they hold (`DAC_RECIPIENT_LIST_DATASETS`), the graph type `code_index.multilaterals` reads a
 multilateral by, and the `code_index.scope_conventions` tables `search.scope` reads. Every name is

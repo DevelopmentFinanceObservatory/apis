@@ -69,6 +69,7 @@ from search.engine.region.coverage_series import (
     variables_years_held_anywhere,
     years_held_anywhere,
 )
+from search.engine.region.dataset_offers import dataset_offers
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.facets import identity_unit_hold, unit_binding_unheld
 from search.engine.region.phase_answer import _phase_outcome
@@ -325,6 +326,10 @@ async def resolve_variable(
     takes the UN pool on its pass. A merged pass that ends `no_data` still runs the UN pass,
     and a doubted answer on a merged pass runs it over the UN shapes our menu left unseated.
 
+    Our pass's answer, when it stands after both passes, carries the datasets the code index
+    declares equivalent to its own that answer the question as the part reads it
+    (`RegionResult.dataset_offers`, `region.dataset_offers`).
+
     Returns a `RegionResult` with status `definite`, `candidates`, `no_data`, or `unsupported`.
     When the pipeline's UN System Data Commons reads named places the UN front door refuses,
     the result carries `un_system_unavailable` naming them. The request's first subject-only
@@ -473,6 +478,7 @@ async def resolve_variable(
                         result = _within_source_code(
                             _excluded_from_the_place(await _run_phases(state), state), state
                         )
+                        ours = result
                         enter_phase("fill_gap")
                         result = await _fill_gap(
                             result,
@@ -507,6 +513,12 @@ async def resolve_variable(
                                     recall_detection=None,
                                 ),
                                 started=default_pass,
+                            )
+                        # An answer of the UN pass or the default-after-others pass comes
+                        # from a reading of the part `state` does not hold, and offers none.
+                        if _same_answer(result, ours):
+                            result = dataclasses.replace(
+                                result, dataset_offers=dataset_offers(result, state)
                             )
                     finally:
                         if state.un_leg is not None:
@@ -1174,6 +1186,17 @@ def _defaulted_facts(
     if asked is None or answered is None:
         return (), "kept:measure_unlabelled"
     return (measure_shown_instead(read=asked, shown=answered), defaulted), "answered:measure"
+
+
+def _same_answer(result: RegionResult, ours: RegionResult) -> bool:
+    """Whether `result`, the answer standing after the UN pass and the default-after-others
+    pass, is our pass's answer `ours`: the same outcome on the same Specs and StatVars."""
+    return (
+        result.status == ours.status
+        and result.no_data_reason == ours.no_data_reason
+        and result.specs == ours.specs
+        and result.elected_stat_vars == ours.elected_stat_vars
+    )
 
 
 def _applies_bindings(
