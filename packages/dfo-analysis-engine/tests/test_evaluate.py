@@ -508,6 +508,70 @@ def test_a_step_names_the_overlapping_reporters_its_rows_set_side_by_side(
     assert evaluation.steps[0].framed_reporters == framed
 
 
+def _unmatched_reporter_frame() -> Frame:
+    """USA's 2020 row reported by North and its 2021 row by East, and GBR's 2020 row by South
+    alone, so a verb matching USA's rows to GBR's year by year reads no East row."""
+    cells = [
+        ("dcid:USA", "2020", 100.0, _NORTH),
+        ("dcid:USA", "2021", 50.0, _EAST),
+        ("dcid:GBR", "2020", 80.0, _SOUTH),
+    ]
+    table = _reporter_years([(reporter, year, value) for reporter, year, value, _ in cells]).table
+    members = {(reporter, year): member for reporter, year, _, member in cells}
+    column = [
+        members[(reporter, year)]
+        for reporter, year in zip(
+            table["reporter"].to_pylist(), table["time_period"].to_pylist(), strict=True
+        )
+    ]
+    return build_frame_from_arrow(
+        table.drop_columns(["status"]).append_column(
+            REPORTING_ORGANISATION_COLUMN, pa.array(column, type=pa.string())
+        ),
+        role_keys=["reporter"],
+    )
+
+
+@pytest.mark.parametrize(
+    "tree",
+    [
+        pytest.param(_DIFFERENCE, id="compare"),
+        pytest.param(
+            _node(
+                "sum_of",
+                {"frame_ref": _root(0)},
+                left_entity={"reporter": "dcid:USA"},
+                right_entity={"reporter": "dcid:GBR"},
+            ),
+            id="sum_of",
+        ),
+        pytest.param(_RATIO, id="share_of"),
+        pytest.param(
+            _node(
+                "quotient_of",
+                {"frame_ref": _root(0)},
+                numerator_entity={"reporter": "dcid:USA"},
+                denominator_entity={"reporter": "dcid:GBR"},
+            ),
+            id="quotient_of",
+        ),
+    ],
+)
+def test_a_two_sided_step_counts_only_the_reporters_of_the_rows_it_matches(
+    tree: dict[str, Any],
+) -> None:
+    """The verb matches USA's 2020 row to GBR's and returns that year alone. East's only row
+    is USA's 2021 one, which matches nothing, so the step counts North and South."""
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=_unmatched_reporter_frame())},
+        policy=Policy(overlapping_reporters=_ALL_THREE),
+    )
+
+    assert evaluation.frame.table.column("time_period").to_pylist() == ["2020"]
+    assert evaluation.steps[0].framed_reporters == {_NORTH, _SOUTH}
+
+
 @pytest.mark.parametrize(
     ("member", "kept"),
     [(_SOUTH, [("dcid:GBR", _SOUTH)]), (_NORTH, []), (_EAST, [])],

@@ -177,7 +177,7 @@ import copy
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from types import MappingProxyType
@@ -294,7 +294,7 @@ from datasets_api.replay_verdict import (
     recorded_roots,
     replay_verdict,
 )
-from datasets_api.reporter_counts import overlapping_reporters
+from datasets_api.reporter_counts import overlap_policy_key, overlapping_reporters
 from datasets_api.root_options import READ_OPTIONS, ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import phase
@@ -1445,13 +1445,6 @@ def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) ->
         if dataset in read and reports_overlapping_accounts(codes, dataset)
         for provenance in codes.provenances_of(dataset)
     )
-
-
-def overlap_policy_key(reporters: Iterable[str]) -> str:
-    """The key of an overlap policy: the sha256 of the canonical JSON of `reporters` sorted, the
-    `overlapping_reporters` a run evaluates under. A run's answer (`request_key`) and its
-    warning row (`recipe_store.RunWarnings`) are keyed by it, so the two name one policy."""
-    return hashlib.sha256(rfc8785.dumps(sorted(reporters))).hexdigest()
 
 
 def analysis_warnings(

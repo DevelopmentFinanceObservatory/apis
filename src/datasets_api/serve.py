@@ -538,6 +538,8 @@ class BuiltVersion:
     `inventory` the inventory rows their writes owe, which the serve writes once the build's
     reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is the frame's
     measured profile, whose labels the describe stage reads (`LabelledVersion`).
+    `reporter_policy_key` is the key of the overlap policy `warnings`' reporter verdict was
+    counted under (`reporter_counts.FramedReporters.policy_key`), which the version row stores.
     """
 
     content_version: str
@@ -560,6 +562,7 @@ class BuiltVersion:
     frame_record: ArtifactRecord
     statistics_artifact: ArtifactEntryModel
     inventory: tuple[InventoryEntry, ...]
+    reporter_policy_key: str
 
 
 class LabelsIncomplete(StrEnum):
@@ -1055,6 +1058,7 @@ def build_version(
         frame_record=frame_record,
         statistics_artifact=statistics_artifact,
         inventory=tuple(batch.entries),
+        reporter_policy_key=reporters.policy_key,
     )
 
 
@@ -1337,6 +1341,7 @@ def _base_record(
         incomplete_after=None if judged is None else judged.entries,
         incomplete_after_built_at=None if judged is None else judged.built_at,
         labels_incomplete=described.built.labels_incomplete,
+        reporter_policy_key=described.built.reporter_policy_key,
     )
     record = replace(record, describer=describer)
     persisted = described.persisted

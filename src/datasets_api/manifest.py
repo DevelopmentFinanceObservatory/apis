@@ -1579,6 +1579,7 @@ def definition_version_record(
     base_content_version: str | None = None,
     frame_summed: bool | None = None,
     code_index_stamp: str | None = None,
+    reporter_policy_key: str | None = None,
     incomplete_after: Sequence[Mapping[str, object]] | None = None,
     incomplete_after_built_at: datetime | None = None,
     labels_incomplete: str | None = None,
@@ -1588,7 +1589,8 @@ def definition_version_record(
     `base_content_version`, whether its frame holds its summed rows as `frame_summed`
     (`render.DerivedVersion.summed`), and the stamp of the code index and render format it was
     rendered under (`versions.rendering_stamp`) as `code_index_stamp`. A raw version passes none of
-    them. `incomplete_after` is how complete the version's rows are (`incomplete_after`), `None`
+    them. `reporter_policy_key` is the key of the overlap policy its reporter warning was
+    counted under (`reporter_counts.policy_key_of`). `incomplete_after` is how complete the version's rows are (`incomplete_after`), `None`
     when unjudged, and `incomplete_after_built_at` the `built_at` of the catalogue build that
     judged it. With the `held_back` runs of `manifest.coverage` they are the version's judged
     record, which a later write refreshes together (`version_store._refresh_judged_record`).
@@ -1631,6 +1633,7 @@ def definition_version_record(
         frame_sha256=materialisation.frame_sha256,
         frame_summed=frame_summed,
         code_index_stamp=code_index_stamp,
+        reporter_policy_key=reporter_policy_key,
     )
 
 
@@ -1702,6 +1705,7 @@ def record_collapsed_head_version(
     frame_sha256: str,
     frame_summed: bool,
     code_index_stamp: str,
+    reporter_policy_key: str,
     incomplete_after: Sequence[Mapping[str, object]] | None = None,
     incomplete_after_built_at: datetime | None = None,
     labels_incomplete: str | None = None,
@@ -1716,7 +1720,9 @@ def record_collapsed_head_version(
     `manifest` is already patched. `base_content_version` names the raw materialisation, and
     `output_profile`, `frame_sha256` and `frame_summed` (`render.DerivedVersion.summed`) are the
     collapsed frame's, `code_index_stamp` the stamp of the code index and render format it was
-    rendered under (`versions.rendering_stamp`), `incomplete_after` its record
+    rendered under (`versions.rendering_stamp`), `reporter_policy_key` the key of the overlap
+    policy its reporter warning was counted under (`reporter_counts.policy_key_of`),
+    `incomplete_after` its record
     (`collapsed_incomplete_after`), and `incomplete_after_built_at` the `built_at` of the build
     that judged the base's, and `labels_incomplete` why the graph read of `output_profile`'s
     labels failed (`ManifestFacts.labels_incomplete`). The `held_back` runs of
@@ -1756,6 +1762,7 @@ def record_collapsed_head_version(
         frame_sha256=frame_sha256,
         frame_summed=frame_summed,
         code_index_stamp=code_index_stamp,
+        reporter_policy_key=reporter_policy_key,
     )
     if describer_for is not None:
         record = replace(record, describer=describer_for(record))

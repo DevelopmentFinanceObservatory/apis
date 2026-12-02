@@ -372,6 +372,11 @@ class ShareOfResult:
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    # The reporter cell of the row of the other side each row of `frame` read, which `frame`'s
+    # own cells leave out (`agreed_cells` carries the first side's reads alone).
+    counterpart_cells: pa.Array | None = field(
+        default=None, repr=False, metadata={NOT_A_FACT: True}
+    )
 
     @property
     def dropped_key_count(self) -> int:
@@ -748,6 +753,7 @@ def run_share_of(
         reporters_summed=reporters_of(numerator_members, denominator_members),
         summed_reporters=summed_sets_of(numerator_members, denominator_members),
         reporter_cells=reporter_cells,
+        counterpart_cells=cells_of(denominator_members),
     )
 
 

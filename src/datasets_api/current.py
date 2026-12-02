@@ -564,6 +564,9 @@ class _PendingDerived:
     adds: bool
     groupby: GroupbyOptions | None
     reporters_summed: bool
+    # The key of the overlap policy its reporter verdict was counted under
+    # (`reporter_counts.FramedReporters.policy_key`).
+    reporter_policy_key: str
 
 
 def _store_head_hit_derived(
@@ -639,6 +642,7 @@ def _store_head_hit_derived(
         adds=derived.adds,
         groupby=derived.groupby,
         reporters_summed=derived.reporters_summed,
+        reporter_policy_key=reporters.policy_key,
     )
 
 
@@ -705,6 +709,7 @@ def _record_head_hit_derived(
         frame_sha256=pending.frame_sha256,
         frame_summed=pending.summed,
         code_index_stamp=rendering_stamp(deps.code_index.stamp.content_hash),
+        reporter_policy_key=pending.reporter_policy_key,
         incomplete_after=collapsed_incomplete_after(
             None if base is None else base.facts.incomplete_after, pending.figures
         ),

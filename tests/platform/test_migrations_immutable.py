@@ -153,6 +153,9 @@ _DATASET_STORE = {
     "0060_frame_run_warning_reporter_count.sql": (
         "ad5781f0186d79e2a11d582a63eb53cc4d34cf218dd9b192caa713392bae1fad"
     ),
+    "0062_version_record_reporter_policy_key.sql": (
+        "41e6ad5bf552b5786422bfbe43ce3938aa9b5526c58533d67080fa2587412875"
+    ),
 }
 
 _PRESENTATION_STORE = {
