@@ -957,6 +957,31 @@ def test_a_latest_headline_states_no_series_without_its_year_when_every_series_h
     assert (headline.year, headline.missing) == (2024, None)
 
 
+@pytest.mark.parametrize(
+    ("found", "series", "missing"),
+    [
+        pytest.param({"unseen": [0]}, 4, (1, 2023, 2023), id="unseen"),
+        pytest.param({"observed": [0, 1, 2]}, 3, (2, 2023, 2023), id="observed"),
+    ],
+)
+def test_a_latest_headline_counts_a_series_its_read_found_no_row_of_as_missing_the_year(
+    found: dict[str, list[int]], series: int, missing: tuple[int, int, int]
+) -> None:
+    """The index dates five donors' series to 2024, which they elect. A read that found no
+    row of a series in 2024, named in `unseen` or left out of `observed`, counts it among
+    those missing the year, at its newest indexed year before it, 2023, and leaves it out of
+    the year's counts. `recent_years` keeps the index's counts of all five."""
+    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 5, 2023: 5}))
+    keys = {name: [(_WINDOW_SV, KEN, _donor(i)) for i in donors] for name, donors in found.items()}
+
+    headline = idx.headline(variables=[_WINDOW_SV], elected={_WINDOW_SV: 2024}, **keys)
+
+    assert headline is not None
+    assert (headline.year, headline.series) == (2024, series)
+    assert headline.missing == MissingYear(*missing)
+    assert headline.recent_years[0].series == 5
+
+
 def test_a_window_headline_states_no_series_without_its_year() -> None:
     """A read of a window serves every year in it, so its headline states no series
     missing its latest year, whatever series end earlier."""

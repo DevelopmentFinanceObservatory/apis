@@ -62,6 +62,7 @@ from materialise.statistics import SeriesStatisticsFile
 from materialise.trace import UNKNOWN_FAMILY, ManifestTrace, StatedFamily
 from materialise.window import (
     Coverage,
+    LatestGap,
     LatestYear,
     ReadSeries,
     RequestedWindow,
@@ -184,6 +185,11 @@ class MaterialisationResult:
     `read_series` maps each request's `stat_var` to the series its read holds under any
     window (`window.ReadSeries`): the facets it dispatched and the rows a conversion left
     out. No dependency fingerprint holds it outside a `latest` window's `latest_years`.
+    `latest_gap` is what a `latest` read that found each series' newest period found of the
+    series holding no row at the period it serves (`window.LatestGap`); `latest_served` maps
+    the `stat_var` of each member of a group that served its elected year, reading that year
+    alone, to the series it served, each its `(role, dcid)` pairs. Both are empty for every
+    other read.
     `countries_fallback` is true when a request binding no place was served the countries
     with data in place of every place (`place_scope.DefaultPlaceScope`) and rows were served.
     `unserved_members` are the `stat_var`s of a group's requests that hold no facet of the
@@ -219,6 +225,10 @@ class MaterialisationResult:
     probe_empty: bool = False
     latest_years: Mapping[str, LatestYear] = field(default_factory=dict)
     read_series: Mapping[str, ReadSeries] = field(default_factory=dict)
+    latest_gap: LatestGap | None = None
+    latest_served: Mapping[str, frozenset[tuple[tuple[str, str], ...]]] = field(
+        default_factory=dict
+    )
     countries_fallback: bool = False
     unserved_members: tuple[str, ...] = ()
     year_totals: Mapping[tuple[str | None, str], YearTotals] = field(default_factory=dict)

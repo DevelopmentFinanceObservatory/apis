@@ -316,13 +316,16 @@ class _Rig:
 
     def stored_coverage(self) -> dict[str, object]:
         """The `coverage` the store holds of the one version on record, which its
-        `immutable_body` must repeat."""
+        `immutable_body` must repeat, with the `missing_year` its own column holds."""
         with self.version_store.transaction() as tx:
-            row = tx.fetch_one("SELECT coverage, immutable_body FROM datasets.version_record")
+            row = tx.fetch_one(
+                "SELECT coverage, immutable_body, missing_year FROM datasets.version_record"
+            )
         assert row is not None
-        coverage, body = cast("tuple[dict[str, object], ...]", (*row.values(),))
+        coverage, body, missing = cast("tuple[dict[str, object], ...]", (*row.values(),))
         assert body["coverage"] == coverage
-        return coverage
+        assert "missing_year" not in coverage
+        return coverage if missing is None else {**coverage, "missing_year": missing}
 
     def uncount(self) -> dict[str, object]:
         """Store the one version on record as a mint did before versions held year coverage:
@@ -338,7 +341,8 @@ class _Rig:
             body = tx.fetch_one("SELECT immutable_body FROM datasets.version_record")
             assert body is not None
             tx.execute(
-                "UPDATE datasets.version_record SET coverage = %s, immutable_body = %s",
+                "UPDATE datasets.version_record "
+                "SET coverage = %s, immutable_body = %s, missing_year = NULL",
                 (
                     coverage,
                     {**cast("dict[str, object]", body["immutable_body"]), "coverage": coverage},
@@ -506,6 +510,29 @@ def test_a_latest_version_states_the_series_without_its_year(
 
     coverage = minted.model_dump(mode="json")["coverage"]
     assert coverage.get("missing_year") == missing
+
+
+def test_a_version_stores_its_series_without_the_year_outside_its_coverage(version_store):
+    """The `coverage` column and the body's coverage hold no `missing_year`, so an image whose
+    `CoverageModel` does not name it still reads the version; its own column holds it, and a
+    read of the stored version states it again."""
+    rig = _Rig(version_store, indexed={_AID: _MALAWI})
+    minted, _ = rig.mint()
+    missing = {"series": 1, "start_year": 2023, "end_year": 2023}
+
+    with version_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT coverage, immutable_body, missing_year FROM datasets.version_record"
+        )
+    again, _ = rig.mint()
+
+    assert minted.model_dump(mode="json")["coverage"]["missing_year"] == missing
+    assert row is not None
+    assert "missing_year" not in row["coverage"]
+    assert "missing_year" not in row["immutable_body"]["coverage"]
+    assert row["missing_year"] == missing
+    assert again.trace["served_from"] == "head"
+    assert again.model_dump(mode="json")["coverage"]["missing_year"] == missing
 
 
 def test_a_named_year_version_states_no_series_without_its_year(version_store):
@@ -808,6 +835,8 @@ def _counted(
         coverage=SimpleNamespace(window={"start_year": year, "end_year": year}),
         read_series={request.stat_var: ReadSeries(facet_ids=("usd",))},
         latest_years={request.stat_var: LatestYear(elected=None, served=year)},
+        latest_gap=None,
+        latest_served={},
     )
     return year_members(cast("MaterialisationResult", result), requests=[request], index=index)
 

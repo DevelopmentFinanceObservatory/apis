@@ -101,9 +101,11 @@ from search.engine.region.observations.served_years import (
 )
 from search.engine.region.result import FacetAxisFilter
 from search.engine.retrieval.coverage import (
+    counted_rows,
     coverage_exclusions,
     headline_from_coverage_index,
     held_rows,
+    latest_election,
 )
 from search.engine.retrieval.facet_election import ranked_facet
 from search.engine.retrieval.read_plan import (
@@ -144,6 +146,7 @@ from search.observations import (
     preview_mode,
     shared_reporter,
 )
+from series_coverage.schema import ABSENT_ENTITY
 
 if TYPE_CHECKING:
     from search.engine.retrieval.member_facts import MemberFacts
@@ -1942,6 +1945,7 @@ def _fetch_pair_observations(
             for key, period in pool_result.newest_periods.items()
             if period is not None
         },
+        unseen=short_of_latest,
     )
     if fell_back is not None:
         observations = observations.stating_served_latest(fell_back)
@@ -1998,37 +2002,59 @@ def _build_observations(
 def _restated_headline(
     plan: ReadPlan, served: ServedLatest, coverage_index: CoverageIndex
 ) -> Headline:
-    """The headline of a `latest` read of `plan` that served the newest period across the
-    read, `served`, in place of the year its plan elected: that year and its served series and
-    role counts, as a mint of the Spec serves them, beside the coverage index's counts of the
-    three years ending at it (`retrieval.coverage.headline_from_coverage_index`, each member
-    electing the served year). The series without that year are those the read returned
-    (`ServedLatest.missing`), since the coverage index holds years the read did not find."""
+    """The headline of a `latest` read of `plan` restated for what it served, `served`.
+
+    A read serving the year it elected but finding no row there of series the index dates
+    there (`ServedLatest.unseen`) states the coverage index's headline with those series
+    missing the year (`retrieval.coverage.headline_from_coverage_index`): the year's counts
+    leave them out and `missing_year` counts them.
+
+    A read that served the newest period across the read in place of the year its plan
+    elected states that year and its served series and role counts, as a mint of the Spec
+    serves them, and the series the read found ending earlier (`ServedLatest.missing`). Its
+    `recent_years` are the coverage index's counts of that year and the two before it."""
     assert plan.roles is not None
-    counted = headline_from_coverage_index(
+    counted_by = partial(
+        headline_from_coverage_index,
         coverage_index,
         variables=plan.members,
         bound=plan.roles.bound,
         role_dcid_by_coverage_role=plan.roles.role_names,
         date_request=None,
-        served=held_rows(plan),
         excluded=coverage_exclusions(plan),
-        last_year=served.year,
-        elected=dict.fromkeys(plan.members, served.year),
     )
-    year = HeadlineYear(
+    if not served.fell_back:
+        elected = latest_election(plan, plan.years)
+        coverage_role = {graph: role for role, graph in plan.roles.role_names.items()}
+
+        def key(stat_var: str, role_tuple: tuple[tuple[str, str], ...]) -> tuple[str, str, str]:
+            by_role = {coverage_role.get(role): dcid for role, dcid in role_tuple}
+            return (
+                stat_var,
+                by_role.get("recipient", ABSENT_ENTITY),
+                by_role.get("donor", ABSENT_ENTITY),
+            )
+
+        restated = counted_by(
+            served=counted_rows(plan, elected),
+            elected=elected,
+            unseen=[key(*series) for series in served.unseen],
+        )
+        if restated is not None:
+            return restated
+    recent: list[HeadlineYear] = []
+    for year in range(served.year, served.year - 3, -1):
+        counted = counted_by(served=held_rows(plan), first_year=year, last_year=year)
+        if counted is not None and counted.recent_years[0].year == year:
+            recent.append(counted.recent_years[0])
+        else:
+            recent.append(HeadlineYear(year=year, observations=0, series=0, role_counts={}))
+    return Headline(
         year=served.year,
+        year_named=False,
         observations=served.series,
         series=served.series,
         role_counts=dict(served.role_counts),
-    )
-    recent = counted.recent_years if counted is not None and counted.recent_years else [year]
-    return Headline(
-        year=year.year,
-        year_named=False,
-        observations=year.observations,
-        series=year.series,
-        role_counts=year.role_counts,
         recent_years=recent,
         missing_year=served.missing,
     )

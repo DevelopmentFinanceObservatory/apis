@@ -7,6 +7,8 @@ covered path.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import httpx
 import pyarrow as pa
 import pytest
@@ -808,18 +810,20 @@ def test_a_latest_fallback_reads_the_latest_chunks_alone_under_a_budget_of_its_o
     assert sum(1 for stat_var, *_ in served if stat_var == f"dcid:{bare_c}") == 4
 
 
-def _held_bytes_while_serving(
-    monkeypatch: pytest.MonkeyPatch, older: int
-) -> tuple[int, list[tuple[str, str | None]], list[tuple[str, str, str, float]]]:
-    """A `latest` group the index elects no year for, its recipient role open: A holds
-    `older` series ending in 2016 and B one series of 2019, the period the group serves.
-    Returns the most Arrow memory the mint held at any point it recorded a served member
-    (`pyarrow.total_allocated_bytes`, less what it held before the mint), its SDMX reads, each
-    its variables and period, and its rows."""
-    held: _Held = {
-        _BARE_A: {f"country/A{i:05d}": {"2015": "1", "2016": "1"} for i in range(older)},
-        _BARE_B: {"country/B": {"2018": "5", "2019": "9"}},
-    }
+def _open_group_mint(
+    held: _Held,
+    *,
+    observation_period: str = "P1Y",
+    build_year: int | None = 2014,
+    on_record: Callable[[], None] | None = None,
+    before_mint: Callable[[], None] | None = None,
+) -> tuple[MaterialisationResult, list[tuple[str, str | None]]]:
+    """A `latest` mint of every StatVar of `held`, its recipient role open, over an SDMX
+    double serving a read's exact periods alone (`LATEST` each series' newest) and an index
+    dating each series by its periods' years under a facet of `observation_period`. Calls
+    `before_mint` once the index is built and `on_record` whenever the mint records a served
+    member. Returns the result and the SDMX
+    reads, each its variables and period."""
     reads: list[tuple[str, str | None]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -854,51 +858,82 @@ def _held_bytes_while_serving(
                 provenance_id="OECD_DAC2A",
                 measurement_method="GrantEquivalent",
                 unit="USD",
-                observation_period="P1Y",
+                observation_period=observation_period,
             )
         },
-        build_year=2014,
+        build_year=build_year,
     )
-    peak = 0
-    recording = generation_module._GroupRowStreamer._record_member
+    if on_record is not None:
+        recording = generation_module._GroupRowStreamer._record_member
 
-    def sampling(self, index, member):
+        def sampling(self, index, member):
+            on_record()
+            return recording(self, index, member)
+
+        generation_module._GroupRowStreamer._record_member = sampling
+    if before_mint is not None:
+        before_mint()
+    try:
+        result = materialise_group(
+            [
+                MaterialisationRequest(
+                    stat_var=f"dcid:{bare}",
+                    role_bindings={},
+                    declared_roles=("recipient",),
+                    facet_bindings=_BOUND_FACETS,
+                    window=RequestedWindow(kind="latest"),
+                )
+                for bare in held
+            ],
+            sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler)),
+            graph=FakeGraphReader(facets={(bare, ""): [_facet("facet1")] for bare in held}),
+            parties={},
+            materialiser_build="build-123",
+            capability_version="cap-v1",
+            coverage=coverage,
+        )
+    finally:
+        if on_record is not None:
+            generation_module._GroupRowStreamer._record_member = recording
+    return result, reads
+
+
+def _held_bytes_while_serving(
+    older: int,
+) -> tuple[int, list[tuple[str, str | None]], list[tuple[str, str, str, float]]]:
+    """A `latest` group the index elects no year for: A holds `older` series ending in 2016
+    and B one series of 2019, the period the group serves. Returns the most Arrow memory the
+    mint held at any point it recorded a served member (`pyarrow.total_allocated_bytes`, less
+    what it held before the mint), its SDMX reads and its rows."""
+    peak = 0
+    baseline = 0
+
+    def start() -> None:
+        nonlocal baseline
+        baseline = pa.total_allocated_bytes()
+
+    def sample() -> None:
         nonlocal peak
         peak = max(peak, pa.total_allocated_bytes() - baseline)
-        return recording(self, index, member)
 
-    monkeypatch.setattr(generation_module._GroupRowStreamer, "_record_member", sampling)
-    baseline = pa.total_allocated_bytes()
-    result = materialise_group(
-        [
-            MaterialisationRequest(
-                stat_var=f"dcid:{bare}",
-                role_bindings={},
-                declared_roles=("recipient",),
-                facet_bindings=_BOUND_FACETS,
-                window=RequestedWindow(kind="latest"),
-            )
-            for bare in held
-        ],
-        sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler)),
-        graph=FakeGraphReader(facets={(bare, ""): [_facet("facet1")] for bare in held}),
-        parties={},
-        materialiser_build="build-123",
-        capability_version="cap-v1",
-        coverage=coverage,
+    result, reads = _open_group_mint(
+        {
+            _BARE_A: {f"country/A{i:05d}": {"2015": "1", "2016": "1"} for i in range(older)},
+            _BARE_B: {"country/B": {"2018": "5", "2019": "9"}},
+        },
+        on_record=sample,
+        before_mint=start,
     )
     return peak, reads, _rows(result)
 
 
-def test_a_latest_fallback_holds_only_the_served_period_while_it_serves(
-    monkeypatch: pytest.MonkeyPatch,
-):
+def test_a_latest_fallback_holds_only_the_served_period_while_it_serves():
     """With no year elected, the group serves the newest period across its read, B's 2019.
     While it records what it serves, it holds no row of A's series of 2016: four times as
     many of them leave what it holds unchanged. It reads `LATEST` to find the period, then
     reads that period alone."""
-    small, small_reads, small_rows = _held_bytes_while_serving(monkeypatch, 2_000)
-    large, large_reads, large_rows = _held_bytes_while_serving(monkeypatch, 8_000)
+    small, small_reads, small_rows = _held_bytes_while_serving(2_000)
+    large, large_reads, large_rows = _held_bytes_while_serving(8_000)
 
     assert small_rows == large_rows == [(_STAT_VAR_B, "country/B", "2019", 9.0)]
     assert (
@@ -907,3 +942,31 @@ def test_a_latest_fallback_holds_only_the_served_period_while_it_serves(
         == sorted((bare, period) for bare in (_BARE_A, _BARE_B) for period in ("LATEST", "2019"))
     )
     assert large <= small + 64 * 1024, (small, large)
+
+
+@pytest.mark.parametrize(
+    ("observation_period", "older", "newest"),
+    [
+        pytest.param("P1M", ("2024-10", "2024-11"), ("2024-11", "2024-12"), id="monthly"),
+        pytest.param("P1D", ("2024-12-29", "2024-12-30"), ("2024-12-30", "2024-12-31"), id="daily"),
+    ],
+)
+def test_a_latest_group_finer_than_a_year_rereads_the_exact_period_it_found(
+    observation_period: str, older: tuple[str, str], newest: tuple[str, str]
+):
+    """A group the index elects no year for, its facet finer than a year, serves the newest
+    period across its read: B's `newest[1]`. Its second read asks SDMX for that exact period, which
+    a provider serving only the periods asked for answers with B's row; A, ending a period
+    earlier, serves nothing."""
+    result, reads = _open_group_mint(
+        {
+            _BARE_A: {"country/R1": dict.fromkeys(older, "1")},
+            _BARE_B: {"country/R1": {newest[0]: "5", newest[1]: "9"}},
+        },
+        observation_period=observation_period,
+    )
+
+    assert _rows(result) == [(_STAT_VAR_B, "country/R1", newest[1], 9.0)]
+    assert sorted(reads) == sorted(
+        (bare, period) for bare in (_BARE_A, _BARE_B) for period in ("LATEST", newest[1])
+    )

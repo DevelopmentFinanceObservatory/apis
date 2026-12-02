@@ -140,6 +140,18 @@ class LatestYear:
 
 
 @dataclass(frozen=True)
+class LatestGap:
+    """What a `latest` read found of the series holding no row at the period it serves: how
+    many (`series`, zero when every series it read holds the period), and the oldest and
+    newest year of their own newest periods as the read returned them, None when `series`
+    is zero."""
+
+    series: int
+    start_year: int | None = None
+    end_year: int | None = None
+
+
+@dataclass(frozen=True)
 class ReadSeries:
     """The series a read of one StatVar holds of its facet selection, under any window:
     those of `facet_ids`, the facets it dispatched less those of a method continuing the

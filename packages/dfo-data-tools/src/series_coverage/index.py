@@ -1702,6 +1702,8 @@ class CoverageIndex:
         last_year: int | None = None,
         elected: Mapping[str, int] | None = None,
         include: frozenset[str] = frozenset(),
+        unseen: Collection[tuple[str, str, str]] = (),
+        observed: Collection[tuple[str, str, str]] | None = None,
     ) -> Headline | None:
         """The latest year any row surviving `bound` has data inside `[first_year,
         last_year]` (unbounded by default, across a series' whole history), with the exact
@@ -1747,6 +1749,14 @@ class CoverageIndex:
 
         Every count leaves out the years a read opting in to `include` holds back
         (`_held_cut`): with no opt-in, a source's partial period and projected facets.
+
+        A `latest` read that found no row of a series in the year it serves, which the index
+        dates there, passes it in `unseen`, or passes every series it found a row of in
+        `observed`, each a `(variable, recipient, donor)` key with `ABSENT_ENTITY` for an
+        absent role. Such a series holds no year from the elected one on for the counts of
+        that year and for `missing`, which states it at its newest indexed year before it,
+        and leaves it out when the index dates it at no earlier year. `recent_years` stays the
+        index's raw counts.
         """
         rows = self._member_rows(variables=variables, bound=bound)
         if served is not None and rows.num_rows:
@@ -1770,15 +1780,68 @@ class CoverageIndex:
         recent_years = tuple(
             self._year_count(rows, masks, year) for year in range(latest_year, earliest - 1, -1)
         )
-        counted = recent_years[0] if elected is None else self._elected_count(rows, masks, elected)
+        if elected is None:
+            counted, missing = recent_years[0], None
+        else:
+            seen = (
+                self._seen_at(rows, masks, max(elected.values()), unseen, observed)
+                if elected
+                else masks
+            )
+            counted = self._elected_count(rows, seen, elected)
+            missing = self._missing_year(rows, seen, counted.year)
         return Headline(
             year=counted.year,
             observations=counted.observations,
             series=counted.series,
             role_counts=counted.role_counts,
             recent_years=recent_years,
-            missing=None if elected is None else self._missing_year(rows, masks, counted.year),
+            missing=missing,
         )
+
+    def _seen_at(
+        self,
+        rows: pa.Table,
+        masks: np.ndarray,
+        year: int,
+        unseen: Collection[tuple[str, str, str]],
+        observed: Collection[tuple[str, str, str]] | None,
+    ) -> np.ndarray:
+        """`masks`, `rows`' `(rows, mask_words)` year masks, with every year from `year` on
+        cleared for each row of a series a read found no row of in `year`: one `unseen`
+        names, or, with `observed`, one it does not name."""
+        if not unseen and observed is None:
+            return masks
+        columns = (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
+        dictionaries = [
+            cast("pa.DictionaryArray", rows[column].chunk(0)).dictionary.to_pylist()
+            for column in columns
+        ]
+        sizes = [len(dictionary) + 1 for dictionary in dictionaries]
+        lookups = [{value: code for code, value in enumerate(d)} for d in dictionaries]
+
+        def encoded(keys: Collection[tuple[str, str, str]]) -> np.ndarray:
+            found = []
+            for key in keys:
+                variable, recipient, donor = (
+                    lookup.get(value) for lookup, value in zip(lookups, key, strict=True)
+                )
+                if variable is not None and recipient is not None and donor is not None:
+                    found.append((variable * sizes[1] + recipient) * sizes[2] + donor)
+            return np.array(found, dtype=np.int64)
+
+        row_keys = (
+            _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * sizes[1]
+            + _codes(rows[RECIPIENT_COLUMN]).astype(np.int64)
+        ) * sizes[2] + _codes(rows[DONOR_COLUMN]).astype(np.int64)
+        missed = np.isin(row_keys, encoded(unseen))
+        if observed is not None:
+            missed |= ~np.isin(row_keys, encoded(observed))
+        if not missed.any():
+            return masks
+        seen = masks.copy()
+        seen[missed] &= _window_words(self._horizon, first_year=None, last_year=year - 1)
+        return seen
 
     def _missing_year(self, rows: pa.Table, masks: np.ndarray, year: int) -> MissingYear | None:
         """The series of `rows`, each a `(variable, recipient, donor)` key over every facet

@@ -133,6 +133,7 @@ from materialise.statistics import (
 from materialise.window import (
     AppliedWindow,
     Coverage,
+    LatestGap,
     LatestYear,
     ReadSeries,
     RequestedWindow,
@@ -428,6 +429,44 @@ def _read_series(
     )
 
 
+def _gap_from_periods(counts: Mapping[str, int], period: str | None) -> LatestGap:
+    """The `LatestGap` of a read whose series' newest periods count `counts`, each period by
+    the series ending there, that serves `period`."""
+    years = [
+        year
+        for held, count in counts.items()
+        if held != period and count and (year := period_year(held)) is not None
+    ]
+    return LatestGap(
+        series=sum(count for held, count in counts.items() if held != period),
+        start_year=min(years, default=None),
+        end_year=max(years, default=None),
+    )
+
+
+def _latest_gap(read: pa.Table, served: pa.Table, roles: Sequence[str]) -> LatestGap:
+    """The `LatestGap` of a `latest` read of one member: `read` is its `LATEST` read, each
+    series' newest rows, a series keyed by its dcids on `roles`, and `served` the rows it
+    serves, at one period. A series of `read` with no row in `served` is missing that
+    period, at the greatest period of its rows in `read`."""
+
+    def keyed(table: pa.Table) -> Iterator[tuple[tuple[str, ...], str | None]]:
+        columns = [table[role].to_pylist() for role in roles if role in table.column_names]
+        periods = cast("list[str | None]", table["TIME_PERIOD"].to_pylist())
+        for row, period in enumerate(periods):
+            yield tuple(str(column[row]) for column in columns), period
+
+    holding = {key for key, _period in keyed(served)}
+    newest: dict[tuple[str, ...], str] = {}
+    for key, period in keyed(read):
+        if period is not None and key not in holding and period > newest.get(key, ""):
+            newest[key] = period
+    counts: dict[str, int] = {}
+    for period in newest.values():
+        counts[period] = counts.get(period, 0) + 1
+    return _gap_from_periods(counts, None)
+
+
 def _latest_years(
     request: MaterialisationRequest,
     *,
@@ -470,7 +509,9 @@ class _MemberOutcome:
     `year_totals` holds the year sums a partial year's reported share is read from
     (`_share_totals`), whatever the window opts in to. `held_runs` holds the runs of partial
     and projected years the member's sources hold past its served actual years, whatever its
-    window (`held_runs.read_runs`).
+    window (`held_runs.read_runs`). `latest_gap` is what a `latest` read found of the series
+    holding no row at the period it serves (`_latest_gap`), None under any other window.
+    `latest_served` is unused here: a member read finds each series' newest period itself.
     """
 
     frame: Frame
@@ -490,6 +531,10 @@ class _MemberOutcome:
     read_series: Mapping[str, ReadSeries] = field(default_factory=dict)
     year_totals: Mapping[tuple[str | None, str], YearTotals] = field(default_factory=dict)
     held_runs: tuple[HeldRun, ...] = ()
+    latest_gap: LatestGap | None = None
+    latest_served: Mapping[str, frozenset[tuple[tuple[str, str], ...]]] = field(
+        default_factory=dict
+    )
 
 
 @dataclass(frozen=True)
@@ -516,7 +561,11 @@ class _GroupOutcome:
     holds under any window. `year_totals` is every member's `_MemberOutcome.year_totals`, and
     `held_runs` every member's `_MemberOutcome.held_runs`, merged per kind and source.
     `member_provenances` maps each member's `stat_var` to the provenances of its probe's
-    candidates, which an absent member's zero reads (`absent_zero_members`).
+    candidates, which an absent member's zero reads (`absent_zero_members`). A `latest` group
+    that read each series' newest period to find the one it serves states what it found of
+    the series missing it in `latest_gap`; one that served its elected year, which reads that
+    year alone, states each member's served series in `latest_served`, each its `(role,
+    dcid)` pairs, for the coverage index to count the rest against.
     """
 
     frame_chunks: Callable[[], Iterator[Frame]]
@@ -544,6 +593,10 @@ class _GroupOutcome:
     year_totals: Mapping[tuple[str | None, str], YearTotals] = field(default_factory=dict)
     held_runs: tuple[HeldRun, ...] = ()
     member_provenances: Mapping[str, frozenset[str | None]] = field(default_factory=dict)
+    latest_gap: LatestGap | None = None
+    latest_served: Mapping[str, frozenset[tuple[tuple[str, str], ...]]] = field(
+        default_factory=dict
+    )
 
 
 @dataclass(frozen=True)
@@ -1907,6 +1960,9 @@ def _generate_member(
         ),
         read_series={request.stat_var: read},
         held_runs=read_runs([(probe.candidates, frozenset(dispatch_ids))]),
+        latest_gap=_latest_gap(survivors, served, request.declared_roles)
+        if request.window.kind == "latest"
+        else None,
     )
 
 
@@ -2202,6 +2258,7 @@ def _generate_chunk(
     coverage: CoverageIndex | None = None,
     deadline: float | None = None,
     year: int | None = None,
+    period: str | None = None,
 ) -> dict[int, _MemberFetchResult]:
     """Fetches a chunk's members in one SDMX request and routes rows by StatVar.
 
@@ -2264,7 +2321,8 @@ def _generate_chunk(
     # non-`"latest"` one in the same chunk, so `latest_indices` here is
     # always either every member in `chunk` or none of them.
     time_period = (
-        _time_period_for_window(member_requests[chunk.member_indices[0]].window, year=year)
+        ([period] if period is not None else None)
+        or _time_period_for_window(member_requests[chunk.member_indices[0]].window, year=year)
         if latest_indices
         else None
     )
@@ -3145,6 +3203,9 @@ class _GroupRowStreamer:
         self.series_conversions: dict[SeriesKey, SeriesConversion] = {}
         self.latest_windows: list[AppliedWindow | None] = []
         self.latest_years: dict[str, LatestYear] = {}
+        # `_GroupOutcome.latest_gap` and `_GroupOutcome.latest_served`.
+        self.latest_gap: LatestGap | None = None
+        self.latest_served: dict[str, frozenset[tuple[tuple[str, str], ...]]] = {}
         self.read_series: dict[str, ReadSeries] = {}
         self.frame_columns: list[tuple[str, ...]] = []
         self.grains: dict[str, str] = {}
@@ -3181,6 +3242,7 @@ class _GroupRowStreamer:
                 coverage=self._coverage_index,
                 deadline=self._deadline,
                 year=self._family_year,
+                period=self._served_period,
             )
         family_year = self._family_year
         outcomes: dict[int, _ConvertedMember] = {}
@@ -3359,6 +3421,16 @@ class _GroupRowStreamer:
         read = _read_series(plan.dispatch_ids, plan.continuing_ids, member.omitted)
         self.read_series[request.stat_var] = read
         if request.window.kind == "latest":
+            if self._served_period is None:
+                roles = [role for role in request.declared_roles if role in table.column_names]
+                columns = [table[role].to_pylist() for role in roles]
+                self.latest_served[request.stat_var] = frozenset(
+                    tuple(
+                        (role, str(column[row]))
+                        for role, column in zip(roles, columns, strict=True)
+                    )
+                    for row in range(table.num_rows)
+                )
             applied_window = compute_applied_window(
                 request.window, columnar.served_year_bounds(table)
             )
@@ -3423,11 +3495,11 @@ class _GroupRowStreamer:
     ) -> Iterator[Frame]:
         """Reads `chunks` again keeping each member's rows at `period` alone, the one period
         the group serves, and adds each member, yielding every row chunk that closes. The
-        read names the period's year (`enrichment.period_year`), or each series' newest
-        period for a period lying in no one year, under a raw-row budget of its own; a member's
+        read names that exact period, a year, month or day as discovery found it, under a
+        raw-row budget of its own; a member's
         rows at `period` convert as the family-year path converts them."""
         self._served_period = period
-        self._family_year = period_year(period)
+        self._family_year = None
         self._raw_budget = _RawRowBudget(self._ceiling)
         for index, member in self._members_in_order(chunks):
             if (closed := add(index, member)) is not None:
@@ -3523,11 +3595,17 @@ class _GroupRowStreamer:
             [] if self._family_year is not None else None
         )
         undecided = self._family_year is None
-        periods: set[str | None] = set()
+        periods: dict[str, int] = {}
         shells: list[tuple[int, _ConvertedMember]] = []
 
         def found(index: int, member: _ConvertedMember) -> None:
-            periods.update(pc.unique(member.table["TIME_PERIOD"]).to_pylist())
+            # One row per series at its newest period, as a `LATEST` read returns them.
+            counted = pc.value_counts(member.table["TIME_PERIOD"])
+            values = cast("list[str | None]", counted.field("values").to_pylist())
+            counts = cast("list[int]", counted.field("counts").to_pylist())
+            for held, count in zip(values, counts, strict=True):
+                if held is not None:
+                    periods[held] = periods.get(held, 0) + count
             shells.append((index, replace(member, table=member.table.schema.empty_table())))
 
         for index, member in self._members_in_order():
@@ -3555,6 +3633,7 @@ class _GroupRowStreamer:
                 found(index, member)
         if shells:
             period = latest_period(periods)
+            self.latest_gap = _gap_from_periods(periods, period)
             if period is None:
                 # No member holds a row: each serves its empty shell.
                 for index, shell in shells:
@@ -3650,6 +3729,8 @@ def _assemble_group_outcome(
         probe_empty=probe_empty,
         method_periods=streamer.method_periods,
         latest_years=streamer.latest_years,
+        latest_gap=streamer.latest_gap,
+        latest_served=streamer.latest_served if streamer.latest_gap is None else {},
         read_series=streamer.read_series,
         year_totals=streamer.year_totals,
     )

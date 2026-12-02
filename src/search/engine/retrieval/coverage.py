@@ -424,11 +424,13 @@ def headline_from_coverage_index(
     first_year: int | None = None,
     last_year: int | None = None,
     elected: Mapping[str, int] | None = None,
+    unseen: Collection[tuple[str, str, str]] = (),
 ) -> Headline | None:
     """Build the exact latest-year headline for `variables` under `bound`, counting only the
     `served` rows inside `[first_year, last_year]` less the `excluded` `(variable, role,
     dcid)` rows, so the headline names the year the preview's points reach. A `latest`
-    read passes the year each variable `elected` (`CoverageIndex.headline`).
+    read passes the year each variable `elected` (`CoverageIndex.headline`), and the series
+    it found no row of in that year, `unseen`, each `(variable, recipient, donor)`.
 
     Return `None` when no candidate survives. Map coverage labels such as
     `donor` and `recipient` to Data Commons role dcids for the wire; omit roles
@@ -451,6 +453,7 @@ def headline_from_coverage_index(
         last_year=last_year,
         elected=elected,
         include=named_window.opt_in if named_window is not None else frozenset(),
+        unseen=unseen,
     )
     if result is None:
         return None

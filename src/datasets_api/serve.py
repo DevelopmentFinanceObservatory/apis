@@ -215,7 +215,7 @@ from materialise.statistics import (
     compute_series_statistics_table,
 )
 from materialise.trace import ManifestTrace, StatedFamily
-from materialise.window import Coverage, LatestYear, ReadSeries
+from materialise.window import Coverage, LatestGap, LatestYear, ReadSeries
 from origin_catalogue import UnBlockedPlaces, current_catalogue, recording_un_blocked_places
 from series_coverage.index import CoverageIndex, Estimate
 from spec_registry.reader import StoredDefinition
@@ -554,6 +554,8 @@ class BuiltVersion:
     default_scope: tuple[str, ...]
     probe_empty: bool
     latest_years: Mapping[str, LatestYear]
+    latest_gap: LatestGap | None
+    latest_served: Mapping[str, frozenset[tuple[tuple[str, str], ...]]]
     read_series: Mapping[str, ReadSeries]
     year_totals: Mapping[tuple[str | None, str], YearTotals]
     held_runs: tuple[HeldRun, ...]
@@ -1050,6 +1052,8 @@ def build_version(
         default_scope=result.default_scope,
         probe_empty=result.probe_empty,
         latest_years=result.latest_years,
+        latest_gap=result.latest_gap,
+        latest_served=result.latest_served,
         read_series=result.read_series,
         year_totals=result.year_totals,
         held_runs=result.held_runs,

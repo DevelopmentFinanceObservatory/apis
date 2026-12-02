@@ -157,6 +157,9 @@ _DATASET_STORE = {
     "0062_version_record_reporter_policy_key.sql": (
         "41e6ad5bf552b5786422bfbe43ce3938aa9b5526c58533d67080fa2587412875"
     ),
+    "0063_version_record_missing_year.sql": (
+        "78af8231149b5226beaff3fea6e7d780a7105ca71dd0c9e381a1125d55ca1f5d"
+    ),
 }
 
 _PRESENTATION_STORE = {

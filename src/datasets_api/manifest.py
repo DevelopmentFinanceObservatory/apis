@@ -50,7 +50,7 @@ from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
 from code_index.query import CodeIndex
-from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion
+from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion, stored_coverage
 from datasets_api.admission import bound_roles
 from datasets_api.capabilities import build_capabilities
 from datasets_api.config import DatasetsBuildSettings
@@ -124,10 +124,11 @@ from materialise.series_conversion import (
 )
 from materialise.statistics import SeriesFigures
 from materialise.trace import ManifestTrace
-from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
+from materialise.window import Coverage, LatestGap, LatestYear, ReadSeries, RequestedWindow
 from origin_catalogue import Catalogue, CatalogueNotBound, current_catalogue
-from series_coverage.coverage_types import SeriesSelection, YearCount
+from series_coverage.coverage_types import MissingYear, SeriesSelection, YearCount
 from series_coverage.index import CoverageIndex, Role
+from series_coverage.schema import ABSENT_ENTITY
 from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
@@ -182,6 +183,12 @@ class MintFacts(Protocol):
 
     @property
     def latest_years(self) -> Mapping[str, LatestYear]: ...
+
+    @property
+    def latest_gap(self) -> LatestGap | None: ...
+
+    @property
+    def latest_served(self) -> Mapping[str, frozenset[tuple[tuple[str, str], ...]]]: ...
 
     @property
     def read_series(self) -> Mapping[str, ReadSeries]: ...
@@ -853,14 +860,15 @@ def year_members(
         if role in coverage_role
     ]
     elected: dict[str, int] = {}
+    gap = result.latest_gap
     if latest:
         for variable, request in zip(variables, requests, strict=True):
             recorded = result.latest_years.get(request.stat_var)
-            if (
-                recorded is None
-                or recorded.elected is None
-                or recorded.served not in (None, recorded.elected)
-            ):
+            if recorded is not None and recorded.fell_back:
+                # The read served another year than it elected, whose counts the index does
+                # not hold; what the read found of the series ending earlier still holds.
+                return {"missing_year": _missing_year(gap)} if _missing_year(gap) else {}
+            if recorded is None or recorded.elected is None:
                 return {}
             elected[variable] = recorded.elected
         if len(set(elected.values())) > 1:
@@ -887,7 +895,21 @@ def year_members(
         excluded=excluded,
         include=include,
     )
-    headline = counted(elected=elected)
+    served_series = result.latest_served
+    headline = counted(
+        elected=elected,
+        observed=[
+            (
+                bare_stat_var_ref(stat_var),
+                by_label.get(labels["recipient"] or "", ABSENT_ENTITY),
+                by_label.get(labels["donor"] or "", ABSENT_ENTITY),
+            )
+            for stat_var, series in served_series.items()
+            for by_label in map(dict, series)
+        ]
+        if latest and served_series
+        else None,
+    )
     recent = headline.recent_years if headline is not None else ()
     held = next((entry for entry in recent if entry.year == year), None)
     if held is None:
@@ -923,14 +945,25 @@ def year_members(
         "recent_years": [_entry(count) for count in recent],
         "elected_year": max(elected.values()),
         "fullest_year": _entry(fullest) if fullest is not None else None,
-        "missing_year": MissingYearCoverage(
-            series=headline.missing.series,
-            start_year=headline.missing.start_year,
-            end_year=headline.missing.end_year,
+        "missing_year": (
+            _missing_year(gap)
+            if gap is not None
+            else _missing_year(None if headline is None else headline.missing)
         )
-        if latest and headline is not None and headline.missing is not None
+        if latest
         else None,
     }
+
+
+def _missing_year(found: LatestGap | MissingYear | None) -> MissingYearCoverage | None:
+    """The `coverage.missing_year` of what a `latest` read found of the series missing its
+    year, `LatestGap` from the read or `MissingYear` from the coverage index. None when no
+    series is missing it."""
+    if found is None or not found.series or found.start_year is None or found.end_year is None:
+        return None
+    return MissingYearCoverage(
+        series=found.series, start_year=found.start_year, end_year=found.end_year
+    )
 
 
 def cited_documentation(doc: ProvenanceDoc) -> CitedDocumentation:
@@ -1533,11 +1566,15 @@ def version_body(record: VersionRecord) -> dict[str, object]:
     conversion records, which run to tens of megabytes on a wide converted mint. A published
     frame's body is its `version_document`, which holds its `continuations` when they are known and some continue
     its series, with a non-empty `composed_stat_vars` added. An absent fact omits its key. Neither
-    holds `incomplete_after`, which its own column alone stores, so a body stays one the
-    previous image decodes. Nothing in this image reads the body.
+    holds `incomplete_after`, which its own column alone stores, nor its coverage's
+    `missing_year`, which its own column stores too, so a body stays one the previous image
+    decodes. Nothing in this image reads the body.
     """
     body = version_document(unlinked_state(record).version)
     body.pop("incomplete_after", None)
+    if isinstance(coverage := body.get("coverage"), Mapping):
+        # `missing_year` is stored in its own column (`snapshot.stored_coverage`).
+        body["coverage"] = stored_coverage(cast("Mapping[str, object]", coverage))
     facts = record.facts
     if isinstance(facts, FrameLineage):
         if facts.continuations is None:

@@ -22,6 +22,8 @@ from typing import Any, cast
 
 import pytest
 
+from datasets_api.manifest import year_members
+from datasets_api.manifest_models import MissingYearCoverage
 from materialise import (
     MaterialisationRequest,
     MaterialisationResult,
@@ -288,20 +290,25 @@ def _creditor_rows(
     )
 
 
+def _requests(world: World) -> list[MaterialisationRequest]:
+    """A `latest` request of every StatVar of `world`, every role open."""
+    return [
+        MaterialisationRequest(
+            stat_var=f"dcid:{stat_var}",
+            role_bindings={},
+            declared_roles=world.declared_roles,
+            facet_bindings={},
+            window=RequestedWindow(kind="latest"),
+        )
+        for stat_var in world.stat_vars
+    ]
+
+
 def _mint(world: World) -> MaterialisationResult:
     """A mint of every StatVar of `world` under `latest`, every role open."""
     graph = world.materialise_graph
     return materialise_group(
-        [
-            MaterialisationRequest(
-                stat_var=f"dcid:{stat_var}",
-                role_bindings={},
-                declared_roles=world.declared_roles,
-                facet_bindings={},
-                window=RequestedWindow(kind="latest"),
-            )
-            for stat_var in world.stat_vars
-        ],
+        _requests(world),
         sdmx=world.materialise_sdmx,
         graph=graph,
         materialiser_build="latest-parity",
@@ -368,6 +375,14 @@ def _minted_points(result: MaterialisationResult) -> set[tuple[str, str, str, st
             (5, 2022, 2022),
             id="no-member-holding-the-elected-year",
         ),
+        pytest.param(
+            {_TOTAL: (2023, 2023, 2023, 2023, 2023)},
+            {_TOTAL: (2023, 2023, 2023, 2023, 2022)},
+            2023,
+            2023,
+            (1, 2022, 2022),
+            id="a-series-ending-before-the-year-its-index-holds",
+        ),
     ],
 )
 def test_search_predicts_the_year_and_the_series_a_mint_serves(
@@ -396,9 +411,13 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     five series, as the mint's rows do.
 
     The headline also states the series with no value in its year and the span of their own
-    latest years (`missing_year`): from the coverage index for a read serving the elected
-    year, and from the read itself for one that fell back, whose `LATEST` read returned each
-    series' newest period, since the index holds years SDMX does not."""
+    latest years (`missing_year`), and a mint's coverage states the same (`year_members`):
+    from the read itself for one that fell back, whose `LATEST` read returned each series'
+    newest period, since the index holds years SDMX does not, and otherwise from the coverage
+    index, counting a series the read found no row of in the year as missing it, at its
+    newest indexed year before it. Where SDMX ends one of five series in 2022 that the index
+    holds to 2023, the read still serves 2023, from four series, and states the fifth. A
+    read that fell back counts its `recent_years` from the year it serves."""
     search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
     world = World(
         route=route,
@@ -450,6 +469,14 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     assert (
         None if stated is None else (stated.series, stated.start_year, stated.end_year)
     ) == missing
+    if reads is not None:
+        assert [entry.year for entry in predicted.recent_years] == [year, year - 1, year - 2]
+    datasets = year_members(minted, requests=_requests(world), index=world.index)
+    assert datasets.get("missing_year") == (
+        None
+        if missing is None
+        else MissingYearCoverage(series=missing[0], start_year=missing[1], end_year=missing[2])
+    )
 
 
 @pytest.mark.parametrize(

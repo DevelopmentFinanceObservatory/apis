@@ -378,12 +378,16 @@ class ServedLatest:
     distinct dcids among them, counted over every series the reads returned
     (`observations.fetch.served_latest`). `missing` states the series the reads returned
     with no point in that year and the span of their newest periods' years, None when every
-    one holds it."""
+    one holds it. `fell_back` is whether `year` is another than the plan elected. A read
+    serving the elected year states it only when it found no row there of series the index
+    dates there, `unseen`, each keyed by StatVar and role tuple."""
 
     year: int
     series: int
     role_counts: Mapping[str, int]
     missing: MissingYear | None = None
+    fell_back: bool = True
+    unseen: frozenset[tuple[str, tuple[tuple[str, str], ...]]] = frozenset()
 
 
 class SpecObservations(StrictModel):

@@ -99,6 +99,8 @@ from dataset_store.snapshot import (
     WORKING_TIER_RETENTION,
     ManifestFacts,
     VersionState,
+    own_column_coverage,
+    stored_coverage,
     version_fact_values,
     version_state_in,
 )
@@ -538,13 +540,13 @@ def _fill_year_coverage(tx: Transaction, record: VersionRecord) -> None:
         cast("Mapping[str, object]", stored)
     ):
         return
-    coverage = json.dumps(dict(facts.coverage))
+    coverage = json.dumps(stored_coverage(facts.coverage))
     tx.execute(
-        "UPDATE datasets.version_record SET coverage = %s::jsonb, "
+        "UPDATE datasets.version_record SET coverage = %s::jsonb, missing_year = %s::jsonb, "
         "immutable_body = CASE WHEN jsonb_typeof(immutable_body) = 'object' "
         "THEN jsonb_set(immutable_body, '{coverage}', %s::jsonb) ELSE immutable_body END "
         "WHERE subject_id = %s AND content_version = %s",
-        (coverage, coverage, *key),
+        (coverage, own_column_coverage(facts.coverage), coverage, *key),
     )
 
 
