@@ -1,8 +1,8 @@
 """Record request and response pairs of the live-refresh routes from the composed app.
 
 `record_wire_pairs` drives one scripted run and returns each named exchange: the component
-read, the recipe routes, the frame refresh in each of its answers, the two render routes, and
-a publish carrying a recipe. `wire_pairs.json` beside this module is that recording. A client of
+read, the recipe routes, the recipe check in each of its answers, the frame refresh in each of
+its answers, the two render routes, and a publish carrying a recipe. `wire_pairs.json` beside this module is that recording. A client of
 these routes in another service checks its mock against the file, and
 `test_live_refresh_chain.py` fails when the file no longer matches what the app answers.
 
@@ -228,7 +228,35 @@ def record_wire_pairs(*, composed: ComposedApp, client: TestClient) -> dict[str,
     assert published.status_code == 200, published.text
     derived = {key: derived_body[key] for key in ("spec_id", "content_version")}
     recipe_path = "/api/datasets/frames/{spec_id}/{content_version}/recipe"
-    call("recipe_read.found", "GET", recipe_path.format(**derived), principal=publish)
+    recipe = call("recipe_read.found", "GET", recipe_path.format(**derived), principal=publish)
+    recipe_check = "/api/datasets/analysis/recipe-check"
+    growth = recipe.json()
+    call(
+        "recipe_check.applies",
+        "POST",
+        recipe_check,
+        body={key: growth[key] for key in ("tree", "execution_identity")},
+    )
+    # A threshold saved over the growth while the engine wrote it as a fraction: its recorded
+    # identity names no growth output version.
+    engine_version, *versions = growth["execution_identity"].split("|")
+    threshold = {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 0.25}
+    call(
+        "recipe_check.recipe_outdated",
+        "POST",
+        recipe_check,
+        body={
+            "tree": {
+                "op_spec": {
+                    "identity_version": "ops1",
+                    "verb": "filter",
+                    "parameters": {"predicates": [threshold]},
+                },
+                "inputs": {"data": growth["tree"]},
+            },
+            "execution_identity": "|".join([engine_version.partition("+")[0], *versions]),
+        },
+    )
     call("frame_refresh.frame_not_refreshable", "POST", _REFRESH, principal=live, body=derived)
     derived_created = call(
         None,

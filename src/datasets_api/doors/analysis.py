@@ -1,4 +1,5 @@
-"""The analysis door: `POST /api/datasets/analysis` and `POST /api/datasets/analysis/anchor`.
+"""The analysis door: `POST /api/datasets/analysis`, `POST /api/datasets/analysis/anchor` and
+`POST /api/datasets/analysis/recipe-check`.
 
 `POST /api/datasets/analysis` takes a recipe tree (`analysis.AnalysisRequest`) and answers:
 
@@ -45,6 +46,16 @@
 `POST /api/datasets/analysis/anchor` takes roots and the populations a rolling step counts over
 (`analysis.AnchorRequest`) and answers the latest period, its rule and the series it leaves out,
 storing nothing.
+
+`POST /api/datasets/analysis/recipe-check` takes the `tree` and `execution_identity` of a stored
+recipe as `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` answers them
+(`analysis.RecipeCheck`) and answers 200 `{"applies": true}` when its saved parameters still
+apply, or `recipe_outdated` (422) with `retry_mode` `correct_and_retry` and `fix` `{verbs}` when
+it saves a threshold on `value` over a verb's output recorded on a scale the verb has since left
+(`analysis.check_recipe`), the answer a derived root of that recipe gets here. A caller that
+computes a stored recipe again one step at a time, such as dfo-ai's refresh of a live card, asks
+first, since each of its steps reads fresh frames and none of them reads the scale the recipe
+was saved at. It reads and stores nothing.
 
 A request with `verify` set computes the tree again at the versions its roots name and
 answers 200 `AnalysisVerified` (`analysis.verify_analysis`): `outcome` (`same`,
@@ -216,6 +227,7 @@ from datasets_api.analysis import (
     Permit,
     PlannedRoot,
     PreparedAnalysis,
+    RecipeCheck,
     RecipeFrozen,
     RecipeNotMigrated,
     RecipeOutdated,
@@ -229,6 +241,7 @@ from datasets_api.analysis import (
     SpecRoot,
     VerificationCharge,
     answered_prepared,
+    check_recipe,
     derived_facts_stamp,
     parsed_populations,
     prepare_analysis,
@@ -282,6 +295,7 @@ logger = logging.getLogger(__name__)
 
 _ANALYSIS_PATH = "/api/datasets/analysis"
 _ANCHOR_PATH = "/api/datasets/analysis/anchor"
+_RECIPE_CHECK_PATH = "/api/datasets/analysis/recipe-check"
 _ENVELOPE = Envelope(catalogue=CODE_CATALOG, capability_version=DATASETS_CAPABILITY_VERSION)
 _CORRECT = RetryMode.CORRECT_AND_RETRY.value
 
@@ -487,6 +501,15 @@ class AnalysisPendingBody(BaseModel):
     status: Literal["pending"] = "pending"
     retry_after_s: float
     operations: list[str] = Field(description="the queued rebuilds the run waits on")
+
+
+class RecipeChecked(BaseModel):
+    """The 200 of `POST /api/datasets/analysis/recipe-check`: every saved parameter of the
+    recipe applies at the current scale, so computing it again keeps the rows it kept."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    applies: Literal[True] = True
 
 
 class LeftOutSeriesBody(BaseModel):
@@ -1163,7 +1186,7 @@ type _Answering = Callable[[Deps, DefinitionDeps, PhaseTimings, str], Awaitable[
 
 
 class _AnalysisRoutes:
-    """The door's two handlers over the surface's dependency cell."""
+    """The door's handlers over the surface's dependency cell."""
 
     def __init__(self, cell: DepsCell, *, running: RunningAnalyses) -> None:
         self._cell = cell
@@ -1551,6 +1574,16 @@ class _AnalysisRoutes:
         out. Stores nothing."""
         return await self._run(self._anchored(body), name="analysis_anchor", request=request)
 
+    async def post_recipe_check(self, body: RecipeCheck) -> JSONResponse:
+        """Whether a stored recipe's saved parameters still apply (`analysis.check_recipe`):
+        200 `RecipeChecked`, or `recipe_outdated` with its fix. Reads and stores nothing, so it
+        runs on the event loop and takes no thread or caller share."""
+        try:
+            check_recipe(body)
+        except RecipeOutdated as outdated:
+            return _refused(outdated)
+        return JSONResponse(RecipeChecked().model_dump(mode="json"), headers=NO_STORE_HEADERS)
+
 
 def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorContribution:
     """Build the analysis door over the surface's dependency cell. `running` holds the keys
@@ -1572,6 +1605,13 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
         methods=["POST"],
         name="post_analysis_anchor",
         response_model=AnchorAnswer,
+    )
+    router.add_api_route(
+        _RECIPE_CHECK_PATH,
+        routes.post_recipe_check,
+        methods=["POST"],
+        name="post_analysis_recipe_check",
+        response_model=RecipeChecked,
     )
     return DoorContribution(
         router=router,
