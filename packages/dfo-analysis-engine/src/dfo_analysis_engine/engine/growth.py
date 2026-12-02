@@ -12,9 +12,10 @@ Declared policy: `change="relative"` (the default) computes
 `growth_rate = (value_end - value_start) / value_start x 100`, the total
 percentage change across the window in per cent -- a plainer, directly
 sanity-checkable number, not a compound annual rate. Each output row states
-it under `dfo_analysis_engine.unit_refs.PERCENT_UNIT`, as `share_of` states a
-share, so every reader formats it by its unit. `change="absolute"` computes
-`value_end - value_start` directly, the change in the input's own unit.
+it under `dfo_analysis_engine.unit_refs.PERCENT_CHANGE_UNIT`, a unit of its own,
+so a growth rate never pairs with a share (`Percent`) in a two-sided verb.
+`change="absolute"` computes `value_end - value_start` directly, the change in
+the input's own unit, or in `PERCENTAGE_POINTS_UNIT` over a per-cent input.
 Both read only the entity's rows in `window_start` and `window_end`.
 An entity with a row in each is computed, whatever years between them it
 lacks; those interior gaps lower its `realised_coverage_fraction` and add a
@@ -88,7 +89,7 @@ from dfo_analysis_engine.engine.common import (
     validate_entity_columns,
 )
 from dfo_analysis_engine.time_grain import span_label
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.unit_refs import growth_unit
 
 
 class GrowthEndpointsMissingError(Exception):
@@ -464,17 +465,17 @@ def run_growth(
             )
         ),
     }
-    # A relative change is in per cent, whatever unit the input held:
-    # `resolved.unit` selected which input rows this entity's
-    # `value_start`/`value_end` were read from, and the ratio of those two
-    # values cancels it. An absolute change keeps the input's own unit -- it
-    # is that unit's own value, subtracted -- so it is `Percent` over a
-    # relative-growth or share_of result, read as percentage points, and
-    # `None` over an input with no unit.
+    # A relative change is in per cent of its start value, whatever unit the input held:
+    # `resolved.unit` selected which input rows this entity's `value_start`/`value_end` were
+    # read from, and the ratio of those two values cancels it. An absolute change is the
+    # input's own unit, subtracted, so it keeps that unit, except that a change of a per-cent
+    # value is in percentage points (`unit_refs.growth_unit`), and it is `None` over an
+    # input with no unit.
+    unit = growth_unit(change, resolved.unit)
     columns[UNIT_COLUMN] = (
-        unit_cell_array(PERCENT_UNIT, count)
-        if change == "relative"
-        else unit_column(computed_rows, count=count)
+        unit_column(computed_rows, count=count)
+        if unit == resolved.unit
+        else unit_cell_array(unit, count)
     )
     output_frame, reporter_cells = reported(
         frame_keeping_role_types(columns, role_keys=entity_by, source=frame)

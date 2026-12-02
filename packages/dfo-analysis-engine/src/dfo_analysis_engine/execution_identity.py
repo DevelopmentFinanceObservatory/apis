@@ -27,8 +27,10 @@ ENGINE_VERSION = "0.9.1"
 # that verb's output changes for the same inputs, so only a frame computed by that verb, or
 # over one, takes a new identity, and every other frame keeps its ids. A frame whose tree
 # holds a verb at a non-zero version states it in its `engine_version` as semver build
-# metadata, one identifier per verb (`current_execution_identity`). `growth` 1: a relative change is stated in per
-# cent under `Percent`, where 0 stated a fraction with no unit.
+# metadata, one identifier per verb (`current_execution_identity`). `growth` 1: a relative
+# change is stated in per cent under `PercentChange`, and an absolute change of a per-cent
+# value under `PercentagePoints` (`unit_refs`), where 0 stated a fraction with no unit and
+# kept the input's unit.
 VERB_OUTPUT_VERSIONS: Mapping[str, int] = {"growth": 1}
 
 # The reduction policy's version -- separate from `ENGINE_VERSION` because a

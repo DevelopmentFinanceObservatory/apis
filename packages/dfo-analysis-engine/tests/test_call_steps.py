@@ -14,10 +14,18 @@ from dfo_analysis_engine.op_spec import GrowthOpSpec, OpSpecAdapter
 from dfo_analysis_engine.steps import SimpleUnit
 
 
-@pytest.mark.parametrize(("change", "ref"), [("relative", "Percent"), ("absolute", "USDollar")])
-def test_a_growth_step_names_percent_for_a_relative_change_and_the_input_unit_otherwise(
-    change: GrowthChange, ref: str
-) -> None:
+@pytest.mark.parametrize(
+    ("change", "unit", "ref"),
+    [
+        ("relative", "dcid:USDollar", "PercentChange"),
+        ("absolute", "dcid:USDollar", "USDollar"),
+        ("absolute", "Percent", "PercentagePoints"),
+        ("absolute", "PercentChange", "PercentagePoints"),
+    ],
+)
+def test_a_growth_step_names_its_output_unit(change: GrowthChange, unit: str, ref: str) -> None:
+    """A relative change is in `PercentChange`, an absolute one in its input's unit, or in
+    `PercentagePoints` over a per-cent input."""
     frame = Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -26,7 +34,7 @@ def test_a_growth_step_names_percent_for_a_relative_change_and_the_input_unit_ot
                 "reporter": "dcid:USA",
                 "time_period": year,
                 "value": value,
-                "unit": "dcid:USDollar",
+                "unit": unit,
             }
             for year, value in (("2020", 100.0), ("2021", 131.58))
         ],
@@ -51,8 +59,8 @@ def test_a_growth_step_names_percent_for_a_relative_change_and_the_input_unit_ot
         result,
         op_spec_hash=op_spec_hash_for(op_spec),
         canonical_op_spec=canonicalize_op_spec(op_spec).decode(),
-        ratio=change == "relative",
-        input_ratios=[False],
+        ratio=change == "relative" or unit != "dcid:USDollar",
+        input_ratios=[unit != "dcid:USDollar"],
     )
 
     assert step.unit == SimpleUnit(ref=ref)

@@ -18,14 +18,16 @@ Routes:
   version 1 rows these writes leave, where it can.
 - `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` returns the stored recipe as
   stored, its `schema_version` with it: 2 for a canonical row, 1 for one in its writer's form.
-- `GET /api/datasets/recipes/replays/{replay_key}` returns the frame stored under a replay key.
+- `GET /api/datasets/recipes/replays/{replay_key}` returns the frame stored under a replay key,
+  when its recipe was recorded under the execution identity its tree runs under now.
 
 Every route requires the `publish` grant (`datasets_api.principals`), checked before FastAPI
 validates the path or reads a body, so a caller lacking it gets `publish_not_permitted` (403)
 whatever it sends.
 
-`recipe_not_found` (404) answers a read of a pair holding no recipe and a replay key no recipe
-carries. `snapshot_not_found` (404) answers a recipe write for a pair with no version row.
+`recipe_not_found` (404) answers a read of a pair holding no recipe, a replay key no recipe
+carries, and one whose recipe was recorded under another execution identity.
+`snapshot_not_found` (404) answers a recipe write for a pair with no version row.
 `publish_conflict` (409) answers a write the recipe store refuses, with the `constraint_id`
 values of `datasets_api.recipe_store`. `request_invalid` (400) answers a malformed path id or
 body, and `service_unavailable` (503) a full executor.
@@ -62,6 +64,7 @@ from datasets_api.recipe_store import (
     RecipeFrameNotStored,
     RecipeStore,
     ReplayKeyHeld,
+    runs_as_recorded,
 )
 from datasets_api.timings import door_call, run_with_timings
 from dfo_platform import ProblemSpec
@@ -81,7 +84,8 @@ class RecipeNotFound(Refusal):
 
 
 class ReplayNotFound(Refusal):
-    """No recipe carries the replay key. Maps to `recipe_not_found` (404)."""
+    """No recipe carries the replay key, or its recipe was recorded under another execution
+    identity. Maps to `recipe_not_found` (404)."""
 
     code = "recipe_not_found"
 
@@ -137,8 +141,16 @@ def _read_recipe(
 
 
 def _read_replay(*, replay_key: str, recipe_store: RecipeStore) -> ReplayedFrameResponse:
+    """The frame stored under `replay_key`. A key whose recipe was recorded under another
+    execution identity than its tree runs under now (`recipe_store.runs_as_recorded`) is not
+    found, so the caller computes the frame anew."""
     frame = recipe_store.read_replay(replay_key=replay_key)
-    if frame is None:
+    record = (
+        None
+        if frame is None
+        else recipe_store.read_recipe(spec_id=frame.spec_id, content_version=frame.content_version)
+    )
+    if frame is None or record is None or not runs_as_recorded(record.body):
         raise ReplayNotFound(replay_key=replay_key)
     return ReplayedFrameResponse(spec_id=frame.spec_id, content_version=frame.content_version)
 

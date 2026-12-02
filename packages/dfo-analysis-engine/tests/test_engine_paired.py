@@ -135,6 +135,25 @@ def test_paired_members_give_one_row_per_member_and_period_keyed_as_data_names_i
 
 
 @pytest.mark.parametrize(
+    ("run", "unit"),
+    [
+        pytest.param(_sum, "Percent", id="sum_of-keeps-the-unit"),
+        pytest.param(_compare, "PercentagePoints", id="compare-in-percentage-points"),
+    ],
+)
+def test_a_paired_difference_of_per_cent_values_is_in_percentage_points(
+    run: Callable[[Frame, Frame], PairedResult], unit: str
+) -> None:
+    result = run(
+        _crs(("country/KEN", "2022", 30.0), unit="Percent"),
+        _wdi(("country/KEN", "2022", 20.0), unit="Percent"),
+    )
+
+    assert result.unit == unit
+    assert [cell["ref"] for cell in result.frame.table.column("unit").to_pylist()] == [unit]
+
+
+@pytest.mark.parametrize(
     ("single", "per_period"),
     [(CompareResult, {"period_comparisons"}), (SumOfResult, {"period_sums", "left_out"})],
     ids=["compare", "sum_of"],

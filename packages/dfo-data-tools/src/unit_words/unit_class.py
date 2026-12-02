@@ -29,7 +29,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from dfo_spec_kit.units import Money, Other, Percent, Rate, UnpricedMoney, parse_unit
+from dfo_spec_kit.units import (
+    Money,
+    Other,
+    Percent,
+    PercentagePoints,
+    PercentChange,
+    Rate,
+    UnpricedMoney,
+    parse_unit,
+)
 
 PER_CAPITA_DENOMINATOR: Final = "PerCapita"
 """The base Data Commons `measurementDenominator` that frames a measure as per capita. A
@@ -47,7 +56,8 @@ _PLAIN_CURRENCY: Final = "USD"
 
 type UnitKind = Literal["currency", "purchasing_power", "percent", "other", "none"]
 """`currency`: an ISO 4217 currency. `purchasing_power`: PPP or international dollars.
-`percent`: a percentage. `other`: a unit outside these classes, a rate over a stated count
+`percent`: a percentage, a relative change in per cent (`PercentChange`) and a difference in
+percentage points (`PercentagePoints`) among them. `other`: a unit outside these classes, a rate over a stated count
 among them. `none`: the series names no unit."""
 
 type Prices = Literal["current", "constant"]
@@ -153,7 +163,7 @@ def classify_unit(
         kind = "currency"
     elif unit in _PURCHASING_POWER_UNITS:
         kind = "purchasing_power"
-    elif isinstance(value, Percent):
+    elif isinstance(value, Percent | PercentChange | PercentagePoints):
         kind = "percent"
     else:
         kind = "other"
