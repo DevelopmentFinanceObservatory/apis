@@ -18,7 +18,7 @@ from .asked import PartAsked
 from .assumption import Assumption
 from .base import StrictModel
 from .entity import EntityGroup
-from .identity import BaseIdentity
+from .identity import BaseIdentity, IdentityString
 from .scope import Entry, OptionId
 from .vocab import (
     SCHEMA_VERSION,
@@ -721,6 +721,18 @@ class WholeRequest(StrictModel):
         return self
 
 
+# The provenance options one Spec lists (config's max_options).
+_RESUBMIT_MAX_PUBLISHERS = 500
+
+
+class OriginPublisher(StrictModel):
+    """One publisher of a first answer's StatVars, as its Spec's provenance facet options
+    listed it."""
+
+    ref: IdentityString = Field(description="the provenance or dataset ref")
+    label: IdentityString = Field(description="its display name")
+
+
 class PartOrigin(StrictModel):
     """The answer a part was first given, before a switch to another source rebuilt it:
     the first answer's identity, the groups its roles were asked for as, its assumptions
@@ -738,6 +750,15 @@ class PartOrigin(StrictModel):
     )
     asked: PartAsked = Field(
         description="what the first answer's request asked of its measure and window"
+    )
+    publishers: list[OriginPublisher] = Field(
+        default_factory=list,
+        max_length=_RESUBMIT_MAX_PUBLISHERS,
+        description=(
+            "the publishers of the first answer's StatVars its Spec listed in its "
+            "provenance facet_options, in their order, which a part rebuilt on one of "
+            "them lists again as its same_series sources. [] when it listed none"
+        ),
     )
 
 
@@ -984,6 +1005,16 @@ class ResubmitPlaceholderEntry(StrictModel):
         default_factory=list,
         max_length=_PARSED_MAX_PART_OPERATIONS,
         description=_OPERATIONS_DESCRIPTION,
+    )
+    origin: PartOrigin | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the first answer a no_data part's sources mint from, which the API writes into "
+            "a ready request that restates the part as a placeholder. The rebuilt part "
+            "carries it back as `origin` and lists its sources again, its requests built "
+            "beside this response's other parts. A client posts it as received"
+        ),
     )
 
     @model_validator(mode="after")

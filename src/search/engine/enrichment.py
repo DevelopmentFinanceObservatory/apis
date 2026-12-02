@@ -36,7 +36,7 @@ from search.engine.region import (
     _OptionProbeResult,
 )
 from search.engine.region.un_system import refused_places, refused_places_fact
-from search.engine.sources.wire import SOURCES_STEP, sources_of, sources_origin
+from search.engine.sources.wire import SOURCES_STEP, part_reading, sources_of
 from search.models import DefinitePart, FacetOptions, Resolution, Warning, omitted_observations
 from series_coverage.shared import CoverageSnapshot
 
@@ -313,8 +313,10 @@ def _with_part_sources(
 ) -> FacetOptionsEvent:
     """`event`, a provenance facet_options event, carrying the complete `sources` of each
     definite part of `response` answering with its Spec, rebuilt with the event's options on
-    that Spec (`sources.wire.sources_of`) from the origin each part's region gives
-    (`sources.wire.sources_origin`). Unchanged without a response or coverage, and where no
+    that Spec (`sources.wire.sources_of`) from what each part's region gives
+    (`sources.wire.part_reading`), each read with the streamed options, so a part that is
+    its own origin carries them as its origin's publishers. Unchanged without a response
+    or coverage, and where no
     part answers with the Spec. The time the rebuild took is logged under `sources`."""
     if response is None or coverage is None or len(answered) != len(response.parts):
         return event
@@ -338,13 +340,11 @@ def _with_part_sources(
         )
         parts[index] = part.model_copy(update={"spec": spec})
     started = time.monotonic()
-    origins = [
-        sources_origin(region, part) for region, part in zip(answered, response.parts, strict=True)
-    ]
+    readings = [part_reading(region, part) for region, part in zip(answered, parts, strict=True)]
     sources = [
         PartSources(
             part_index=index,
-            sources=sources_of(parts, origins, index, echo=response.query_echo, coverage=coverage),
+            sources=sources_of(parts, readings, index, echo=response.query_echo, coverage=coverage),
         )
         for index in indices
     ]

@@ -32,8 +32,14 @@ from code_index.types import MeasureAxis, Quantity, StatVarRow
 from dfo_platform.roles import axis_for_role, role_key_axis
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import composite_table_identity
+from search.engine.region.facets import facet_admitted
 from search.engine.region.resubmit import composite_mint
-from search.engine.region.resubmit_request import posted_date_request, served_posted_identity
+from search.engine.region.resubmit_request import (
+    pinned_provenance_scope,
+    posted_date_request,
+    posted_facet_filter,
+    served_posted_identity,
+)
 from search.engine.retrieval.bound_values import (
     MEASURE_AXIS_SHAPE_FIELDS,
     MeasurePartition,
@@ -42,6 +48,7 @@ from search.engine.retrieval.bound_values import (
     measure_axis_value,
     served_members,
 )
+from search.engine.retrieval.coverage import ServedRow
 from search.engine.spec_build import measure_label_for_partition
 from search.engine.spec_id import identity_spec_id
 from search.models import (
@@ -56,11 +63,15 @@ from search.models import (
     PartOrigin,
     ResubmitIdentityEntry,
     RoleAxis,
+    role_ref,
 )
+from search.scope.composite import CompositeMint
 from search.scope.provider import elect_latest_window, with_bilateral_default
 from search.scope.region import published_residuals
 from search.scope.tables import ScopeFacts
 from series_coverage.coverage_types import Role
+from series_coverage.index import CoverageIndex
+from series_coverage.schema import FacetMetadata
 from series_coverage.shared import CoverageSnapshot
 from statvar_members import (
     DegenerateObservationProperties,
@@ -72,14 +83,21 @@ from statvar_members.enumerate import five_tuple_from_identity
 logger = logging.getLogger(__name__)
 
 GreyReason = Literal[
-    "role_not_published", "no_counterpart", "not_declared", "measure_not_published", "no_data"
+    "role_not_published",
+    "no_counterpart",
+    "not_declared",
+    "measure_not_published",
+    "facet_not_available",
+    "no_data",
 ]
 """Why a dataset of the origin's quantity offers no request, in the order the mint checks:
-the dataset publishes no figure on a side the origin binds a place or party on
-(`role_not_published`); a bound code reads as a concept the dataset's code systems state no
-counterpart of (`no_counterpart`) or as no concept stated for them (`not_declared`); the
-request named a measure value the dataset does not publish (`measure_not_published`); or the
-coverage snapshot holds no series of the minted identity (`no_data`)."""
+the dataset publishes no figure on a side the origin binds a place or party on, or breaks
+down by member as the request asked (`role_not_published`); a bound code reads as a concept
+the dataset's code systems state no counterpart of (`no_counterpart`) or as no concept
+stated for them (`not_declared`); the request named a measure value the dataset does not
+publish (`measure_not_published`); the request's facet pins, a unit, method or provenance,
+admit none of the series the dataset holds (`facet_not_available`); or the coverage snapshot
+holds no series of the minted identity (`no_data`)."""
 
 # The coverage role each flow axis reads.
 _COVERAGE_ROLE: Mapping[RoleAxis, Role] = {"destination": "recipient", "origin": "donor"}
@@ -480,7 +498,10 @@ def _flow_axis(axis: RoleAxis | None) -> RoleAxis | None:
 
 def _roles_published(context: _Context, declared: frozenset[RoleAxis]) -> bool:
     """Whether each flow side the origin binds a place or party on, other than as a whole
-    population, is one `declared` holds."""
+    population, and each it asks to break down by member (`_asked_open_roles`), is one
+    `declared` holds."""
+    if not _asked_open_roles(context.origin) <= declared:
+        return False
     groups = context.origin.entity_groups or {}
     for key in context.origin.identity.entities:
         axis = _flow_axis(role_key_axis(key))
@@ -490,6 +511,21 @@ def _roles_published(context: _Context, declared: frozenset[RoleAxis]) -> bool:
         if (group is None or not group.whole_of) and axis not in declared:
             return False
     return True
+
+
+def _asked_open_roles(origin: PartOrigin) -> frozenset[RoleAxis]:
+    """The flow sides the origin's request asked to break down by member, as "by recipient"
+    asks: each open role of its identity that no `open_role` assumption states the answer
+    filled (`Assumption.binding_ref`, `role_ref`). A side the role scope default opened was
+    not asked, and a row reading its total in its place stands."""
+    filled = {
+        assumption.binding_ref
+        for assumption in origin.assumptions
+        if assumption.kind == "open_role"
+    }
+    return frozenset(
+        role for role in origin.identity.open_roles or () if role_ref(role) not in filled
+    )
 
 
 def _translate(
@@ -632,7 +668,9 @@ def _parties(
     context: _Context, target: str, declared: frozenset[RoleAxis]
 ) -> _Parties | GreyReason:
     """The origin's entities read in `target`, the groups they are asked for as, and the
-    open roles `target` declares.
+    open roles `target` declares. An open role the request asked for (`_asked_open_roles`)
+    that `target` does not declare greys `role_not_published`, and one the answer filled
+    is left out.
 
     A party on a flow side reads as its closure in `target` (`CodeIndex.party_closure`).
     A side the origin reads as a whole population is left open, so the door binds
@@ -685,6 +723,8 @@ def _parties(
             party = index.parties.get(read[0])
             label = party.label if party is not None and party.label else read[0]
             groups[role] = EntityGroup(ref=read[0], label=label)
+    if not _asked_open_roles(context.origin) <= declared:
+        return "role_not_published"
     open_roles = [role for role in identity.open_roles or () if role in declared]
     return entities, groups, open_roles
 
@@ -793,8 +833,10 @@ def _offer(
     serves (`provider.elect_latest_window`), the table identity a composite reads
     (`composite_table_identity`), its served members (`bound_values.served_members`), the
     partition's measure label (`spec_build.measure_label_for_partition`, a composite's
-    through `CompositeMint.measure_label`), and the years and series the coverage
-    snapshot holds. A row whose members or years are empty greys `no_data`."""
+    through `CompositeMint.measure_label`), and the years and series the coverage snapshot
+    holds: a composite's over the components it serves (`_composite_coverage`), and a
+    table's under the facets its pins admit (`_coverage`). A row whose members or years
+    are empty greys `no_data`, and one whose pins admit no series `facet_not_available`."""
     caveats = tuple(dict.fromkeys(caveats))
     facts = ScopeFacts(index=context.index, coverage=context.coverage)
     served = elect_latest_window(entry.identity, facts)
@@ -806,19 +848,18 @@ def _offer(
     if not members:
         return GreyedSource(dataset=dataset, reason="no_data", caveats=caveats)
     variables = sorted(members)
-    bound = {
-        _COVERAGE_ROLE[axis]: frozenset(dcids)
-        for key, dcids in table.entities.items()
-        if (axis := _flow_axis(role_key_axis(key))) is not None
-    }
-    years, series = _coverage(context.coverage, variables, bound, served)
-    if years is None:
-        return GreyedSource(dataset=dataset, reason="no_data", caveats=caveats)
     label = measure_label_for_partition(
         MeasurePartition(values=partition, members=tuple(variables)), identity=table
     ).text
     if composite_ref(served.model_dump(mode="json", include={"facets"})) is not None:
-        label = composite_mint(served, coverage=context.coverage).measure_label(label)
+        composite = composite_mint(served, coverage=context.coverage)
+        label = composite.measure_label(label)
+        held = _composite_coverage(composite)
+    else:
+        held = _coverage(context, variables, table)
+    if isinstance(held, str):
+        return GreyedSource(dataset=dataset, reason=held, caveats=caveats)
+    years, series = held
     return SourceOffer(
         dataset=dataset,
         entry=entry,
@@ -832,38 +873,100 @@ def _offer(
     )
 
 
+type _Held = tuple[tuple[int, int], int | None]
+"""The first and last year a row's answer holds, and the series it holds in its headline
+year."""
+
+
+def _composite_coverage(composite: CompositeMint) -> _Held | GreyReason:
+    """The years and headline series of the composite a row names, as its answer states them:
+    the years its components serve (`CompositeMint.data_years`) and the series its headline
+    counts over every component serving the latest of them (`CompositeMint.headline`).
+    `no_data` where no component serves a year."""
+    years = composite.data_years()
+    if years is None:
+        return "no_data"
+    head = composite.headline(None)
+    return years, None if head is None else head.series
+
+
 def _coverage(
-    coverage: CoverageSnapshot,
+    context: _Context, variables: Sequence[str], table: BaseIdentity
+) -> _Held | GreyReason:
+    """The first and last year `variables`, read at `table`'s places, hold within its window,
+    and the series held in the latest of them, read as the door reads the posted identity:
+    under the provenance scope its pins bind (`resubmit_request.pinned_provenance_scope`),
+    over the rows of the facets its facet filter admits (`resubmit_request.posted_facet_filter`,
+    `facets.facet_admitted`), with the window as the door reads it
+    (`resubmit_request.posted_date_request`). A latest window reads each variable's elected
+    year (`CoverageIndex.elected_years`), and a range the held-back years its `include` names
+    (`DateRequest.reads_held`). `facet_not_available` where the filter admits no row the
+    variables hold there, and `no_data` where no admitted row holds a year of the window."""
+    index = context.coverage.index
+    bound = {
+        _COVERAGE_ROLE[axis]: frozenset(dcids)
+        for key, dcids in table.entities.items()
+        if (axis := _flow_axis(role_key_axis(key))) is not None
+    }
+    request = posted_date_request(table.requested_window)
+    with pinned_provenance_scope(table.facets, code_index=context.index):
+        served = _admitted_rows(index, variables, bound, table)
+        if served is not None and not served:
+            held_any = index.variables_with_rows(variables=variables, bound=bound)
+            return "facet_not_available" if held_any else "no_data"
+        if request is not None and request.latest:
+            elected = index.elected_years(variables=variables, bound=bound, served=served)
+            if not elected:
+                return "no_data"
+            head = index.headline(variables=variables, bound=bound, served=served, elected=elected)
+            years = (min(elected.values()), max(elected.values()))
+            return years, None if head is None else head.series
+        window = None if request is None else request.window
+        first = None if window is None else window.start_year
+        last = None if window is None else window.end_year
+        include = frozenset() if request is None else request.reads_held
+        counts = index.series_by_year(
+            variables=variables,
+            bound=bound,
+            served=served,
+            first_year=index.horizon.epoch_year if first is None else first,
+            last_year=index.horizon.max_year if last is None else last,
+            include=include,
+        )
+        held = [year for year, count in counts.items() if count]
+        if not held:
+            return "no_data"
+        head = index.headline(
+            variables=variables,
+            bound=bound,
+            served=served,
+            first_year=first,
+            last_year=last,
+            include=include,
+        )
+    return (min(held), max(held)), None if head is None else head.series
+
+
+_NO_METADATA = FacetMetadata()
+
+
+def _admitted_rows(
+    index: CoverageIndex,
     variables: Sequence[str],
     bound: Mapping[Role, frozenset[str]],
-    identity: BaseIdentity,
-) -> tuple[tuple[int, int] | None, int | None]:
-    """The first and last year `variables` under `bound` hold within `identity`'s window,
-    and the series held in the latest of them, with the window read as the door reads a
-    posted identity's (`resubmit_request.posted_date_request`): a latest window reads each
-    variable's elected year (`CoverageIndex.elected_years`), and a range the held-back
-    years its `include` names (`DateRequest.reads_held`)."""
-    index = coverage.index
-    request = posted_date_request(identity.requested_window)
-    if request is not None and request.latest:
-        elected = index.elected_years(variables=variables, bound=bound)
-        if not elected:
-            return None, None
-        head = index.headline(variables=variables, bound=bound, elected=elected)
-        years = (min(elected.values()), max(elected.values()))
-        return years, None if head is None else head.series
-    window = None if request is None else request.window
-    first = None if window is None else window.start_year
-    last = None if window is None else window.end_year
-    include = frozenset() if request is None else request.reads_held
-    held = [
-        year
-        for year in index.years_held(variables=variables, bound=bound, include=include)
-        if (first is None or year >= first) and (last is None or year <= last)
-    ]
-    if not held:
-        return None, None
-    head = index.headline(
-        variables=variables, bound=bound, first_year=first, last_year=last, include=include
+    table: BaseIdentity,
+) -> frozenset[ServedRow] | None:
+    """The coverage rows of `variables` under `bound` whose facet `table`'s facet filter
+    admits (`posted_facet_filter`), each facet read by its provenance, method and unit
+    (`CoverageIndex.facet_metadata`), as `(variable, facet_id, None, None)` patterns. None
+    where `table` pins no facet axis, so every row counts."""
+    facet_filter = posted_facet_filter(table.facets)
+    if not facet_filter:
+        return None
+    metadata = index.facet_metadata
+    return frozenset(
+        (held.variable, facet.facet_id, None, None)
+        for held in index.filter_candidates(variables=variables, bound=bound)
+        for facet in held.facets
+        if facet_admitted(facet_filter, metadata.get(facet.facet_id, _NO_METADATA))
     )
-    return (min(held), max(held)), None if head is None else head.series

@@ -393,6 +393,7 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
             timing_by_step={},
             earliest_index=index,
             separate=entry.separate,
+            origin=entry.origin,
         )
     assert entry.code is not None, (
         "ResubmitPlaceholderEntry's own validator requires code when status is unsupported"

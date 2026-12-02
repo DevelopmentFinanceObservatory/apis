@@ -17,6 +17,7 @@ from collections.abc import Iterable, Mapping, Sequence
 
 import pytest
 
+from code_index.declarations import DAC2A_INCLUSIVE
 from code_index.shared import get_index
 from search.engine import core as search_core
 from search.engine.extract import ExtractedDate, ExtractedEntity
@@ -25,6 +26,7 @@ from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, 
 from search.engine.spec_id import identity_spec_id
 from search.models import (
     AskedMeasure,
+    Assumption,
     BaseIdentity,
     DatasetResubmitInput,
     DefinitePart,
@@ -35,11 +37,14 @@ from search.models import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from series_coverage.schema import FacetMetadata
+from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
 from tests.engine.test_aid_dataset_bind_e2e import _arcs
+from tests.engine.test_composite_resubmit_mint import _dac2a as _dac2a_resubmits
+from tests.engine.test_dac2a_destination_populations import _IMPUTED_ONLY
+from tests.engine.test_dac2a_destination_populations import _identity as _dac2a_france
 from tests.engine.test_iati_dataset import (
     _CRS,
     _CRS_DISBURSEMENTS,
@@ -90,6 +95,13 @@ _MEMBERS = (
 )
 
 
+_FACETS = {
+    "dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD"),
+    "crs": FacetMetadata(provenance_id=_CRS, unit="USD"),
+    "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
+}
+
+
 @pytest.fixture(autouse=True)
 def _coverage(_extender_release: None, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     rows: list[CoverageRow] = [
@@ -104,16 +116,7 @@ def _coverage(_extender_release: None, monkeypatch: pytest.MonkeyPatch) -> None:
         (_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _KEN, _YEARS),
         (_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _UGA, _YEARS),
     ]
-    patch_coverage(
-        monkeypatch,
-        rows,
-        role_names=_role_names(_MEMBERS),
-        facet_metadata={
-            "dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD"),
-            "crs": FacetMetadata(provenance_id=_CRS, unit="USD"),
-            "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
-        },
-    )
+    patch_coverage(monkeypatch, rows, role_names=_role_names(_MEMBERS), facet_metadata=_FACETS)
 
 
 def _graph(
@@ -458,6 +461,114 @@ def test_a_table_holding_one_flow_scope_is_narrower_than_an_open_answer():
     }
     assert offers[_CRS].caveats == ()
     assert "crsTypeOfFlow" not in _slots(offers[_CRS])
+
+
+def _usd_pinned(start: int) -> dict:
+    """DAC2a's gross ODA from the UK to Kenya from `start` to 2024, in US dollars."""
+    document = _dac2a("DAC2aAidType206")
+    document["facets"]["unit"] = {"state": "value", "ref": "USD"}
+    document["requested_window"] = {"kind": "range", "start_year": start, "end_year": 2024}
+    return document
+
+
+@pytest.mark.parametrize(
+    ("start", "held", "row"),
+    [
+        pytest.param(2024, {"fcdo-eur": _YEARS}, "facet_not_available", id="euros-alone"),
+        pytest.param(
+            2022, {"fcdo": [2022, 2023], "fcdo-eur": _YEARS}, (2022, 2023), id="dollars-to-2023"
+        ),
+    ],
+)
+def test_a_row_counts_the_series_its_facet_pins_admit(
+    start: int,
+    held: Mapping[str, Sequence[int]],
+    row: str | tuple[int, int],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An answer pinned to US dollars carries the pin to IATI's row, which counts IATI's
+    dollar series alone, as its click reads them. With Kenya's disbursements in euros alone
+    the row greys `facet_not_available`; with dollars to 2023 and euros to 2024 it offers
+    2022 to 2023, the years its click serves."""
+    patch_coverage(
+        monkeypatch,
+        [
+            (_DAC2A_GROSS_ODA, "dac2a", _GBR, _KEN, _YEARS),
+            *(
+                (_IATI_DISBURSEMENTS, facet, _FCDO_PARTY, _KEN, years)
+                for facet, years in held.items()
+            ),
+        ],
+        role_names=_role_names(_MEMBERS),
+        facet_metadata={**_FACETS, "fcdo-eur": FacetMetadata(provenance_id=_FCDO, unit="EUR")},
+    )
+
+    menu = _menu(_posted_origin(_usd_pinned(start), elected=_MEASURE))
+
+    if isinstance(row, str):
+        assert _greyed(menu)[_IATI] == row
+        return
+    offer = _offers(menu)[_IATI]
+    assert offer.years == row
+    (clicked,) = _post(offer.entry)
+    window = clicked.spec.resolved.download.window  # type: ignore[union-attr]
+    assert window is not None and (window.start_year, window.end_year) == row
+
+
+_DAC1_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType1010_Nominal"
+
+
+def test_a_breakdown_the_question_asks_for_greys_a_dataset_without_it(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "UK aid by recipient" asks for each recipient of the UK's ODA. DAC1 publishes the
+    UK's ODA with no recipient, so its row greys `role_not_published` and offers no UK total
+    in its place. A recipient side the answer opened by default, stated as an `open_role`
+    assumption, asked for no breakdown, and DAC1 offers its total."""
+    patch_coverage(
+        monkeypatch,
+        [
+            (_DAC2A_GROSS_ODA, "dac2a", _GBR, _KEN, _YEARS),
+            (_DAC1_ODA, "dac1", _GBR, ABSENT_ENTITY, _YEARS),
+        ],
+        role_names={
+            **_role_names(_MEMBERS),
+            _DAC1_ODA: RoleNames(donor="financingProvider", recipient=None),
+        },
+        facet_metadata={**_FACETS, "dac1": FacetMetadata(provenance_id=_DAC1, unit="USD")},
+    )
+    document = {**_dac2a("DAC2aAidType206"), "entities": {"origin": [_GBR]}}
+    document["open_roles"] = ["destination"]
+    asked = _posted_origin(document, elected=_MEASURE)
+    filled = asked.model_copy(
+        update={
+            "assumptions": [
+                Assumption(kind="open_role", binding_ref="where:", text="every recipient")
+            ]
+        }
+    )
+
+    assert asked.assumptions == []
+    assert _greyed(_menu(asked))[_DAC1] == "role_not_published"
+    offer = _offers(_menu(filled))[_DAC1]
+    assert offer.entry.identity.open_roles is None
+    assert offer.entry.identity.entities == {"origin": [_GBR]}
+
+
+def test_a_composite_row_counts_the_series_its_components_serve(monkeypatch: pytest.MonkeyPatch):
+    """France's ODA by recipient, inclusive of imputed multilateral flows, reads DAC2a's
+    bilateral table and its imputed line. The origin's own row states the series the
+    answer's headline counts over both lines, three, where the bilateral table alone holds
+    one in the latest year."""
+    (part,) = [_dac2a_resubmits(monkeypatch, _dac2a_france(DAC2A_INCLUSIVE), held=_IMPUTED_ONLY)()]
+    assert part.asked is not None and part.spec.resolved.headline is not None
+
+    (home,) = (row for row in _menu(_origin(part)) if isinstance(row, SourceOffer) and row.origin)
+
+    assert home.series == part.spec.resolved.headline.series == 3
+    download = part.spec.resolved.download
+    assert download is not None and download.window is not None
+    assert home.years == (download.window.start_year, download.window.end_year)
 
 
 def test_a_second_mint_reads_each_dataset_rows_from_the_memo(monkeypatch: pytest.MonkeyPatch):

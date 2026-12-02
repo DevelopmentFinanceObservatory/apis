@@ -266,7 +266,7 @@ def _accounting_slots_with_translated_provenance(
 
 
 def _facet_filter_from_bindings(
-    graph: EngineGraphClient,
+    graph: EngineGraphClient | None,
     source_dcids: list[str],
     facets: dict[str, IdentityFacetBinding] | None,
     *,
@@ -284,7 +284,8 @@ def _facet_filter_from_bindings(
     filtered election applies, so a null ref admits the facets that declare no value on the
     axis. Elected units are supplied when per-StatVar narrowing replaces the unit axis, which
     then adds no unit filter here. A unit request reads the graph's currency units within
-    the absolute monotonic `deadline`. Return `None` when no axis is constrained.
+    the absolute monotonic `deadline`, and with no `graph` adds no unit filter
+    (`posted_facet_filter`). Return `None` when no axis is constrained.
     """
     result: dict[str, FacetAxisFilter] = {}
     if source_dcids:
@@ -306,7 +307,7 @@ def _facet_filter_from_bindings(
 
 
 def _facet_binding_admits(
-    graph: EngineGraphClient,
+    graph: EngineGraphClient | None,
     binding: IdentityFacetBinding | None,
     *,
     elected_units: Mapping[str, frozenset[str]] | None = None,
@@ -319,20 +320,33 @@ def _facet_binding_admits(
     has already narrowed the reads of the elected members (`identity_unit_held_reads`), so
     its predicate admits every facet they return. Request-form units use `satisfies`, and a
     facet without a unit fails them. With `elected_units`, unit admission is handled per
-    StatVar elsewhere, so return `None`.
+    StatVar elsewhere, so return `None`, and with no `graph` to read currency units from.
     Unbound bindings also return `None`, as does a national-currency unit, which the reads
     hold to each place's own currency (`identity_unit_held_reads`).
     """
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return lambda value, binding=binding: binding_admits_value(binding, value)
     if isinstance(binding, IdentityFacetValueRequest):
-        if elected_units is not None:
+        if elected_units is not None or graph is None:
             return None
         request = binding.request
         return lambda value, request=request: (
             value is not None and _unit_request_satisfies(graph, request, value, deadline=deadline)
         )
     return None
+
+
+def posted_facet_filter(
+    facets: dict[str, IdentityFacetBinding] | None,
+) -> Mapping[str, FacetAxisFilter] | None:
+    """The facet filter a resubmit of an identity binding `facets` reads its coverage under
+    (`_facet_filter_from_bindings`), its provenance refs those `facets.provenance` pins, read
+    with no graph: a ref, set or null ref on the provenance, method or unit axis admits the
+    facets it matches, and a unit request, which needs the graph's currency units, filters
+    nothing. None when no axis is constrained."""
+    return _facet_filter_from_bindings(
+        None, _source_dcids_from_facets_provenance(facets), facets, deadline=None
+    )
 
 
 def _unit_request_basis_from_facets(

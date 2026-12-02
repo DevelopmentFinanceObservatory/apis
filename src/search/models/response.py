@@ -75,6 +75,59 @@ class PartSourceYears(StrictModel):
     last: int = Field(description="the last year it holds within the question's window")
 
 
+class DatasetOption(StrictModel):
+    """Deprecated: read `PartSource`. One offered equivalent row of a part's `sources` that
+    carries a request, in the shape clients read before `sources`. One entry of
+    DefinitePart.dataset_options or NoDataPart.dataset_options."""
+
+    model_config = ConfigDict(json_schema_extra={"deprecated": True})
+
+    dataset: GraphRef = Field(
+        description=(
+            "the dataset the option answers the part from, as its catalogue Dataset ref and "
+            "display name, the row's `key` and `label`, such as "
+            "dataset/InternationalAidTransparencyInitiative, International Aid Transparency "
+            "Initiative"
+        )
+    )
+    measure_label: str = Field(
+        description=(
+            "the row's `measure_label`, the measure an answer from the dataset shows, such "
+            "as 'gross disbursements'. Clients must not parse it"
+        )
+    )
+    measure_differs: bool = Field(description="the row's `measure_differs`")
+    years: list[int] = Field(
+        description="every year from the row's first year to its last, ascending"
+    )
+    input: DatasetResubmitInput = Field(
+        description="the row's `request`, the complete input of /api/search/resolve to post unchanged"
+    )
+
+
+def dataset_options(sources: list[PartSource]) -> list[DatasetOption]:
+    """The deprecated `dataset_options` of a part listing `sources`: each offered equivalent
+    row carrying a request and a measure label, in list order."""
+    return [
+        DatasetOption(
+            dataset=GraphRef(ref=row.key, label=row.label),
+            measure_label=row.measure_label,
+            measure_differs=row.measure_differs,
+            years=[] if row.years is None else list(range(row.years.first, row.years.last + 1)),
+            input=row.request,
+        )
+        for row in sources
+        if row.kind == "equivalent" and row.request is not None and row.measure_label is not None
+    ]
+
+
+_DATASET_OPTIONS_DESCRIPTION = (
+    "Deprecated: read `sources`. The offered equivalent rows of `sources` that carry a "
+    "request, each in the shape clients read before `sources` (DatasetOption), in list "
+    "order. Kept until clients read `sources`. Left out when empty"
+)
+
+
 class PartSource(StrictModel):
     """One source of a part's answer: a dataset the code index declares to publish the
     quantity the part's first answer showed, or another publisher of the answer's own
@@ -82,9 +135,10 @@ class PartSource(StrictModel):
 
     key: str = Field(
         description=(
-            "the source's ref, unique within the list: the declared dataset's ref for an "
-            "equivalent row, such as dataset/InternationalAidTransparencyInitiative, and "
-            "the provenance ref for a same_series row"
+            "the source's ref, unique within the list: 'default' for the default row, the "
+            "declared dataset's ref for an equivalent row, such as "
+            "dataset/InternationalAidTransparencyInitiative, and the provenance ref for a "
+            "same_series row"
         )
     )
     label: str = Field(
@@ -92,10 +146,13 @@ class PartSource(StrictModel):
     )
     kind: SourceKind = Field(
         description=(
-            "'equivalent' for a dataset the code index declares to publish the quantity of "
-            "the part's first answer (its origin), whose StatVars can differ; 'same_series' "
-            "for another publisher of the answer's own StatVars, from the Spec's "
-            "facet_options entry with axis 'provenance'"
+            "'default' for the publisher the origin's election reads, listed first and only "
+            "on a part a same_series switch pinned to another publisher; a part whose "
+            "question named a dataset lists none, since its equivalent rows offer every "
+            "other dataset of its quantity; 'equivalent' for a dataset the code index "
+            "declares to publish the quantity of the part's first answer (its origin), whose "
+            "StatVars can differ; 'same_series' for another publisher of the answer's own "
+            "StatVars, from the Spec's facet_options entry with axis 'provenance'"
         )
     )
     current: bool = Field(
@@ -116,11 +173,14 @@ class PartSource(StrictModel):
         exclude_if=_is_none,
         description=(
             "why a greyed row offers no request: role_not_published (no figure on a side the "
-            "origin binds a place or party on), no_counterpart (a bound code reads as a "
+            "origin binds a place or party on, or on a side its question asked to break "
+            "down by member, as 'by recipient' asks), no_counterpart (a bound code reads as a "
             "concept the dataset declares absent), not_declared (a bound code reads as no "
             "concept declared for the dataset), measure_not_published (the question named a "
-            "measure value the dataset does not publish) or no_data (no series of the "
-            "request in the coverage snapshot). Left out on an offered row"
+            "measure value the dataset does not publish), facet_not_available (the "
+            "answer's facet pins, a unit, method or provenance, admit none of the "
+            "dataset's series of the request) or no_data (no series of the request in the "
+            "coverage snapshot). Left out on an offered row"
         ),
     )
     measure_label: str | None = Field(
@@ -147,7 +207,9 @@ class PartSource(StrictModel):
         exclude_if=_is_none,
         description=(
             "the first and last year the coverage snapshot holds for the row's request "
-            "within the question's window. Left out on a greyed row and on a same_series row"
+            "within the question's window, counting the series its facet pins admit, or for "
+            "a composite the years its components serve. Left out on a greyed row and on a "
+            "same_series row"
         ),
     )
     series: int | None = Field(
@@ -155,8 +217,9 @@ class PartSource(StrictModel):
         exclude_if=_is_none,
         description=(
             "the series the coverage snapshot holds for the row's request in the last of "
-            "those years. Left out where the snapshot does not count them, on a greyed row "
-            "and on a same_series row"
+            "those years, the series the answer's headline counts, a composite's over every "
+            "component serving that year. Left out where the snapshot does not count them, "
+            "on a greyed row and on a same_series row"
         ),
     )
     caveats: list[str] = Field(
@@ -182,7 +245,9 @@ class PartSource(StrictModel):
             "a definite part its identity, entity groups, operations, assumptions and origin, "
             "or its own pre-merge identity where it shares this part's spec_id; a candidates "
             "part its candidate set; a no_data or unsupported part a parsed entry of its "
-            "restatement, or a placeholder when it has none. Post it unchanged. Left out on "
+            "restatement, or a placeholder carrying its origin when it has none. The default "
+            "row posts the origin's identity with its provenance pin removed, carrying the "
+            "origin. Post it unchanged. Left out on "
             "the current row, on a greyed row, and on every row when a part sharing this "
             "part's spec_id has no entry of its own"
         ),
@@ -407,14 +472,21 @@ class DefinitePart(_PartBase):
             "the part itself when it carries none) with no model call: one equivalent row "
             "per dataset the code index declares to publish its quantity, in the datasets' "
             "serving order, the origin's own included, then one same_series row per other "
-            "publisher of the answer's StatVars in the Spec's provenance facet_options that "
-            "no equivalent row names. The same list follows every switch, with `current` "
-            "moved. On SSE with include_option_coverage the Spec's facet_options stream "
+            "publisher of the answer's StatVars that no equivalent row names: those the "
+            "origin's Spec listed in its provenance facet_options (`origin.publishers`), "
+            "then any other the Spec's own lists. The same list follows every switch, with "
+            "`current` moved. On SSE with include_option_coverage the Spec's facet_options stream "
             "after the response, so the list holds no same_series rows; the provenance "
             "facet_options event carries the part's complete list instead, which replaces "
             "this one. Empty where the origin pins a StatVar or measures no declared "
             "quantity and its Spec lists no other publisher. Left out when empty"
         ),
+    )
+    dataset_options: list[DatasetOption] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=_DATASET_OPTIONS_DESCRIPTION,
+        json_schema_extra={"deprecated": True},
     )
 
 
@@ -458,6 +530,12 @@ class NoDataPart(_PartBase):
             "DefinitePart.sources lists for the same origin, minted from the flagged "
             "series or the origin. Left out when empty"
         ),
+    )
+    dataset_options: list[DatasetOption] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=_DATASET_OPTIONS_DESCRIPTION,
+        json_schema_extra={"deprecated": True},
     )
 
 
