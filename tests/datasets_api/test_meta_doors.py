@@ -5,6 +5,7 @@ Schema and capability checks cover document validity, stable ids, model agreemen
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -51,7 +52,7 @@ from datasets_api.schema import (
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import enriched_rendering_key, rendering_key
-from datasets_api.versions import NullVersionRecordWriter
+from datasets_api.versions import NullVersionRecordWriter, RenderingName
 from dfo_platform import Alternative, ProblemIssue, ProblemSpec
 from dfo_platform.build import build_commit
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -364,6 +365,7 @@ def test_an_unfinished_poll_paces_by_the_age_of_the_operation(state: str) -> Non
         settings=DatasetsBuildSettings(),
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
+        version_writer=NullVersionRecordWriter(),
         code_index=get_index(),
     )
 
@@ -1082,6 +1084,14 @@ def _stored_statistics(artifact_store: FakeArtifactStore, *, data: bytes) -> Sto
     )
 
 
+class _NameRecordingWriter(NullVersionRecordWriter):
+    def __init__(self) -> None:
+        self.recorded: list[RenderingName] = []
+
+    def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
+        self.recorded.extend(names)
+
+
 @pytest.mark.parametrize(
     "renderings",
     [
@@ -1094,8 +1104,10 @@ def test_a_done_operation_lists_only_its_own_rendering_and_statistics(
 ) -> None:
     """#1172: two renderings and statistics stored under one `(subject_id, content_version)`.
     Each done operation's poll lists the artifacts of the rendering its request posted plus
-    statistics, the list the synchronous mint answers with."""
+    statistics, the list the synchronous mint answers with, and records the name of the data
+    file it lists (`rendering_names`), so a file linked before names were recorded gains one."""
     artifact_store = FakeArtifactStore()
+    names = _NameRecordingWriter()
     own: dict[int, set[str]] = {}
     locations: list[StoredArtifactLocation] = []
     for index, options in enumerate(renderings):
@@ -1113,7 +1125,7 @@ def test_a_done_operation_lists_only_its_own_rendering_and_statistics(
         ),
         artifact_store=artifact_store,
         reference_writer=FakeArtifactReferenceWriter(),
-        version_writer=NullVersionRecordWriter(),
+        version_writer=names,
         operation_store=_FixedOperationStore(
             {
                 f"op_{index}": _operation(
@@ -1129,11 +1141,15 @@ def test_a_done_operation_lists_only_its_own_rendering_and_statistics(
     )
 
     for index in own:
+        names.recorded.clear()
         resp = client.get(f"/api/datasets/operations/op_{index}")
 
         assert resp.status_code == 200, resp.json()
         listed = {artifact["artifact_digest"] for artifact in resp.json()["manifest"]["artifacts"]}
         assert listed == own[index] | {statistics.artifact_digest}
+        assert [name.artifact_digest or name.frame_version for name in names.recorded] == [
+            next(iter(own[index])) if renderings[index].groupby is not None else "cv1"
+        ]
 
 
 @pytest.mark.parametrize(
@@ -1304,6 +1320,7 @@ def test_a_poll_that_loses_the_demotion_race_answers_from_the_rows_current_state
             settings=_SITE_SETTINGS,
             enrichment_digest=get_index().enrichment_digest,
             serving_basis=lambda: TEST_BASIS,
+            version_writer=NullVersionRecordWriter(),
             code_index=get_index(),
         )
 
@@ -1343,6 +1360,7 @@ def _poll_at(operation_store: LiveOperationStore, operation_id: str, at: datetim
         settings=DatasetsBuildSettings(),
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
+        version_writer=NullVersionRecordWriter(),
         code_index=get_index(),
     )
 
@@ -1628,6 +1646,7 @@ def _poll(
         settings=DatasetsBuildSettings(),
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
+        version_writer=NullVersionRecordWriter(),
         code_index=get_index(),
     )
 
