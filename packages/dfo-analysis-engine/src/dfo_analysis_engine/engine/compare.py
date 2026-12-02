@@ -255,11 +255,6 @@ class CompareResult:
     period_comparisons: tuple[PeriodComparison, ...]
     exclusions: Exclusions = field(default_factory=Exclusions)
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
-    # The reporter cell of the row of the other side each row of `frame` read, which `frame`'s
-    # own cells leave out (`agreed_cells` carries the first side's reads alone).
-    counterpart_cells: pa.Array | None = field(
-        default=None, repr=False, metadata={NOT_A_FACT: True}
-    )
 
 
 def _differing_facet_warning(axis: str, left_ref: str, right_ref: str) -> str:
@@ -658,5 +653,4 @@ def run_compare(
         period_comparisons=period_comparisons,
         exclusions=alignment.exclusions,
         reporter_cells=reporter_cells,
-        counterpart_cells=row_cells(right_matched),
     )

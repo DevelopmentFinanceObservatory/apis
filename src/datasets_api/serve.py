@@ -166,6 +166,7 @@ from datasets_api.versions import (
     VersionWrite,
     link_digest,
 )
+from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
 from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
 from dc_sdmx import SdmxClient
 from materialise import (
@@ -1375,7 +1376,10 @@ def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manife
     profile over a stored one. A rebuild exists to replace what the stored record cannot serve,
     such as a trace written before traces carried the members, and the write stores the members
     and rows on the version (`version_store._refresh_rebuilt_reads`), and the profile it takes
-    here (`version_store._refresh_labelled_profile`).
+    here (`version_store._refresh_labelled_profile`). The reporter verdict is `rebuilt`'s, in
+    place of the stored one: the build counted the frame's reporters under the policy the
+    record is stamped with, and the write stores the two together
+    (`version_store._refresh_reporter_verdict`).
 
     A kept profile takes `rebuilt`'s word on whether every StatVar of the frame is among the
     members (`OutputProfile.stat_vars_within_trace`) with those members, since the stored
@@ -1387,7 +1391,12 @@ def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manife
         profile = with_stat_vars_within_trace(profile, of=rebuilt.output_profile)
     if "rows" in rebuilt.coverage:
         coverage["rows"] = rebuilt.coverage["rows"]
-    stored = replace(stored, trace=trace, coverage=coverage, output_profile=profile)
+    warnings = with_verdict_in_place(
+        stored.warnings, [w for w in rebuilt.warnings if w.get("code") in REPORTER_CODES]
+    )
+    stored = replace(
+        stored, trace=trace, coverage=coverage, output_profile=profile, warnings=warnings
+    )
     if stored.labels_incomplete is None or rebuilt.labels_incomplete is not None:
         return stored
     return replace(stored, output_profile=rebuilt.output_profile, labels_incomplete=None)

@@ -299,6 +299,36 @@ def test_a_rebuild_takes_the_profile_only_over_a_marked_one_with_its_labels_read
     assert (facts.output_profile, facts.labels_incomplete) == (profile, marker)
 
 
+_OTHER = {"code": "stat_vars_summed", "severity": "info", "message": "Summed."}
+_COMBINED = {
+    "code": "reporters_combined",
+    "severity": "warn",
+    "message": "Two.",
+    "reporting_organisation_count": 2,
+}
+
+
+@pytest.mark.parametrize(
+    ("stored", "rebuilt", "kept"),
+    [
+        pytest.param([_OTHER], [_COMBINED], [_OTHER, _COMBINED], id="a-verdict-the-row-lacks"),
+        pytest.param([_COMBINED, _OTHER], [], [_OTHER], id="a-verdict-that-no-longer-holds"),
+    ],
+)
+def test_a_rebuild_takes_its_reporter_verdict_over_the_stored_one(
+    stored: list[dict[str, object]], rebuilt: list[dict[str, object]], kept: list[dict[str, object]]
+) -> None:
+    """A rebuild counts the frame's reporters again, under the policy its record is stamped
+    with, so the record it writes carries that count in place of the stored reporter warning
+    and keeps every other stored warning."""
+    facts = _with_rebuilt_reads(
+        replace(_facts(_STORED_PROFILE, None), warnings=stored),
+        replace(_facts(_STORED_PROFILE, None), warnings=[_OTHER, *rebuilt]),
+    )
+
+    assert list(facts.warnings) == kept
+
+
 @pytest.mark.parametrize(
     ("rebuilt_word", "word"),
     [(False, False), (True, True), (None, None)],

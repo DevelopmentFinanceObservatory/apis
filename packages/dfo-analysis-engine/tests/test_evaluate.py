@@ -532,31 +532,31 @@ def _unmatched_reporter_frame() -> Frame:
     )
 
 
-@pytest.mark.parametrize(
-    "tree",
-    [
-        pytest.param(_DIFFERENCE, id="compare"),
-        pytest.param(
-            _node(
-                "sum_of",
-                {"frame_ref": _root(0)},
-                left_entity={"reporter": "dcid:USA"},
-                right_entity={"reporter": "dcid:GBR"},
-            ),
-            id="sum_of",
+_TWO_SIDED = [
+    pytest.param(_DIFFERENCE, id="compare"),
+    pytest.param(
+        _node(
+            "sum_of",
+            {"frame_ref": _root(0)},
+            left_entity={"reporter": "dcid:USA"},
+            right_entity={"reporter": "dcid:GBR"},
         ),
-        pytest.param(_RATIO, id="share_of"),
-        pytest.param(
-            _node(
-                "quotient_of",
-                {"frame_ref": _root(0)},
-                numerator_entity={"reporter": "dcid:USA"},
-                denominator_entity={"reporter": "dcid:GBR"},
-            ),
-            id="quotient_of",
+        id="sum_of",
+    ),
+    pytest.param(_RATIO, id="share_of"),
+    pytest.param(
+        _node(
+            "quotient_of",
+            {"frame_ref": _root(0)},
+            numerator_entity={"reporter": "dcid:USA"},
+            denominator_entity={"reporter": "dcid:GBR"},
         ),
-    ],
-)
+        id="quotient_of",
+    ),
+]
+
+
+@pytest.mark.parametrize("tree", _TWO_SIDED)
 def test_a_two_sided_step_counts_only_the_reporters_of_the_rows_it_matches(
     tree: dict[str, Any],
 ) -> None:
@@ -570,6 +570,26 @@ def test_a_two_sided_step_counts_only_the_reporters_of_the_rows_it_matches(
 
     assert evaluation.frame.table.column("time_period").to_pylist() == ["2020"]
     assert evaluation.steps[0].framed_reporters == {_NORTH, _SOUTH}
+
+
+@pytest.mark.parametrize("tree", _TWO_SIDED)
+def test_a_filter_keeping_a_two_sided_row_counts_both_sides_behind_it(
+    tree: dict[str, Any],
+) -> None:
+    """A filter over the matched 2020 row keeps it, and the row still sets North's figure
+    beside South's, though the reporter column it shows names one of them or neither."""
+    evaluation = evaluate(
+        _node(
+            "filter",
+            {"frame_ref": tree},
+            predicates=[{"kind": "category_match", "column": "time_period", "values": ["2020"]}],
+        ),
+        {0: RootFrame(ref=_ROOT, frame=_unmatched_reporter_frame())},
+        policy=Policy(overlapping_reporters=_ALL_THREE),
+    )
+
+    assert evaluation.frame.table.column("time_period").to_pylist() == ["2020"]
+    assert [step.framed_reporters for step in evaluation.steps] == [{_NORTH, _SOUTH}] * 2
 
 
 @pytest.mark.parametrize(

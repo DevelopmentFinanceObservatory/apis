@@ -26,6 +26,8 @@ The `materialise` package keeps its warning catalogue independent, except that
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+
 from materialise.reshape import RESHAPE_CODE_CATALOGUE
 
 REPORTERS_SUMMED = "reporters_summed"
@@ -59,6 +61,20 @@ value adds the rows of two of them, which `REPORTERS_SUMMED` would state
 REPORTER_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
 """The reporter warnings, of which a frame raises at most one: `REPORTERS_SUMMED` already says
 the frame holds the rows of several reporting organisations."""
+
+
+def with_verdict_in_place(
+    warnings: Sequence[Mapping[str, object]], verdict: Sequence[Mapping[str, object]]
+) -> list[Mapping[str, object]]:
+    """Stored `warnings` with their reporter warning, of which a version holds at most one,
+    replaced by `verdict` in its place, or `verdict` last where they hold none: the write of a
+    verdict counted again over a stored version (`maintenance`, `version_store`)."""
+    held = [warning.get("code") in REPORTER_CODES for warning in warnings]
+    if not any(held):
+        return [*warnings, *verdict]
+    at = held.index(True)
+    kept = [warning for warning, reporter in zip(warnings, held, strict=True) if not reporter]
+    return [*kept[:at], *verdict, *kept[at:]]
 
 
 def reporters_combined_message(count: int) -> str:
