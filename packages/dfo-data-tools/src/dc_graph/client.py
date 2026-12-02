@@ -866,7 +866,7 @@ class GraphClient:
                         snippet.extend(chunk)
                         if len(snippet) >= _ERROR_BODY_SNIPPET_BYTES:
                             break
-                    refused = is_front_door_refusal(
+                    refused = resp.status_code == 403 and is_front_door_refusal(
                         status=resp.status_code,
                         content_type=resp.headers.get("content-type"),
                         body=bytes(snippet).decode("utf-8", errors="replace"),
