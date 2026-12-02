@@ -48,6 +48,7 @@ from search.models import (
     Spec,
 )
 from search.models.response import dataset_options
+from search.scope.composite import composite_exclusions
 from series_coverage.shared import CoverageSnapshot
 
 from .mint import GreyedSource, MintedSource, mint_sources
@@ -93,11 +94,14 @@ class PartReading:
     assumptions, `asked` and the publishers its Spec lists. A row of a part this one folded
     into posts it, beside its origin, so the part keeps its answer and its menu, and
     `answered` is that Spec's spec_id, the one a minted row of the answer states. Both None
-    for every other part."""
+    for every other part. `excluded` are the provenances the part's source mentions exclude
+    that a composite reads as a component table (`DefinitePart.excluded_sources`,
+    `composite.composite_exclusions`), which every request of its rows echoes."""
 
     origin: PartOrigin | None
     current: PartOrigin | None = None
     answered: str | None = None
+    excluded: frozenset[str] = frozenset()
 
 
 def part_reading(region: RegionResult, part: Part) -> PartReading:
@@ -109,10 +113,17 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
     the refusal filled reads as filled (`mint._asked_open_roles`). None for every other
     part."""
     current, answered = _current(region, part)
+    excluded = (
+        frozenset(part.excluded_sources)
+        if isinstance(part, DefinitePart)
+        else frozenset(composite_exclusions(region.excluded_sources, get_index()))
+    )
     if part.origin is not None:
-        return PartReading(origin=part.origin, current=current, answered=answered)
+        return PartReading(
+            origin=part.origin, current=current, answered=answered, excluded=excluded
+        )
     if isinstance(part, DefinitePart):
-        return PartReading(origin=current, current=current, answered=answered)
+        return PartReading(origin=current, current=current, answered=answered, excluded=excluded)
     if (
         not isinstance(part, NoDataPart)
         or part.no_data.reason != "no_observations"
@@ -120,6 +131,7 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
     ):
         return PartReading(origin=None)
     return PartReading(
+        excluded=excluded,
         origin=PartOrigin(
             identity=flagged.definition.identity,
             entity_groups=_entity_groups(flagged),
@@ -127,7 +139,7 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
             asked=part_asked(
                 flagged, named=region.named_measure, posted=region.posted_identity, origin=None
             ),
-        )
+        ),
     )
 
 
@@ -243,6 +255,7 @@ def _sources(
             origin,
             variable_text=part.variable_text or "",
             operations=part.operations,
+            excluded=readings[index].excluded,
             coverage=coverage,
         )
     except Exception:
@@ -302,6 +315,7 @@ def _default_row(
         operations=list(part.operations),
         assumptions=list(origin.assumptions),
         origin=origin,
+        excluded_sources=sorted(reading.excluded),
     )
     return PartSource(
         key=DEFAULT_KEY,
@@ -419,6 +433,7 @@ def _same_series(
             operations=list(part.operations),
             assumptions=list(assumptions),
             origin=origin,
+            excluded_sources=sorted(reading.excluded),
         )
         rows.append(
             PartSource(
@@ -452,8 +467,8 @@ def _sibling_entry(
     """The entry the part at `other` posts beside a row of the part at `index`, or None
     when it has none to post.
 
-    A definite part posts its identity with its groups, operations, assumptions and
-    origin, the one it carries or else its own in `readings`, which keeps its answer and
+    A definite part posts its identity with its groups, operations, assumptions, excluded
+    sources and origin, the one it carries or else its own in `readings`, which keeps its answer and
     the menu its first answer lists. One sharing the row's part's spec_id folded into it,
     so its identity is the merged one and answers for that part's places too: it posts its
     own answer before the merge (`PartReading.current`) with the same origin, else a parsed
@@ -480,6 +495,7 @@ def _sibling_entry(
                 operations=operations,
                 assumptions=list(sibling.assumptions),
                 origin=origin,
+                excluded_sources=list(sibling.excluded_sources),
             )
         if (current := reading.current) is not None:
             return ResubmitIdentityEntry(
@@ -490,6 +506,7 @@ def _sibling_entry(
                 operations=operations,
                 assumptions=list(current.assumptions),
                 origin=origin,
+                excluded_sources=list(sibling.excluded_sources),
             )
         return (
             None if sibling.restatement is None else ResubmitParsedEntry(part=sibling.restatement)

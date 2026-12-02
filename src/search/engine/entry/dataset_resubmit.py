@@ -196,7 +196,10 @@ def _served_entry(
     answer answers the same Spec, and the scope its scope entries compile to
     (`_compiled_scope`), or its whole's where it asks for one; None when it posts neither."""
     identity, entries = served_posted_identity(
-        entry.identity, entry.scope_entries, coverage=coverage
+        entry.identity,
+        entry.scope_entries,
+        excluded=frozenset(entry.excluded_sources),
+        coverage=coverage,
     )
     if identity is not entry.identity:
         entry = entry.model_copy(update={"identity": identity, "scope_entries": entries})
@@ -227,6 +230,7 @@ def _compiled_scope(
             operations=tuple(entry.operations),
             entity_groups=groups,
             datasets=() if dataset is None else (dataset,),
+            excluded=frozenset(entry.excluded_sources),
         ),
     )
     built = build_part_scope(base=entry.identity, entries=posted, records=records, facts=facts)
@@ -283,7 +287,12 @@ def _with_withheld_reading(
         selection=ScopeState(
             entries=tuple((entry.scope_entries or ()) if scope is None else scope.entries)
         ),
-        facts=scope_facts(spec, operations=entry.operations, coverage=coverage),
+        facts=scope_facts(
+            spec,
+            operations=entry.operations,
+            excluded=frozenset(entry.excluded_sources),
+            coverage=coverage,
+        ),
     )
     if warning is None or warning_key(warning) in set(map(warning_key, region.warnings)):
         return region
@@ -595,6 +604,7 @@ async def handle(
             earliest_index=index,
             separate=entry.separate,
             scope_choices=_served_scope(scope, region),
+            excluded_sources=frozenset(entry.excluded_sources),
             posted_identity=True,
         )
         # Refused before a composite's components are read.

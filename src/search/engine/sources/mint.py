@@ -49,6 +49,7 @@ from search.engine.retrieval.bound_values import (
     served_members,
 )
 from search.engine.retrieval.coverage import ServedRow
+from search.engine.source_scope import read_provenances
 from search.engine.spec_build import measure_label_for_partition
 from search.engine.spec_id import identity_spec_id
 from search.models import (
@@ -68,7 +69,7 @@ from search.models import (
 from search.scope.composite import CompositeMint
 from search.scope.provider import elect_latest_window, with_bilateral_default
 from search.scope.region import published_residuals
-from search.scope.tables import ScopeFacts
+from search.scope.tables import PartFacts, ScopeFacts
 from series_coverage.coverage_types import Role
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata
@@ -83,6 +84,7 @@ from statvar_members.enumerate import five_tuple_from_identity
 logger = logging.getLogger(__name__)
 
 GreyReason = Literal[
+    "source_excluded",
     "role_not_published",
     "no_counterpart",
     "not_declared",
@@ -91,7 +93,8 @@ GreyReason = Literal[
     "no_data",
 ]
 """Why a dataset of the origin's quantity offers no request, in the order the mint checks:
-the dataset publishes no figure on a side the origin binds a place or party on, or breaks
+the part's source mentions exclude its table (`source_excluded`); the dataset publishes no
+figure on a side the origin binds a place or party on, or breaks
 down by member as the request asked (`role_not_published`); a bound code reads as a concept
 the dataset's code systems state no counterpart of (`no_counterpart`) or as no concept
 stated for them (`not_declared`); the request named a measure value the dataset does not
@@ -156,6 +159,7 @@ def mint_sources(
     *,
     variable_text: str,
     operations: Sequence[Operation] = (),
+    excluded: frozenset[str] = frozenset(),
     coverage: CoverageSnapshot,
 ) -> tuple[MintedSource, ...]:
     """One row per dataset of the quantity `origin` answers (`CodeIndex.quantity_of`), in
@@ -163,7 +167,11 @@ def mint_sources(
     offer (`SourceOffer`) or a greyed row (`GreyedSource`). Empty where the origin's identity pins
     a StatVar, reads no dataset or measures no declared quantity.
 
-    `variable_text` and `operations` are the part's, which each entry echoes. A dataset
+    `variable_text` and `operations` are the part's, which each entry echoes, and so is
+    `excluded`, the provenances the part's source mentions exclude that a composite reads as
+    a component table (`DefinitePart.excluded_sources`). A dataset whose table it excludes
+    greys `source_excluded`, and a minted identity is served with no composite reading
+    one (`PartFacts.excluded`), as the part's own search served it. A dataset
     other than the origin's mints its identity from the origin's (`_mint`), and the
     origin's own row posts the origin identity as it is. Every entry carries `origin`, so
     the part it rebuilds offers this same menu. The identities read the bound release's
@@ -190,6 +198,7 @@ def mint_sources(
         axes=get_measure_index().axes,
         quantity=quantity,
         home=home,
+        excluded=excluded,
     )
     ranked = sorted(quantity.datasets, key=lambda dataset: (index.datasets[dataset].rank, dataset))
     return tuple(row for dataset in ranked if (row := _row(context, dataset)) is not None)
@@ -221,17 +230,27 @@ class _Context:
     axes: tuple[MeasureAxis, ...]
     quantity: Quantity
     home: str
+    excluded: frozenset[str] = frozenset()
+
+    @property
+    def facts(self) -> ScopeFacts:
+        """The scope facts a minted identity is served under, the part's exclusions in them."""
+        return ScopeFacts(
+            index=self.index, coverage=self.coverage, part=PartFacts(excluded=self.excluded)
+        )
 
     def entry(
         self, identity: BaseIdentity, groups: Mapping[EntityRoleKey, EntityGroup] | None
     ) -> ResubmitIdentityEntry:
-        """The identity entry posting `identity` with `groups`, carrying the origin."""
+        """The identity entry posting `identity` with `groups`, carrying the origin and the
+        part's exclusions."""
         return ResubmitIdentityEntry(
             variable_text=self.variable_text,
             identity=identity,
             entity_groups=dict(groups) if groups else None,
             operations=list(self.operations),
             origin=self.origin,
+            excluded_sources=sorted(self.excluded),
         )
 
 
@@ -275,14 +294,16 @@ def _asked_values(context: _Context) -> dict[str, str]:
 
 def _mint(context: _Context, target: str) -> MintedSource:
     """`target`'s row: the origin's identity minted in `target`'s families, codes and
-    parties, checked in order for its roles, its codes, its measure and its data. The rows
-    it selects among are `target`'s memo (`target_rows`)."""
+    parties, checked in order for the part's exclusions, its roles, its codes, its measure
+    and its data. The rows it selects among are `target`'s memo (`target_rows`)."""
     index, quantity, identity = context.index, context.quantity, context.origin.identity
     caveats = list(quantity.caveats.get(target, ()))
 
     def grey(reason: GreyReason) -> GreyedSource:
         return GreyedSource(dataset=target, reason=reason, caveats=tuple(caveats))
 
+    if read_provenances({target}, code_index=index) & context.excluded:
+        return grey("source_excluded")
     held = target_rows(index, quantity, target)
     if not held.every:
         return grey("no_data")
@@ -804,9 +825,10 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
             "provenance": {"state": "value", "ref": target},
         }
         identity = _identity(index, {**document, "facets": facets})
-    facts = ScopeFacts(index=index, coverage=context.coverage)
-    identity = with_bilateral_default(identity, facts)
-    identity, _ = served_posted_identity(identity, None, coverage=context.coverage)
+    identity = with_bilateral_default(identity, context.facts)
+    identity, _ = served_posted_identity(
+        identity, None, excluded=context.excluded, coverage=context.coverage
+    )
     return identity
 
 
@@ -838,8 +860,7 @@ def _offer(
     table's under the facets its pins admit (`_coverage`). A row whose members or years
     are empty greys `no_data`, and one whose pins admit no series `facet_not_available`."""
     caveats = tuple(dict.fromkeys(caveats))
-    facts = ScopeFacts(index=context.index, coverage=context.coverage)
-    served = elect_latest_window(entry.identity, facts)
+    served = elect_latest_window(entry.identity, context.facts)
     try:
         table = composite_table_identity(served, pointer="", coverage=context.coverage).identity
         members = served_members(table)

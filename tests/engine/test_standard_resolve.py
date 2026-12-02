@@ -602,6 +602,7 @@ class TestUnrealisableValuesUnbound:
             coverage=empty_coverage_snapshot(),
             selection=ScopeState(),
             operations=(),
+            excluded=frozenset(),
         )
 
         assert (results, unsupported) == ([], None)

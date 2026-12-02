@@ -98,6 +98,7 @@ def _run():
     return _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

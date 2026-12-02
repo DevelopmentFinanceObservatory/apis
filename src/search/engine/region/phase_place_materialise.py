@@ -2418,7 +2418,11 @@ def _elected_read(
         bindings,
         date_request=state.date_request,
         selection=state.scope_selection,
-        facts=ElectionFacts(coverage=state.coverage, operations=state.operations),
+        facts=ElectionFacts(
+            coverage=state.coverage,
+            operations=state.operations,
+            excluded=state.excluded_sources,
+        ),
         read=read,
     )
     hold = _cluster_hold(state, shape, target)
@@ -2850,6 +2854,7 @@ async def _reelect_zero_observation_sibling(
                     coverage=state.coverage,
                     selection=state.scope_selection,
                     operations=state.operations,
+                    excluded=state.excluded_sources,
                 )
             )
             for members in by_scope.values()
@@ -3587,6 +3592,7 @@ async def _probe_nearest_real(
         level=level,
         scope_selection=state.scope_selection,
         operations=state.operations,
+        excluded=state.excluded_sources,
         request_catalogue=state.request_catalogue,
     )
     return _NearestRealProbe(

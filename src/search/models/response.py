@@ -21,6 +21,7 @@ from .envelope import Diagnostics, QueryEcho, Timing, Warning
 from .grammar import GraphRef, SentenceToken
 from .outcomes import CandidateSet, NoData
 from .request import (
+    _MAX_EXCLUDED_SOURCES,
     _OPERATIONS_DESCRIPTION,
     DatasetResubmitInput,
     Operation,
@@ -172,7 +173,9 @@ class PartSource(StrictModel):
         default=None,
         exclude_if=_is_none,
         description=(
-            "why a greyed row offers no request: role_not_published (no figure on a side the "
+            "why a greyed row offers no request: source_excluded (the part's "
+            "excluded_sources hold the dataset's table), role_not_published (no figure on a "
+            "side the "
             "origin binds a place or party on, or on a side its question asked to break "
             "down by member, as 'by recipient' asks), no_counterpart (a bound code reads as a "
             "concept the dataset declares absent), not_declared (a bound code reads as no "
@@ -487,6 +490,19 @@ class DefinitePart(_PartBase):
         exclude_if=_is_empty,
         description=_DATASET_OPTIONS_DESCRIPTION,
         json_schema_extra={"deprecated": True},
+    )
+    excluded_sources: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        max_length=_MAX_EXCLUDED_SOURCES,
+        description=(
+            "the provenances this part's sources exclude that a declared composite reads "
+            "as a component table, sorted. A scope option binding such a composite is "
+            "unavailable with source_excluded. A client posting this part's identity, or "
+            "a scope switch over it, as a dataset_resubmit identity entry echoes them as "
+            "the entry's excluded_sources, so the switch offers what this part offered. "
+            "Left out when empty"
+        ),
     )
 
 

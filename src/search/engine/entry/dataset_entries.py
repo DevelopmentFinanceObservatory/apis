@@ -275,7 +275,10 @@ async def resolve_candidates_entry(
         )
         # A candidate carries no scope entries, so the carried entry a served bilateral line
         # would report has no scope to state it.
-        posted, _ = served_posted_identity(candidate.identity, None, coverage=coverage)
+        # A candidate echoes no exclusions (`ResubmitCandidate`).
+        posted, _ = served_posted_identity(
+            candidate.identity, None, excluded=frozenset(), coverage=coverage
+        )
         identity = elect_latest_window(posted, facts)
         # The table identity of the posted one stands where the window election and the
         # served bilateral line leave it unchanged.

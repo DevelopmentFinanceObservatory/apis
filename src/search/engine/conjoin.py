@@ -722,6 +722,7 @@ def _status_part(
             named_measure=region.named_measure,
             posted_identity=region.posted_identity,
             origin=region.origin,
+            excluded_sources=region.excluded_sources,
         )
     if region.status == "candidates":
         # Each reading states its own conversion offer, so a null one during a catalogue

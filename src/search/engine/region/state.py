@@ -1760,6 +1760,13 @@ class ResolveState:
         )
 
     @property
+    def excluded_sources(self) -> frozenset[str]:
+        """The member provenances the part's source mentions exclude (`SourceScope.excluded`),
+        which the scope rules read (`PartFacts.excluded`). A pass under another scope keeps
+        them, since its scope compiles the part's own mentions with its datasets."""
+        return frozenset() if self.scope is None else self.scope.excluded
+
+    @property
     def undirected_axis(self) -> RoleAxis | None:
         """The axis of `undirected`, `None` while the direction stays open."""
         return self.undirected.axis if self.undirected is not None else None

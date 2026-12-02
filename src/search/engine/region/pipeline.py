@@ -117,8 +117,10 @@ from search.engine.region.scope_decision import ScopeDecision, scope_facts
 from search.engine.region.source_choice import (
     allows_un_system,
     answer_provenances,
+    idle_exclusion_warnings,
     idle_inclusion_warnings,
     with_idle_inclusions,
+    with_withheld_composites,
 )
 from search.engine.region.state import EngineOptions, PartExclusions, ResolveState
 from search.engine.region.un_system import with_un_unavailable_warning
@@ -556,6 +558,8 @@ async def resolve_variable(
                 marked = with_idle_inclusions(state.scope, served)
                 warnings = (*result.warnings, *idle_inclusion_warnings(marked))
                 result = dataclasses.replace(result, warnings=warnings)
+        if source_scope is not None:
+            result = dataclasses.replace(result, excluded_sources=source_scope.excluded)
         if result.status == "no_data" and state.scope is not None:
             # Every no-data outcome of a scoped part, from candidacy, election or the read, names
             # the sources that limited it. A no-data result is our pass's, whose scope marks
@@ -869,7 +873,12 @@ def merged_scope_choices(
         base=identity,
         entries=entries,
         records={} if basis is None else {"measure_basis": basis},
-        facts=scope_facts(spec, operations=merged.operations, coverage=coverage),
+        facts=scope_facts(
+            spec,
+            operations=merged.operations,
+            excluded=merged.excluded_sources,
+            coverage=coverage,
+        ),
         refuse=False,
     )
     assert isinstance(built, PartScope)
@@ -1504,6 +1513,20 @@ def _log_gap_fill(
     )
 
 
+def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result`, the outcome of the pass `state` resolved, warning `query_qualifier_dropped`
+    for each excluding mention of its scope that is idle once the answer is decided. A
+    mention is idle when it removed no recalled shape (`source_choice.with_idle_exclusions`)
+    and withheld no composite the outcome's scope choices offer (`with_withheld_composites`).
+    The decided marks stay on `state.scope`, which a refusal names its sources from."""
+    if state.scope is None:
+        return result
+    stated = (result.scope_choices, *(spec.resolved.scope_choices for spec in result.specs))
+    state.scope = with_withheld_composites(state.scope, stated)
+    warned = idle_exclusion_warnings(state.scope)
+    return dataclasses.replace(result, warnings=(*result.warnings, *warned)) if warned else result
+
+
 async def _run_phases(state: ResolveState) -> RegionResult:
     """Run `_PHASES` in order until one returns the terminal result. Once the pass's menu
     stands (`ResolveState.capped_shapes`), every later read goes through the catalogue scoped
@@ -1605,7 +1628,9 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         ),
                         state,
                     )
-                    answered = _with_scope_choices(_stating_unpublished_wholes(result, state))
+                    answered = _stating_idle_exclusions(
+                        _with_scope_choices(_stating_unpublished_wholes(result, state)), state
+                    )
                     if (refused := unserved_scope_refusal(answered)) is not None:
                         await _cancel_trailing_tasks([answered])
                         return refused

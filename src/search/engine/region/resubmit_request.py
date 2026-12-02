@@ -89,7 +89,7 @@ from search.models import (
 )
 from search.scope.provider import without_uncounted_inclusive
 from search.scope.region import without_residuals
-from search.scope.tables import ScopeFacts
+from search.scope.tables import PartFacts, ScopeFacts
 from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
@@ -427,19 +427,23 @@ def _rebind_source_slot(
 
 
 def served_posted_identity(
-    identity: BaseIdentity, entries: Sequence[Entry] | None, *, coverage: CoverageSnapshot
+    identity: BaseIdentity,
+    entries: Sequence[Entry] | None,
+    *,
+    excluded: frozenset[str],
+    coverage: CoverageSnapshot,
 ) -> tuple[BaseIdentity, Sequence[Entry] | None]:
     """A posted `identity` and its scope `entries` as a fresh search of the identity would
     serve them, read alike for identity and candidate entries: each flow side the identity
     leaves open binds its dataset's containing total where a fresh search would
     (`whole_totals.with_containing_total`), and an inclusive composite whose providers a
-    fresh search would not offer the inclusive scope serves its bilateral line, with that
-    scope a carried entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
+    fresh search would not offer the inclusive scope, as where the entry echoes an exclusion
+    of one of its tables (`excluded`, `PartFacts.excluded`), serves its bilateral line, with
+    that scope a carried entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
     and scans families, so callers run it off the event loop."""
     bound = with_containing_total(identity, coverage=coverage.index)
-    return without_uncounted_inclusive(
-        bound, entries, facts=ScopeFacts(index=get_index(), coverage=coverage)
-    )
+    facts = ScopeFacts(index=get_index(), coverage=coverage, part=PartFacts(excluded=excluded))
+    return without_uncounted_inclusive(bound, entries, facts=facts)
 
 
 def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | None:

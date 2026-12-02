@@ -35,6 +35,9 @@ from search.models import (
     IdentityBindingValue,
     NoDataPart,
     OriginPublisher,
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
     Part,
     PartAsked,
     PartOrigin,
@@ -44,6 +47,7 @@ from search.models import (
     ResolveRequest,
     ResubmitIdentityEntry,
     SlotOption,
+    SourceMention,
 )
 from tests.conftest import base_response, minimal_spec
 from tests.engine._fake_coverage import patch_coverage
@@ -880,3 +884,38 @@ def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows():
     offered = [row.key for row in named.sources if row.request is not None]
     assert offered == [_DAC2A, _IATI]
     _assert_every_request_answers_its_row([named], 0)
+
+
+def test_a_question_excluding_a_table_offers_no_row_from_it_and_every_click_keeps_it_out():
+    """ "ODA to Kenya in 2024, excluding DAC2a" answers the CRS. DAC2a, the table its
+    bilateral composite reads, greys `source_excluded`, and every offered row's request
+    posts the exclusion, so each click answers its row and lists DAC2a greyed again."""
+    part = ParsedPart(
+        variable_text="ODA",
+        entities=[ParsedEntity(text="Kenya", role_text="to")],
+        time_text="2024",
+        sources=[SourceMention(text="DAC2a", ref=_DAC2A, polarity="exclude")],
+    )
+    response = offline_resolve(
+        ResolveRequest(input=ParsedInput(parts=[part]), response_options=ResolveOptions()),
+        graph=_graph("ODA", _DAC2A_NET_ODA, _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS),
+        llm=_DefaultSeatLLM("ODA", date=_IN_2024, entities=(_TO_KENYA,)),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    (answer,) = _definite(response.parts)
+
+    assert answer.excluded_sources == [_DAC2A]
+    assert (_row(answer, _DAC2A).status, _row(answer, _DAC2A).reason) == (
+        "greyed",
+        "source_excluded",
+    )
+    offered = [row for row in answer.sources if row.request is not None]
+    assert offered
+    for row in offered:
+        (entry,) = row.request.entries  # type: ignore[union-attr]
+        assert isinstance(entry, ResubmitIdentityEntry)
+        assert entry.excluded_sources == [_DAC2A], row.key
+        (clicked,) = _definite(_respond(row.request))  # type: ignore[arg-type]
+        assert clicked.excluded_sources == [_DAC2A], row.key
+        assert _row(clicked, _DAC2A).reason == "source_excluded", row.key
+    _assert_every_request_answers_its_row([answer], 0)

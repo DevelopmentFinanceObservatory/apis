@@ -170,6 +170,7 @@ ScopeReasonCode = Literal[
     "multilateral_destination",
     "part_outside_whole",
     "coverage_unknown",
+    "source_excluded",
 ]
 """Every reason a scope option is partial or unavailable, or a carried or stated entry is
 not applied (see `models.scope.OptionAvailability`, `models.scope.DroppedEntry`). A closed vocabulary
@@ -198,6 +199,7 @@ StatVars."""
 SourceStatus = Literal["offered", "greyed"]
 """Whether a row of a part's sources carries a request or says why it cannot."""
 SourceGreyReason = Literal[
+    "source_excluded",
     "role_not_published",
     "no_counterpart",
     "not_declared",
@@ -206,7 +208,7 @@ SourceGreyReason = Literal[
     "no_data",
 ]
 """Why a dataset of an answer's quantity offers no request, in the order they are checked:
-it publishes no figure on a side the answer binds a place or party on, or on a side the
+the question excludes its table; it publishes no figure on a side the answer binds a place or party on, or on a side the
 question asked to break down by member; a bound code reads as a concept its code systems
 declare absent, or as no concept declared for them; the question named a measure value it
 does not publish; the answer's facet pins (unit, method or provenance) admit none of its

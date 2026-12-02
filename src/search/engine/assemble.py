@@ -7,6 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
+from code_index.shared import get_index
 from dfo_platform import Cause
 from dfo_platform.roles import FlowFamily
 from search.engine.asked import part_asked
@@ -76,6 +77,7 @@ from search.render.no_data import (
 from search.render.plan import render_sentence_plan
 from search.render.tokens import plan_words, sentence_from_plan
 from search.scope.basis import offers_basis_of, with_deflation_basis
+from search.scope.composite import composite_exclusions
 from skills_index import SkillsIndex
 
 if TYPE_CHECKING:
@@ -465,6 +467,7 @@ def build_definite_part(
     named_measure: Collection[tuple[str, str]] = (),
     posted_identity: bool = False,
     origin: PartOrigin | None = None,
+    excluded_sources: frozenset[str] = frozenset(),
 ) -> DefinitePart:
     """Build a definite part around its answering spec.
 
@@ -491,6 +494,9 @@ def build_definite_part(
     entry named (`RegionResult.named_measure`), whether a dataset_resubmit identity entry
     posted the identity, and the first answer that entry switched the part from, which the
     part carries back.
+    ``excluded_sources`` are the member provenances the part excludes
+    (`RegionResult.excluded_sources`). The part echoes those that belong to a composite's
+    component tables (`composite.composite_exclusions`).
     """
     # A definite spec must carry at least one confirmed StatVar.
     assert spec.resolved.members, "definite Spec has empty stat_vars"
@@ -527,6 +533,7 @@ def build_definite_part(
             operations=operations,
             own_spec=own_spec,
         ),
+        excluded_sources=composite_exclusions(excluded_sources, get_index()),
     )
 
 

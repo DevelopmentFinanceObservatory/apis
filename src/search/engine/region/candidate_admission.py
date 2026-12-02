@@ -124,6 +124,7 @@ async def _materialise_candidates(
             coverage=state.coverage,
             selection=state.scope_selection,
             operations=state.operations,
+            excluded=state.excluded_sources,
         )
         # Every alternate the admission reads shapes the offer.
         for record in read.consulted:
