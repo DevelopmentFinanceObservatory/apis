@@ -15,7 +15,10 @@ from statvar_members.enumerate import (
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
+    SlotBinding,
+    _Confirmer,
     enumerate_members,
+    group_of_arcs,
 )
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
 
@@ -147,8 +150,8 @@ def test_value_bound_slot_matching_nothing_returns_an_empty_group():
 
 
 def test_a_multi_valued_constraint_matching_the_ask_raises():
-    # The bound value matches the first of two gender values. A Member cannot
-    # represent the second, so the candidate must raise instead of losing it.
+    # The bound value matches one of two gender values and no root dominates the
+    # candidate, so the walk refuses it.
     reader = FakeMemberArcReader(
         arcs={
             "LifeExpectancy_Person_Male": {
@@ -203,6 +206,201 @@ def test_a_multi_valued_constraint_not_matching_the_ask_is_excluded_not_raised()
     )
 
     assert group.members == ()
+
+
+def _count_arcs(**constraints: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+    return {
+        "typeOf": ("StatisticalVariable",),
+        "populationType": ("Person",),
+        "measuredProperty": ("count",),
+        "statType": ("measuredValue",),
+        "measurementQualifier": (),
+        "measurementDenominator": (),
+        "constraintProperties": tuple(constraints),
+        "observationProperties": (),
+        **constraints,
+    }
+
+
+_CONFLICTED = "Count_Person_Female_RaceConflict"
+_COUNT_FAMILY = {
+    "Count_Person": _count_arcs(),
+    "Count_Person_Female": _count_arcs(gender=("Female",)),
+    _CONFLICTED: _count_arcs(gender=("Female",), race=("RaceA", "RaceB")),
+}
+
+
+def _walk(walk: str, arcs: dict, slots: dict[str, SlotBinding]):
+    """Walk `arcs` through the graph walk, through `group_of_arcs`, or through a graph walk
+    whose first batch read drops `_CONFLICTED`'s `race` arc."""
+    if walk == "arcs":
+        return group_of_arcs(_COUNT_FIVE_TUPLE, arcs, slots=slots)
+    reader = (
+        FlakyMemberArcReader(arcs=arcs, drop_first_batch={_CONFLICTED: "race"})
+        if walk == "graph-dropping-the-conflict"
+        else FakeMemberArcReader(arcs=arcs)
+    )
+    return enumerate_members(five_tuple=_COUNT_FIVE_TUPLE, slots=slots, graph=reader)
+
+
+@pytest.mark.parametrize("walk", ["graph", "arcs", "graph-dropping-the-conflict"])
+@pytest.mark.parametrize(
+    ("gender", "root"), [(_UNBOUND, "Count_Person"), (("value", "Female"), "Count_Person_Female")]
+)
+def test_a_multi_valued_member_a_confirmed_root_dominates_is_set_aside(walk, gender, root):
+    """A batch read that drops the conflicted arc makes the candidate an absence suspect, and
+    the re-read that shows both values sets it aside as the first read would have."""
+    slots: dict[str, SlotBinding] = {"gender": gender, "race": _UNBOUND}
+
+    group = _walk(walk, _COUNT_FAMILY, slots)
+
+    assert [member.stat_var for member in group.members] == [root]
+    assert group.root_confirmed is True
+    assert group.multi_valued_candidates == (_CONFLICTED,)
+    assert _CONFLICTED not in group.family
+
+
+_GENDER_CONFLICTED = "Count_Person_Female_GenderConflict"
+
+
+@pytest.mark.parametrize("walk", ["graph", "arcs"])
+@pytest.mark.parametrize(
+    ("arcs", "slots", "conflict"),
+    [
+        # The ask is the conflicted member's own identity, so it would be the root.
+        (
+            _COUNT_FAMILY,
+            {"gender": ("value", "Female"), "race": ("value", "RaceA")},
+            (_CONFLICTED, "race"),
+        ),
+        # Every member conflicts, so no confirmed root dominates any of them.
+        (
+            {
+                _CONFLICTED: _COUNT_FAMILY[_CONFLICTED],
+                "Count_Person_Male_RaceConflict": _count_arcs(
+                    gender=("Male",), race=("RaceA", "RaceB")
+                ),
+            },
+            {"gender": _UNBOUND, "race": _UNBOUND},
+            (_CONFLICTED, "race"),
+        ),
+        # A root confirms, and the conflicted member holds the root's own keys, so it may be
+        # a twin of the root.
+        (
+            {
+                "Count_Person_Female": _COUNT_FAMILY["Count_Person_Female"],
+                _GENDER_CONFLICTED: _count_arcs(gender=("Female", "Male")),
+            },
+            {"gender": ("value", "Female"), "race": _UNBOUND},
+            (_GENDER_CONFLICTED, "gender"),
+        ),
+        # The same twin with the bound value listed second.
+        (
+            {
+                "Count_Person_Female": _COUNT_FAMILY["Count_Person_Female"],
+                _GENDER_CONFLICTED: _count_arcs(gender=("Male", "Female")),
+            },
+            {"gender": ("value", "Female"), "race": _UNBOUND},
+            (_GENDER_CONFLICTED, "gender"),
+        ),
+        # The conflicted member is the only root, so leaving it out would answer from the
+        # deeper race split.
+        (
+            {
+                _GENDER_CONFLICTED: _count_arcs(gender=("Female", "Male")),
+                "Count_Person_Female_RaceA": _count_arcs(gender=("Female",), race=("RaceA",)),
+            },
+            {"gender": ("value", "Female"), "race": _UNBOUND},
+            (_GENDER_CONFLICTED, "gender"),
+        ),
+        # A `set`-bound slot lets no root prove the family, so the conflicted race split
+        # beside its siblings would leave the family short.
+        (
+            {
+                "Count_Person_Female": _COUNT_FAMILY["Count_Person_Female"],
+                "Count_Person_Male": _count_arcs(gender=("Male",)),
+                _CONFLICTED: _COUNT_FAMILY[_CONFLICTED],
+            },
+            {"gender": ("set", ("Female", "Male")), "race": _UNBOUND},
+            (_CONFLICTED, "race"),
+        ),
+    ],
+    ids=[
+        "own-identity",
+        "every-member-conflicts",
+        "twin-of-a-confirmed-root",
+        "twin-with-the-bound-value-second",
+        "conflicted-root-above-deeper-members",
+        "deeper-member-under-a-set-bound-slot",
+    ],
+)
+def test_a_multi_valued_member_no_confirmed_root_dominates_still_raises(
+    walk, arcs, slots, conflict
+):
+    with pytest.raises(MultiValuedConstraint) as excinfo:
+        _walk(walk, arcs, slots)
+
+    assert (excinfo.value.stat_var, excinfo.value.property) == conflict
+
+
+@pytest.mark.parametrize("walk", ["graph", "arcs"])
+def test_a_multi_valued_member_outside_the_elected_role_class_is_not_listed(walk):
+    flow = "Count_Person_Female_RaceConflict_ToDestination"
+    arcs = {
+        **_COUNT_FAMILY,
+        flow: {
+            **_count_arcs(gender=("Female",), race=("RaceA", "RaceB")),
+            "observationProperties": ("destination",),
+        },
+    }
+
+    group = _walk(walk, arcs, {"gender": ("value", "Female"), "race": _UNBOUND})
+
+    assert [member.stat_var for member in group.members] == ["Count_Person_Female"]
+    assert group.multi_valued_candidates == (_CONFLICTED,)
+
+
+def test_a_conflict_keeps_the_keys_of_its_fullest_read():
+    """A read naming fewer constraint keys than another read of the same node would make the
+    candidate look root-keyed, so the keys of every conflicted read are joined."""
+    confirmer = _Confirmer(
+        five_tuple=_COUNT_FIVE_TUPLE, slots={"gender": ("value", "Female"), "race": _UNBOUND}
+    )
+    full = _count_arcs(gender=("Female", "Male"), race=("RaceA",))
+    shrunken = {**full, "constraintProperties": ("gender",)}
+
+    confirmer.confirm(_GENDER_CONFLICTED, shrunken)
+    confirmer.confirm(_GENDER_CONFLICTED, full)
+
+    assert confirmer.settle(
+        (_GENDER_CONFLICTED,), root_confirmed=True, proven_complete=True, role_keys=()
+    ) == (_GENDER_CONFLICTED,)
+
+
+def test_a_multi_valued_member_another_constraint_rejects_is_rejected_not_set_aside():
+    """Its two races come first, but its gender fails the Female ask, so it is no member.
+    A graph walk's reverse filter never reads it, so the arcs walk carries the case."""
+    rejected = "Count_Person_Male_RaceConflict"
+    arcs = {**_COUNT_FAMILY, rejected: _count_arcs(race=("RaceA", "RaceB"), gender=("Male",))}
+
+    group = _walk("arcs", arcs, {"gender": ("value", "Female"), "race": _UNBOUND})
+
+    assert group.multi_valued_candidates == (_CONFLICTED,)
+    assert rejected not in group.family
+
+
+@pytest.mark.parametrize("walk", ["graph", "arcs"])
+@pytest.mark.parametrize("genders", [("Male", "Female"), ("Female", "Male")])
+def test_a_bound_property_with_two_values_admits_whatever_their_order(walk, genders):
+    conflicted = "Count_Person_GenderConflict_RaceA"
+    arcs = {
+        "Count_Person_Female": _COUNT_FAMILY["Count_Person_Female"],
+        conflicted: _count_arcs(gender=genders, race=("RaceA",)),
+    }
+
+    group = _walk(walk, arcs, {"gender": ("value", "Female"), "race": _UNBOUND})
+
+    assert group.multi_valued_candidates == (conflicted,)
 
 
 def test_five_tuple_with_no_statvars_at_all_returns_an_empty_group_not_an_exception():

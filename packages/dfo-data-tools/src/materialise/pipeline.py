@@ -109,6 +109,10 @@ class MaterialisationRequest:
     # (`MemberGroup.stub_candidates`), shared by every request of the definition and stated in
     # the trace.
     stub_candidates: tuple[str, ...] = ()
+    # The `dcid:` refs member resolution left out of that family because a constraint arc
+    # of each carries two or more values (`MemberGroup.multi_valued_candidates`), shared by
+    # every request of the definition and stated in the trace, as `stub_candidates` are.
+    multi_valued_candidates: tuple[str, ...] = ()
     # A caller's facet filter over each probed candidate's provenance, method and unit. The
     # member elects only among the candidates it admits (`facets.admitted_candidates`), so
     # a filtered request serves its best admitted facet. None admits every candidate.
@@ -141,14 +145,19 @@ class MaterialisationRequest:
 
 def definition_family(requests: Sequence[MaterialisationRequest]) -> StatedFamily:
     """The family a run over every request of one definition states in its trace. A plain
-    definition states the family its requests share (`MaterialisationRequest.family` and
-    `stub_candidates`). A composite's requests each read a component
-    (`MaterialisationRequest.component`), so it states no one family, and the stub candidates
-    of every component in their order (`materialise.composite`)."""
+    definition states the family its requests share (`MaterialisationRequest.family`,
+    `stub_candidates` and `multi_valued_candidates`). A composite's requests each read a
+    component (`MaterialisationRequest.component`), so it states no one family, and the stub
+    candidates of every component in their order (`materialise.composite`). Multi-valued
+    candidates qualify a stated family, so a composite names none."""
     if not requests:
         return UNKNOWN_FAMILY
     if requests[0].component is None:
-        return StatedFamily(members=requests[0].family, stub_candidates=requests[0].stub_candidates)
+        return StatedFamily(
+            members=requests[0].family,
+            stub_candidates=requests[0].stub_candidates,
+            multi_valued_candidates=requests[0].multi_valued_candidates,
+        )
     stubs = dict.fromkeys(ref for request in requests for ref in request.stub_candidates)
     return StatedFamily(members=None, stub_candidates=tuple(stubs))
 

@@ -8,7 +8,9 @@ from statvar_members.enumerate import (
     _REPROBE_BUDGET,
     _TWIN_PROBE_BUDGET,
     MemberRoleDisagreement,
+    MultiValuedConstraint,
     _arcs_unproven,
+    _Confirmer,
     _ProvisionalDenominatorReader,
     _read_root_twins,
     _SingleReads,
@@ -22,6 +24,10 @@ _COUNT = FiveTuple(population_type="Person", measured_property="count", stat_typ
 _DESTINATION = ("destination",)
 """The role key every root here covers, `recipient` and `target` each placing it. A root
 that covers none confirms nothing, since an unread member that covers would replace it."""
+
+
+def _confirmer(five_tuple: FiveTuple) -> _Confirmer:
+    return _Confirmer(five_tuple=five_tuple, slots={})
 
 
 def _root(roles: tuple[str, ...] = ()) -> dict[str, tuple[str, ...]]:
@@ -122,13 +128,33 @@ def test_a_twin_read_missing_a_filtered_arc_settles_only_a_caller_supplied_twin(
         walked=walked,
         arcs_by_dcid={},
         arcs_complete=_arcs_unproven,
-        five_tuple=_COUNT,
-        slots={},
+        confirmer=_confirmer(_COUNT),
         graph=_SingleReads(reader, properties=tuple(_root())),
     )
 
     assert confirmed == ()
     assert still_unsettled == unsettled
+
+
+def test_a_conflict_first_seen_on_a_twin_read_alone_refuses(monkeypatch: pytest.MonkeyPatch):
+    """The batch read drops the twin's `gender`, and no re-probe reads it, so the twin is
+    unresolved until the root-twin pass reads it alone and finds two genders."""
+    monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", 0)
+    twin = "Count_Person_Female_Twin"
+    arcs = {
+        "Count_Person_Female": {
+            **_root(),
+            "constraintProperties": ("gender",),
+            "gender": ("Female",),
+        },
+        twin: {**_root(), "constraintProperties": ("gender",), "gender": ("Female", "Male")},
+    }
+    reader = FlakyMemberArcReader(arcs=arcs, drop_first_batch={twin: "gender"})
+
+    with pytest.raises(MultiValuedConstraint) as exc_info:
+        enumerate_members(five_tuple=_COUNT, slots={"gender": ("value", "Female")}, graph=reader)
+
+    assert (exc_info.value.stat_var, exc_info.value.property) == (twin, "gender")
 
 
 def test_roots_past_the_reprobe_budget_are_read_alone_and_join_the_members():
@@ -183,8 +209,7 @@ def test_twins_with_no_trusted_read_past_the_budget_stay_undismissed():
         walked=frozenset(twins),
         arcs_by_dcid={},
         arcs_complete=_arcs_unproven,
-        five_tuple=_COUNT,
-        slots={},
+        confirmer=_confirmer(_COUNT),
         graph=_SingleReads(reader, properties=tuple(_root())),
     )
 
@@ -231,8 +256,7 @@ def test_the_twin_pass_adds_a_type_read_for_each_unseen_denominator_target():
         walked=frozenset(twins),
         arcs_by_dcid={twin: arcs[twin] for twin in twins},
         arcs_complete=_arcs_unproven,
-        five_tuple=ask,
-        slots={},
+        confirmer=_confirmer(ask),
         graph=_SingleReads(_ProvisionalDenominatorReader(reader), properties=tuple(_root())),
     )
 

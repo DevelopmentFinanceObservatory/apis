@@ -835,6 +835,52 @@ def test_multi_valued_constraint_refuses_member_not_resolvable():
     assert exc_info.value.members == (_SPEC_ID,)
 
 
+def _conflicted_gender_family_graph(
+    reader: type[FakeMintGraphReader] = FakeMintGraphReader,
+) -> FakeMintGraphReader:
+    """`_root_and_gendered_arcs` with the female member asserting a second gender."""
+    arcs = _root_and_gendered_arcs()
+    arcs["Count_Person_Female"]["gender"] = ("Female", "Male")
+    return reader(arcs=arcs)
+
+
+def _gender_identity(binding: Mapping[str, object]) -> dict:
+    return {**_unbound_gender_identity(), "slots": [{"property": "gender", "binding": binding}]}
+
+
+def test_a_multi_valued_member_the_total_dominates_leaves_the_family_resolving():
+    shapes = _resolve(
+        _gender_identity({"state": "unbound"}), graph=_conflicted_gender_family_graph()
+    )
+
+    assert [shape.stat_var for shape in shapes] == ["dcid:Count_Person"]
+    assert shapes[0].family == MemberFamily(
+        digest=member_digest(frozenset({"Count_Person", "Count_Person_Male"})), count=2
+    )
+    assert shapes[0].multi_valued_candidates == ("dcid:Count_Person_Female",)
+
+
+def test_a_truncated_walk_names_no_multi_valued_member_beside_its_unstated_family():
+    """The root proves the truncated page, which states no family, so the page's conflicts
+    are a sample of unknown cover and the shapes name none."""
+    shapes = _resolve(
+        _gender_identity({"state": "unbound"}),
+        graph=_conflicted_gender_family_graph(_FewCandidateTruncatedWalkGraphReader),
+    )
+
+    assert [shape.stat_var for shape in shapes] == ["dcid:Count_Person"]
+    assert (shapes[0].family, shapes[0].multi_valued_candidates) == (None, ())
+
+
+def test_a_multi_valued_member_minted_as_its_own_identity_refuses_member_not_resolvable():
+    identity = _gender_identity({"state": "value", "ref": "Female"})
+
+    with pytest.raises(MemberNotResolvable) as exc_info:
+        _resolve(identity, graph=_conflicted_gender_family_graph())
+
+    assert exc_info.value.members == (_SPEC_ID,)
+
+
 def test_degenerate_observation_properties_refuses_member_not_resolvable():
     # `ODAGrantsAmount`'s own `observationProperties` arc non-emptily names
     # `observationAbout` -- the same shape write-time validation

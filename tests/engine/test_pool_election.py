@@ -593,6 +593,50 @@ def test_a_scope_allowing_no_un_provenance_never_starts_the_un_leg(
     assert "un_pass=skipped:source_scope " in _gap_fill_line(caplog)
 
 
+_URBAN_POPULATION = "Count_Person_Urban"
+_URBAN = SlotBindingDraft(
+    axis="how", property_dcid="placeOfResidenceClassification", kind="value", value_dcids=["Urban"]
+)
+
+
+@pytest.mark.parametrize(
+    ("query", "bindings", "elected"),
+    [
+        pytest.param("population", (), _POPULATION, id="total"),
+        pytest.param("urban population", (_URBAN,), _URBAN_POPULATION, id="urban"),
+    ],
+)
+def test_a_part_naming_a_base_source_reads_population_as_the_person_count(
+    query: str, bindings: tuple[SlotBindingDraft, ...], elected: str
+) -> None:
+    """ "population" names type of finance `CRSTypeOfFinance4` in every code system, and it
+    is the measure of a count of persons, so a part naming a base source answers the count
+    and records no term it could not apply."""
+    nodes = {
+        **_NODES,
+        _URBAN_POPULATION: _sv_node(
+            _URBAN_POPULATION,
+            meas_prop="count",
+            constraints={"placeOfResidenceClassification": "Urban"},
+        ),
+    }
+    graph = _graph(
+        ours=((_POPULATION, 0.9), (_URBAN_POPULATION, 0.88)),
+        un=None,
+        data=(_POPULATION, _URBAN_POPULATION),
+        query=query,
+        nodes=nodes,
+    )
+    named = SourceScope(allowed=frozenset({"dc/base/WDI"}), named=True)
+
+    result = _resolve(
+        graph, query=query, llm=_ElectLLM(_POPULATION, bindings=bindings), source_scope=named
+    )
+
+    assert (result.status, _elected(result)) == ("definite", [elected])
+    assert not result.unbound_qualifiers
+
+
 # -- the UN leg beside our pass --
 
 

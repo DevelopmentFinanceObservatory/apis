@@ -35,7 +35,7 @@ from origin_catalogue.catalogue import CatalogueSnapshot
 from origin_catalogue.families import FamilyKey
 from origin_catalogue.frozen_arcs import served_arcs
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
-from statvar_members.cache import MemberEnumerator
+from statvar_members.cache import MemberEnumerator, _weight
 from statvar_members.enumerate import (
     _REPROBE_BUDGET,
     DEFAULT_MEMBER_CAP,
@@ -298,13 +298,16 @@ def _with(dcid: str, **arcs: tuple[str, ...]) -> dict[str, dict[str, tuple[str, 
 
 _TWO_GENDERS = _with("LifeExpectancy_Person_Male", gender=("Male", "Female"))
 
+_MALE: dict[str, SlotBinding] = {"gender": ("value", "Male")}
+"""A binding under which no root is confirmed, so a `_TWO_GENDERS` walk refuses."""
+
 
 @pytest.mark.parametrize(
     ("arcs", "slots", "refusal", "cached"),
     [
-        (_TWO_GENDERS, _UNBOUND, MultiValuedConstraint, True),
+        (_TWO_GENDERS, _MALE, MultiValuedConstraint, True),
         (_TWO_GENDERS, {"gender": ("set", ("Female", "Male"))}, MultiValuedConstraint, True),
-        (_TWO_GENDERS, {"gender": ("set", ("Male",))}, MultiValuedConstraint, False),
+        (_TWO_GENDERS, {"gender": ("set", ("Male",))}, MultiValuedConstraint, True),
         (
             _with(
                 "LifeExpectancy_Person_Male",
@@ -316,7 +319,7 @@ _TWO_GENDERS = _with("LifeExpectancy_Person_Male", gender=("Male", "Female"))
         ),
         (
             _with("LifeExpectancy_Person_Male", gender=("Male", UNRESOLVED_NODE)),
-            _UNBOUND,
+            _MALE,
             MultiValuedConstraint,
             False,
         ),
@@ -336,10 +339,10 @@ def test_a_refusal_resting_on_present_arcs_is_cached(
     cached: bool,
 ):
     """A read can drop an arc but never add one, so a refusal that rests on arcs a read
-    showed is a fact of the generation: the next call raises it again without a read. A
-    value the graph could not resolve is no such fact, and neither is two values under a
-    binding admitting one, since the read's value order decides whether the walk refuses or
-    reads a non-member. Neither stores its page."""
+    showed is a fact of the generation: the next call raises it again without a read. Two
+    values under a binding admitting only one refuse whatever their order, so that refusal is
+    such a fact too. A value the graph could not resolve is none, since a later read can
+    resolve it to the other value, and it stores no page."""
     reader = FakeMemberArcReader(arcs=arcs)
     enumerator = MemberEnumerator()
 
@@ -453,6 +456,23 @@ def test_the_weight_bound_evicts_the_least_recently_used_group():
 
     walk("rev1")
     assert reader.calls["node_subjects"] == 3
+
+
+def test_a_group_weighs_its_family_and_both_set_aside_candidate_lists():
+    group = MemberGroup(
+        five_tuple=_COUNT_FIVE_TUPLE,
+        members=(),
+        family=("Count_Person",),
+        candidates_considered=6,
+        candidate_cap=10,
+        truncated=False,
+        proven_complete=True,
+        root_confirmed=True,
+        multi_valued_candidates=("Count_Person_A", "Count_Person_B"),
+        stub_candidates=("Count_Person_C", "Count_Person_D", "Count_Person_E"),
+    )
+
+    assert _weight(group) == 1 + 1 + 2 + 3
 
 
 class _GatedReader(FlakyMemberArcReader):
@@ -582,7 +602,9 @@ def test_a_call_waiting_on_a_refusing_walk_raises_its_refusal_without_walking():
     enumerator = MemberEnumerator()
 
     first, second = _concurrently(
-        lambda: _kenya(enumerator, reader), lambda: _kenya(enumerator, reader), reader
+        lambda: _kenya(enumerator, reader, slots=_MALE),
+        lambda: _kenya(enumerator, reader, slots=_MALE),
+        reader,
     )
 
     assert reader.calls["node_subjects"] == 1
@@ -770,7 +792,7 @@ def test_each_walk_logs_one_info_line_naming_how_the_cache_served_it(
     _kenya(enumerator, reader, spec_id="sp_kenya", extra_candidates=seeds)
     for _ in range(2):
         with pytest.raises(MultiValuedConstraint):
-            _kenya(enumerator, refusing, stamp_key="rev2")
+            _kenya(enumerator, refusing, stamp_key="rev2", slots=_MALE)
     _kenya(MemberEnumerator(max_page_weight=1), reader, spec_id="sp_kenya")
 
     assert [
@@ -780,13 +802,23 @@ def test_each_walk_logs_one_info_line_naming_how_the_cache_served_it(
     assert [walk["cache"] for walk in walks] == ["miss", "hit", "page-hit", "miss", "refusal-hit"]
     assert {
         name: walks[0][name]
-        for name in ("spec_id", "five_tuple", "truncated", "proven_complete", "full_read")
+        for name in (
+            "spec_id",
+            "five_tuple",
+            "truncated",
+            "proven_complete",
+            "full_read",
+            "multi_valued",
+            "multi_valued_examples",
+        )
     } == {
         "spec_id": "sp_kenya",
         "five_tuple": "Person/lifeExpectancy/measuredValue/-/-",
         "truncated": "False",
         "proven_complete": "True",
         "full_read": "False",
+        "multi_valued": "0",
+        "multi_valued_examples": "-",
     }
     assert {walk["outcome"] for walk in walks[:3]} == {"settled"}
     assert [(walk["outcome"], walk["stat_var"], walk["property"]) for walk in walks[3:]] == [
@@ -993,16 +1025,22 @@ class _SwappingService:
 
 
 @pytest.mark.parametrize(
-    ("arcs", "later"),
+    ("arcs", "slots", "later"),
     [
-        (_KENYA_LIFE_EXPECTANCY_ARCS, {}),
-        (_KENYA_LIFE_EXPECTANCY_ARCS, {"extra_candidates": ("LifeExpectancy_Person_Male",)}),
-        (_TWO_GENDERS, {}),
+        (_KENYA_LIFE_EXPECTANCY_ARCS, _UNBOUND, {}),
+        (
+            _KENYA_LIFE_EXPECTANCY_ARCS,
+            _UNBOUND,
+            {"extra_candidates": ("LifeExpectancy_Person_Male",)},
+        ),
+        (_TWO_GENDERS, _MALE, {}),
     ],
     ids=["group", "page", "refusal"],
 )
 def test_a_swap_drops_the_replaced_release_s_pages_and_refusals(
-    arcs: dict[str, dict[str, tuple[str, ...]]], later: dict[str, Any]
+    arcs: dict[str, dict[str, tuple[str, ...]]],
+    slots: dict[str, SlotBinding],
+    later: dict[str, Any],
 ) -> None:
     """A group, a page and a refusal stored under one release serve that release's next query
     until a swap replaces it, and none after."""
@@ -1014,7 +1052,7 @@ def test_a_swap_drops_the_replaced_release_s_pages_and_refusals(
 
     def walk(**query: Any) -> int:
         with bound_release(first), suppress(MultiValuedConstraint):
-            _kenya(enumerator, reader, **query)
+            _kenya(enumerator, reader, slots=slots, **query)
         return reader.calls["node_subjects"]
 
     assert [walk(), walk(**later)] == [1, 1]

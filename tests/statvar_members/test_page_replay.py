@@ -32,7 +32,13 @@ from statvar_members.enumerate import (
     SlotBinding,
     _enumerate_resolved,
 )
-from statvar_members.types import EMPTY_READINGS, FiveTuple, MemberArcReader, SubjectPage
+from statvar_members.types import (
+    EMPTY_READINGS,
+    UNRESOLVED_NODE,
+    FiveTuple,
+    MemberArcReader,
+    SubjectPage,
+)
 
 from .conftest import (
     _KENYA_LIFE_EXPECTANCY_ARCS,
@@ -133,12 +139,13 @@ def _recorded_tape() -> tuple[dict[tuple, Any], dict[str, Any]]:
 
 class _BeyondThePage(FlakyMemberArcReader):
     """A reader whose reverse reads leave out `beyond`, as a truncated page leaves out the
-    subjects past it, and mark every page truncated. Its second forward read, the first after
-    the page read, sets `entered` and waits for `release`."""
+    subjects past it, and mark every page `truncated`. Its second forward read, the first
+    after the page read, sets `entered` and waits for `release`."""
 
-    def __init__(self, *, beyond: frozenset[str], **flaky: Any) -> None:
+    def __init__(self, *, beyond: frozenset[str], truncated: bool = True, **flaky: Any) -> None:
         super().__init__(**flaky)
         self._beyond = beyond
+        self._truncated = truncated
         self.entered = threading.Event()
         self.release = threading.Event()
         self.release.set()
@@ -173,7 +180,7 @@ class _BeyondThePage(FlakyMemberArcReader):
             dcid, property=property, filters=filters, max_results=max_results
         )
         return FakeSubjectPage(
-            dcids=tuple(d for d in page.dcids if d not in self._beyond), truncated=True
+            dcids=tuple(d for d in page.dcids if d not in self._beyond), truncated=self._truncated
         )
 
 
@@ -213,6 +220,8 @@ def _case(name: str) -> tuple[MemberArcReader | None, dict[tuple, Any], dict[str
             "gender": ("Male", "Female"),
         },
     }
+    # No root is confirmed under a bound `gender`, so the conflicted member refuses the walk.
+    query["slots"] = {**_KENYA_SLOTS, "gender": ("set", ("Male",))}
     graph = FakeMemberArcReader(arcs=arcs)
     return graph, {}, query, [("LifeExpectancy_Person_Male",), (), ("LifeExpectancy_Person",)]
 
@@ -248,6 +257,8 @@ def test_a_walk_over_a_stored_page_returns_the_walk_over_that_read(case: str):
             )
         )
         walked.append((group, reads.asked))
+    if case == "refusal":
+        assert all(isinstance(group, tuple) for group, _ in walked)
     [(subjects_key, subjects)] = [
         (k, v) for k, v in tape.items() if k[0] == "subjects" and k[4] == CANDIDATE_CAP
     ]
@@ -278,14 +289,15 @@ def test_a_walk_over_a_stored_page_returns_the_walk_over_that_read(case: str):
         assert replay_reads.asked == {k: n for k, n in expected_reads.items() if n}
 
 
-_TWO_GENDERS = {
+_MALE_UNRESOLVED = {
     **_KENYA_LIFE_EXPECTANCY_ARCS,
-    "LifeExpectancy_Person_0Years_Male": {
-        **_KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_0Years_Male"],
-        "gender": ("Male", "Female"),
+    "LifeExpectancy_Person_Male": {
+        **_KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_Male"],
+        "gender": ("Male", UNRESOLVED_NODE),
     },
 }
-"""The Kenya arcs with a member whose `gender` arc holds `Male` then `Female`."""
+"""The Kenya arcs with a member whose `gender` arc holds `Male` and a value the graph could
+not resolve."""
 
 
 def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, ...]]:
@@ -303,8 +315,8 @@ def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, .
             arcs=_KENYA_LIFE_EXPECTANCY_ARCS,
         )
         return reader, _KENYA_SLOTS, _KENYA_SLOTS, ("LifeExpectancy_Person_0Years",)
-    if outcome == "value-order-refusal":
-        reader = _BeyondThePage(beyond=frozenset(), arcs=_TWO_GENDERS)
+    if outcome == "unresolved-value-refusal":
+        reader = _BeyondThePage(beyond=frozenset(), truncated=False, arcs=_MALE_UNRESOLVED)
         return (
             reader,
             {**_KENYA_SLOTS, "gender": ("set", ("Female",))},
@@ -324,7 +336,7 @@ def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, .
     ("outcome", "dropped"),
     [
         ("too-large", None),
-        ("value-order-refusal", "MultiValuedConstraint"),
+        ("unresolved-value-refusal", "MultiValuedConstraint"),
         ("undismissed-page-subject", "undismissed"),
     ],
 )
@@ -335,8 +347,8 @@ def test_a_walk_over_a_page_drops_it_only_for_an_outcome_a_fresh_read_could_chan
     seed past the page that takes the family over the member cap rests on the seed and the
     cap, which the page key leaves out. An outcome resting on the page's own read drops the
     page, so the next query of the family reads the graph again. Two such outcomes are a
-    refusal resting on the order of values the page read listed, under a `set` binding
-    admitting only the first, and a page subject the page read left undismissed. Ending so
+    refusal resting on a constraint value the page read could not resolve, which a fresh read
+    can resolve, and a page subject the page read left undismissed. Ending so
     while the walk reading the page still runs keeps that walk from storing it. Each drop or
     skipped store logs one line."""
     caplog.set_level(logging.INFO, logger="statvar_members.cache")
@@ -367,13 +379,13 @@ def test_a_walk_over_a_page_drops_it_only_for_an_outcome_a_fresh_read_could_chan
             first.join(timeout=5)
     assert not groups[0].undismissed_candidates
     match outcome:
-        case "too-large" | "value-order-refusal":
+        case "too-large" | "unresolved-value-refusal":
             assert isinstance(other, tuple)
             assert (
                 other[0]
                 == {
                     "too-large": "MemberEnumerationTooLarge",
-                    "value-order-refusal": "MultiValuedConstraint",
+                    "unresolved-value-refusal": "MultiValuedConstraint",
                 }[outcome]
             )
         case _:

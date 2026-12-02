@@ -258,6 +258,7 @@ def _finish_member(
         capability_version=capability_version,
         family=request.family,
         stub_candidates=request.stub_candidates,
+        multi_valued_candidates=request.multi_valued_candidates,
         coverage_gaps=tuple(gap.as_trace_entry() for gap in outcome.coverage_gaps),
     )
 
@@ -379,6 +380,7 @@ def _finish_group(
         # Every request of a group is a member of one definition and carries its family.
         family=requests[0].family,
         stub_candidates=requests[0].stub_candidates,
+        multi_valued_candidates=requests[0].multi_valued_candidates,
     )
 
     return pipeline.MaterialisationResult(

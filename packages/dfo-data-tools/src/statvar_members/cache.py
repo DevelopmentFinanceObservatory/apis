@@ -82,7 +82,6 @@ from statvar_members.enumerate import (
     MultiValuedConstraint,
     NotAStatisticalVariable,
     SlotBinding,
-    _binding_allows,
     _candidate_properties,
     _enumerate_resolved,
     _node_subjects,
@@ -115,6 +114,10 @@ subject, since each subject's arc dict holds every property read. A property rea
 51 bytes, so the `Count_Person` page, 4,000 subjects of 51 properties, holds 10.4 MB. A full
 cache holds about 25 MB, two such pages or hundreds of the median family's."""
 
+_LOGGED_EXAMPLES = 3
+"""How many of a walk's set-aside candidates (`MemberGroup.multi_valued_candidates`) its log
+line names beside their count. A deep family can set aside hundreds."""
+
 type _CacheKey = tuple[
     str,
     str,
@@ -137,11 +140,11 @@ type _SubjectsRequest = tuple[str, str, frozenset[tuple[str, str]], int]
 @dataclass(frozen=True)
 class _Refusal:
     """A walk's refusal that rests on arcs a read showed present, which no later read under
-    the same generation can withdraw: a constraint arc holding two values the slot's binding
-    each admits (`MultiValuedConstraint`) or an `observationProperties` arc naming
-    `observationAbout` (`DegenerateObservationProperties`). A read can drop an arc but never
-    add one, so a later walk of the same candidates refuses again or, after a dropped arc,
-    settles on a read that hides the fault. `rebuild` builds it afresh for each raise, since an
+    the same generation can withdraw: a constraint arc holding two or more values, at least
+    one of which the slot's binding admits (`MultiValuedConstraint`), or an
+    `observationProperties` arc naming `observationAbout` (`DegenerateObservationProperties`).
+    A read can drop an arc but never add one, so a later walk of the same candidates refuses
+    again or, after a dropped arc, settles on a read that hides the fault. `rebuild` builds it afresh for each raise, since an
     exception shared across calls would pin each raiser's frames in its traceback. `stat_var` and
     `property` name it in the walk's log line."""
 
@@ -150,17 +153,19 @@ class _Refusal:
     rebuild: Callable[[], Exception]
 
 
-def _settled_refusal(exc: Exception, *, slots: Mapping[str, SlotBinding]) -> _Refusal | None:
+def _settled_refusal(exc: Exception) -> _Refusal | None:
     """The `_Refusal` `exc` is, or `None` when a later read could settle the walk otherwise.
 
-    A `MultiValuedConstraint` is settled only when the slot's binding admits every value.
-    `_confirm_member` tests the binding against the first value before it counts them, so
-    under a binding admitting one value the outcome turns on the read's value order. A value
-    the graph could not resolve is not a settled fact either."""
+    A `MultiValuedConstraint` is settled unless one of its values is `UNRESOLVED_NODE`.
+    `_confirm_member` marks a candidate conflicted when a constraint arc holds two or more
+    values and the binding admits any of them, whatever their order, and the walk decides
+    the raise once, after its final election, from those conflicts and the elected group. The
+    same reads under the same stamp so raise the same refusal. A value the graph could not
+    resolve is no settled fact: a later read can resolve it to a value the arc already holds,
+    leaving one value and no conflict."""
     match exc:
         case MultiValuedConstraint(stat_var=stat_var, property=prop, values=values):
-            binding = slots.get(prop, ("unbound",))
-            if UNRESOLVED_NODE in values or not all(_binding_allows(binding, v) for v in values):
+            if UNRESOLVED_NODE in values:
                 return None
             return _Refusal(
                 stat_var,
@@ -180,9 +185,7 @@ def _settled_refusal(exc: Exception, *, slots: Mapping[str, SlotBinding]) -> _Re
     return None
 
 
-def _settles(
-    outcome: MemberGroup | BaseException, *, slots: Mapping[str, SlotBinding]
-) -> bool | None:
+def _settles(outcome: MemberGroup | BaseException) -> bool | None:
     """Whether a walk's outcome lets the reading walk store its page: `True` for one the group
     cache stores (a group with no undismissed candidate, or a settled refusal), `False` for
     any other group or refusal, and `None` for a read failure or deadline crossing."""
@@ -190,7 +193,7 @@ def _settles(
         case MemberGroup(undismissed_candidates=undismissed):
             return not undismissed
         case MultiValuedConstraint() | DegenerateObservationProperties():
-            return _settled_refusal(outcome, slots=slots) is not None
+            return _settled_refusal(outcome) is not None
         case MemberEnumerationTooLarge() | MemberRoleDisagreement() | NotAStatisticalVariable():
             return False
     return None
@@ -200,7 +203,6 @@ def _impugns(
     outcome: MemberGroup | BaseException,
     *,
     reads: _PageReads,
-    slots: Mapping[str, SlotBinding],
 ) -> bool:
     """Whether a walk over a stored page ended in an outcome that rests on the page's own
     reads and that a fresh read of the page could change, so the page is dropped.
@@ -211,8 +213,8 @@ def _impugns(
     - A group with undismissed candidates impugns the page when one of them is a page subject
       `reads` does not hold complete: its state rests on the page's batch read, which may have
       dropped an arc. An undismissed seed is read live under its own probe budget.
-    - An unsettled refusal (`_settled_refusal` is `None`) impugns it, since a value order or
-      an unresolved value is the read's own and a fresh read can differ.
+    - An unsettled refusal (`_settled_refusal` is `None`) impugns it, since an unresolved
+      value is the read's own and a fresh read can resolve it.
     - `MemberEnumerationTooLarge`, `MemberRoleDisagreement` and `NotAStatisticalVariable` do
       not. The first counts members confirmed on arcs a read showed present, and a read
       cannot add an arc; the second rests on the roles of members whose roles the walk reads
@@ -228,7 +230,7 @@ def _impugns(
             page = frozenset(reads.page_subjects)
             return any(dcid in page and not reads.arcs_complete(dcid) for dcid in undismissed)
         case MultiValuedConstraint() | DegenerateObservationProperties():
-            return _settled_refusal(outcome, slots=slots) is None
+            return _settled_refusal(outcome) is None
     return False
 
 
@@ -358,7 +360,7 @@ def _page_key(
 def _weight(group: MemberGroup | _Refusal) -> int:
     if isinstance(group, _Refusal):
         return 1
-    return 1 + len(group.family)
+    return 1 + len(group.family) + len(group.multi_valued_candidates) + len(group.stub_candidates)
 
 
 def _page_weight(page: _Page) -> int:
@@ -533,7 +535,7 @@ class MemberEnumerator:
             deadline=deadline,
             full_read_deadline=full_read_deadline,
         )
-        walk = _Walk(run=run, slots=slots, five_tuple=five_tuple, spec_id=spec_id, label=label)
+        walk = _Walk(run=run, five_tuple=five_tuple, spec_id=spec_id, label=label)
         with self._flight(
             self._flights, key, five_tuple=five_tuple, window=window, deadline=wait_until
         ) as flight:
@@ -555,7 +557,7 @@ class MemberEnumerator:
                         deadline=deadline,
                     )
             except (MultiValuedConstraint, DegenerateObservationProperties) as exc:
-                refusal = _settled_refusal(exc, slots=slots)
+                refusal = _settled_refusal(exc)
                 if refusal is not None:
                     flight.refusal = refusal
                     self._store(key, refusal)
@@ -640,9 +642,9 @@ class MemberEnumerator:
             try:
                 group = walk.over(_PageReads(graph, on_record=flight.record), cache="miss")
             except Exception as exc:
-                self._store_page(page_key, flight, walk, settles=_settles(exc, slots=walk.slots))
+                self._store_page(page_key, flight, walk, settles=_settles(exc))
                 raise
-            self._store_page(page_key, flight, walk, settles=_settles(group, slots=walk.slots))
+            self._store_page(page_key, flight, walk, settles=_settles(group))
             return group
         finally:
             with self._lock:
@@ -662,10 +664,10 @@ class MemberEnumerator:
         try:
             group = walk.over(reads, cache=cache)
         except Exception as exc:
-            if _impugns(exc, reads=reads, slots=walk.slots):
+            if _impugns(exc, reads=reads):
                 self._drop_page(page_key, page, walk, reason=type(exc).__name__)
             raise
-        if _impugns(group, reads=reads, slots=walk.slots):
+        if _impugns(group, reads=reads):
             self._drop_page(page_key, page, walk, reason="undismissed")
         return group
 
@@ -743,7 +745,6 @@ class _Walk:
     """One call's walk, `run` taking the reader it reads, and what its log line names."""
 
     run: Callable[..., MemberGroup]
-    slots: Mapping[str, SlotBinding]
     five_tuple: FiveTuple
     spec_id: str | None
     label: str
@@ -756,7 +757,7 @@ class _Walk:
             group = self.run(graph=graph)
         except Exception as exc:
             served_as = cache if isinstance(cache, str) else cache()
-            refusal = _settled_refusal(exc, slots=self.slots)
+            refusal = _settled_refusal(exc)
             logger.info(
                 "statvar_members.walk spec_id=%s five_tuple=%s cache=%s outcome=%s "
                 "stat_var=%s property=%s elapsed_s=%.2f",
@@ -773,7 +774,8 @@ class _Walk:
         logger.info(
             "statvar_members.walk spec_id=%s five_tuple=%s cache=%s truncated=%s "
             "proven_complete=%s candidates_considered=%d full_read=%s inconsistent=%d "
-            "undismissed=%d stubs=%s outcome=%s elapsed_s=%.2f",
+            "undismissed=%d stubs=%s multi_valued%s=%d multi_valued_examples=%s outcome=%s "
+            "elapsed_s=%.2f",
             self.spec_id,
             self.label,
             served_as,
@@ -784,6 +786,10 @@ class _Walk:
             len(group.inconsistent_candidates),
             len(group.undismissed_candidates),
             ",".join(group.stub_candidates) or "-",
+            # A truncated walk's set-aside candidates are its page's, a sample of the family.
+            "_page" if group.truncated else "",
+            len(group.multi_valued_candidates),
+            ",".join(group.multi_valued_candidates[:_LOGGED_EXAMPLES]) or "-",
             _outcome(group),
             time.monotonic() - started,
         )

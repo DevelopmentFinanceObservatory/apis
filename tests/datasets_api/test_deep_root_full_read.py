@@ -17,6 +17,7 @@ from datasets_api import kinds
 from datasets_api.config import DatasetsBuildSettings
 from dc_sdmx import SdmxClient
 from materialise.graph import Facet
+from materialise.trace import MULTI_VALUED_SHOWN
 from spec_registry.identity import recompute_identity
 from statvar_members import member_digest
 
@@ -177,6 +178,25 @@ def test_a_mint_leaves_out_a_stub_under_the_root_and_names_it():
     assert [entry["ref"] for entry in trace["resolved_stat_vars"]] == [f"dcid:{_ROOT}"]
     assert (trace["family_member_count"], trace["family_member_digest"]) == (3, _FAMILY_DIGEST)
     assert trace["stub_candidates"] == [f"dcid:{stub}"]
+
+
+@pytest.mark.parametrize("conflicts", [1, MULTI_VALUED_SHOWN + 1])
+def test_a_mint_sets_aside_multi_valued_members_under_the_root_and_names_them(conflicts):
+    """The trace names at most `MULTI_VALUED_SHOWN` of them, sorted, beside the full count."""
+    arcs = {**_member_arcs("Female"), "gender": ("Female", "Male")}
+    conflicted = [f"Count_Person_GenderConflict{index:02d}" for index in range(conflicts)]
+    graph = _graph(extra_arcs=dict.fromkeys(reversed(conflicted), arcs))
+
+    resp = _client(graph=graph).post("/api/datasets", json=_mint_body(_identity()))
+
+    assert resp.status_code == 200, resp.text
+    trace = resp.json()["trace"]
+    assert [entry["ref"] for entry in trace["resolved_stat_vars"]] == [f"dcid:{_ROOT}"]
+    assert (trace["family_member_count"], trace["family_member_digest"]) == (3, _FAMILY_DIGEST)
+    assert trace["multi_valued_candidates"] == [
+        f"dcid:{dcid}" for dcid in conflicted[:MULTI_VALUED_SHOWN]
+    ]
+    assert trace["multi_valued_count"] == conflicts
 
 
 def test_a_get_with_no_head_settles_the_registered_definition():
