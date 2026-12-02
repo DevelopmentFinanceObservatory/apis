@@ -1598,8 +1598,11 @@ def test_a_build_over_the_budget_publishes_within_it_or_not_at_all(tmp_path, cap
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     run(tmp_path / "full", graph=_walk_mixer(), builder=_walk_builder())
     [full] = events(capsys)
-    walk_bytes = full["walk_resident_bytes"]
-    assert walk_bytes > full["walk_pages_resident_bytes"] > 0
+    assert full["walk_resident_bytes"] is None
+    assert full["walk_pages_resident_bytes"] > 0
+    assert full["walk_arc_rows"] == full["arc_row_counts"]["walk_arcs"] > 0
+    # The fixture's walk rows name no node outside the walk table's own labels.
+    assert full["walk_labels"] == 0
 
     budget = full["total_resident_bytes"] - 1
     run(
@@ -1612,8 +1615,10 @@ def test_a_build_over_the_budget_publishes_within_it_or_not_at_all(tmp_path, cap
         {"populationType": "Person"}
     ]
     assert (published["walk_trimmed"], published["walk_pages"]) == (1, 0)
-    assert published["walk_resident_bytes"] == 0
-    assert published["total_resident_bytes"] == full["total_resident_bytes"] - walk_bytes
+    assert (published["walk_resident_bytes"], published["walk_arc_rows"]) == (0, 0)
+    assert published["walk_labels"] == 0
+    walk_bytes = full["total_resident_bytes"] - published["total_resident_bytes"]
+    assert walk_bytes > full["walk_pages_resident_bytes"]
     snapshot = load_catalogue(f"file://{tmp_path / 'fitted'}", max_resident_bytes=budget)
     assert snapshot.arcs.walk == {}
 

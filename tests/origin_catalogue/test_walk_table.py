@@ -11,8 +11,13 @@ import pytest
 
 from dc_graph import GraphReadError, SubjectPage
 from origin_catalogue.arc_tables import EMPTY_WALK_PAGES, ArcTables, WalkPages
-from origin_catalogue.artifact import EncodedBuild, budget_bytes, encode_build
-from origin_catalogue.job import CatalogueBuildError, fit_walk_to_budget
+from origin_catalogue.artifact import (
+    EncodedBuild,
+    arc_resident_bytes,
+    budget_bytes,
+    encode_build,
+)
+from origin_catalogue.job import CatalogueBuildError, FittedBuild, fit_walk_to_budget
 from origin_catalogue.schema import FAMILIES_FILE, WalkRequest
 from origin_catalogue.un_mirror import wire_arcs
 from origin_catalogue.walk_table import SELECTED_UNLISTED, read_walk_table
@@ -308,7 +313,8 @@ def test_a_build_over_the_budget_takes_out_the_smallest_walk_families_until_it_f
 ) -> None:
     """Two families stored, Household's page holding 3 walk subjects and Person's 51: a
     budget one byte under the build takes Household out, the bare build's budget takes
-    both out, and a budget the build misses with no walk table fails the build."""
+    both out, and a budget the build misses with no walk table fails the build. A build
+    within the budget is measured no further."""
     tables = listing(PERSON_LISTED, HOUSEHOLD_LISTED)
     walk = read_walk_table(
         Mixer(mixer_nodes()), tables=tables, selection=(PERSON_REQUEST, HOUSEHOLD_REQUEST)
@@ -319,17 +325,31 @@ def test_a_build_over_the_budget_takes_out_the_smallest_walk_families_until_it_f
     bare = budget_bytes(encode(tables, EMPTY_WALK_PAGES).manifest)
     limit = {"full": full, "full - 1": full - 1, "bare": bare, "bare - 1": bare - 1}[budget]
 
+    measured: list[int] = []
+
+    def measure(arcs: ArcTables, pages: WalkPages) -> int:
+        measured.append(len(pages.pages))
+        return arc_resident_bytes(arcs, pages)
+
+    def fit() -> FittedBuild:
+        return fit_walk_to_budget(
+            encode, arcs=walk.arcs, pages=walk.pages, max_resident_bytes=limit, measure=measure
+        )
+
     if dropped is None:
         with pytest.raises(CatalogueBuildError):
-            fit_walk_to_budget(encode, arcs=walk.arcs, pages=walk.pages, max_resident_bytes=limit)
+            fit()
         return
-    fitted = fit_walk_to_budget(encode, arcs=walk.arcs, pages=walk.pages, max_resident_bytes=limit)
+    fitted = fit()
 
     assert fitted.dropped == dropped
     assert fitted.needed_bytes == full
     published = budget_bytes(fitted.build.manifest)
     assert published <= limit
-    assert fitted.walk_bytes == published - bare
+    if dropped:
+        assert fitted.walk_bytes == published - bare
+    else:
+        assert (fitted.walk_bytes, measured) == (None, [])
     kept = {PERSON_REQUEST, HOUSEHOLD_REQUEST} - set(dropped)
     assert fitted.build.manifest.walk_pages.row_counts["walk_pages"] == len(kept)
     walk_rows = fitted.build.manifest.arc_tables.row_counts["walk_arcs"]

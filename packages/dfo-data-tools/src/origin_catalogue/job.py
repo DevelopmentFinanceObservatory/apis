@@ -1817,13 +1817,19 @@ def _emit_un_carried(un: UnStage, *, retrying: bool, identity: str, build_id: st
 class FittedBuild:
     """The build `fit_walk_to_budget` encoded: `build`, the walk requests it took out to fit
     the budget, in the order taken (`dropped`), the bytes the build needed with every walk
-    family (`needed_bytes`), and the bytes `build`'s `walk` arc rows and walk pages add to
-    its total (`walk_bytes`)."""
+    family (`needed_bytes`), the bytes `build`'s `walk` arc rows and walk pages add to its
+    total (`walk_bytes`), and the nodes only `build`'s `walk` rows name, each with a label
+    row (`walk_labels`).
+
+    `walk_bytes` is `None` for a build that fit the budget as it came: measuring the build
+    without its walk table encodes and decodes the arc tables once more, which only a build
+    over the budget needs."""
 
     build: EncodedBuild
     dropped: tuple[WalkRequest, ...]
     needed_bytes: int
-    walk_bytes: int
+    walk_bytes: int | None
+    walk_labels: int
 
 
 def fit_walk_to_budget(
@@ -1842,10 +1848,19 @@ def fit_walk_to_budget(
     `measure` gives the arc and walk page bytes of a candidate (`artifact.arc_resident_bytes`);
     the other parts of a manifest do not read the walk table, so a candidate's total is the
     full build's with those bytes swapped. The bytes fall as families come out, so the count
-    taken out is found by bisection, one `measure` per step. Raises `CatalogueBuildError`
-    when the build with no walk family passes the budget, which the walk table cannot fix."""
+    taken out is found by bisection, one `measure` per step. A build within the budget as it
+    comes calls `measure` no time. Raises `CatalogueBuildError` when the build with no walk
+    family passes the budget, which the walk table cannot fix."""
     build = encode(arcs, pages)
     needed = budget_bytes(build.manifest)
+    if needed <= max_resident_bytes:
+        return FittedBuild(
+            build=build,
+            dropped=(),
+            needed_bytes=needed,
+            walk_bytes=None,
+            walk_labels=len(arcs.walk_targets),
+        )
     fixed = (
         needed - build.manifest.arc_tables.resident_bytes - build.manifest.walk_pages.resident_bytes
     )
@@ -1854,8 +1869,6 @@ def fit_walk_to_budget(
         if not arcs.walk and not pages.pages
         else fixed + measure(*walk_without(arcs, pages, pages.pages))
     )
-    if needed <= max_resident_bytes:
-        return FittedBuild(build=build, dropped=(), needed_bytes=needed, walk_bytes=needed - bare)
     if bare > max_resident_bytes:
         raise CatalogueBuildError(
             f"the build needs {bare} bytes in memory with no walk table, over the "
@@ -1872,14 +1885,21 @@ def fit_walk_to_budget(
         else:
             low = middle
     dropped = tuple(order[:high])
-    build = encode(*walk_without(arcs, pages, dropped))
+    kept_arcs, kept_pages = walk_without(arcs, pages, dropped)
+    build = encode(kept_arcs, kept_pages)
     fitted = budget_bytes(build.manifest)
     if fitted > max_resident_bytes:
         raise CatalogueBuildError(
             f"the build needs {fitted} bytes in memory after taking {len(dropped)} walk "
             f"families out, over the {max_resident_bytes}-byte budget"
         )
-    return FittedBuild(build=build, dropped=dropped, needed_bytes=needed, walk_bytes=fitted - bare)
+    return FittedBuild(
+        build=build,
+        dropped=dropped,
+        needed_bytes=needed,
+        walk_bytes=fitted - bare,
+        walk_labels=len(kept_arcs.walk_targets),
+    )
 
 
 def run(
@@ -2257,6 +2277,8 @@ def _build(
             walk_node_requests=walk.node_requests,
             walk_seconds=round(walk.seconds, 1),
             walk_pages_resident_bytes=build.manifest.walk_pages.resident_bytes,
+            walk_arc_rows=build.manifest.arc_tables.row_counts["walk_arcs"],
+            walk_labels=fitted.walk_labels,
             walk_resident_bytes=fitted.walk_bytes,
             successors={
                 name: count
