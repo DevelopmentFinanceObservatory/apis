@@ -49,8 +49,8 @@ from search.models import (
     ResubmitPlaceholderEntry,
     Spec,
     UnsupportedPart,
+    dataset_options,
 )
-from search.models.response import dataset_options
 from search.scope.composite import composite_exclusions
 from series_coverage.shared import CoverageSnapshot
 
