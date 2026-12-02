@@ -661,8 +661,13 @@ def test_a_latest_read_serves_and_heads_the_year_elected_over_the_series_it_hold
         (2024, 9, {"donor": 9, "recipient": 1}),
         (2023, 11, {"donor": 11, "recipient": 1}),
     ]
+    assert idx.elected_headline(variables=[_WINDOW_SV]) == (elected, 9)
     survivors = [(_WINDOW_SV, _WINDOW_FACET, KEN, _donor(i)) for i in range(9)]
     assert idx.elected_years(variables=[_WINDOW_SV], served=survivors) == {_WINDOW_SV: 2025}
+    assert idx.elected_headline(variables=[_WINDOW_SV], served=survivors) == (
+        {_WINDOW_SV: 2025},
+        5,
+    )
     by_year = idx.series_by_year(variables=[_WINDOW_SV], first_year=2022, last_year=2025)
     assert by_year == {2022: 0, **{c.year: c.series for c in headline.recent_years}}
     assert idx.series_by_year(
@@ -702,6 +707,8 @@ def test_a_latest_read_elects_no_year_after_the_one_the_index_was_built_in() -> 
     assert both is not None and alone is not None
     assert (both.year, both.series, both.recent_years) == (2024, 3, headline.recent_years)
     assert (alone.year, alone.series) == (2030, 3)
+    assert idx.elected_headline(variables=variables) == (elected, 3)
+    assert idx.elected_headline(variables=[_SECOND_SV]) == ({}, 3)
     assert projected is not None
     epoch = idx.horizon.epoch_year
     assert set(projected.year_bits()) == {1 << (2030 - epoch)}
@@ -923,6 +930,8 @@ def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_va
         (2024, 11, {"donor": 6, "recipient": 1}),
     ]
     assert extent == ServedExtent(rows=10, series=10, first_year=2024, last_year=2025)
+    assert idx.elected_headline(variables=variables) == (elected, 4)
+    assert idx.elected_headline(variables=["Unknown"]) == ({}, None)
 
 
 @pytest.mark.parametrize("offset", [0, 1])

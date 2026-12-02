@@ -19,9 +19,11 @@ from collections.abc import Iterable, Mapping, Sequence
 import pytest
 
 from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index
+from code_index.shared import get_index, per_index
+from dfo_platform.lru_memo import LruMemo
 from search.engine import core as search_core
 from search.engine.extract import ExtractedDate, ExtractedEntity
+from search.engine.retrieval import bound_values
 from search.engine.sources import mint as mint_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, mint_sources
 from search.engine.spec_id import identity_spec_id
@@ -622,22 +624,39 @@ def test_a_composite_row_counts_the_series_its_components_serve(monkeypatch: pyt
     assert home.years == (download.window.start_year, download.window.end_year)
 
 
-def test_a_second_mint_reads_each_dataset_rows_from_the_memo(monkeypatch: pytest.MonkeyPatch):
-    """The first menu builds each other dataset's rows once (`build_target_rows`); a second
-    menu of the same release builds none and mints the same rows."""
+def test_a_second_mint_reads_what_the_release_holds_from_its_memos(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The first menu builds each other dataset's rows once (`build_target_rows`), each
+    served family's antichain (`bound_values._family_served`) and each member set's held
+    codes (`bound_values._members_held_codes`); a second menu of the same release builds
+    none of them and mints the same rows."""
     origin = _ORIGINS["oda-to-kenya"]()
     monkeypatch.setattr(mint_module, "_TARGET_ROWS", weakref.WeakKeyDictionary())
+    monkeypatch.setattr(bound_values, "_served_cache", {})
+    monkeypatch.setattr(
+        bound_values,
+        "_held_codes_memo",
+        per_index(lambda _index: LruMemo(bound_values._HELD_CODES_SIZE)),
+    )
     built: list[str] = []
-    build = mint_module.build_target_rows
 
-    def counting(index, quantity, dataset):
-        built.append(dataset)
-        return build(index, quantity, dataset)
+    def counting(module: object, name: str) -> None:
+        build = getattr(module, name)
 
-    monkeypatch.setattr(mint_module, "build_target_rows", counting)
+        def counted(*args: object, **kwargs: object) -> object:
+            built.append(name)
+            return build(*args, **kwargs)
+
+        monkeypatch.setattr(module, name, counted)
+
+    counting(mint_module, "build_target_rows")
+    counting(bound_values, "antichain_minimal_rows")
+    counting(bound_values, "rows_held_codes")
 
     first = _menu(origin)
-    assert sorted(built) == sorted([_CRS, _DAC1, _DAC2B, _IATI])
+    assert sorted(set(built)) == ["antichain_minimal_rows", "build_target_rows", "rows_held_codes"]
+    assert built.count("build_target_rows") == 4  # CRS, DAC1, DAC2b and IATI
     built.clear()
     assert _menu(origin) == first
     assert built == []
