@@ -60,14 +60,7 @@ from materialise.reshape import TableLike
 from materialise.series_conversion import SeriesConversion, SeriesKey
 from materialise.statistics import SeriesStatisticsFile
 from materialise.trace import UNKNOWN_FAMILY, ManifestTrace, StatedFamily
-from materialise.window import (
-    Coverage,
-    LatestGap,
-    LatestYear,
-    ReadSeries,
-    RequestedWindow,
-    latest_periods,
-)
+from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
 from origin_catalogue import note_un_unserved
 from statvar_members import MemberFamily
 
@@ -185,11 +178,10 @@ class MaterialisationResult:
     `read_series` maps each request's `stat_var` to the series its read holds under any
     window (`window.ReadSeries`): the facets it dispatched and the rows a conversion left
     out. No dependency fingerprint holds it outside a `latest` window's `latest_years`.
-    `latest_gap` is what a `latest` read that found each series' newest period found of the
-    series holding no row at the period it serves (`window.LatestGap`); `latest_served` maps
-    the `stat_var` of each member of a group that served its elected year, reading that year
-    alone, to the series it served, each its `(role, dcid)` pairs. Both are empty for every
-    other read.
+    `latest_served` maps the `stat_var` of each request of a `latest` read to the series its
+    served cross-section holds, each its `(role, dcid)` pairs, after every filter deciding
+    what is served; a request serving nothing maps to no series. It is empty for every other
+    window.
     `countries_fallback` is true when a request binding no place was served the countries
     with data in place of every place (`place_scope.DefaultPlaceScope`) and rows were served.
     `unserved_members` are the `stat_var`s of a group's requests that hold no facet of the
@@ -225,7 +217,6 @@ class MaterialisationResult:
     probe_empty: bool = False
     latest_years: Mapping[str, LatestYear] = field(default_factory=dict)
     read_series: Mapping[str, ReadSeries] = field(default_factory=dict)
-    latest_gap: LatestGap | None = None
     latest_served: Mapping[str, frozenset[tuple[tuple[str, str], ...]]] = field(
         default_factory=dict
     )
@@ -315,18 +306,6 @@ class PreparedPreview:
     def selections(self) -> Mapping[str, FacetSelection]:
         """Selected facets, for a caller validating its planned dispatch group."""
         return self._prepared.selections
-
-    def series_latest_periods(self, roles: Sequence[str]) -> dict[tuple[str, ...], str]:
-        """Each series' newest retained period, keyed by its dcids on `roles`, role columns
-        of the read: one series keyed `()` when `roles` is empty. A series retaining no row
-        is absent."""
-        table = self._prepared.table
-        columns = [table[role].to_pylist() for role in roles]
-        periods = table["TIME_PERIOD"].to_pylist()
-        return latest_periods(
-            (tuple(str(column[row]) for column in columns), period)
-            for row, period in enumerate(periods)
-        )
 
 
 def materialise_group(

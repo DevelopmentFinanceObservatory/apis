@@ -185,14 +185,19 @@ class HeadlineYear(StrictModel):
 
 
 class MissingYear(StrictModel):
-    """The series a `latest` answer holds that have no value in the year its headline
-    counts: how many, and the oldest and newest of their own latest years. A series with a
-    gap at that year and newer values counts too, so `end_year` can pass the headline's
-    year."""
+    """The series a `latest` answer reads that its cross-section leaves out of the year its
+    headline counts: how many, and the oldest and newest of their own latest years before
+    that year (`series_coverage.index.missing_year`). A series with a gap at that year
+    counts at its newest year before it, and one whose only values are after it is left
+    out, so `end_year` is always before the headline's year."""
 
     series: int = Field(description="how many series hold no value in the headline's year")
-    start_year: int = Field(description="the oldest of those series' own latest years")
-    end_year: int = Field(description="the newest of those series' own latest years")
+    start_year: int = Field(
+        description="the oldest of those series' own latest years before the headline's year"
+    )
+    end_year: int = Field(
+        description="the newest of those series' own latest years before the headline's year"
+    )
 
 
 class Headline(StrictModel):
@@ -284,11 +289,12 @@ class Headline(StrictModel):
         default=None,
         exclude_if=_is_none,
         description=(
-            "for a latest window, the series the answer holds with no value in `year` and "
-            "the span of their own latest years, so '2023 is the latest year with data for "
-            "294 of 535 series; 241 others end between 2015 and 2022' can be stated. Counted "
-            "from the coverage index, or from the read when it served the newest period "
-            "across it. Absent when every series holds `year` and for a named window"
+            "for a latest window, the series the answer reads with no value in `year` and "
+            "the span of their own latest years before it, so '2023 is the latest year with "
+            "data for 294 of 535 series; 241 others end between 2015 and 2022' can be "
+            "stated. A series the preview did not serve in `year` counts, dated by the "
+            "coverage index; one with values only after `year` does not. Absent when every "
+            "series holds `year` and for a named window"
         ),
     )
 

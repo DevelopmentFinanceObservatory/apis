@@ -124,7 +124,7 @@ from materialise.series_conversion import (
 )
 from materialise.statistics import SeriesFigures
 from materialise.trace import ManifestTrace
-from materialise.window import Coverage, LatestGap, LatestYear, ReadSeries, RequestedWindow
+from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
 from origin_catalogue import Catalogue, CatalogueNotBound, current_catalogue
 from series_coverage.coverage_types import MissingYear, SeriesSelection, YearCount
 from series_coverage.index import CoverageIndex, Role
@@ -183,9 +183,6 @@ class MintFacts(Protocol):
 
     @property
     def latest_years(self) -> Mapping[str, LatestYear]: ...
-
-    @property
-    def latest_gap(self) -> LatestGap | None: ...
 
     @property
     def latest_served(self) -> Mapping[str, frozenset[tuple[tuple[str, str], ...]]]: ...
@@ -802,9 +799,11 @@ def year_members(
     states nothing, and neither do StatVars the index elects no year for, as those of a
     facet finer than a year.
 
-    Under `latest`, `missing_year` counts the series read that hold no value in the year
-    the frame serves, with the span of their own latest years (`CoverageIndex.headline`'s
-    `missing`), and is `None` when every series holds it. A named year states none.
+    Under `latest`, `missing_year` counts the series read that the frame's cross-section
+    leaves out of the year it serves (`MaterialisationResult.latest_served`), each at its
+    newest indexed year before that year (`series_coverage.index.missing_year`), and is
+    `None` when none is left out. A frame that served another year than it elected, or
+    elected none, states it alone. A named year states none.
 
     `recent_years` is `CoverageIndex.headline`'s three calendar years, newest first, up to
     the index's build year, and `elected_year` the newest year a request's StatVar elected.
@@ -859,27 +858,34 @@ def year_members(
         for role, entity in read[request.stat_var].omitted
         if role in coverage_role
     ]
+    selection = SeriesSelection(variables=variables, bound=bound, served=served, excluded=excluded)
+    held = [
+        (
+            bare_stat_var_ref(stat_var),
+            by_label.get(labels["recipient"] or "", ABSENT_ENTITY),
+            by_label.get(labels["donor"] or "", ABSENT_ENTITY),
+        )
+        for stat_var, series in result.latest_served.items()
+        for by_label in map(dict, series)
+    ]
     elected: dict[str, int] = {}
-    gap = result.latest_gap
     if latest:
         for variable, request in zip(variables, requests, strict=True):
             recorded = result.latest_years.get(request.stat_var)
-            if recorded is not None and recorded.fell_back:
-                # The read served another year than it elected, whose counts the index does
-                # not hold; what the read found of the series ending earlier still holds.
-                return {"missing_year": _missing_year(gap)} if _missing_year(gap) else {}
-            if recorded is None or recorded.elected is None:
+            if recorded is None:
                 return {}
+            if recorded.fell_back or recorded.elected is None:
+                # The read served another year than it elected, or elected none, so no
+                # headline of an elected year counts it; the series it left out still hold.
+                missing = _missing_year(
+                    index.missing_at(selection=selection, held=held, year=year, include=include)
+                )
+                return {"missing_year": missing} if missing is not None else {}
             elected[variable] = recorded.elected
         if len(set(elected.values())) > 1:
             return {}
     else:
-        family = index.elected_family_year(
-            selections=[
-                SeriesSelection(variables=variables, bound=bound, served=served, excluded=excluded)
-            ],
-            include=include,
-        )
+        family = index.elected_family_year(selections=[selection], include=include)
         if (
             family is None
             or year < family
@@ -895,21 +901,7 @@ def year_members(
         excluded=excluded,
         include=include,
     )
-    served_series = result.latest_served
-    headline = counted(
-        elected=elected,
-        observed=[
-            (
-                bare_stat_var_ref(stat_var),
-                by_label.get(labels["recipient"] or "", ABSENT_ENTITY),
-                by_label.get(labels["donor"] or "", ABSENT_ENTITY),
-            )
-            for stat_var, series in served_series.items()
-            for by_label in map(dict, series)
-        ]
-        if latest and served_series
-        else None,
-    )
+    headline = counted(elected=elected, held=held if latest else None)
     recent = headline.recent_years if headline is not None else ()
     held = next((entry for entry in recent if entry.year == year), None)
     if held is None:
@@ -945,21 +937,16 @@ def year_members(
         "recent_years": [_entry(count) for count in recent],
         "elected_year": max(elected.values()),
         "fullest_year": _entry(fullest) if fullest is not None else None,
-        "missing_year": (
-            _missing_year(gap)
-            if gap is not None
-            else _missing_year(None if headline is None else headline.missing)
-        )
+        "missing_year": _missing_year(None if headline is None else headline.missing)
         if latest
         else None,
     }
 
 
-def _missing_year(found: LatestGap | MissingYear | None) -> MissingYearCoverage | None:
-    """The `coverage.missing_year` of what a `latest` read found of the series missing its
-    year, `LatestGap` from the read or `MissingYear` from the coverage index. None when no
-    series is missing it."""
-    if found is None or not found.series or found.start_year is None or found.end_year is None:
+def _missing_year(found: MissingYear | None) -> MissingYearCoverage | None:
+    """The `coverage.missing_year` of the series a `latest` read left out of the year it
+    serves (`series_coverage.index.missing_year`). None when no series is missing it."""
+    if found is None:
         return None
     return MissingYearCoverage(
         series=found.series, start_year=found.start_year, end_year=found.end_year

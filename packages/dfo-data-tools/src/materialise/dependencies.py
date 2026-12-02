@@ -78,10 +78,20 @@ if TYPE_CHECKING:
     from series_coverage.index import CoverageIndex
 
 DEPENDENCIES_SCHEMA = 4
-"""The version of `Dependencies.as_json`'s shape. A stored fingerprint of another schema
-compares as changed (`dependency_changes`). A deploy that changes what the materialiser writes
-for unchanged inputs bumps it, since no member moves for a code change and a head keyed on an
-import otherwise serves the old frame until the next import or its maximum age."""
+"""The version of `Dependencies.as_json`'s shape. A stored fingerprint of a schema outside
+`_READ_SCHEMAS` compares as changed (`dependency_changes`). A deploy that changes what the
+materialiser writes for unchanged inputs bumps it, since no member moves for a code change and
+a head keyed on an import otherwise serves the old frame until the next import or its maximum
+age."""
+
+_READ_SCHEMAS = frozenset({3, DEPENDENCIES_SCHEMA})
+"""The schemas a stored fingerprint is read under. Schema 3 has schema 4's shape, and differs
+in what a `latest` read of several StatVars served: each member its own year, where schema 4
+serves one year for the read. A schema-3 head of such a read whose members served several
+years rebuilds on its recorded years (`refreshed_dependencies`,
+`datasets_api.current._serves_mixed_latest_years`), and any other schema-3 head holds the
+frame the materialiser writes now, so it reads as stored and a revision writing schema 3
+beside one writing schema 4 rebuilds no head it has no cause to."""
 
 # The JSON list fields of `Dependencies.as_json`, each with its entry's key and value names.
 _PAIR_FIELDS: tuple[tuple[str, str, str], ...] = (
@@ -389,11 +399,11 @@ def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] 
 
 def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
     """The fingerprint `Dependencies.as_json` stored as `encoded`, or `None` when its schema is
-    unknown or its shape malformed. One stored with no `latest_years` holds none, one with no
+    outside `_READ_SCHEMAS` or its shape malformed. One stored with no `latest_years` holds none, one with no
     `imported_data` is keyed on no import, and one with no `revisions` or `member_sets` holds
     none of either."""
     members = encoded.get("members")
-    if encoded.get("schema") != DEPENDENCIES_SCHEMA or not isinstance(members, str):
+    if encoded.get("schema") not in _READ_SCHEMAS or not isinstance(members, str):
         return None
     if "window" not in encoded:
         return None
@@ -622,8 +632,8 @@ def dependency_changes(
     declared dataset's current member set is always known, so a member added or removed differs
     in `member_sets` whatever its date. A `stored` with no `member_sets` key records no member
     set, so its member set is unknown and no `member_sets:<dataset id>` differs; its other
-    members compare as stored. A missing, malformed, or other-schema `stored` returns
-    `("schema",)`.
+    members compare as stored. A missing or malformed `stored`, or one of a schema outside
+    `_READ_SCHEMAS`, returns `("schema",)`.
     """
     if stored is None or (decoded := decode_dependencies(stored)) is None:
         return ("schema",)

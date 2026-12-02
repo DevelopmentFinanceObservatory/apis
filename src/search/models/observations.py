@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 from .base import StrictModel
-from .coverage import Headline, MissingYear
+from .coverage import Headline
 from .grammar import DataCommonsRef, ProvenanceRef, SourceRef
 from .vocab import EntityRoleKey, ObservationsOmissionReason, PartyKind, PreviewOrder
 
@@ -373,21 +373,16 @@ class ObservationsOmission(StrictModel):
 
 @dataclass(frozen=True)
 class ServedLatest:
-    """The year of the one period a `latest` preview served after it fell back, no read
-    holding the year its plan elected, with the series holding it and each graph role's
-    distinct dcids among them, counted over every series the reads returned
-    (`observations.fetch.served_latest`). `missing` states the series the reads returned
-    with no point in that year and the span of their newest periods' years, None when every
-    one holds it. `fell_back` is whether `year` is another than the plan elected. A read
-    serving the elected year states it only when it found no row there of series the index
-    dates there, `unseen`, each keyed by StatVar and role tuple."""
+    """The year of the one period a `latest` preview served, with the series holding it and
+    each graph role's distinct dcids among them (`read_plan.served_latest`). `held` keys
+    every series the preview served by StatVar and role tuple: the served cross-section the
+    headline's `missing_year` counts the index's series against
+    (`series_coverage.index.missing_year`)."""
 
     year: int
     series: int
     role_counts: Mapping[str, int]
-    missing: MissingYear | None = None
-    fell_back: bool = True
-    unseen: frozenset[tuple[str, tuple[tuple[str, str], ...]]] = frozenset()
+    held: frozenset[tuple[str, tuple[tuple[str, str], ...]]] = frozenset()
 
 
 class SpecObservations(StrictModel):
@@ -463,20 +458,21 @@ class SpecObservations(StrictModel):
     # departure in place of the Spec's own (`engine.departures`), so it reaches the wire
     # there alone. Equality compares the wire state (`__eq__`).
     _continued: bool | None = PrivateAttr(default=None)
-    # The period a `latest` preview served when no read held the year its plan elected, and
-    # the series serving it (`ServedLatest`), None otherwise. The answer's headline states it
-    # (`observations.dispatch._attach_observations`), as a mint of the Spec serves that
-    # period; it reaches the wire there alone.
+    # The period a role-bearing `latest` preview served and the series serving it
+    # (`ServedLatest`), None otherwise. The answer restates its headline from it
+    # (`fetch._restated_headline`) where the plan's no longer describes the read, as a mint
+    # of the Spec serves that period; it reaches the wire there alone.
     _served_latest: ServedLatest | None = PrivateAttr(default=None)
-    # The headline the answer states once the preview fell back (`fetch._restated_headline`):
+    # The headline the answer states once the read departs from its plan's
+    # (`fetch._restated_headline`):
     # the buffered path replaces the Spec's with it (`dispatch._attach_observations`) and the
     # streamed path sends it with the trailing event (`ObservationsEvent.headline`).
     _headline: Headline | None = PrivateAttr(default=None)
 
     @property
     def served_latest(self) -> ServedLatest | None:
-        """The fallback period's counts the preview served, None when it served the elected
-        year or read no `latest` window."""
+        """The period a role-bearing `latest` preview served and its series, None for any
+        other preview."""
         return self._served_latest
 
     def stating_served_latest(self, served: ServedLatest | None) -> SpecObservations:
@@ -487,7 +483,7 @@ class SpecObservations(StrictModel):
 
     @property
     def headline(self) -> Headline | None:
-        """The headline a fallback restates, None when the preview served the elected year."""
+        """The headline the read restates, None when the plan's describes it."""
         return self._headline
 
     def stating_headline(self, headline: Headline | None) -> SpecObservations:

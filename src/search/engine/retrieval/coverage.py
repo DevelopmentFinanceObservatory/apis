@@ -371,8 +371,10 @@ def answer_headline(
     counts of the series holding it. The rows a conversion leaves out
     (`ReadPlan.omitted`) count for nothing. The clip keeps the count inside the years the
     headline names: a span counted back from now that keeps its request reads every span it
-    may settle on (`extract.read_window`), years before the ones it names. None for a plan
-    that is not role-bearing."""
+    may settle on (`extract.read_window`), years before the ones it names. Under `latest` it
+    states the series the plan reads that hold no value in its year
+    (`latest_missing_year`), as the index dates them before any read. None for a plan that
+    is not role-bearing."""
     if plan.roles is None:
         return None
     window = plan.years if isinstance(plan.years, TimeWindow) else None
@@ -384,7 +386,7 @@ def answer_headline(
     if asked is not None and asked.end_year is not None:
         last = asked.end_year if last is None else min(last, asked.end_year)
     elected = latest_election(plan, plan.years)
-    return headline_from_coverage_index(
+    headline = headline_from_coverage_index(
         coverage_index,
         variables=plan.members,
         bound=plan.roles.bound,
@@ -396,6 +398,40 @@ def answer_headline(
         last_year=last,
         elected=elected,
     )
+    if headline is None or elected is None:
+        return headline
+    return headline.model_copy(
+        update={"missing_year": latest_missing_year(plan, coverage_index, year=headline.year)}
+    )
+
+
+def latest_missing_year(
+    plan: ReadPlan,
+    coverage_index: CoverageIndex,
+    *,
+    year: int,
+    held: Collection[tuple[str, str, str]] | None = None,
+) -> MissingYear | None:
+    """The `missing_year` of a `latest` read of role-bearing `plan` serving `year`: the
+    series it reads before any reduction (`held_rows`), less those a conversion leaves out,
+    that the served cross-section, `held`, leaves out, each at its newest indexed year
+    before `year` (`series_coverage.index.missing_year`). `held` keys each series by
+    `(variable, recipient, donor)`; None, before the read, holds the series the index dates
+    in `year`. None when no series is left out."""
+    assert plan.roles is not None
+    found = coverage_index.missing_at(
+        selection=SeriesSelection(
+            variables=plan.members,
+            bound=plan.roles.bound,
+            served=held_rows(plan),
+            excluded=coverage_exclusions(plan),
+        ),
+        held=held,
+        year=year,
+    )
+    if found is None:
+        return None
+    return MissingYear(series=found.series, start_year=found.start_year, end_year=found.end_year)
 
 
 def coverage_exclusions(plan: ReadPlan) -> list[tuple[str, CoverageRole, str]]:
@@ -424,13 +460,15 @@ def headline_from_coverage_index(
     first_year: int | None = None,
     last_year: int | None = None,
     elected: Mapping[str, int] | None = None,
-    unseen: Collection[tuple[str, str, str]] = (),
+    held: Collection[tuple[str, str, str]] | None = None,
 ) -> Headline | None:
     """Build the exact latest-year headline for `variables` under `bound`, counting only the
     `served` rows inside `[first_year, last_year]` less the `excluded` `(variable, role,
     dcid)` rows, so the headline names the year the preview's points reach. A `latest`
-    read passes the year each variable `elected` (`CoverageIndex.headline`), and the series
-    it found no row of in that year, `unseen`, each `(variable, recipient, donor)`.
+    read passes the year each variable `elected` (`CoverageIndex.headline`), and once it has
+    read, the series its cross-section `held`, each `(variable, recipient, donor)`, which
+    the year's counts leave the others out of. It states no `missing_year`, which counts
+    the series a read holds before any reduction (`latest_missing_year`).
 
     Return `None` when no candidate survives. Map coverage labels such as
     `donor` and `recipient` to Data Commons role dcids for the wire; omit roles
@@ -453,7 +491,7 @@ def headline_from_coverage_index(
         last_year=last_year,
         elected=elected,
         include=named_window.opt_in if named_window is not None else frozenset(),
-        unseen=unseen,
+        held=held,
     )
     if result is None:
         return None
@@ -483,11 +521,4 @@ def headline_from_coverage_index(
             )
             for counted in result.recent_years
         ],
-        missing_year=None
-        if result.missing is None
-        else MissingYear(
-            series=result.missing.series,
-            start_year=result.missing.start_year,
-            end_year=result.missing.end_year,
-        ),
     )

@@ -104,7 +104,7 @@ def latest_period(periods: Iterable[str | None], *, year: int | None = None) -> 
     only from the series holding it. A series holding no row at it serves nothing. A Datasets
     read reduces a StatVar's rows by it (`columnar.latest_rows`, `columnar.elected_rows`), and
     Search reduces its plan (`search.engine.retrieval.read_plan.PairPlan.served`) and the
-    preview it reads (`latest_periods`) by it."""
+    preview it reads (`observations.fetch._at_latest_periods`) by it."""
     newest: tuple[int, str] | None = None
     for period in periods:
         if period is None or (leading := _leading_year(period)) is None:
@@ -140,18 +140,6 @@ class LatestYear:
 
 
 @dataclass(frozen=True)
-class LatestGap:
-    """What a `latest` read found of the series holding no row at the period it serves: how
-    many (`series`, zero when every series it read holds the period), and the oldest and
-    newest year of their own newest periods as the read returned them, None when `series`
-    is zero."""
-
-    series: int
-    start_year: int | None = None
-    end_year: int | None = None
-
-
-@dataclass(frozen=True)
 class ReadSeries:
     """The series a read of one StatVar holds of its facet selection, under any window:
     those of `facet_ids`, the facets it dispatched less those of a method continuing the
@@ -161,19 +149,6 @@ class ReadSeries:
 
     facet_ids: tuple[str, ...] = ()
     omitted: tuple[tuple[str, str], ...] = ()
-
-
-def latest_periods[K](keyed: Iterable[tuple[K, str | None]]) -> dict[K, str]:
-    """Each key's `latest_period` over the periods paired with it, for a key naming one
-    StatVar. A key with no period left is absent."""
-    by_key: dict[K, list[str | None]] = {}
-    for key, period in keyed:
-        by_key.setdefault(key, []).append(period)
-    return {
-        key: latest
-        for key, periods in by_key.items()
-        if (latest := latest_period(periods)) is not None
-    }
 
 
 def compute_applied_window(

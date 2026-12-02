@@ -313,6 +313,30 @@ _SERIES_KEY_COLUMNS: tuple[str, ...] = (
 )
 
 
+_SERIES_KEY_ORDER = (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
+
+
+def _row_series(rows: pa.Table) -> tuple[np.ndarray, np.ndarray]:
+    """The distinct series of `rows`, one-chunk dictionary columns, as `(series, 3)` codes
+    of their `(variable, recipient, donor)` key in sorted order, and each row's position
+    among them."""
+    codes = np.stack([_codes(rows[column]) for column in _SERIES_KEY_ORDER], axis=1)
+    series, inverse = np.unique(codes, axis=0, return_inverse=True)
+    return series, inverse.reshape(-1)
+
+
+def _decoded_series(rows: pa.Table, series: np.ndarray) -> list[tuple[str, str, str]]:
+    """The `(variable, recipient, donor)` dcids of `series`, codes into `rows`' dictionary
+    columns (`_row_series`)."""
+    dictionaries = [
+        cast("list[str]", cast("pa.DictionaryArray", rows[column].chunk(0)).dictionary.to_pylist())
+        for column in _SERIES_KEY_ORDER
+    ]
+    return [
+        (dictionaries[0][v], dictionaries[1][r], dictionaries[2][d]) for v, r, d in series.tolist()
+    ]
+
+
 def _codes(column: pa.ChunkedArray) -> np.ndarray:
     """A one-chunk dictionary column's codes, as a numpy view over the
     chunk's own index buffer (no copy)."""
@@ -630,6 +654,67 @@ class SeriesYears:
             for i, value in enumerate(self.masks[:, word].tolist()):
                 bits[i] |= value << shift
         return bits
+
+
+type SeriesKeyTuple = tuple[str, str, str]
+"""One series' `(variable, recipient, donor)` key, `ABSENT_ENTITY` for a role it does not
+bind (`SeriesYears.keys`)."""
+
+
+def missing_year(
+    keys: Sequence[SeriesKeyTuple],
+    masks: np.ndarray,
+    *,
+    held: Collection[SeriesKeyTuple] | None,
+    year: int,
+    horizon: YearHorizon,
+) -> MissingYear | None:
+    """The series of a `latest` cross-section serving `year` that hold no value there
+    (`MissingYear`), from two facts: `keys` and `masks`, every series the read selects as
+    the coverage index dates it (each key's `(series, mask_words)` year mask, after the
+    held-back cut), and `held`, the series the served cross-section holds after every
+    filter deciding what it serves. None when no series is missing the year.
+
+    A series is missing `year` when it is not in `held`. With `held` None, as for a
+    headline counted before any read, the index decides: a series is held when its mask
+    holds `year`. The read wins on what is served, so a series the index dates in `year`
+    that the read did not serve is missing, and one the read served is not missing even
+    where the index does not date it there. The index wins on dating: a missing series is
+    stated at its newest indexed year before `year`, so `end_year` never reaches the year
+    served. A missing series the index dates at no year before `year`, one whose only
+    values are after it, is left out: it is not behind the cross-section, and the
+    headline's `recent_years` count it in its own years. So is a held series the index
+    does not hold, which it cannot date.
+
+    Search's headline (`search.engine.retrieval.coverage.latest_missing_year`, through
+    `CoverageIndex.missing_at`) and the Datasets mint of one StatVar and of a group
+    (`datasets_api.manifest.year_members`, through `CoverageIndex.headline` and
+    `CoverageIndex.missing_at`) state it through this function alone."""
+    if not len(keys):
+        return None
+    if held is None:
+        holding = _year_only_words(masks, year, horizon).any(axis=1)
+    else:
+        served = set(held)
+        holding = np.array([key in served for key in keys], dtype=bool)
+    before = masks[~holding] & _window_words(horizon, first_year=None, last_year=year - 1)
+    lacking = before[before.any(axis=1)]
+    if not len(lacking):
+        return None
+    latest = _year_bounds(lacking, horizon)[1]
+    return MissingYear(
+        series=len(lacking), start_year=int(latest.min()), end_year=int(latest.max())
+    )
+
+
+def _year_only_words(masks: np.ndarray, year: int, horizon: YearHorizon) -> np.ndarray:
+    """Each row of `(rows, mask_words)` year masks keeping only `year`'s bit: zero for a row
+    holding no observation in `year`, and for a year outside `horizon`."""
+    only = np.zeros_like(masks)
+    if horizon.epoch_year <= year <= horizon.max_year:
+        word, bit = divmod(year - horizon.epoch_year, MASK_WORD_BITS)
+        only[:, word] = masks[:, word] & (np.uint64(1) << np.uint64(bit))
+    return only
 
 
 type KeptYears = Callable[[str, str], Collection[int] | None]
@@ -1702,8 +1787,7 @@ class CoverageIndex:
         last_year: int | None = None,
         elected: Mapping[str, int] | None = None,
         include: frozenset[str] = frozenset(),
-        unseen: Collection[tuple[str, str, str]] = (),
-        observed: Collection[tuple[str, str, str]] | None = None,
+        held: Collection[SeriesKeyTuple] | None = None,
     ) -> Headline | None:
         """The latest year any row surviving `bound` has data inside `[first_year,
         last_year]` (unbounded by default, across a series' whole history), with the exact
@@ -1750,13 +1834,12 @@ class CoverageIndex:
         Every count leaves out the years a read opting in to `include` holds back
         (`_held_cut`): with no opt-in, a source's partial period and projected facets.
 
-        A `latest` read that found no row of a series in the year it serves, which the index
-        dates there, passes it in `unseen`, or passes every series it found a row of in
-        `observed`, each a `(variable, recipient, donor)` key with `ABSENT_ENTITY` for an
-        absent role. Such a series holds no year from the elected one on for the counts of
-        that year and for `missing`, which states it at its newest indexed year before it,
-        and leaves it out when the index dates it at no earlier year. `recent_years` stays the
-        index's raw counts.
+        A `latest` read that served its elected year passes the series its cross-section
+        holds in `held`, each a `(variable, recipient, donor)` key with `ABSENT_ENTITY` for an
+        absent role. A series it does not hold counts for nothing in that year, and
+        `missing` states the series the cross-section leaves out (`missing_year`, given
+        `held`). With `held` None the index's own dating decides both. `recent_years` stays
+        the index's raw counts.
         """
         rows = self._member_rows(variables=variables, bound=bound)
         if served is not None and rows.num_rows:
@@ -1784,12 +1867,12 @@ class CoverageIndex:
             counted, missing = recent_years[0], None
         else:
             seen = (
-                self._seen_at(rows, masks, max(elected.values()), unseen, observed)
-                if elected
+                self._seen_at(rows, masks, max(elected.values()), held)
+                if elected and held is not None
                 else masks
             )
             counted = self._elected_count(rows, seen, elected)
-            missing = self._missing_year(rows, seen, counted.year)
+            missing = self._series_missing(rows, masks, held=held, year=counted.year)
         return Headline(
             year=counted.year,
             observations=counted.observations,
@@ -1800,71 +1883,64 @@ class CoverageIndex:
         )
 
     def _seen_at(
-        self,
-        rows: pa.Table,
-        masks: np.ndarray,
-        year: int,
-        unseen: Collection[tuple[str, str, str]],
-        observed: Collection[tuple[str, str, str]] | None,
+        self, rows: pa.Table, masks: np.ndarray, year: int, held: Collection[SeriesKeyTuple]
     ) -> np.ndarray:
         """`masks`, `rows`' `(rows, mask_words)` year masks, with every year from `year` on
-        cleared for each row of a series a read found no row of in `year`: one `unseen`
-        names, or, with `observed`, one it does not name."""
-        if not unseen and observed is None:
-            return masks
-        columns = (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
-        dictionaries = [
-            cast("pa.DictionaryArray", rows[column].chunk(0)).dictionary.to_pylist()
-            for column in columns
-        ]
-        sizes = [len(dictionary) + 1 for dictionary in dictionaries]
-        lookups = [{value: code for code, value in enumerate(d)} for d in dictionaries]
-
-        def encoded(keys: Collection[tuple[str, str, str]]) -> np.ndarray:
-            found = []
-            for key in keys:
-                variable, recipient, donor = (
-                    lookup.get(value) for lookup, value in zip(lookups, key, strict=True)
-                )
-                if variable is not None and recipient is not None and donor is not None:
-                    found.append((variable * sizes[1] + recipient) * sizes[2] + donor)
-            return np.array(found, dtype=np.int64)
-
-        row_keys = (
-            _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * sizes[1]
-            + _codes(rows[RECIPIENT_COLUMN]).astype(np.int64)
-        ) * sizes[2] + _codes(rows[DONOR_COLUMN]).astype(np.int64)
-        missed = np.isin(row_keys, encoded(unseen))
-        if observed is not None:
-            missed |= ~np.isin(row_keys, encoded(observed))
+        cleared for each row of a series `held` does not name, which a read serving `year`
+        does not hold there."""
+        rows = rows.combine_chunks()
+        series, inverse = _row_series(rows)
+        keys = _decoded_series(rows, series)
+        served = set(held)
+        missed = ~np.array([key in served for key in keys], dtype=bool)[inverse]
         if not missed.any():
             return masks
         seen = masks.copy()
         seen[missed] &= _window_words(self._horizon, first_year=None, last_year=year - 1)
         return seen
 
-    def _missing_year(self, rows: pa.Table, masks: np.ndarray, year: int) -> MissingYear | None:
-        """The series of `rows`, each a `(variable, recipient, donor)` key over every facet
-        holding it, with no value in `year`, and the span of their own latest years. None
-        when every series holds `year`. `masks` is `rows`' `(rows, mask_words)` year-mask
-        matrix."""
+    def _series_missing(
+        self,
+        rows: pa.Table,
+        masks: np.ndarray,
+        *,
+        held: Collection[SeriesKeyTuple] | None,
+        year: int,
+    ) -> MissingYear | None:
+        """`missing_year` over the series of `rows`, each a `(variable, recipient, donor)`
+        key over every facet holding it, whose `(rows, mask_words)` year masks are
+        `masks`."""
         rows = rows.combine_chunks()
-        keys = np.stack(
-            [_codes(rows[column]) for column in (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)],
-            axis=1,
+        series, inverse = _row_series(rows)
+        order = np.argsort(inverse, kind="stable")
+        starts = np.flatnonzero(np.r_[True, np.diff(inverse[order]) != 0])
+        merged = np.bitwise_or.reduceat(masks[order], starts, axis=0)
+        return missing_year(
+            _decoded_series(rows, series), merged, held=held, year=year, horizon=self._horizon
         )
-        _, series = np.unique(keys, axis=0, return_inverse=True)
-        series = series.reshape(-1)
-        order = np.argsort(series, kind="stable")
-        starts = np.flatnonzero(np.r_[True, np.diff(series[order]) != 0])
-        held = np.bitwise_or.reduceat(masks[order], starts, axis=0)
-        lacking = held[~self._year_only(held, year).any(axis=1) & held.any(axis=1)]
-        if not len(lacking):
+
+    def missing_at(
+        self,
+        *,
+        selection: SeriesSelection,
+        held: Collection[SeriesKeyTuple] | None,
+        year: int,
+        include: frozenset[str] = frozenset(),
+    ) -> MissingYear | None:
+        """The series of `selection` a `latest` cross-section serving `year`, which holds the
+        series `held` (None for the ones the index dates in `year`), leaves out
+        (`missing_year`), dated by the index less the years a read opting in to `include`
+        holds back (`series_years`)."""
+        found = self.series_years(
+            variables=selection.variables,
+            bound=selection.bound,
+            served=selection.served,
+            excluded=selection.excluded,
+            include=include,
+        )
+        if found is None:
             return None
-        latest = _year_bounds(lacking, self._horizon)[1]
-        return MissingYear(
-            series=len(lacking), start_year=int(latest.min()), end_year=int(latest.max())
-        )
+        return missing_year(found.keys(), found.masks, held=held, year=year, horizon=self._horizon)
 
     def _elected_count(
         self, rows: pa.Table, masks: np.ndarray, elected: Mapping[str, int]
@@ -1912,11 +1988,7 @@ class CoverageIndex:
     def _year_only(self, masks: np.ndarray, year: int) -> np.ndarray:
         """Each row of `(rows, mask_words)` year masks keeping only `year`'s bit: zero for
         a row holding no observation in `year`, and for a year outside the horizon."""
-        only = np.zeros_like(masks)
-        if self._horizon.epoch_year <= year <= self._horizon.max_year:
-            word, bit = divmod(year - self._horizon.epoch_year, MASK_WORD_BITS)
-            only[:, word] = masks[:, word] & (np.uint64(1) << np.uint64(bit))
-        return only
+        return _year_only_words(masks, year, self._horizon)
 
     def elected_years(
         self,
@@ -3129,6 +3201,7 @@ __all__ = [
     "SeriesSelection",
     "VariableCoverage",
     "YearCount",
+    "missing_year",
 ]
 
 # Not re-exported: `FacetMetadata` (imported for the `facet_metadata`

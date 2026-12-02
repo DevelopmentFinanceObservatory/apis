@@ -15,7 +15,7 @@ import pytest
 
 import series_coverage.index as coverage_index_module
 from origin_catalogue import bound_catalogue
-from series_coverage.coverage_types import MissingYear, ServedExtent
+from series_coverage.coverage_types import MissingYear, SeriesSelection, ServedExtent
 from series_coverage.index import (
     BoundRoles,
     CoverageIndex,
@@ -958,28 +958,63 @@ def test_a_latest_headline_states_no_series_without_its_year_when_every_series_h
 
 
 @pytest.mark.parametrize(
-    ("found", "series", "missing"),
+    ("held", "series", "missing"),
     [
-        pytest.param({"unseen": [0]}, 4, (1, 2023, 2023), id="unseen"),
-        pytest.param({"observed": [0, 1, 2]}, 3, (2, 2023, 2023), id="observed"),
+        pytest.param([1, 2, 3, 4], 4, (1, 2023, 2023), id="one-unserved"),
+        pytest.param([0, 1, 2], 3, (2, 2023, 2023), id="two-unserved"),
     ],
 )
-def test_a_latest_headline_counts_a_series_its_read_found_no_row_of_as_missing_the_year(
-    found: dict[str, list[int]], series: int, missing: tuple[int, int, int]
+def test_a_latest_headline_counts_a_series_its_read_did_not_serve_as_missing_the_year(
+    held: list[int], series: int, missing: tuple[int, int, int]
 ) -> None:
-    """The index dates five donors' series to 2024, which they elect. A read that found no
-    row of a series in 2024, named in `unseen` or left out of `observed`, counts it among
-    those missing the year, at its newest indexed year before it, 2023, and leaves it out of
-    the year's counts. `recent_years` keeps the index's counts of all five."""
+    """The index dates five donors' series to 2024, which they elect. A series the read's
+    cross-section does not hold (`held`) counts among those missing the year, at its newest
+    indexed year before it, 2023, and is left out of the year's counts. `recent_years` keeps
+    the index's counts of all five."""
     idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 5, 2023: 5}))
-    keys = {name: [(_WINDOW_SV, KEN, _donor(i)) for i in donors] for name, donors in found.items()}
 
-    headline = idx.headline(variables=[_WINDOW_SV], elected={_WINDOW_SV: 2024}, **keys)
+    headline = idx.headline(
+        variables=[_WINDOW_SV],
+        elected={_WINDOW_SV: 2024},
+        held=[(_WINDOW_SV, KEN, _donor(i)) for i in held],
+    )
 
     assert headline is not None
     assert (headline.year, headline.series) == (2024, series)
     assert headline.missing == MissingYear(*missing)
     assert headline.recent_years[0].series == 5
+
+
+@pytest.mark.parametrize(
+    ("held", "missing"),
+    [
+        pytest.param(None, (1, 2022, 2022), id="index-dated"),
+        pytest.param([0], (1, 2022, 2022), id="read-holding-the-index-dated-series"),
+        pytest.param([0, 1], None, id="read-holding-a-series-the-index-leaves-undated"),
+        pytest.param([], (2, 2022, 2023), id="read-holding-nothing"),
+    ],
+)
+def test_missing_year_counts_against_the_read_and_dates_before_the_year(
+    held: list[int] | None, missing: tuple[int, int, int] | None
+) -> None:
+    """Three donors' series: one holding 2023 and 2024, one 2022 and 2025, a gap at 2024,
+    and one 2025 alone, read at 2024. A series the cross-section does not hold is missing,
+    at its newest indexed year before 2024: the gapped series at 2022, never at 2025. The
+    series holding 2025 alone has no year before 2024 and is not stated. A series the read
+    holds is not missing, though the index does not date it in 2024, and with no read the
+    index's own dating decides."""
+    years = {0: [2023, 2024], 1: [2022, 2025], 2: [2025]}
+    idx = _election_index(
+        [(_WINDOW_SV, _WINDOW_FACET, _donor(i), KEN, held_years) for i, held_years in years.items()]
+    )
+
+    stated = idx.missing_at(
+        selection=SeriesSelection(variables=[_WINDOW_SV]),
+        held=None if held is None else [(_WINDOW_SV, KEN, _donor(i)) for i in held],
+        year=2024,
+    )
+
+    assert stated == (None if missing is None else MissingYear(*missing))
 
 
 def test_a_window_headline_states_no_series_without_its_year() -> None:

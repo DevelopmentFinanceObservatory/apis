@@ -30,7 +30,7 @@ from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Manifest
 from datasets_api.adapter import build_identity_document, to_materialisation_request
 from datasets_api.current import DefinitionDeps, serve_current, serve_current_head
 from datasets_api.manifest import version_document, year_members
-from datasets_api.manifest_models import Manifest
+from datasets_api.manifest_models import Manifest, MissingYearCoverage
 from datasets_api.mint_models import MintOptions, Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
@@ -820,10 +820,15 @@ def test_a_second_writer_of_a_version_leaves_the_year_coverage_the_first_stored(
 
 
 def _counted(
-    index: CoverageIndex, *, year: int, window: RequestedWindow | None = None
+    index: CoverageIndex,
+    *,
+    year: int,
+    window: RequestedWindow | None = None,
+    served: Sequence[str] = (),
 ) -> dict[str, object]:
     """The year coverage of a frame of aid to Malawi in `year` whose run read `usd`, under
-    a window naming that year unless `window` is given."""
+    a window naming that year unless `window` is given, serving the series of the donors
+    `served`."""
     request = MaterialisationRequest(
         stat_var=f"dcid:{_AID}",
         role_bindings={_RECIPIENT: [_MWI]},
@@ -835,8 +840,11 @@ def _counted(
         coverage=SimpleNamespace(window={"start_year": year, "end_year": year}),
         read_series={request.stat_var: ReadSeries(facet_ids=("usd",))},
         latest_years={request.stat_var: LatestYear(elected=None, served=year)},
-        latest_gap=None,
-        latest_served={},
+        latest_served={
+            request.stat_var: frozenset(
+                ((_PROVIDER, donor), (_RECIPIENT, _MWI)) for donor in served
+            )
+        },
     )
     return year_members(cast("MaterialisationResult", result), requests=[request], index=index)
 
@@ -861,8 +869,15 @@ def test_a_named_year_after_the_build_year_states_no_year_coverage(
     assert _counted(index, year=year).get("elected_year") == (year if stated else None)
 
 
-def test_a_latest_variable_that_elected_no_year_states_no_year_coverage():
-    assert _counted(_index({_AID: _MALAWI}), year=2025, window=_LATEST) == {}
+def test_a_latest_variable_that_elected_no_year_states_only_the_series_it_leaves_out():
+    """A frame of 2025 that elected no year states no year counts. Its two donors holding
+    2025 serve it, and it states the seven others at their newest years before it."""
+    assert _counted(
+        _index({_AID: _MALAWI}),
+        year=2025,
+        window=_LATEST,
+        served=[donor for donor, years in _MALAWI.items() if 2025 in years],
+    ) == {"missing_year": MissingYearCoverage(series=7, start_year=2023, end_year=2024)}
 
 
 @pytest.mark.parametrize(

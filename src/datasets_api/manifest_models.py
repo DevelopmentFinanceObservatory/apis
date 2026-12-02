@@ -107,9 +107,11 @@ class YearCoverage(BaseModel):
 
 
 class MissingYearCoverage(BaseModel):
-    """The series a `latest` frame's requests read that hold no value in the year it
-    serves, as the coverage index counts them: how many, and the oldest and newest of their
-    own latest years. A series with a gap at that year and newer values counts too."""
+    """The series a `latest` frame's requests read that its rows leave out of the year it
+    serves: how many, and the oldest and newest of their own latest years before that year,
+    as the coverage index dates them (`series_coverage.index.missing_year`). A series with a
+    gap at that year counts at its newest year before it, and one whose only values are
+    after it is left out."""
 
     model_config = ConfigDict(extra="forbid", title="DatasetsMissingYear")
     series: int
@@ -220,8 +222,9 @@ class CoverageModel(BaseModel):
         default=None,
         exclude_if=_is_none,
         description=(
-            "for a latest window, the series the frame's run read with no value in its year, "
-            "and the span of their own latest years, counted when the version was minted. "
+            "for a latest window, the series the frame's run read that its rows leave out of "
+            "its year, and the span of their own latest years before it, counted when the "
+            "version was minted. A series with values only after the year is not counted. "
             "Absent when every series holds the year, for a named year, and on a version "
             "minted before versions stated it"
         ),

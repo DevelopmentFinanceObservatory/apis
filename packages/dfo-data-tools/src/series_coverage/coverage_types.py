@@ -100,9 +100,11 @@ class YearCount:
 @dataclass(frozen=True, slots=True)
 class MissingYear:
     """The series a `latest` read counts that hold no value in the year it serves: how many,
-    and the oldest and newest of their own latest years. A series is a `(variable,
-    recipient, donor)` key, so one holding the year under any facet holds it. A series with
-    a gap at the year and newer values counts, and its latest year is after the year."""
+    and the oldest and newest of their own latest years before that year
+    (`series_coverage.index.missing_year`). A series is a `(variable, recipient, donor)`
+    key, so one holding the year under any facet holds it. A series with a gap at the year
+    counts at its newest year before it, and one whose only values are after the year is
+    left out."""
 
     series: int
     start_year: int

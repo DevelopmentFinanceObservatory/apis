@@ -96,6 +96,7 @@ def _stored(**changes: Any) -> dict[str, object]:
         pytest.param(None, ("schema",), id="no-stored-fingerprint"),
         pytest.param({**_BASE.as_json(), "schema": 1}, ("schema",), id="earlier-schema"),
         pytest.param({**_BASE.as_json(), "schema": 2}, ("schema",), id="schema-two"),
+        pytest.param({**_BASE.as_json(), "schema": 3}, (), id="schema-three-reads-as-four"),
         pytest.param({"schema": 2, "members": "x"}, ("schema",), id="malformed"),
         pytest.param({**_BASE.as_json(), "imported_data": 7}, ("schema",), id="non-text-import"),
         pytest.param(_stored(members=members_digest(["A"])), ("members",), id="members"),

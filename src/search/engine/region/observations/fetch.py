@@ -101,11 +101,13 @@ from search.engine.region.observations.served_years import (
 )
 from search.engine.region.result import FacetAxisFilter
 from search.engine.retrieval.coverage import (
+    answer_headline,
     counted_rows,
     coverage_exclusions,
     headline_from_coverage_index,
     held_rows,
     latest_election,
+    latest_missing_year,
 )
 from search.engine.retrieval.facet_election import ranked_facet
 from search.engine.retrieval.read_plan import (
@@ -1217,9 +1219,6 @@ class _PairFetchOutcome:
     # Planned series a `latest` read returned no point for at their StatVar's latest period
     # (`_at_latest_periods`): coverage and SDMX disagree, so they are not served.
     short_of_latest_pairs: int = 0
-    # Under `latest`, when the read served the newest period across it, each series' own
-    # newest period before the read kept that one, None for a series holding no row.
-    newest_periods: Mapping[_SeriesKey, str | None] = field(default_factory=dict)
 
 
 def _collect_pair_results(
@@ -1279,7 +1278,6 @@ def _collect_pair_results(
     unfiltered_empty_pairs = 0
     plan_mismatched_pairs = 0
     prepared_reads: list[tuple[_Dispatch, PreparedPreview]] = []
-    newest_by_series: dict[_SeriesKey, str | None] = {}
 
     futures = [
         submit_with_context(
@@ -1413,15 +1411,6 @@ def _collect_pair_results(
                 fell_back,
             )
         period = elected if elected is not None else newest
-        if elected is None:
-            # The read serves the newest period across it, so each series' own newest period
-            # is what states the ones the period leaves out (`read_plan.served_latest`).
-            for dispatch, prepared in prepared_reads:
-                periods = prepared.series_latest_periods(dispatch.open_roles)
-                for s in dispatch.series:
-                    by_role = dict(s.role_tuple)
-                    own = periods.get(tuple(by_role[role] for role in dispatch.open_roles))
-                    newest_by_series[(s.stat_var, s.role_tuple)] = own
         finish_futures = [
             submit_with_context(pool, _finish_preview_one, prepared, time_period=period)
             for _dispatch, prepared in prepared_reads
@@ -1464,7 +1453,6 @@ def _collect_pair_results(
         conversion_rejected_cause=conversion_rejected_cause,
         unfiltered_empty_pairs=unfiltered_empty_pairs,
         plan_mismatched_pairs=plan_mismatched_pairs,
-        newest_periods=newest_by_series,
     )
 
 
@@ -1937,18 +1925,9 @@ def _fetch_pair_observations(
         elected_mode=elected_mode,
     )
     # A read that fell back serves another year than the one its headline states.
-    fell_back = served_latest(
-        plan,
-        {key: read.points for key, read in outcome.pair_results.items()},
-        read={
-            key: [(period,)]
-            for key, period in pool_result.newest_periods.items()
-            if period is not None
-        },
-        unseen=short_of_latest,
-    )
-    if fell_back is not None:
-        observations = observations.stating_served_latest(fell_back)
+    counted = served_latest(plan, {key: read.points for key, read in outcome.pair_results.items()})
+    if counted is not None:
+        observations = observations.stating_served_latest(counted)
     return observations, warning
 
 
@@ -1992,28 +1971,44 @@ def _build_observations(
         years=years,
     )
     served = observations.served_latest
-    if plan is not None and served is not None:
-        observations = observations.stating_headline(
-            _restated_headline(plan, served, coverage.index)
-        )
+    if (
+        plan is not None
+        and served is not None
+        and (restated := _restated_headline(plan, served, coverage.index)) is not None
+    ):
+        observations = observations.stating_headline(restated)
     return observations, warning
 
 
 def _restated_headline(
     plan: ReadPlan, served: ServedLatest, coverage_index: CoverageIndex
-) -> Headline:
-    """The headline of a `latest` read of `plan` restated for what it served, `served`.
+) -> Headline | None:
+    """The headline of a `latest` read of `plan` restated for what it served, `served`, or
+    None where the headline its plan counted (`retrieval.coverage.answer_headline`) already
+    describes it. Its `missing_year` counts the series the plan reads against the
+    cross-section the read served (`ServedLatest.held`), dated by the index
+    (`retrieval.coverage.latest_missing_year`), as a mint of the Spec states it.
 
-    A read serving the year it elected but finding no row there of series the index dates
-    there (`ServedLatest.unseen`) states the coverage index's headline with those series
-    missing the year (`retrieval.coverage.headline_from_coverage_index`): the year's counts
-    leave them out and `missing_year` counts them.
+    A read serving its plan's year states the coverage index's headline of that year
+    (`retrieval.coverage.headline_from_coverage_index`) without the series it did not
+    serve there, which the year's counts leave out.
 
-    A read that served the newest period across the read in place of the year its plan
-    elected states that year and its served series and role counts, as a mint of the Spec
-    serves them, and the series the read found ending earlier (`ServedLatest.missing`). Its
-    `recent_years` are the coverage index's counts of that year and the two before it."""
+    A read that served another year, the newest period across the read in place of the
+    year its plan elected, states that year and its served series and role counts, as a
+    mint of the Spec serves them. Its `recent_years` are the coverage index's counts of that
+    year and the two before it."""
     assert plan.roles is not None
+    coverage_role = {graph: role for role, graph in plan.roles.role_names.items()}
+
+    def key(stat_var: str, role_tuple: tuple[tuple[str, str], ...]) -> tuple[str, str, str]:
+        by_role = {coverage_role.get(role): dcid for role, dcid in role_tuple}
+        return (
+            stat_var,
+            by_role.get("recipient", ABSENT_ENTITY),
+            by_role.get("donor", ABSENT_ENTITY),
+        )
+
+    held = [key(*series) for series in served.held]
     counted_by = partial(
         headline_from_coverage_index,
         coverage_index,
@@ -2023,30 +2018,19 @@ def _restated_headline(
         date_request=None,
         excluded=coverage_exclusions(plan),
     )
-    if not served.fell_back:
+    planned = answer_headline(plan, coverage_index, date_request=None)
+    missing = latest_missing_year(plan, coverage_index, year=served.year, held=held)
+    if planned is not None and planned.year == served.year:
         elected = latest_election(plan, plan.years)
-        coverage_role = {graph: role for role, graph in plan.roles.role_names.items()}
-
-        def key(stat_var: str, role_tuple: tuple[tuple[str, str], ...]) -> tuple[str, str, str]:
-            by_role = {coverage_role.get(role): dcid for role, dcid in role_tuple}
-            return (
-                stat_var,
-                by_role.get("recipient", ABSENT_ENTITY),
-                by_role.get("donor", ABSENT_ENTITY),
-            )
-
-        restated = counted_by(
-            served=counted_rows(plan, elected),
-            elected=elected,
-            unseen=[key(*series) for series in served.unseen],
-        )
+        restated = counted_by(served=counted_rows(plan, elected), elected=elected, held=held)
         if restated is not None:
-            return restated
+            restated = restated.model_copy(update={"missing_year": missing})
+            return None if restated == planned else restated
     recent: list[HeadlineYear] = []
     for year in range(served.year, served.year - 3, -1):
-        counted = counted_by(served=held_rows(plan), first_year=year, last_year=year)
-        if counted is not None and counted.recent_years[0].year == year:
-            recent.append(counted.recent_years[0])
+        at_year = counted_by(served=held_rows(plan), first_year=year, last_year=year)
+        if at_year is not None and at_year.recent_years[0].year == year:
+            recent.append(at_year.recent_years[0])
         else:
             recent.append(HeadlineYear(year=year, observations=0, series=0, role_counts={}))
     return Headline(
@@ -2056,7 +2040,7 @@ def _restated_headline(
         series=served.series,
         role_counts=dict(served.role_counts),
         recent_years=recent,
-        missing_year=served.missing,
+        missing_year=missing,
     )
 
 
