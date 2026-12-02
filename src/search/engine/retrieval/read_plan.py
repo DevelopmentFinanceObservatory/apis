@@ -1254,6 +1254,16 @@ class BulkPlan:
             for candidate in self.served_candidates(sv):
                 yield sv, candidate, years
 
+    @cached_property
+    def pair_members(self) -> frozenset[str]:
+        """The members the pairs hold data for in their member's years under the facets
+        the read dispatches (`member_pairs`, `members_with_data`), read once per plan for
+        the scope an answer lists and its coverage counts (`coverage.scope_members`)."""
+        members: set[str] = set()
+        for _sv, c, (first, last) in self.member_pairs():
+            members |= c.pairs.members_with_data(first_year=first, last_year=last)
+        return frozenset(members)
+
     @property
     def merges(self) -> bool:
         """Whether a member's pairs read more than one facet: a facet continuing the lead
@@ -1360,12 +1370,13 @@ class BulkPlan:
             counted[sv] = counts
         return counted
 
-    @property
+    @cached_property
     def population(self) -> int:
         """The series the read can serve: one per full role tuple with an observation in its
         member's years under the facets the read dispatches (`member_pairs`, or
         `counted_pairs` when its pairs read several facets (`merges`)). The bulk read's
-        truncation baseline."""
+        truncation baseline, counted once per plan, which coverage, the answer's facets and
+        each served-nothing gate read."""
         if self.merges:
             return sum(len(counts) for counts in self.counted_pairs.values())
         return sum(

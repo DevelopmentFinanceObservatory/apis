@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Sequence
 
 from code_index.shared import get_index
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
@@ -34,12 +33,10 @@ from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region import RegionResult, resolve_spec_resubmit
 from search.engine.region.place_options import PlaceOptionsPool
+from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import any_degraded
 from search.engine.region.state import EngineOptions
-from search.engine.region.whole_totals import with_containing_total
 from search.models import (
-    BaseIdentity,
-    Entry,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
@@ -47,29 +44,9 @@ from search.models import (
     ResubmitParsedEntry,
     Warning,
 )
-from search.scope.provider import elect_latest_window, without_uncounted_inclusive
-from search.scope.tables import PartFacts, ScopeFacts
+from search.scope.provider import elect_latest_window
+from search.scope.tables import ScopeFacts
 from series_coverage.shared import CoverageSnapshot
-
-
-def served_posted_identity(
-    identity: BaseIdentity,
-    entries: Sequence[Entry] | None,
-    *,
-    excluded: frozenset[str],
-    coverage: CoverageSnapshot,
-) -> tuple[BaseIdentity, Sequence[Entry] | None]:
-    """A posted `identity` and its scope `entries` as a fresh search of the identity would
-    serve them, read alike for identity and candidate entries: each flow side the identity
-    leaves open binds its dataset's containing total where a fresh search would
-    (`whole_totals.with_containing_total`), and an inclusive composite whose providers a
-    fresh search would not offer the inclusive scope, as where the entry echoes an exclusion
-    of one of its tables (`excluded`, `PartFacts.excluded`), serves its bilateral line, with
-    that scope a carried entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
-    and scans families, so callers run it off the event loop."""
-    bound = with_containing_total(identity, coverage=coverage.index)
-    facts = ScopeFacts(index=get_index(), coverage=coverage, part=PartFacts(excluded=excluded))
-    return without_uncounted_inclusive(bound, entries, facts=facts)
 
 
 def spec_resubmit_input_for_identity(entry: ResubmitIdentityEntry) -> ResubmitIdentityPayload:

@@ -2394,6 +2394,55 @@ def test_a_one_role_continuation_counts_the_observations_of_every_row_of_a_membe
     assert plan.max_pair_observations == 11
 
 
+def test_a_bulk_plan_reads_its_pairs_once_for_its_scope_and_population(monkeypatch) -> None:
+    """A bulk plan's scope members and population each read its pairs once, however many
+    readers ask: coverage, the stated scope and each served-nothing gate read the same
+    plan, which over a CRS family's hundreds of members cost a coverage scan apiece."""
+    from search.engine.retrieval.coverage import scope_members
+    from search.engine.retrieval.facet_election import merge_role_candidates
+    from search.engine.retrieval.read_plan import BulkPlan
+    from search.engine.retrieval.role_scope import role_index_for_named_entities
+
+    sv, kenya = "TESTFIXTURE/BulkScopeOnce/Flow", "country/KEN"
+    index = build_coverage_index(
+        [
+            (sv, "f1", "country/CHN", kenya, [2021, 2022]),
+            (sv, "f1", "country/FRA", kenya, [2022]),
+            (sv, "f1", "country/USA", kenya, [2019]),
+        ],
+        role_names={sv: RoleNames(donor="creditor", recipient="debtor")},
+    )
+    candidates = merge_role_candidates(
+        role_index_for_named_entities(
+            [sv], {"debtor": [kenya]}, time_period=["2021", "2022"], coverage_index=index
+        ),
+        [sv],
+    )
+    plan = BulkPlan(
+        members=(sv,),
+        years=TimeWindow(start_year=2021, end_year=2022),
+        facet_id="f1",
+        selected=lead_selected(candidates, "f1"),
+        candidates=candidates,
+        declared=NO_DECLARED_POLICIES,
+    )
+    reads: list[BulkPlan] = []
+    read = BulkPlan.member_pairs
+
+    def counted(self: BulkPlan):
+        reads.append(self)
+        return read(self)
+
+    monkeypatch.setattr(BulkPlan, "member_pairs", counted)
+    form = CoverageForm(open_axis=("creditors", "donor"))
+
+    assert [scope_members(plan, form) for _ in range(3)] == [[kenya]] * 3
+    assert [plan.population for _ in range(3)] == [2] * 3
+    assert len(reads) == 2
+    assert BulkPlan.population.__get__(replace(plan), BulkPlan) == 2
+    assert len(reads) == 3
+
+
 def test_a_plan_read_in_years_keeps_a_series_by_its_group_or_its_filtered_candidates() -> None:
     """Read in 2016 and 2018, the span 2016 to 2018. "group-gap" elects a group holding 2017
     alone, a gap year, beside a candidate outside the group holding 2016: it serves no point

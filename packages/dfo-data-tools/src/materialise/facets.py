@@ -663,6 +663,24 @@ def bound_coverage_facets(
     return _ranked_coverage_facets(facet_coverage, metadata=coverage.facet_metadata)
 
 
+def bound_coverage_facets_of(
+    *, stat_vars: Sequence[str], bound: BoundRoles, coverage: CoverageIndex
+) -> dict[str, list[Facet]]:
+    """`bound_coverage_facets` of each of `stat_vars`, read in one pass over the coverage
+    index. Coverage rows filter row by row and group by variable, so each value equals
+    `bound_coverage_facets` for its variable, `[]` where that reads no row."""
+    facets_by_variable = {
+        variable_coverage.variable: variable_coverage.facets
+        for variable_coverage in coverage.filter_candidates(variables=stat_vars, bound=bound)
+    }
+    return {
+        stat_var: _ranked_coverage_facets(
+            facets_by_variable.get(stat_var, ()), metadata=coverage.facet_metadata
+        )
+        for stat_var in stat_vars
+    }
+
+
 def _ranked_coverage_facets(
     facet_coverage: Sequence[FacetCoverage], *, metadata: Mapping[str, FacetMetadata]
 ) -> list[Facet]:

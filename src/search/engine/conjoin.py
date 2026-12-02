@@ -620,6 +620,35 @@ def _build_part(
     skills_index: SkillsIndex | None,
     envelope_warnings: list[Warning],
 ) -> Part:
+    """The part `_status_part` builds, carrying the origin its dataset_resubmit identity
+    entry posted (`RegionResult.origin`) whatever its status, so a switch that answers no
+    data still leads back to the first answer."""
+    part = _status_part(
+        region,
+        representative=representative,
+        folded=folded,
+        max_candidates=max_candidates,
+        include_observations=include_observations,
+        include_skills=include_skills,
+        skills_index=skills_index,
+        envelope_warnings=envelope_warnings,
+    )
+    if region.origin is None or part.origin is not None:
+        return part
+    return part.model_copy(update={"origin": region.origin})
+
+
+def _status_part(
+    region: RegionResult,
+    *,
+    representative: RegionResult,
+    folded: bool,
+    max_candidates: int,
+    include_observations: bool,
+    include_skills: bool,
+    skills_index: SkillsIndex | None,
+    envelope_warnings: list[Warning],
+) -> Part:
     """Build a part from the original region and its answer representative.
 
     Variable text, restatement, operations, and the declared defaults a definite part
@@ -690,6 +719,9 @@ def _build_part(
             own_spec=None if representative is region else region.spec,
             members_in_words=region.members_in_words,
             scope_choices=representative.scope_choices,
+            named_measure=region.named_measure,
+            posted_identity=region.posted_identity,
+            origin=region.origin,
             excluded_sources=region.excluded_sources,
         )
     if region.status == "candidates":
@@ -834,7 +866,8 @@ def assemble_region(
 
     ``llm_usage`` is summed by the caller across extract and bind calls. A
     supplied ``echo`` is used verbatim. Otherwise a raw-text echo is built
-    from ``query``. For other entry paths, pass their prebuilt echo.
+    from ``query``. For other entry paths, pass their prebuilt echo. The entry door lists
+    the part's sources on the response (`sources.wire.listed_sources`).
 
     Skills are attached to the part and response. Missing indexes emit
     ``skills_index_unavailable``. A snapshot that may omit published skills
@@ -876,12 +909,7 @@ def assemble_region(
         llm_usage=llm_usage,
     )
     return make_response(
-        echo,
-        diag,
-        [part],
-        include_skills=include_skills,
-        skills_index=skills_index,
-        dataset_offers=[region.dataset_offers],
+        echo, diag, [part], include_skills=include_skills, skills_index=skills_index
     )
 
 
@@ -928,7 +956,8 @@ def combine_regions(
 
     ``llm_usage`` is summed by the caller. A supplied ``echo`` is used
     verbatim. Otherwise a raw-text echo is built from ``query``. Skills-index
-    warnings are added once on the envelope.
+    warnings are added once on the envelope. The entry door lists each part's sources on
+    the response (`sources.wire.listed_sources`).
     """
     collapsed, residual_texts = collapse_same_shape(
         [r for r in regions if r.status == "definite"],
@@ -1031,6 +1060,5 @@ def combine_collapsed(
         parts,
         include_skills=include_skills,
         skills_index=skills_index,
-        dataset_offers=[r.dataset_offers for r in ordered],
     )
     return response, effective

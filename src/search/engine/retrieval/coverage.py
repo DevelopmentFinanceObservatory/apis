@@ -127,16 +127,13 @@ def scope_members(plan: ReadPlan, form: CoverageForm) -> list[str]:
 
     For a discovered role scope (`form.open_axis`) they are the open role's dcids, sorted:
     those of the served series, or in bulk those the elected facet holds data for inside
-    each member's years (`BulkPlan.member_pairs`). Otherwise they are the places of the
+    each member's years (`BulkPlan.pair_members`). Otherwise they are the places of the
     served series, in series order. An answer lists it as its scope (`ResolvedSpec.scope`),
     totals included. Coverage's open-role breadth dimension, the `role_scope_defaulted`
     warning and the role's `RoleAxisFact.member_count` count it without its totals
     (`enrichment.party_split`), so the three agree."""
     if isinstance(plan, BulkPlan):
-        members: set[str] = set()
-        for _sv, c, (first, last) in plan.member_pairs():
-            members |= c.pairs.members_with_data(first_year=first, last_year=last)
-        return sorted(members)
+        return sorted(plan.pair_members)
     if form.open_axis is not None:
         _label, role = form.open_axis
         index = 0 if role == "recipient" else 1

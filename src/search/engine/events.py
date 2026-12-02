@@ -18,6 +18,7 @@ from search.engine.frame import Frame
 from search.models import (
     Departure,
     Headline,
+    PartSource,
     PipelineStepName,
     ResolveResponse,
     RoleAxis,
@@ -44,6 +45,7 @@ __all__ = [
     "InterpretationEvent",
     "LateDepartures",
     "ObservationsEvent",
+    "PartSources",
     "PlaceOptionsEvent",
     "ResponseEvent",
     "RouteEvent",
@@ -298,6 +300,23 @@ class EntityOptionsEvent(BaseModel):
     )
 
 
+class PartSources(BaseModel):
+    """A definite part's complete `sources` once its Spec's provenance facet options are
+    read, one entry of FacetOptionsEvent.sources."""
+
+    model_config = ConfigDict(frozen=True)
+    part_index: int = Field(
+        ge=0, description="the index in `response.parts` of the part whose `sources` these replace"
+    )
+    sources: list[PartSource] = Field(
+        description=(
+            "the part's complete `sources`, built as the response builds them "
+            "(DefinitePart.sources) with this event's provenance options projected as "
+            "same_series rows; a client replaces the part's list with it verbatim"
+        )
+    )
+
+
 class FacetOptionsEvent(BaseModel):
     """Per-facet-axis candidate values (trailing facet coverage): emitted after
     `response` (and before `done`) on an SSE request that set
@@ -323,6 +342,16 @@ class FacetOptionsEvent(BaseModel):
         description="the same candidate values as response's own matching FacetOptions.options"
     )
     truncated: bool = Field(description="mirrors FacetOptions.truncated")
+    sources: list[PartSources] | None = Field(
+        default=None,
+        description=(
+            "on the provenance axis, the complete `sources` of every definite part of "
+            "`response` answering with this Spec, keyed by part_index (two parts share a "
+            "spec_id when one folds into the other). The response's own parts carry no "
+            "same_series rows when their facet options stream, so a client replaces each "
+            "named part's `sources` with its entry. Absent on every other axis"
+        ),
+    )
 
 
 class PlaceOptionsEvent(BaseModel):
