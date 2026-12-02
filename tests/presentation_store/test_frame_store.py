@@ -24,6 +24,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 from dfo_frame_grammar.grammar import FrameError, derive_columns
+from pydantic.experimental.missing_sentinel import MISSING
 
 from artifact_store import ArtifactLocation, CopyBounds
 from artifact_store.errors import (
@@ -75,9 +76,11 @@ from datasets_api.allowance import (
     AllowanceKind,
     LiveAllowanceLedger,
 )
+from datasets_api.analysis import overlap_policy_key
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from datasets_api.description_record import served_record
 from datasets_api.manifest import version_document
-from datasets_api.recipe_store import RecipeRecord
+from datasets_api.recipe_store import RecipeRecord, RunWarnings
 from datasets_api.reference_store import ReferenceWrite
 from datasets_api.retention_admission import OpenPinBudgetExhausted, PinBudgetExhausted
 from datasets_api.store_errors import DatasetsStoreUnavailable
@@ -2561,6 +2564,7 @@ def _computed_frame_store(
     clock: _Clock | None = None,
     stored_composed: list[object] | None = None,
     continuations: list[dict[str, object]] | None = None,
+    recipe_reader: _FakeRecipeReader | None = None,
 ) -> tuple[LiveFrameStore, FrameRef, _FakeGraphReader, _RecordReader]:
     """A store over one computed frame of `rows` under `columns`, whose version's record holds
     `composed` and `steps` and whose stored lineage holds `stored_composed` and
@@ -2625,6 +2629,7 @@ def _computed_frame_store(
         code_index=_code_index([_EDUCATION_ROW]),
         description_reader=reader,
         now=clock if clock is not None else _Clock(),
+        recipe_reader=recipe_reader,
     )
     return store, frame_ref, graph, reader
 
@@ -4066,6 +4071,68 @@ def test_a_cached_frame_s_record_follows_its_version_s_stored_warnings(
     assert artifacts.calls.count(("get", Tier.working, digest)) == 1
 
 
+def test_a_cached_computed_frame_s_record_follows_its_serving_run_row():
+    """A run writes a warning row for a computed frame after a card loaded and cached it. The
+    next load states the `reporters_combined` caveat and the last step's count the row gives,
+    from the cached record, with no frame fetched again."""
+    recipes = _FakeRecipeReader()
+    store, frame_ref, _, _ = _computed_frame_store(
+        rows=_ZAMBIA_GROWTH_ROWS,
+        columns=[
+            "stat_var",
+            "observationAbout",
+            "time_period",
+            "value",
+            "unit",
+            "measurementMethod",
+            "provenance",
+        ],
+        steps=[
+            {"id": "s1", "op": "retrieve", "input": _version_input("Gross saving", "5")},
+            {"id": "s2", "op": "growth", "input": "s1", "stat_var": "ops_growth"},
+        ],
+        recipe_reader=recipes,
+    )
+    recipes.put(frame_ref, anchor=None)
+    first = store.load(frame_ref=frame_ref)
+    assert first.description_record is not None
+    assert first.description_record.caveats == []
+    recipes.run_warnings[(frame_ref.spec_id, frame_ref.content_version)] = [
+        RunWarnings(
+            policy_key=overlap_policy_key(frozenset()),
+            overlapping_reporters=frozenset(),
+            summed_reporters=frozenset(),
+            warnings=(_COMBINED_TWO,),
+        )
+    ]
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    assert resolved.description_record is not None
+    assert resolved.description_record.caveats == [CaveatFact(kind="reporters_combined", count=2)]
+    assert [step.reporters_combined for step in resolved.description_record.steps or []] == [
+        MISSING,
+        2,
+    ]
+
+
+def test_a_computed_record_whose_caveats_are_unknown_still_states_its_step_count():
+    """The record's caveats are unknown, so they stay unknown, and its last step states the
+    count the warnings give."""
+    record = _computed_record(
+        _published_ops_frame_ref(),
+        steps=[
+            {"id": "s1", "op": "retrieve", "input": _version_input("Gross saving", "5")},
+            {"id": "s2", "op": "growth", "input": "s1", "stat_var": "ops_growth"},
+        ],
+    ).model_copy(update={"caveats": None})
+
+    served = served_record(record, warnings=[_COMBINED_TWO])
+
+    assert served.caveats is None
+    assert [step.reporters_combined for step in served.steps or []] == [MISSING, 2]
+
+
 def test_a_failed_record_read_fails_the_load_before_the_frame_is_fetched():
     """A store outage on the record read raises, so no frame loads without the record its
     version holds; the next load reads the record and fetches the frame once."""
@@ -4776,6 +4843,7 @@ class _FakeRecipeReader:
 
     def __init__(self) -> None:
         self.recipes: dict[tuple[str, str], RecipeRecord] = {}
+        self.run_warnings: dict[tuple[str, str], list[RunWarnings]] = {}
         self.reads = 0
 
     def put(
@@ -4796,6 +4864,14 @@ class _FakeRecipeReader:
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         self.reads += 1
         return self.recipes.get((spec_id, content_version))
+
+    def read_recipe_with_warnings(
+        self, *, spec_id: str, content_version: str
+    ) -> tuple[RecipeRecord, list[RunWarnings]] | None:
+        recipe = self.read_recipe(spec_id=spec_id, content_version=content_version)
+        if recipe is None:
+            return None
+        return recipe, list(self.run_warnings.get((spec_id, content_version), []))
 
 
 _CHAD = {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/TCD"}

@@ -43,6 +43,7 @@ from datasets_api.derived import (
     manifest_body,
     read_derived_manifest,
 )
+from datasets_api.description_record import served_record
 from datasets_api.description_store import LiveDescriptionStore, read_description
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
@@ -481,8 +482,8 @@ def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_co
     implied by a rank naming no `stat_var`, sums no two reporters' rows, and a rank over it
     adds nothing across reporters but keeps both rows: the answer and its derived manifest,
     which reads the run warning row, warn `reporters_combined` counting the two its frame
-    holds, and the published description counts them on its top step with one caveat naming
-    no step."""
+    holds. The stored description holds no count, and the description a read serves from the
+    manifest's warnings counts them on its top step with one caveat naming no step."""
     store = FakeVersionRecordDatasetStore()
     client = _ledger_client(
         declared=_APART,
@@ -512,8 +513,11 @@ def test_a_rank_over_a_frame_of_two_reporters_side_by_side_inherits_reporters_co
             tx, id=member["spec"]["spec_id"], content_version=member["content_version"]
         )
     assert record is not None and record.steps is not None
-    assert [one.reporters_combined for one in record.steps] == [MISSING, 2]
-    assert record.caveats == [CaveatFact(kind="reporters_combined", count=2)]
+    assert [one.reporters_combined for one in record.steps] == [MISSING, MISSING]
+    assert record.caveats == []
+    served = served_record(record, warnings=client.get(path).json()["warnings"])
+    assert [one.reporters_combined for one in served.steps or []] == [MISSING, 2]
+    assert served.caveats == [CaveatFact(kind="reporters_combined", count=2)]
 
 
 def test_an_answer_stored_before_answers_warned_reporters_combined_is_not_served(
@@ -656,8 +660,8 @@ _LEDGER_OTHER_SPEC = "spec_" + "e" * 32
 
 def test_a_join_of_two_frames_of_two_reporters_each_counts_all_four_once() -> None:
     """North and South report one frame, the third and fourth members the other. The joined
-    frame sets the four side by side: one warning counts them, and the published description
-    states one caveat naming no step, its count stated on the join step."""
+    frame sets the four side by side: one warning counts them, and the description a read
+    serves from it states one caveat naming no step, its count stated on the join step."""
     stores = Stores()
     members = (NORTH, SOUTH, _THIRD, _D)
     roots = source(
@@ -684,8 +688,9 @@ def test_a_join_of_two_frames_of_two_reporters_each_counts_all_four_once() -> No
     with stores.store.transaction() as tx:
         record = read_description(tx, id=ref.spec_id, content_version=ref.content_version)
     assert record is not None and record.steps is not None
-    assert [one.reporters_combined for one in record.steps if one.op == "join"] == [4]
-    assert record.caveats == [CaveatFact(kind="reporters_combined", count=4)]
+    served = served_record(record, warnings=result.body()["warnings"])
+    assert [one.reporters_combined for one in served.steps or [] if one.op == "join"] == [4]
+    assert served.caveats == [CaveatFact(kind="reporters_combined", count=4)]
 
 
 def test_a_served_root_that_selects_columns_reads_its_reporters_and_records_the_posted_list(
@@ -1241,6 +1246,180 @@ def test_two_instances_serving_different_overlap_policies_each_answer_their_own_
     ]:
         assert answers(client) == warned
     assert len(pairs) == 1
+
+
+def _apart_rank_client(store: FakeVersionRecordDatasetStore, *, overlapping: bool = True) -> Any:
+    """A client over the Ledger's two reporters kept apart, sharing `store`, under a code index
+    declaring the Ledger's overlap when `overlapping`."""
+    return _client(
+        graph=_ledger_graph(declared=_APART),
+        sdmx_transport=_ledger_sdmx_transport(_APART),
+        store=FakeDatasetStore(),
+        version_store=store,
+        artifact_store=_InventoryRecordingArtifactStore(
+            inventory=LiveArtifactInventory(store=store)
+        ),
+        release=IndexServingRelease(
+            _ledger_code_index(replace(_APART, overlapping=overlapping), absent_zero=True)
+        ),
+        coverage=_ledger_coverage_service(_APART),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        description_store=LiveDescriptionStore(store=store),
+        settings=DatasetsBuildSettings(first_party_principal=_PUBLISHER),
+    )
+
+
+def _ranked(client: Any, *, run: bool = True) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Mint the Ledger's two reporters, run their rank by recipient unless not `run`, and
+    return its tree, its answer's member, empty when not run, and the raw version it reads."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    tree = {
+        "verb": "rank",
+        "arguments": {"rank_by": ["recipient"], "aggregation": "sum"},
+        "inputs": {
+            "data": {
+                "spec_id": spec_id,
+                "content_version": raw["content_version"],
+                "rendering": {"columns": []},
+            }
+        },
+    }
+    if not run:
+        return tree, {}, raw["content_version"]
+    answered = client.post("/api/datasets/analysis", json={"tree": tree})
+    assert answered.status_code == 200, answered.text
+    (member,) = answered.json()["ref"]["members"]
+    return tree, member, raw["content_version"]
+
+
+def _posted_steps(
+    store: FakeVersionRecordDatasetStore, member: dict[str, Any], *, last: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The steps the pair's stored record holds, as a client posts them, with no reporter fact
+    but `last` on the last step."""
+    with store.transaction() as tx:
+        record = read_description(
+            tx, id=member["spec"]["spec_id"], content_version=member["content_version"]
+        )
+    assert record is not None and record.steps
+    steps = [
+        {
+            k: v
+            for k, v in step.model_dump(mode="json").items()
+            if k not in ("reporters_summed", "reporters_combined")
+        }
+        for step in record.steps
+    ]
+    return [*steps[:-1], {**steps[-1], **last}]
+
+
+def _publish_body(
+    client: Any,
+    store: FakeVersionRecordDatasetStore,
+    member: dict[str, Any],
+    steps: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """The publish call of the pair `member` names, its frame as served and its inputs as
+    `store` records them, stating `steps`."""
+    spec_id, content_version = member["spec"]["spec_id"], member["content_version"]
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT input_content_versions FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (spec_id, content_version),
+        )
+    assert row is not None
+    inputs = row["input_content_versions"]
+    served = client.get(
+        f"/api/datasets/derived/{spec_id}/{content_version}/file"
+        "?format=parquet&bundle=false&layout=frame"
+    )
+    rows = [
+        {column: cell for column, cell in row.items() if column != "status"}
+        for row in pq.read_table(io.BytesIO(served.content)).to_pylist()
+    ]
+    return {
+        "spec_id": spec_id,
+        "content_version": content_version,
+        "role_keys": ["recipient"],
+        "rows": rows,
+        "input_content_versions": inputs if isinstance(inputs, list) else json.loads(inputs),
+        "steps": steps,
+    }
+
+
+def _reporter_facts(client: Any, member: dict[str, Any]) -> tuple[list[Any], list[Any]]:
+    """The reporter caveats of the pair's description, by kind and count, and each step's
+    `reporters_summed` and `reporters_combined`."""
+    spec_id, content_version = member["spec"]["spec_id"], member["content_version"]
+    description = client.get(f"/api/datasets/{spec_id}/{content_version}/description")
+    assert description.status_code == 200, description.text
+    validate_description(description.json())
+    return (
+        [
+            (caveat["kind"], caveat.get("count"))
+            for caveat in description.json()["caveats"]
+            if caveat["kind"] in ("reporters_summed", "reporters_combined")
+        ],
+        [
+            (step.get("reporters_summed"), step.get("reporters_combined"))
+            for step in description.json()["steps"]
+        ],
+    )
+
+
+@pytest.mark.parametrize("stated", [True, False], ids=["with-the-count", "without-it"])
+def test_a_republish_of_a_run_s_pair_is_accepted_with_or_without_its_reporter_count(
+    stated: bool,
+) -> None:
+    """A client republishes the pair an Analysis run published, with the steps its description
+    states, the run's `reporters_combined` count on the last step or not. The count is no fact
+    a republish must repeat: a read states it from the serving run row, so the republish is
+    accepted and the description still states it."""
+    store = FakeVersionRecordDatasetStore()
+    client = _apart_rank_client(store)
+    _tree, member, _raw = _ranked(client)
+    steps = _posted_steps(store, member, last={"reporters_combined": 2} if stated else {})
+
+    published = client.post(
+        "/api/datasets/frames/publish",
+        json=_publish_body(client, store, member, steps),
+        headers=_AUTH,
+    )
+
+    assert published.status_code == 200, published.text
+    assert _reporter_facts(client, member) == (
+        [("reporters_combined", 2)],
+        [(None, None), (None, 2)],
+    )
+
+
+def test_a_client_s_posted_reporters_summed_gives_way_to_the_run_row() -> None:
+    """A client publishes a frame of two reporters side by side first, its steps claiming the
+    last step summed them. The run of the same tree then raises `reporters_combined`, and the
+    description states what the run row states: the combined count, and no `reporters_summed`
+    caveat or step flag, since only the warnings decide whether the frame sums reporters."""
+    learned_store = FakeVersionRecordDatasetStore()
+    learned = _apart_rank_client(learned_store)
+    _tree, member, raw = _ranked(learned)
+    posted = _posted_steps(learned_store, member, last={"reporters_summed": True})
+    body = _publish_body(learned, learned_store, member, posted)
+
+    client = _apart_rank_client(FakeVersionRecordDatasetStore())
+    tree, _member, minted = _ranked(client, run=False)
+    assert minted == raw
+    published = client.post("/api/datasets/frames/publish", json=body, headers=_AUTH)
+    assert published.status_code == 200, published.text
+    rerun = client.post("/api/datasets/analysis", json={"tree": tree})
+    assert rerun.status_code == 200, rerun.text
+    assert rerun.json()["ref"]["members"] == [member]
+
+    assert _reporter_facts(client, member) == (
+        [("reporters_combined", 2)],
+        [(None, None), (None, 2)],
+    )
 
 
 def test_a_computed_frame_s_description_states_the_caveat_its_derived_manifest_serves() -> None:

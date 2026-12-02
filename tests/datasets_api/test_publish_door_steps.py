@@ -5,9 +5,8 @@ The door stores any `op` string. It refuses a malformed step, a repeated id, an 
 neither an earlier step nor a version, a compare whose `sides` are missing or keyed by other
 roles than its inputs, a version named anywhere but a `retrieve` step's `input`, a list
 naming no version that way, a `continue_series` step whose params state no method or no pair
-of periods, a step stating `reporters_combined`, which only a run counts, a list past
-`MAX_STEPS` entries or `MAX_STEPS_BYTES` bytes of canonical JSON, and a value JSON cannot
-carry, each as `request_invalid` (400) with a pointer into `steps`, and
+of periods, a list past `MAX_STEPS` entries or `MAX_STEPS_BYTES` bytes of canonical JSON, and
+a value JSON cannot carry, each as `request_invalid` (400) with a pointer into `steps`, and
 writes nothing. A republish of identical frame bytes whose steps differ in a fact (inputs,
 operations, policies, parameters, units or counts) is refused as `publish_conflict` (409),
 even when the record's builder fails. A republish that differs only in labels is accepted.
@@ -178,11 +177,6 @@ def test_well_formed_steps_publish(steps: list[dict[str, object]]) -> None:
             [{**_retrieve("s1"), "kept": {"entities": -1}}],
             "/steps/0/kept/entities",
             id="a-negative-count",
-        ),
-        pytest.param(
-            [_retrieve("s1"), {"id": "s2", "op": "growth", "input": "s1", "reporters_combined": 2}],
-            "/steps/1/reporters_combined",
-            id="a-step-stating-reporters-combined",
         ),
         *(
             pytest.param(

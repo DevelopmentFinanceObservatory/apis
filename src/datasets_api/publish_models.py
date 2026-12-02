@@ -51,8 +51,8 @@ with steps lists at least one. `input_content_versions` names the immediate inpu
 different list for a chained derivation, so the steps are not checked against it. A
 `continue_series` step states the fact a continuation is read from, so its `params` must hold
 `method`, a non-empty string, and `periods`, two strings, the first and last period the
-continuing series supplies. No step states `reporters_combined`, which only the Analysis run
-computing the frame counts. The byte bound
+continuing series supplies. A step's `reporters_combined` is dropped, since a read states it
+from the frame's serving run row. The byte bound
 is the kit's own. The count bound is `description.steps.MAX_COMPUTED_STEPS`, the kit's 64 less the
 two steps a card drawn from the frame adds, so the card's description stays within the kit's
 bound. The largest chain the nine
@@ -359,7 +359,6 @@ def _step_refusal(
         "no_version_retrieved",
         "not_i_json",
         "params_invalid",
-        "reporters_combined_posted",
     ],
     message: str,
     *,
@@ -367,11 +366,10 @@ def _step_refusal(
     posted: str,
 ) -> ValidationError:
     """A refusal of one step's member, located under `steps` so its pointer names the member.
-    `reason` is the `spec-kit` structure rule the step breaks, or one of this door's four
+    `reason` is the `spec-kit` structure rule the step breaks, or one of this door's three
     rules: `version_not_retrieved`, that only a `retrieve` step's `input` names a version,
-    `no_version_retrieved`, that the steps name at least one, `params_invalid`, that a
-    `continue_series` step's `params` state its method and periods (`_continuation_params`),
-    and `reporters_combined_posted`, that a posted step states no `reporters_combined`."""
+    `no_version_retrieved`, that the steps name at least one, and `params_invalid`, that a
+    `continue_series` step's `params` state its method and periods (`_continuation_params`)."""
     return ValidationError.from_exception_data(
         "steps",
         [
@@ -732,21 +730,18 @@ class PublishFrameRequest(BaseModel):
 
     @field_validator("steps", mode="after")
     @classmethod
-    def _refuse_posted_reporters_combined(cls, value: list[Step] | None) -> list[Step] | None:
-        """Refuses the first step stating `reporters_combined`, at a pointer to it. Only the run
-        that computes a frame counts the reporting organisations its rows set side by side
-        (`analysis.described_steps`), and a read states the count from the frame's serving run
-        row (`description_record.served_record`), as a posted recipe states no `warnings`."""
-        for position, step in enumerate(value or ()):
-            if step.reporters_combined is not MISSING:
-                raise _step_refusal(
-                    "reporters_combined_posted",
-                    "a posted step states no reporters_combined; the Analysis run that computes "
-                    "the frame counts it",
-                    loc=(position, "reporters_combined"),
-                    posted=str(step.reporters_combined),
-                )
-        return value
+    def _drop_posted_reporters_combined(cls, value: list[Step] | None) -> list[Step] | None:
+        """The steps with no `reporters_combined`, which a read states from the frame's serving
+        run row (`description_record.served_record`), so a stored count is read by nothing.
+        A client republishing the steps a description states may carry it, and is accepted."""
+        if value is None:
+            return value
+        return [
+            step.model_copy(update={"reporters_combined": MISSING})
+            if step.reporters_combined is not MISSING
+            else step
+            for step in value
+        ]
 
     @field_validator("steps", mode="after")
     @classmethod

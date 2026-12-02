@@ -2600,9 +2600,8 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
     value of it adds the rows of two or more reporting organisations of an overlapping-accounts
     dataset: a call's step whose `EvaluatedStep.reporters_summed` is 2 or more, and a root's
     `retrieve` step whose version's own sum warns so (`ResolvedRoot.reporters_summed`), the
-    facts `analysis_warnings` reads. A tree whose steps and roots add no two reporters states
-    `reporters_combined` on its top step where the frame's rows set two or more side by side,
-    counting them (`framed_reporters`), as `analysis_warnings` raises `reporters_combined`. A
+    facts `analysis_warnings` reads. No step states `reporters_combined`: a read states it on
+    the top step from the frame's serving run row (`description_record.served_record`). A
     list over `MAX_STEPS`, or still over
     the kit's bounds with no coverage left, or holding a step the engine could not build
     (`EvaluatedStep.step` `None`), is logged and gives `None`, which publishes the frame without
@@ -2616,8 +2615,6 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
         )
         return None
     calls = iter(evaluation.steps)
-    combined = not _tree_sums_reporters(evaluation, roots)
-    top = min((call.node for call in evaluation.steps), default=0)
     ids: dict[tuple[str, str], str] = {}
     steps: list[dict[str, Any]] = []
 
@@ -2653,8 +2650,6 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
         step = call.step.model_dump(mode="json")
         if call.reporters_summed >= 2:
             step["reporters_summed"] = True
-        if combined and call.node == top and len(call.framed_reporters) >= 2:
-            step["reporters_combined"] = len(call.framed_reporters)
         read = {slot: walk(child) for slot, child in node["inputs"].items()}
         by_pair = {
             (child["frame"]["spec_id"], child["frame"]["content_version"]): read[slot]

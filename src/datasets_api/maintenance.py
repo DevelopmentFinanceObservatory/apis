@@ -225,34 +225,36 @@ move to an image whose mint stores `reporters_combined`, with `--dry-run` first,
 a release that changes which datasets are declared `members_report_overlapping_accounts`. A
 version minted before then states no `reporters_combined` warning, and a read serves the
 warnings a version stores, so until the task runs its manifest and description state none. It
-selects each dataset version row whose warnings hold `reporters_combined`, to count again under
-the current policy, and each whose warnings hold no reporter warning and whose stored output
-profile counts two or more `reporting_organisation` cells (`ColumnProfile.distinct`, which
-counts a null cell as a value), so most rows are passed over with no read. A row holding
-`reporters_summed` is never selected. A raw version's verdict is the count of the members of the
+selects every derived version row, and each raw version row whose warnings hold
+`reporters_combined`, to count again under the current policy, or no reporter warning and
+whose stored output profile counts two or more `reporting_organisation` cells
+(`ColumnProfile.distinct`, which counts a null cell as a value), so most raw rows are passed
+over with no read; a raw row holding `reporters_summed` is left. A raw version's verdict, and
+that of a derived version whose frame is its base's cut, is the count of the members of the
 served graph release's overlap policy that the `reporting_organisation` column of its stored
 frame names, read for that column alone from any tier holding its bytes
 (`store_errors.stored_frame_distinct`), by the rule a mint counts by
-(`reporter_counts.FramedReporters`, `named_reporters`). A derived version whose frame is a
-collapse cannot be counted from its stored frame, whose total adding two reporters holds a null
-reporter cell, so its base frame is cut and folded again by the groupby its files record
-(`_matched_collapse`), and the collapse's `groupby.ReporterCheck` gives `reporters_summed` or
-`reporters_combined` as the mint did (`render.reporter_warnings`). A row whose verdict differs
-from its warning gets the verdict in its place, added, restated or removed, in its `warnings`
-column and in the `warnings` of its `immutable_body`, each written only over the value it was
-read with. A row whose frame no tier holds, whose decode passes the job's one-holder ledger
+(`reporter_counts.FramedReporters`, `named_reporters`). A derived collapse cannot be counted
+from its stored frame, whose total adding two reporters holds a null reporter cell, nor
+selected by its profile, so its base frame is cut and folded again by the groupby its files
+record (`_matched_collapse`), and the collapse's `groupby.ReporterCheck` gives
+`reporters_summed`, `reporters_combined` or neither, as the mint did
+(`render.reporter_warnings`). A row whose verdict differs from its reporter warning gets the
+verdict in its place, added, restated or removed, in its `warnings` column and in the
+`warnings` of its `immutable_body`, each written only over the value it was read with. A row
+whose frame no tier holds, whose decode passes the job's one-holder ledger
 (`_job_budget_bytes`), judged on its recorded rows, its Parquet row count or its frame1
-document's size before any cell is decoded, whose base passes the fold ceiling, or whose
-collapse no recorded groupby reproduces, is left as it is with one `WARNING`
-`datasets_reporters_combined_backfill_left` line naming the outcome. A row written states its
-verdict, so a second run changes nothing. It writes one `datasets_reporters_combined_backfill_row`
-line per row it changes, one `datasets_reporters_combined_backfill_failed` `ERROR` line per
-version that fails, and one `datasets_reporters_combined_backfilled` line counting each
-`ReportersCombinedOutcome`, the failures and whether it was a dry run, exits 1 when any version
-failed, and reads the settings `sweep` reads and the Datasets build settings. `--dry-run` reads
-and counts but writes nothing. Run it as `backfill-within-sets` is run below, with
-`--args=backfill-reporters-combined,--dry-run` and then `--args=backfill-reporters-combined`, dev
-first.
+document's size before any cell is decoded, whose base passes the fold ceiling by its recorded
+rows, judged before the base is read, or whose collapse no recorded groupby reproduces, is left
+as it is with one `WARNING` `datasets_reporters_combined_backfill_left` line naming the
+outcome. A row written states its verdict, so a second run changes nothing. It writes one
+`datasets_reporters_combined_backfill_row` line per row it changes, one
+`datasets_reporters_combined_backfill_failed` `ERROR` line per version that fails, and one
+`datasets_reporters_combined_backfilled` line counting each `ReportersCombinedOutcome`, the
+failures and whether it was a dry run, exits 1 when any version failed, and reads the settings
+`sweep` reads and the Datasets build settings. `--dry-run` reads and counts but writes nothing.
+Run it as `backfill-within-sets` is run below, with `--args=backfill-reporters-combined,--dry-run`
+and then `--args=backfill-reporters-combined`, dev first.
 
 `backfill-within-sets [--apply]` runs by hand once per environment, after a deploy of this
 image has run `backfill-descriptions`. A record written before records held
@@ -942,7 +944,7 @@ from datasets_api.warning_backfill import (
     run_backfill_warnings,
     select_rows,
 )
-from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
+from datasets_api.warnings import REPORTER_CODES, REPORTERS_COMBINED, REPORTERS_SUMMED
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
 from description.stored import (
@@ -3647,11 +3649,11 @@ class ReportersCombinedOutcome(StrEnum):
     """The row held no reporter warning and its frame's verdict is one, which the row gets, or
     would on a dry run."""
     RESTATED = "restated"
-    """The row's `reporters_combined` counts otherwise than its frame's verdict under the
-    current policy, which replaces it, or would on a dry run."""
+    """The row's reporter warning differs from its frame's verdict under the current policy,
+    which replaces it, or would on a dry run."""
     REMOVED = "removed"
-    """The row's `reporters_combined` no longer holds under the current policy, its frame
-    naming fewer than two of its members, so it is removed, or would be on a dry run."""
+    """The row's reporter warning no longer holds under the current policy, so it is removed,
+    or would be on a dry run."""
     UNCHANGED = "unchanged"
     """The row already states its frame's verdict, none included."""
     FRAME_GONE = "frame_gone"
@@ -3694,14 +3696,16 @@ REPORTERS_COMBINED_PAGE = 100
 @dataclass(frozen=True)
 class _ReporterCandidate:
     """A version row `run_backfill_reporters_combined` counts: its key, its base version for a
-    derived version, and its `warnings` column and the `warnings` of its `immutable_body` as
-    read, `None` where the body holds none."""
+    derived version, its `warnings` column and the `warnings` of its `immutable_body` as read,
+    `None` where the body holds none, and whether its stored frame is counted as a raw
+    version's is (`_counts_as_raw`)."""
 
     subject_id: str
     content_version: str
     base_content_version: str | None
     warnings: list[Mapping[str, object]]
     body_warnings: list[Mapping[str, object]] | None
+    counts_as_raw: bool
 
 
 def _profile_counts_reporters(profile: Mapping[str, object]) -> bool:
@@ -3716,11 +3720,11 @@ def _profile_counts_reporters(profile: Mapping[str, object]) -> bool:
     )
 
 
-def _is_candidate(warnings: Sequence[Mapping[str, object]], profile: Mapping[str, object]) -> bool:
-    """Whether a row of `warnings` and output `profile` is counted: one holding
-    `reporters_combined`, counted again under the current policy, or one holding neither
-    reporter warning whose profile counts two or more reporters. A row holding
-    `reporters_summed` is never counted."""
+def _counts_as_raw(warnings: Sequence[Mapping[str, object]], profile: Mapping[str, object]) -> bool:
+    """Whether a row of `warnings` and output `profile` whose stored frame is its own count is
+    counted: one holding `reporters_combined`, counted again under the current policy, or one
+    holding neither reporter warning whose profile counts two or more reporters. A row holding
+    `reporters_summed` is not."""
     codes = {warning.get("code") for warning in warnings}
     if REPORTERS_SUMMED in codes:
         return False
@@ -3730,9 +3734,11 @@ def _is_candidate(warnings: Sequence[Mapping[str, object]], profile: Mapping[str
 def _reporter_candidates(
     store: DatasetStore, *, after: tuple[str, str]
 ) -> tuple[list[_ReporterCandidate], tuple[str, str] | None]:
-    """The candidates (`_is_candidate`) among up to `REPORTERS_COMBINED_PAGE` dataset version
-    rows holding an output profile, past `after` in key order, and the key of the page's last
-    row, `None` on the last page."""
+    """The candidates among up to `REPORTERS_COMBINED_PAGE` dataset version rows holding an
+    output profile, past `after` in key order, and the key of the page's last row, `None` on
+    the last page. Every derived version is a candidate, whatever its profile and warnings: a
+    collapse's own profile counts a total adding two reporters as one null cell, so it cannot
+    say whether the collapse warns. A raw version is a candidate where `_counts_as_raw`."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version, base_content_version, output_profile, "
@@ -3750,12 +3756,16 @@ def _reporter_candidates(
             base_content_version=cast("str | None", row["base_content_version"]),
             warnings=cast("list[Mapping[str, object]]", row["warnings"] or []),
             body_warnings=cast("list[Mapping[str, object]] | None", row["body_warnings"]),
+            counts_as_raw=raw,
         )
         for row in rows
-        if _is_candidate(
-            cast("list[Mapping[str, object]]", row["warnings"] or []),
-            cast("Mapping[str, object]", row["output_profile"]),
+        if (
+            raw := _counts_as_raw(
+                cast("list[Mapping[str, object]]", row["warnings"] or []),
+                cast("Mapping[str, object]", row["output_profile"]),
+            )
         )
+        or row["base_content_version"] is not None
     ]
     last = rows[-1] if len(rows) == REPORTERS_COMBINED_PAGE else None
     return candidates, None if last is None else (
@@ -3807,6 +3817,7 @@ def _collapse_verdict(
     reader: LiveSnapshotReader,
     artifact_store: ArtifactStore,
     code_index: CodeIndex,
+    budget: int,
     fold_max_rows: int,
 ) -> list[MaterialisationWarning] | ReportersCombinedOutcome | None:
     """The reporter warning a derived `version` whose frame is a collapse stores at its mint:
@@ -3814,16 +3825,27 @@ def _collapse_verdict(
     whose `groupby.ReporterCheck` counted the rows each total adds, as
     `current._store_head_hit_derived` takes it (`render.reporter_warnings`). The stored
     collapse cannot say: a total adding two reporters' rows holds a null reporter cell. `None`
-    for a version whose frame is its base's cut alone (`FrameMode.CUT`), whose stored frame is
-    counted as a raw one is, or why the verdict is not counted."""
+    for a version whose frame is its base's cut alone (`FrameMode.CUT`, or no recorded
+    minting naming a groupby), whose stored frame is counted as a raw one is, or why the
+    verdict is not counted. A base whose recorded rows pass `fold_max_rows`, the job's fold
+    ceiling, or the rows a decode within `budget` holds (`_job_decode_rows`) is
+    `PAST_DECODE_BUDGET` before any frame is read."""
     assert version.base_content_version is not None
     renderings = [
         location.rendering
         for location in reader.read_artifact_locations(version.subject_id, version.content_version)
     ]
-    if own_frame_mode(version, renderings=renderings) is FrameMode.CUT:
+    if own_frame_mode(version, renderings=renderings) is FrameMode.CUT or not any(
+        minting.groupby is not None for minting in recorded_mintings(renderings)
+    ):
         return None
     base = reader.read_version_state(version.subject_id, version.base_content_version)
+    recorded = None if base is None else _recorded_frame_rows(base.version)
+    if recorded is not None and (
+        recorded > _job_decode_rows(budget)
+        or _past_fold_ceiling(version, rows=recorded, fold_max_rows=fold_max_rows)
+    ):
+        return ReportersCombinedOutcome.PAST_DECODE_BUDGET
     base_frame = _stored_frame(
         artifact_store,
         reader.read_artifact_locations(version.subject_id, version.base_content_version),
@@ -3835,7 +3857,7 @@ def _collapse_verdict(
         renderings=renderings,
         base_frame=base_frame,
         code_index=code_index,
-        recorded_rows=None if base is None else _recorded_frame_rows(base.version),
+        recorded_rows=recorded,
         fold_max_rows=fold_max_rows,
     )
     if outcome is FrameSummedOutcome.CUT:
@@ -3860,7 +3882,9 @@ def _verdict(
     """The reporter warning a fresh mint of `candidate`'s frame stores under `overlapping`, the
     policy of `code_index`: a derived collapse's verdict (`_collapse_verdict`), else the count of
     the version's stored frame (`_frame_reporters`), as the mint's tap counts it
-    (`reporter_counts.FramedReporters`); or why it is not counted."""
+    (`reporter_counts.FramedReporters`); or why it is not counted. A derived version whose
+    frame is its base's cut is counted as a raw version is, where `_counts_as_raw` selects it,
+    and is otherwise left as it stands (`UNCHANGED`)."""
     subject_id, content_version = candidate.subject_id, candidate.content_version
     state = reader.read_version_state(subject_id, content_version)
     if state is None:
@@ -3871,10 +3895,13 @@ def _verdict(
             reader=reader,
             artifact_store=artifact_store,
             code_index=code_index,
+            budget=budget,
             fold_max_rows=fold_max_rows,
         )
         if collapsed is not None:
             return collapsed
+    if not candidate.counts_as_raw:
+        return ReportersCombinedOutcome.UNCHANGED
     location = stored_frame_location(reader.read_artifact_locations(subject_id, content_version))
     if location is None:
         return ReportersCombinedOutcome.FRAME_GONE
@@ -3893,13 +3920,14 @@ def _verdict(
 def _with_verdict(
     warnings: Sequence[Mapping[str, object]], verdict: Sequence[MaterialisationWarning]
 ) -> list[Mapping[str, object]]:
-    """`warnings` with their `reporters_combined`, of which a candidate holds at most one,
-    replaced by `verdict` in its place, or `verdict` last where they hold none."""
-    held = [warning.get("code") == REPORTERS_COMBINED for warning in warnings]
+    """`warnings` with their reporter warning, of which a version holds at most one, replaced by
+    `verdict` in its place, or `verdict` last where they hold none."""
+    held = [warning.get("code") in REPORTER_CODES for warning in warnings]
     if not any(held):
         return [*warnings, *verdict]
     at = held.index(True)
-    return [*warnings[:at], *verdict, *warnings[at + 1 :]]
+    kept = [warning for warning, reporter in zip(warnings, held, strict=True) if not reporter]
+    return [*kept[:at], *verdict, *kept[at:]]
 
 
 def _backfill_reporters_combined_of(
@@ -3930,7 +3958,7 @@ def _backfill_reporters_combined_of(
     )
     if isinstance(verdict, ReportersCombinedOutcome):
         return verdict
-    held = [w for w in candidate.warnings if w.get("code") == REPORTERS_COMBINED]
+    held = [w for w in candidate.warnings if w.get("code") in REPORTER_CODES]
     if [dict(w) for w in held] == [dict(w) for w in verdict]:
         return ReportersCombinedOutcome.UNCHANGED
     outcome = (
@@ -3976,16 +4004,18 @@ def run_backfill_reporters_combined(
     (`code_index.members.overlapping_reporters`), unless `dry_run`; emit the count of each
     `ReportersCombinedOutcome`; and return the number of versions that failed.
 
-    Rows are read `REPORTERS_COMBINED_PAGE` at a time in key order. A row holding
-    `reporters_combined` is counted again, so a run after a dataset is newly declared
-    overlapping restates or removes it; a row holding neither reporter warning is counted only
-    when its stored output profile counts two or more reporters; a row holding
-    `reporters_summed` is never touched (`_is_candidate`). A raw version's verdict is the count
-    of its stored frame; a derived collapse's is its collapse's, folded again from its base
-    frame within `fold_max_rows`, the job's fold ceiling (`_collapse_verdict`). A row that
-    states its verdict already is left, so a second run writes nothing. A row whose frame no
-    tier holds, whose decode passes `budget`, the job's one-holder ledger, or whose collapse no
-    recorded groupby reproduces is left as it is with one `WARNING`
+    Rows are read `REPORTERS_COMBINED_PAGE` at a time in key order. A derived collapse is
+    always counted, its verdict its collapse's, folded again from its base frame within
+    `fold_max_rows`, the job's fold ceiling (`_collapse_verdict`), so a run after the overlap
+    policy changes adds, restates or removes either reporter warning. A raw version, and a
+    derived version whose frame is its base's cut, is counted from its stored frame when it
+    holds `reporters_combined`, or neither reporter warning and a stored output profile
+    counting two or more reporters; one holding `reporters_summed` is left (`_counts_as_raw`).
+    A row is written only where its verdict differs from the warning it holds, so a second run
+    writes nothing. A row whose frame no tier holds, whose decode passes `budget`, the job's
+    one-holder ledger, whose base passes the fold ceiling by its recorded rows, judged before
+    any frame is read, or whose collapse no recorded groupby reproduces is left as it is with
+    one `WARNING`
     `datasets_reporters_combined_backfill_left` line naming the outcome. A version that fails is
     logged with its traceback and left as it is."""
     reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)

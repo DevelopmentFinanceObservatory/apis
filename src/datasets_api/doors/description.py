@@ -25,8 +25,9 @@ A version's `reporters_combined` verdict is the one the warnings its manifest se
 version's derived manifest warnings, read from its serving run row under the request's code
 index (`derived.served_run_warnings`), so the door reads no frame.
 
-A description costs the record read, for a computed version one read of the records of the
-inputs it was computed from, code-index lookups for codes, one batched label read for the places,
+A description costs the record read, for a computed version one read of its recipe and run
+warning rows in one transaction (`RecipeReader.read_recipe_with_warnings`) and one read of the
+records of the inputs it was computed from, code-index lookups for codes, one batched label read for the places,
 organisations, variables and unindexed properties the version's record names and those each
 input's title names (`EnrichmentLookup.lookup`), and the source citations with their documents
 (`materialise.provenance_doc.read_source_citations`) of the sources the version credits, or for

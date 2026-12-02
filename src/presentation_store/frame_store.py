@@ -1102,19 +1102,21 @@ class LiveFrameStore:
     def _with_stored_record(
         self, cache_key: tuple[str, str], frame: ResolvedFrame, stored: StoredVersion
     ) -> ResolvedFrame:
-        """`frame` with the `incomplete_after` its version stores, and for a dataset version
-        the reporter verdict its stored warnings give (`description_record.served_record`),
-        both read with the version every load reads. A later mint of a dataset version replaces
-        the first (`datasets_api.version_store`) and a backfill the warnings
-        (`datasets-maintenance backfill-reporters-combined`), so a cached frame takes them on
-        its next load, as it takes a version's changed continuations, and the cache keeps the
-        frame that holds them. Neither reads a frame. A frame already holding both is returned
-        as cached."""
+        """`frame` with the `incomplete_after` its version stores and the reporter verdict its
+        manifest serves (`_served_record`), read on every load. A later mint of a dataset
+        version replaces the first (`datasets_api.version_store`), a backfill a dataset
+        version's warnings (`datasets-maintenance backfill-reporters-combined`) and a run a
+        computed version's run warning row, so a cached frame takes them on its next load, as
+        it takes a version's changed continuations, and the cache keeps the frame that holds
+        them. Neither reads a frame; a computed version's verdict reads its recipe and run
+        warning rows in one store read. A frame already holding both is returned as cached."""
         held = stored.facts.incomplete_after
         record = None if held is None else [dict(entry) for entry in held]
-        described = frame.description_record
-        if described is not None and isinstance(stored.facts, ManifestFacts):
-            described = served_record(described, warnings=stored.facts.warnings)
+        described = self._served_record(
+            frame.description_record,
+            stored=stored,
+            frame_ref=FrameRef(spec_id=cache_key[0], content_version=cache_key[1]),
+        )
         if (
             frame.manifest.get("incomplete_after") == record
             and described is frame.description_record
@@ -1256,7 +1258,6 @@ class LiveFrameStore:
             record, inputs, description_final = self._description_records(frame_ref)
             data = self._fetch_bytes(canonical)
             doc, size_bytes = _decode_frame(data, location=canonical, max_rows=self._frame_max_rows)
-            record = self._served_record(record, stored=stored, frame_ref=frame_ref)
             continuation = frame_continuation(manifest=document)
             structural_view = _structural_view(doc, continuation=continuation, location=canonical)
             graph_generation, catalogue_build = self._read_under()
@@ -1306,7 +1307,6 @@ class LiveFrameStore:
             record, inputs = frame.description_record, frame.input_records
             if cached.description_due(now):
                 record, inputs, description_final = self._description_records(frame_ref)
-                record = self._served_record(record, stored=stored, frame_ref=frame_ref)
                 recheck_at = (
                     None
                     if description_final and continuation_known(manifest=document)
