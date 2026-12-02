@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dfo_platform import WarningSeverity
 
+from .asked import AskedMeasure, PartAsked
 from .assumption import MAX_ASSUMPTION_TEXT_CHARS, Assumption
 from .coverage import (
     BreadthDim,
@@ -153,6 +154,7 @@ from .request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
+    PartOrigin,
     RawTextInput,
     ResolveInput,
     ResolveOptions,
@@ -280,6 +282,7 @@ from .vocab import (
     EntryProvenance,
     FacetAxis,
     FacetBasis,
+    MeasureAskedKind,
     NoDataCategory,
     NoDataGate,
     NoDataReason,
@@ -303,6 +306,7 @@ from .vocab import (
     SourceRefKind,
     StatusLiteral,
     ValueKind,
+    WindowAskedKind,
     _require_schema_version_int,  # noqa: F401
     elect_no_data_reason,
 )
@@ -327,6 +331,7 @@ __all__ = [
     "AmbiguousSourceCandidate",
     "AmbiguousSourceGroup",
     "AnswerKind",
+    "AskedMeasure",
     "Assumption",
     "AssumptionKind",
     "Axis",
@@ -417,6 +422,7 @@ __all__ = [
     "IdentityWindowLatest",
     "IdentityWindowRange",
     "LedgerStep",
+    "MeasureAskedKind",
     "MeasureAxisValue",
     "MembersNotStated",
     "NearestRealSpec",
@@ -451,6 +457,8 @@ __all__ = [
     "ParsedInput",
     "ParsedPart",
     "Part",
+    "PartAsked",
+    "PartOrigin",
     "PartScope",
     "PartyClass",
     "PartyKind",
@@ -544,6 +552,7 @@ __all__ = [
     "Warning",
     "WarningSeverity",
     "WholeRequest",
+    "WindowAskedKind",
     "YearSpan",
     "asked_open_axes",
     "coverage_is_empty",

@@ -28,6 +28,7 @@ from origin_catalogue import (
     unit_held_reads,
 )
 from search.catalogue.check import REFUSING_DEPARTURES
+from search.engine.asked import named_measure_values
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient, late_families_of
@@ -1616,6 +1617,9 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                                 else frozenset()
                             ),
                             every_member_axes=frozenset(every_member.values()),
+                            named_measure=named_measure_values(
+                                state.measure_query_matches, state.scope_selection
+                            ),
                             timing_by_step={**result.timing_by_step, **unbooked},
                             entity_words=group_request_names(state),
                             entity_refs=bound_entity_refs(state),

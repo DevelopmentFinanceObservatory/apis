@@ -588,6 +588,7 @@ async def handle(
             region,
             timing_by_step={**region.timing_by_step, **steps},
             assumption_echo=None if entry.assumptions is None else tuple(entry.assumptions),
+            origin=entry.origin,
             variable_text=entry.variable_text,
             earliest_index=index,
             separate=entry.separate,

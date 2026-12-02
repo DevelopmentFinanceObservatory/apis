@@ -620,6 +620,35 @@ def _build_part(
     skills_index: SkillsIndex | None,
     envelope_warnings: list[Warning],
 ) -> Part:
+    """The part `_status_part` builds, carrying the origin its dataset_resubmit identity
+    entry posted (`RegionResult.origin`) whatever its status, so a switch that answers no
+    data still leads back to the first answer."""
+    part = _status_part(
+        region,
+        representative=representative,
+        folded=folded,
+        max_candidates=max_candidates,
+        include_observations=include_observations,
+        include_skills=include_skills,
+        skills_index=skills_index,
+        envelope_warnings=envelope_warnings,
+    )
+    if region.origin is None or part.origin is not None:
+        return part
+    return part.model_copy(update={"origin": region.origin})
+
+
+def _status_part(
+    region: RegionResult,
+    *,
+    representative: RegionResult,
+    folded: bool,
+    max_candidates: int,
+    include_observations: bool,
+    include_skills: bool,
+    skills_index: SkillsIndex | None,
+    envelope_warnings: list[Warning],
+) -> Part:
     """Build a part from the original region and its answer representative.
 
     Variable text, restatement, operations, and the declared defaults a definite part
@@ -690,6 +719,9 @@ def _build_part(
             own_spec=None if representative is region else region.spec,
             members_in_words=region.members_in_words,
             scope_choices=representative.scope_choices,
+            named_measure=region.named_measure,
+            posted_identity=region.posted_identity,
+            origin=region.origin,
         )
     if region.status == "candidates":
         # Each reading states its own conversion offer, so a null one during a catalogue

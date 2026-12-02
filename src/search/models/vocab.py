@@ -184,6 +184,12 @@ SCOPE_OPTION_ID_PATTERN = r"^(sector|region|measure_basis|provider|donor|recipie
 """An option id: its axis, a colon and the option's declared value (`sector:120+130`,
 `region:members_and_residuals`, `measure_basis:gross`, `provider:inclusive`). One option
 has one id on every part, so carried entries and calculations compare ids."""
+MeasureAskedKind = Literal["named", "elected"]
+"""Whether a request named a measure-axis value its answer reads, or the measure election
+chose it (see `models.asked.AskedMeasure`)."""
+WindowAskedKind = Literal["named", "latest", "all"]
+"""What a request asked of its answer's years: a stated year or range, the most recent year
+with data, or no date (see `models.asked.PartAsked`)."""
 AssumptionKind = Literal["name_corrected", "declared_default", "open_role", "place_scope"]
 """Every kind of value an answer fills that its request did not ask for (see
 `models.assumption.Assumption`), in the order a part's `assumptions` lists them. A closed

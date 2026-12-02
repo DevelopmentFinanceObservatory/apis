@@ -13,6 +13,7 @@ from pydantic import (
 
 from dfo_platform import Cause
 
+from .asked import PartAsked
 from .assumption import Assumption
 from .base import StrictModel
 from .departure import Departure, departures_in_precedence_order
@@ -24,7 +25,9 @@ from .request import (
     DatasetResubmitInput,
     Operation,
     ParsedPart,
+    PartOrigin,
     _is_false,
+    _is_none,
 )
 from .spec import Spec
 from .vocab import (
@@ -272,6 +275,20 @@ class _PartBase(StrictModel):
         ),
     )
 
+    origin: PartOrigin | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the first answer this part was switched from, echoed from the "
+            "dataset_resubmit identity entry that rebuilt it (ResubmitIdentityEntry.origin), "
+            "so the next switch, the way back included, starts from that first answer. "
+            "Left out on a part that is its own origin: every part a question answers "
+            "directly, and every part rebuilt from an entry that posts none. A part that "
+            "is its own origin reads its origin from its own Spec.definition.identity, "
+            "Spec.resolved.entity_groups, assumptions and asked"
+        ),
+    )
+
     @field_validator("departures")
     @classmethod
     def _departures_in_precedence_order(cls, value: list[Departure]) -> list[Departure]:
@@ -291,6 +308,21 @@ class DefinitePart(_PartBase):
             "separate parts can carry one spec_id by request. Parts sharing a spec_id can "
             "differ in assumptions, so a client never dedupes parts by spec_id"
         )
+    )
+    asked: PartAsked | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "what the request asked of the answer's measure and window: each measure-axis "
+            "value the identity holds, named by the request or elected, and whether the "
+            "request named its years, asked for the latest year or named no date. Outside "
+            "the identity and its spec_id, so two parts with one spec_id can differ here. "
+            "Every definite part the engine builds carries it. A part rebuilt from a "
+            "dataset_resubmit identity entry reads every measure value as named, since the "
+            "entry posts each, unless the entry posts an origin: then a value reads as "
+            "named where the origin named the same value on the same axis, and the window "
+            "reads as latest where the origin's did"
+        ),
     )
     dataset_options: list[DatasetOption] = Field(
         default_factory=list,

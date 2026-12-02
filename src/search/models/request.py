@@ -14,6 +14,7 @@ from pydantic import (
 
 from code_index.scope_conventions import RolePopulation
 
+from .asked import PartAsked
 from .assumption import Assumption
 from .base import StrictModel
 from .entity import EntityGroup
@@ -720,6 +721,26 @@ class WholeRequest(StrictModel):
         return self
 
 
+class PartOrigin(StrictModel):
+    """The answer a part was first given, before a switch to another source rebuilt it:
+    the first answer's identity, the groups its roles were asked for as, its assumptions
+    and what its request asked of its measure and window. The API writes it into each
+    ready request that switches a part (`ResubmitIdentityEntry.origin`), and the part that
+    request rebuilds carries it back (`_PartBase.origin`), so every later switch, the way
+    back included, starts from the same first answer. A client posts it as received."""
+
+    identity: BaseIdentity = Field(description="the first answer's Spec.definition.identity")
+    entity_groups: ResubmitEntityGroups
+    assumptions: list[Assumption] = Field(
+        default_factory=list,
+        max_length=_RESUBMIT_MAX_ASSUMPTIONS,
+        description="the first answer's assumptions, [] when it assumed nothing",
+    )
+    asked: PartAsked = Field(
+        description="what the first answer's request asked of its measure and window"
+    )
+
+
 class ResubmitIdentityEntry(StrictModel):
     """One part re-resolved from a single identity -- the payload
     `ResubmitIdentityPayload` carries, plus the text echo and operations every
@@ -778,6 +799,17 @@ class ResubmitIdentityEntry(StrictModel):
             "echoed default from one the caller writes for a slot it chose itself, and "
             "states such an item while the slot binds its refs. An echo shapes only the "
             "caller's own response"
+        ),
+    )
+
+    origin: PartOrigin | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the first answer of the part this entry switches to another source, as the "
+            "API wrote it into the ready request; post it as received. The rebuilt part "
+            "carries it back as its own origin, whatever its status. None, the default, "
+            "makes the rebuilt part its own origin"
         ),
     )
 
