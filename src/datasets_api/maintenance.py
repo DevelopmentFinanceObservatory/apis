@@ -633,15 +633,18 @@ runtime database settings of both stores.
 one fixed command of its own job, whose identity can read both databases and the artifact
 buckets and write none of them (`deploy/README.md` names the job and its grants). It takes no
 argument. It reads its exceptions from `REFERENCE_GATE_ACCEPTS`, which the job's definition
-sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by spaces, tabs and newlines, with
-`#` comment lines, each read as `list-frame-references` reads an `--accept`. A list past Cloud
+sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by U+0020 spaces, tabs and
+newlines, `\r\n` read as a newline, with `#` comment lines, each read as `list-frame-references`
+reads an `--accept`. A list past Cloud
 Run's 32 KiB cap on one variable's value goes in an object `REFERENCE_GATE_ACCEPTS_URI` names as
 `gs://bucket/object#GENERATION`, holding the same text, so the list changes only when the job's
 definition names another generation. The gate accepts what either source names and logs one
 `datasets_reference_gate_accepts` line counting each source's entries and naming the object's
 generation and SHA-256. An object it cannot read, a URI that pins no generation, an entry
-outside the id grammar, or a separator or control character other than a space, tab or newline
-exits 2 before it judges anything. It runs that listing to stdout with them, then
+outside the id grammar or pairing ids of two families, or a character the text may not hold
+exits 2 before it judges anything. Anywhere in the text, comment lines included, that is a
+`\r` outside `\r\n`, a control character other than tab and newline, a format character such
+as the byte order mark or U+202E, a line or paragraph separator, or a space other than U+0020. It runs that listing to stdout with them, then
 reads every stored recipe row not at schema version 2 and judges it (`replay_verdict`): a
 `Settleable` row is one no sweep has settled, a version 1 row written since the last sweep or
 one the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
@@ -903,7 +906,11 @@ from datasets_api.warning_backfill import (
 )
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
-from description.stored import CONTENT_VERSION_PATTERN, VERSION_ID_PATTERN
+from description.stored import (
+    CONTENT_VERSION_PATTERN,
+    VERSION_ID_PATTERN,
+    same_version_family,
+)
 from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.recipe import derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
@@ -6422,12 +6429,12 @@ def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition
     """An `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION` of `list-frame-references`: the pair
     and the one disposition the owner accepted it in. The spec id and content version follow
     the stored description's grammar (`description.stored.VERSION_ID_PATTERN` and
-    `CONTENT_VERSION_PATTERN`), so a flag form, a comment or a second entry run into this one
-    is refused.
+    `CONTENT_VERSION_PATTERN`) and belong to one family (`same_version_family`), so a flag
+    form, a comment or a second entry run into this one is refused.
 
     Raises:
-        ValueError: `value` names no pair in that grammar, or a disposition that is not one or
-            is `served`.
+        ValueError: `value` names no pair in that grammar, a pair of two families, or a
+            disposition that is not one or is `served`.
     """
     pair, _, named = value.rpartition("=")
     spec_id, _, content_version = pair.partition("@")
@@ -6439,6 +6446,8 @@ def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition
             f"{value!r} is not SPEC_ID@CONTENT_VERSION=DISPOSITION with a spec id matching "
             f"{VERSION_ID_PATTERN} and a content version matching {CONTENT_VERSION_PATTERN}"
         )
+    if not same_version_family(id=spec_id, content_version=content_version):
+        raise ValueError(f"{value!r} pairs a spec id and a content version of different families")
     try:
         disposition = FrameReferenceDisposition(named)
     except ValueError:
@@ -6476,38 +6485,41 @@ reads, in UTF-8."""
 
 
 def _refuse_unsafe_characters(text: str) -> None:
-    """Refuse a byte order mark, a line or paragraph separator other than `\n`, or a control
-    character other than `\n`, `\r` and `\t`, any of which could hide an entry or a comment's
-    end from a reader of the list.
+    """Refuse, in comment lines too, a `\r` not followed by `\n`, a control character other
+    than `\n`, `\r` and `\t`, a format character (Unicode category Cf, the byte order mark
+    among them), a line or paragraph separator, and a space separator other than U+0020, any
+    of which could hide an entry or a comment's end from a reader of the list. `text` has its
+    `\r\n` pairs already turned into `\n`.
 
     Raises:
         ValueError: Naming the character and its line and column.
     """
     for line_number, line in enumerate(text.split("\n"), start=1):
         for column, char in enumerate(line, start=1):
-            if char in "\r\t":
+            if char in " \t":
                 continue
-            if char == "\ufeff" or unicodedata.category(char) in {"Cc", "Zl", "Zp"}:
+            if unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp", "Zs"}:
                 raise ValueError(
                     f"U+{ord(char):04X} at line {line_number} column {column}; entries are "
-                    "separated by spaces, tabs and newlines alone"
+                    "separated by U+0020 spaces, tabs and newlines alone"
                 )
 
 
 def reference_gate_accepts(value: str) -> dict[FramePair, FrameReferenceDisposition]:
     """The exceptions `value` holds, each read as an `--accept` of `list-frame-references`
-    (`accepted_references`). Lines are split on `\n` once every `\r` is dropped, a line whose
-    first character other than a space or tab is `#` is a comment, and entries on a line are
-    separated by spaces and tabs. An empty or blank value accepts nothing.
+    (`accepted_references`). Each `\r\n` is read as `\n` and lines are split on `\n`; a line
+    whose first character other than a space or tab is `#` is a comment, and entries on a line
+    are separated by spaces and tabs. An empty or blank value accepts nothing.
 
     Raises:
         ValueError: A character `_refuse_unsafe_characters` refuses, an entry that is
             malformed, or two naming one pair.
     """
-    _refuse_unsafe_characters(value)
+    text = value.replace("\r\n", "\n")
+    _refuse_unsafe_characters(text)
     entries = [
         entry
-        for line in value.replace("\r", "").split("\n")
+        for line in text.split("\n")
         if not line.lstrip(" \t").startswith("#")
         for entry in line.replace("\t", " ").split(" ")
         if entry

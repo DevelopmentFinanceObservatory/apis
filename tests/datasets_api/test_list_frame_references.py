@@ -1624,7 +1624,24 @@ def test_an_accepts_object_the_gate_cannot_read_fails_it_closed(
     assert failure["error_type"] == error_type
 
 
-_SEPARATORS = ["\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x00", "\x7f"]
+_SEPARATORS = [
+    "\r",
+    "\u00a0",
+    "\u3000",
+    "\u200b",
+    "\u202e",
+    "\u2066",
+    "\u2028",
+    "\u2029",
+    "\x85",
+    "\x0b",
+    "\x0c",
+    "\x1c",
+    "\x1d",
+    "\x1e",
+    "\x00",
+    "\x7f",
+]
 
 
 @pytest.mark.parametrize("source", ["environment", "object"])
@@ -1644,6 +1661,16 @@ _SEPARATORS = ["\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e
         ("-ops_0000aa@ocv_0000aa=recipe_frozen", "'-ops_0000aa@ocv_0000aa=recipe_frozen'"),
         ("ops_0000aa@-ocv_0000aa=recipe_frozen", "'ops_0000aa@-ocv_0000aa=recipe_frozen'"),
         (f"\ufeff{_LOOSE_A}", "U+FEFF at line 1 column 1"),
+        (f"{_LOOSE_A} \r{_LOOSE_B}", f"U+000D at line 1 column {len(_LOOSE_A) + 2}"),
+        (f"# owner accepted\u202e\n{_LOOSE_A}", "U+202E at line 1 column 17"),
+        (
+            f"spec_{'0' * 32}@ocv_0000aa=artifact_missing",
+            f"'spec_{'0' * 32}@ocv_0000aa=artifact_missing'",
+        ),
+        (
+            f"ops_0000aa@cv_{'0' * 32}=recipe_frozen",
+            f"'ops_0000aa@cv_{'0' * 32}=recipe_frozen'",
+        ),
         *[
             (
                 f"{_LOOSE_A}\n{_LOOSE_B}{separator}",
@@ -1666,6 +1693,10 @@ _SEPARATORS = ["\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e
         "dash-before-spec-id",
         "dash-before-content-version",
         "bom",
+        "lone-carriage-return",
+        "in-a-comment",
+        "spec-id-with-ocv",
+        "ops-id-with-cv",
         *[f"U+{ord(separator):04X}" for separator in _SEPARATORS],
     ],
 )
