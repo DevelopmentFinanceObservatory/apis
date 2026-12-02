@@ -225,18 +225,19 @@ move to an image whose mint stores `reporters_combined`, with `--dry-run` first,
 a release that changes which datasets are declared `members_report_overlapping_accounts`. A
 version minted before then states no `reporters_combined` warning, and a read serves the
 warnings a version stores, so until the task runs its manifest and description state none. It
-covers raw versions only. It selects each raw version row whose warnings hold
-`reporters_combined`, to count again under the current policy, or no reporter warning and whose
-stored output profile counts two or more `reporting_organisation` cells
-(`ColumnProfile.distinct`, which counts a null cell as a value), so most rows are passed over
-with no read; a raw row holding `reporters_summed` is left. Its verdict is the count of the
+selects each raw version row whose warnings hold `reporters_combined`, to count again under the
+current policy, or no reporter warning and whose stored output profile counts two or more
+`reporting_organisation` cells (`ColumnProfile.distinct`, which counts a null cell as a value),
+so most rows are passed over with no read; a raw row holding `reporters_summed` is left. Its verdict is the count of the
 members of the served graph release's overlap policy that the `reporting_organisation` column of
 its stored frame names, read for that column alone from any tier holding its bytes
 (`store_errors.stored_frame_distinct`), by the rule a mint counts by
-(`reporter_counts.FramedReporters`, `named_reporters`). A derived version is left with no read
-and counted under `derived_left`: a collapse's stored frame nulls the reporter cell of a total
-adding two reporters, so it cannot give the verdict its mint stores, and a collapse minted
-before the deploy states no reporter verdict until it is minted again. A row whose verdict
+(`reporter_counts.FramedReporters`, `named_reporters`). A party-totals cut folds nothing and
+keeps every reporter cell, so a derived version recorded as one is counted as a raw version is.
+Any other derived version, a collapse or one whose record cannot say, is left with no frame
+read and counted under `derived_left`: a collapse's stored frame nulls the reporter cell of a
+total adding two reporters, so it cannot give the verdict its mint stores, and a collapse whose
+stored warnings hold no reporter verdict states none until it is minted again. A row whose verdict
 differs from its reporter warning gets the verdict in its place, added, restated or removed, in
 its `warnings` column and in the `warnings` of its `immutable_body`, each written only over the
 value it was read with. A row whose frame no tier holds, or whose decode passes the job's
@@ -3639,10 +3640,10 @@ class ReportersCombinedOutcome(StrEnum):
     """The frame's decode passes the job's bound, so it is not read and the row is left as it
     is."""
     DERIVED_LEFT = "derived_left"
-    """A derived version, left as it is with no read: a collapse's stored frame nulls the
-    reporter cell of a total adding two reporters, so it cannot give the verdict its mint
-    stores, and a collapse minted before versions counted their reporters states none until
-    it is minted again."""
+    """A collapse, or a derived version whose record cannot say whether it is one, left as it
+    is with no frame read: a collapse's stored frame nulls the reporter cell of a total adding
+    two reporters, so it cannot give the verdict its mint stores, and a collapse whose stored
+    warnings hold no reporter verdict states none until it is minted again."""
     CHANGED_UNDER_RUN = "changed_under_run"
     """The row's warnings changed between the read and the write, so the row is left as it
     is."""
@@ -3673,14 +3674,16 @@ REPORTERS_COMBINED_PAGE = 100
 @dataclass(frozen=True)
 class _ReporterCandidate:
     """A version row `run_backfill_reporters_combined` counts: its key, whether it is a derived
-    version, and its `warnings` column and the `warnings` of its `immutable_body` as read,
-    `None` where the body holds none."""
+    version, its `warnings` column and the `warnings` of its `immutable_body` as read, `None`
+    where the body holds none, and whether `_is_candidate` selects it as it selects a raw
+    version."""
 
     subject_id: str
     content_version: str
     derived: bool
     warnings: list[Mapping[str, object]]
     body_warnings: list[Mapping[str, object]] | None
+    counted: bool
 
 
 def _profile_counts_reporters(profile: Mapping[str, object]) -> bool:
@@ -3711,8 +3714,8 @@ def _reporter_candidates(
 ) -> tuple[list[_ReporterCandidate], tuple[str, str] | None]:
     """The candidates among up to `REPORTERS_COMBINED_PAGE` dataset version rows holding an
     output profile, past `after` in key order, and the key of the page's last row, `None` on
-    the last page: every derived version, which the run counts and leaves, and each raw version
-    `_is_candidate` selects."""
+    the last page: every derived version, which the run counts as a raw version when it is a
+    party-totals cut and otherwise leaves, and each raw version `_is_candidate` selects."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version, base_content_version, output_profile, "
@@ -3728,15 +3731,18 @@ def _reporter_candidates(
             subject_id=str(row["subject_id"]),
             content_version=str(row["content_version"]),
             derived=row["base_content_version"] is not None,
+            counted=counted,
             warnings=cast("list[Mapping[str, object]]", row["warnings"] or []),
             body_warnings=cast("list[Mapping[str, object]] | None", row["body_warnings"]),
         )
         for row in rows
-        if row["base_content_version"] is not None
-        or _is_candidate(
-            cast("list[Mapping[str, object]]", row["warnings"] or []),
-            cast("Mapping[str, object]", row["output_profile"]),
+        if (
+            counted := _is_candidate(
+                cast("list[Mapping[str, object]]", row["warnings"] or []),
+                cast("Mapping[str, object]", row["output_profile"]),
+            )
         )
+        or row["base_content_version"] is not None
     ]
     last = rows[-1] if len(rows) == REPORTERS_COMBINED_PAGE else None
     return candidates, None if last is None else (
@@ -3840,9 +3846,24 @@ def _backfill_reporters_combined_of(
     that one to the row's `warnings` column and to the `warnings` of its `immutable_body`,
     each held to the value it was read with, so a row any writer changed meanwhile stays
     (`CHANGED_UNDER_RUN`). A body holding no `warnings` is left as it is. A derived version is
-    left with no read (`DERIVED_LEFT`)."""
+    counted as a raw version is when its own frame is a party-totals cut (`FrameMode.CUT`),
+    which folds nothing and keeps every reporter cell; a collapse, or a version whose record
+    cannot say, is left with no frame read (`DERIVED_LEFT`)."""
     if candidate.derived:
-        return ReportersCombinedOutcome.DERIVED_LEFT
+        renderings = [
+            location.rendering
+            for location in reader.read_artifact_locations(
+                candidate.subject_id, candidate.content_version
+            )
+        ]
+        state = reader.read_version_state(candidate.subject_id, candidate.content_version)
+        if (
+            state is None
+            or own_frame_mode(state.version, renderings=renderings) is not FrameMode.CUT
+        ):
+            return ReportersCombinedOutcome.DERIVED_LEFT
+    if not candidate.counted:
+        return ReportersCombinedOutcome.UNCHANGED
     verdict = _verdict(
         candidate,
         reader=reader,
@@ -3900,9 +3921,10 @@ def run_backfill_reporters_combined(
     from its stored frame when it holds `reporters_combined`, so a run after the overlap policy
     changes restates or removes it, or neither reporter warning and a stored output profile
     counting two or more reporters; one holding `reporters_summed` is left (`_is_candidate`). A
-    derived version is left with no read and counted (`DERIVED_LEFT`): a collapse's stored
-    frame cannot give its verdict, so a collapse minted before versions counted their reporters
-    states none until it is minted again. A row is written only where its verdict differs from
+    derived version recorded as a party-totals cut is counted as a raw version is. Any other
+    derived version is left with no frame read and counted (`DERIVED_LEFT`): a collapse's
+    stored frame cannot give its verdict, so a collapse whose stored warnings hold no reporter
+    verdict states none until it is minted again. A row is written only where its verdict differs from
     the warning it holds, so a second run writes nothing. A row whose frame no tier holds or
     whose decode passes `budget`, the job's one-holder ledger, is left as it is with one
     `WARNING` `datasets_reporters_combined_backfill_left` line naming the outcome. A version

@@ -1083,22 +1083,15 @@ def _reporters_caveat(
     steps: list[Step],
     caveats: list[CaveatFact],
 ) -> None:
-    if not _summed_on_last_sum_step(steps, caveats):
-        raise _Unstated
-
-
-def _summed_on_last_sum_step(steps: list[Step], caveats: list[CaveatFact]) -> bool:
-    """Flag the last sum step of `steps` `reporters_summed` and point a caveat at it, in place,
-    and whether there was one: with none the caveat has nothing to point at."""
+    # The caveat points at the last sum step; with none it has nothing to point at.
     summed = [index for index, step in enumerate(steps) if step.op == _SUM_VARIABLES_OP]
     if not summed:
-        return False
+        raise _Unstated
     step = steps[summed[-1]].model_copy(update={"reporters_summed": True})
     steps[summed[-1]] = step
     caveat = CaveatFact(kind="reporters_summed", step=step.id)
     if caveat not in caveats:
         caveats.append(caveat)
-    return True
 
 
 def served_record(
@@ -1106,57 +1099,91 @@ def served_record(
 ) -> DescriptionRecord:
     """`record` with the reporter verdict `warnings` give, the warnings the version's manifest
     serves: a dataset version's stored warnings, a computed version's derived manifest warnings
-    from its serving run row (`derived.served_run_warnings`). The warnings alone decide both
-    kinds, as step members and as caveats, so the description and the manifest agree whoever
-    wrote the record and whatever it stores: every `Step.reporters_summed`,
-    `Step.reporters_combined` and caveat of either kind the record holds gives way.
+    from its serving run row (`derived.served_run_warnings`). The warnings decide which kind
+    the description states, as step members and as caveats, so the description and the manifest
+    agree whoever wrote the record.
 
-    Where the warnings hold `reporters_summed`, one step states it with a caveat pointing at it:
-    a dataset version's last sum step, as a mint states it (`_summed_on_last_sum_step`), none
-    where it has none, and a computed version's last step, the step whose result is the frame.
-    Else, where they hold `reporters_combined`, one caveat naming nothing counts its
-    `reporting_organisation_count`, and a computed version's last step states the same count.
-    A pure function of the warnings, reading no frame. A record whose caveats are unknown
-    keeps them unknown, and its steps are restated."""
+    Where the warnings hold `reporters_summed`, the steps the record flags `reporters_summed`
+    keep their flags, since the warning names no step and the run that flagged them knew which
+    one summed; a record flagging none gets the flag on a dataset version's last sum step, as a
+    mint states it, or on a computed version's last step, the step whose result is the frame.
+    Each flagged step has a caveat pointing at it, and a record with no step to flag keeps the
+    `reporters_summed` caveats it stores. Else, where they hold `reporters_combined`, one caveat
+    naming nothing counts its `reporting_organisation_count`, and a computed version's last step
+    states the same count. Every other reporter flag, count and caveat gives way. A reporter
+    caveat the served record states takes the place of a stored one, in order, and one with no
+    stored place is appended; a record already stating the verdict is returned as it is. A pure
+    function of the warnings, reading no frame. A record whose caveats are unknown keeps them
+    unknown, and its steps are restated."""
     summed = any(warning.get("code") == REPORTERS_SUMMED for warning in warnings)
     combined = [] if summed else _combined_caveats(warnings)
     steps = [
-        step.model_copy(update={"reporters_summed": MISSING, "reporters_combined": MISSING})
-        if step.reporters_summed is not MISSING or step.reporters_combined is not MISSING
+        step.model_copy(
+            update={
+                "reporters_combined": MISSING,
+                **({} if summed else {"reporters_summed": MISSING}),
+            }
+        )
+        if step.reporters_combined is not MISSING
+        or (not summed and step.reporters_summed is not MISSING)
         else step
         for step in record.steps or ()
     ]
-    caveats = [
-        caveat
-        for caveat in record.caveats or ()
-        if caveat.kind not in (_COMBINED, "reporters_summed")
-    ]
-    if summed and record.computed is None:
-        _summed_on_last_sum_step(steps, caveats)
-    elif summed and steps:
-        steps[-1] = steps[-1].model_copy(update={"reporters_summed": True})
-        caveats.append(CaveatFact(kind="reporters_summed", step=steps[-1].id))
+    stated: list[CaveatFact] = []
+    if summed:
+        flagged = [
+            index for index, step in enumerate(steps) if step.reporters_summed is not MISSING
+        ]
+        if not flagged:
+            if record.computed is None:
+                flagged = [i for i, step in enumerate(steps) if step.op == _SUM_VARIABLES_OP][-1:]
+            elif steps:
+                flagged = [len(steps) - 1]
+            for index in flagged:
+                steps[index] = steps[index].model_copy(update={"reporters_summed": True})
+        stated = (
+            [CaveatFact(kind="reporters_summed", step=steps[index].id) for index in flagged]
+            if flagged
+            else [c for c in record.caveats or () if c.kind == "reporters_summed"]
+        )
     if combined:
-        caveats.append(combined[0])
+        stated = combined
         if record.computed is not None and steps:
             steps[-1] = steps[-1].model_copy(update={"reporters_combined": combined[0].count})
+    caveats = None if record.caveats is None else _in_stored_places(record.caveats, stated)
     served_steps = steps if record.steps is not None else None
-    served_caveats = caveats if record.caveats is not None else None
-    if served_caveats == record.caveats and served_steps == record.steps:
+    if caveats == record.caveats and served_steps == record.steps:
         return record
     version = lowest_schema_version(
         variables=record.variables,
         series=record.series,
         steps=served_steps or [],
-        caveats=served_caveats or [],
+        caveats=caveats or [],
     )
     return record.model_copy(
         update={
-            "caveats": served_caveats,
+            "caveats": caveats,
             "steps": served_steps,
             "schema_version": max(record.schema_version, version),
         }
     )
+
+
+def _in_stored_places(
+    stored: Sequence[CaveatFact], stated: Sequence[CaveatFact]
+) -> list[CaveatFact]:
+    """`stored` with its reporter caveats replaced, in order, by `stated`: each stored one takes
+    the next stated one or is dropped when none is left, and stated ones left over are
+    appended."""
+    pending = iter(stated)
+    served: list[CaveatFact] = []
+    for caveat in stored:
+        if caveat.kind not in (_COMBINED, "reporters_summed"):
+            served.append(caveat)
+        elif (replacement := next(pending, None)) is not None:
+            served.append(replacement)
+    served.extend(pending)
+    return served
 
 
 def _combined_caveat(

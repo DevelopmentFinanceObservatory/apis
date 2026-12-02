@@ -4159,6 +4159,88 @@ def test_an_unsettled_card_with_a_reporter_warning_keeps_its_words_through_a_rec
     assert recipes.reads > reads[2]
 
 
+_SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "summed"}
+
+
+def test_a_computed_record_keeps_the_step_its_run_flagged_summed():
+    """A share of a filter over a root whose version summed reporters: the run flagged the
+    retrieve step, and the warning names no step, so a read keeps that flag and its caveat
+    rather than moving them to the last step."""
+    record = _computed_record(_published_ops_frame_ref()).model_copy(
+        update={
+            "schema_version": 4,
+            "steps": _steps(
+                {
+                    "id": "s1",
+                    "op": "retrieve",
+                    "input": _version_input("Gross saving", "5"),
+                    "reporters_summed": True,
+                },
+                {"id": "s2", "op": "filter", "input": "s1"},
+                {"id": "s3", "op": "share_of", "input": "s2"},
+            ),
+            "caveats": [CaveatFact(kind="reporters_summed", step="s1")],
+        }
+    )
+
+    served = served_record(record, warnings=[_SUMMED_WARNING])
+
+    assert [step.reporters_summed for step in served.steps or []] == [True, MISSING, MISSING]
+    assert served.caveats == [CaveatFact(kind="reporters_summed", step="s1")]
+
+
+def _steps(*steps: dict[str, object]) -> list[Step]:
+    return [Step.model_validate(step) for step in steps]
+
+
+def _dataset_record(*, steps: list[dict[str, object]], caveats: list[CaveatFact]):
+    """A dataset version's record, of schema version 4, holding `steps` and `caveats`."""
+    return _computed_record(_published_ops_frame_ref()).model_copy(
+        update={
+            "computed": None,
+            "basis": "mint",
+            "schema_version": 4,
+            "steps": _steps(*steps),
+            "caveats": caveats,
+        }
+    )
+
+
+def test_a_record_whose_reporter_caveat_stands_is_served_as_stored():
+    """The stored `reporters_summed` caveat leads a projected one, and the warnings hold
+    `reporters_summed`, so the read changes nothing and keeps their order."""
+    caveats = [
+        CaveatFact(kind="reporters_summed", step="s2"),
+        CaveatFact(kind="estimated", periods=["2024"]),
+    ]
+    record = _dataset_record(
+        steps=[
+            {"id": "s1", "op": "retrieve", "input": _version_input("Gross saving", "5")},
+            {"id": "s2", "op": "sum_variables", "input": "s1", "reporters_summed": True},
+        ],
+        caveats=caveats,
+    )
+
+    served = served_record(record, warnings=[_SUMMED_WARNING])
+
+    assert served is record
+    assert [caveat.kind for caveat in served.caveats or []] == ["reporters_summed", "estimated"]
+
+
+def test_a_summed_dataset_record_with_no_sum_step_keeps_its_stored_caveat():
+    """No step of the record can carry the flag, so the `reporters_summed` caveat it stores
+    stands while the warnings hold that code."""
+    caveat = CaveatFact(kind="reporters_summed", step="s1")
+    record = _dataset_record(
+        steps=[{"id": "s1", "op": "retrieve", "input": _version_input("Gross saving", "5")}],
+        caveats=[caveat],
+    )
+
+    served = served_record(record, warnings=[_SUMMED_WARNING])
+
+    assert served.caveats == [caveat]
+
+
 def test_a_computed_record_whose_caveats_are_unknown_still_states_its_step_count():
     """The record's caveats are unknown, so they stay unknown, and its last step states the
     count the warnings give."""

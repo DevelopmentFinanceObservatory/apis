@@ -426,6 +426,33 @@ def test_the_backfill_leaves_every_derived_version_and_counts_it(
     assert _stored_warnings(rig, spec_id, content_version) == before
 
 
+def test_the_backfill_counts_a_party_totals_cut_as_a_raw_version(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A party-totals cut folds nothing and keeps every reporter cell, so the run counts its
+    stored frame as a raw version's: a cut naming North, South and East gets
+    `reporters_combined` counting 3. The row is a version of three reporters recorded as a cut
+    of another version (`frame_summed` false), as a cut's record states it; the run reads no
+    base."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    rig = _rig(_FOUR, absent_zero=True)
+    cut = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    content_version = cut["content_version"]
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET base_content_version = %s, frame_summed = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            ("cv_" + "0" * 32, False, spec_id, content_version),
+        )
+    _without_reporter_warnings(rig, spec_id, content_version)
+
+    counts = _backfilled(rig, dry_run=False, capsys=capsys)
+
+    assert counts["derived_left"] == 0
+    column, body = _stored_warnings(rig, spec_id, content_version)
+    assert _reporter_codes(column) == _reporter_codes(body) == [("reporters_combined", 3)]
+
+
 def test_the_backfill_leaves_a_version_whose_frame_names_one_reporter(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
