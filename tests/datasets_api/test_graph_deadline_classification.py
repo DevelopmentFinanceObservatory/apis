@@ -114,6 +114,9 @@ class _DeadlineExceededGraphReader:
     def generation_stamp(self):
         return self._delegate.generation_stamp()
 
+    def source_key(self):
+        return self._delegate.source_key()
+
     def default_facet_policy(self, *, stat_var: str, axis: str):
         return self._delegate.default_facet_policy(stat_var=stat_var, axis=axis)
 

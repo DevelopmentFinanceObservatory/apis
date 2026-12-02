@@ -36,6 +36,9 @@ class AxisConfirmingGraphReader:
         the shared enumerator cached."""
         return GenerationStamp(token=self._token)
 
+    def source_key(self) -> str:
+        return f"axis-double-{self._token}"
+
     def _asserted_dcids(self, arcs: Mapping[str, object], prop: str) -> set[str]:
         nodes = arcs.get(prop, {}).get("nodes", [])  # type: ignore[union-attr]
         return {n["dcid"] for n in nodes if "dcid" in n}

@@ -55,6 +55,9 @@ class _Tape:
         self.tape = tape
         self.asked: dict[tuple, int] = {}
 
+    def source_key(self) -> str:
+        return "tape"
+
     def _serve(self, key: tuple, read: Callable[[MemberArcReader], Any]) -> Any:
         self.asked[key] = self.asked.get(key, 0) + 1
         if key not in self.tape:

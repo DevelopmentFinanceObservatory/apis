@@ -91,6 +91,9 @@ class _MutableGraph:
     def generation_stamp(self) -> GenerationStamp:
         return self.generation.stamp()
 
+    def source_key(self) -> str:
+        return "request-scope-graph"
+
     def node_label(self, dcid: str) -> str | None:
         return self._labels.get(dcid)
 

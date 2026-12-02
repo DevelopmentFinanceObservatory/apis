@@ -194,8 +194,15 @@ def test_each_query_field_keys_its_own_entry(second: dict[str, Any]):
 class _PageCountingReader(FakeMemberArcReader):
     """A Kenya reader that keeps the dcids of each forward read, to count page reads."""
 
-    def __init__(self, arcs: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None) -> None:
-        super().__init__(arcs=arcs if arcs is not None else _KENYA_LIFE_EXPECTANCY_ARCS)
+    def __init__(
+        self,
+        arcs: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
+        *,
+        source_key: str = "fake",
+    ) -> None:
+        super().__init__(
+            arcs=arcs if arcs is not None else _KENYA_LIFE_EXPECTANCY_ARCS, source_key=source_key
+        )
         self.forward_reads: list[tuple[str, ...]] = []
 
     def node_arcs_many(
@@ -227,6 +234,7 @@ class _PageCountingReader(FakeMemberArcReader):
         ({"slots": {"gender": ("value", "Male")}}, 3),
         ({"slots": {"gender": ("unbound",), "age": ("unbound",)}}, 4),
         ({"stamp_key": "rev2"}, 4),
+        ({"source_key": "other", "readings": {"gender": "not_declared"}}, 2),
     ],
     ids=[
         "readings",
@@ -239,23 +247,28 @@ class _PageCountingReader(FakeMemberArcReader):
         "value-binding",
         "slot-properties",
         "stamp_key",
+        "source_key",
     ],
 )
 def test_a_stored_page_serves_its_family_s_other_queries_without_a_page_read(
     second: dict[str, Any], page_reads: int
 ):
-    """A page read depends on the five-tuple, the `value` filters, the properties read and the
-    generation, so a query differing in anything else walks over the stored page: its reverse
-    read and page batch read are not repeated, and its group is the one a live walk finds."""
+    """A page read depends on the five-tuple, the `value` filters, the properties read, the
+    generation and the reader's backends, so a query differing in anything else walks over the
+    stored page: its reverse read and page batch read are not repeated, and its group is the one
+    a live walk finds."""
     reader = _PageCountingReader()
     enumerator = MemberEnumerator()
     _kenya(enumerator, reader)
     assert reader.page_reads() == 2
 
-    served = _kenya(enumerator, reader, **second)
+    query = dict(second)
+    if "source_key" in query:
+        reader = _PageCountingReader(source_key=query.pop("source_key"))
+    served = _kenya(enumerator, reader, **query)
 
     assert reader.page_reads() == page_reads
-    assert served == _kenya(MemberEnumerator(), kenya_reader(), **second)
+    assert served == _kenya(MemberEnumerator(), kenya_reader(), **query)
 
 
 def test_the_full_read_deadline_stays_out_of_the_key():

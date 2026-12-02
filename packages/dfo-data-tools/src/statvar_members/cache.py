@@ -32,7 +32,8 @@ Below the group cache sits a cache of walk pages (`_Page`): a walk's reverse rea
 batch read of that page's arcs, nearly all of a deep family's walk (one 4,000-subject read
 and 80 arc chunks for `Count_Person`). Neither read depends on the query's recall seeds,
 readings or role keys, so a page keys on the stamp key, release id, five-tuple, the `value`
-slot filters, the properties read and the candidate cap (`_page_key`), and serves every
+slot filters, the properties read, the candidate cap and the reader's `source_key`
+(`_page_key`), so readers of one stamp that read different backends share no page, and serves every
 query of the family whatever it recalled. A miss on the group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
 those two reads (`_PageReads`), so seeds, probe budgets, elections and refusals act as they
 do on a live read of the same page. A page is stored only after the walk that read it ended
@@ -94,6 +95,7 @@ from statvar_members.types import (
     AbsentReading,
     CompleteArcReads,
     FiveTuple,
+    KeyedArcReader,
     MemberArcReader,
     SubjectPage,
 )
@@ -127,7 +129,7 @@ type _CacheKey = tuple[
     frozenset[str],
 ]
 
-type _PageKey = tuple[str, str, FiveTuple, frozenset[tuple[str, str]], tuple[str, ...], int]
+type _PageKey = tuple[str, str, FiveTuple, frozenset[tuple[str, str]], tuple[str, ...], int, str]
 
 type _Arcs = dict[str, dict[str, tuple[str, ...]] | None]
 
@@ -343,6 +345,7 @@ def _page_key(
     release: str,
     five_tuple: FiveTuple,
     slots: Mapping[str, SlotBinding],
+    source_key: str,
 ) -> _PageKey:
     """The page key of a walk, built from what its reverse read and page batch read depend on."""
     return (
@@ -352,6 +355,7 @@ def _page_key(
         frozenset(_safe_slot_filters(slots).items()),
         _candidate_properties(slots),
         CANDIDATE_CAP,
+        source_key,
     )
 
 
@@ -470,7 +474,7 @@ class MemberEnumerator:
     def enumerate(
         self,
         *,
-        graph: MemberArcReader,
+        graph: KeyedArcReader,
         stamp_key: str,
         five_tuple: FiveTuple,
         slots: Mapping[str, SlotBinding],
@@ -502,7 +506,8 @@ class MemberEnumerator:
         inconsistent candidates a confirmed root dismisses is settled and stored: its members
         cannot change, and a fresh walk leaves the same candidates past the same re-probe
         budget. A miss walks over the family's stored page when there is one (`_Page`)."""
-        graph, release, held = _served_walk(graph, five_tuple=five_tuple)
+        source_key = graph.source_key()
+        walked, release, held = _served_walk(graph, five_tuple=five_tuple)
         key: _CacheKey = (
             stamp_key,
             release,
@@ -545,11 +550,11 @@ class MemberEnumerator:
                 return _take(shared, spec_id=spec_id, label=label, source="flight")
             try:
                 if held:
-                    group = walk.over(graph, cache="miss")
+                    group = walk.over(walked, cache="miss")
                 else:
                     group = self._walk_page(
-                        _page_key(stamp_key, release, five_tuple, slots),
-                        graph,
+                        _page_key(stamp_key, release, five_tuple, slots, source_key),
+                        walked,
                         walk,
                         window=window,
                         deadline=deadline,
