@@ -22,12 +22,14 @@ serves it, and the part refuses.
 A part may send its Jev quantity read early (`FallbackBinder.start_quantity`), before
 recall, from what extraction fixed. The part's own quantity read takes that answer when it
 asks an equal request (`QuantityRequest` equality) and sends its request otherwise, so the
-early read never changes what a part reads. An early read that failed, or one the part
-never asked, is as if none was sent: it records no failure for the part and falls back on
-nothing. One the part does not read and Jev answered still costs its tokens, and the part
-books its usage once: in the usage of the read that settles it, or, when no read does,
-from `FallbackBinder.drop_quantity`. Each early read logs one ``early_quantity`` line with
-its outcome and tokens.
+early read never changes what a part reads. An early read of the part's request that failed
+is the part's failed Jev call: the part falls back on it without a second Jev request, so
+a Jev outage costs the part one ceiling. One the part never asked records no failure and
+falls back on nothing. One the part does not read and Jev answered still costs its tokens,
+and the part books its usage once: in the usage of the read that settles it, or, when no
+read does, from `FallbackBinder.drop_quantity`. A read that raises books it in the
+enclosing `recording_llm_usage` record instead. Each early read logs one
+``early_quantity`` line with its outcome and tokens.
 """
 
 from __future__ import annotations
@@ -53,7 +55,7 @@ from search.engine.binders.base import (
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool
 from search.engine.binders.jev import FallbackCause, JevCall, JevFailure
 from search.engine.binders.part_log import Call, elapsed_ms, log_binder_part
-from search.engine.clients.llm import sum_usage
+from search.engine.clients.llm import note_spent_usage, sum_usage
 from search.engine.errors import LLMInfraError
 
 if TYPE_CHECKING:
@@ -130,20 +132,28 @@ def _log_early(
     )
 
 
-def _settle(early: _EarlyQuantity, outcome: _EarlyOutcome) -> dict | None:
+async def _settle(early: _EarlyQuantity, outcome: _EarlyOutcome) -> dict | None:
     """The usage of `early`'s call when Jev has answered it, which the part books though it
-    reads another answer, else None. A call still running is cancelled, without waiting
-    for it, and a failure is read and dropped, so nothing reports it unread. Logs
-    `outcome`."""
+    reads another answer, else None. A call still running is cancelled and awaited, and a
+    failure is read and dropped, so nothing reports it unread. Logs `outcome`, or
+    ``failed`` when the call raised."""
     task = early.task
-    if task.done() and not task.cancelled() and task.exception() is None:
-        _output, call = task.result()
-        _log_early(early.request, outcome, call=call)
-        return call.usage
-    task.cancel()
-    task.add_done_callback(_drop_result)
-    _log_early(early.request, outcome)
-    return None
+    if not task.done():
+        task.cancel()
+        # The callback reads a failure that lands after a cancellation of this caller
+        # interrupts the wait. `asyncio.wait` propagates that cancellation and never
+        # raises the task's own.
+        task.add_done_callback(_drop_result)
+        await asyncio.wait({task})
+    if task.cancelled():
+        _log_early(early.request, outcome)
+        return None
+    if (exc := task.exception()) is not None:
+        _log_early(early.request, "failed", error=type(exc).__name__)
+        return None
+    _output, call = task.result()
+    _log_early(early.request, outcome, call=call)
+    return call.usage
 
 
 def _drop_result(task: asyncio.Task[tuple[QuantityOutput, JevCall]]) -> None:
@@ -193,19 +203,21 @@ class FallbackBinder:
         task = asyncio.create_task(self.primary.quantity(request))
         self._early[part] = _EarlyQuantity(request, task)
 
-    def drop_quantity(self, part: int) -> dict | None:
+    async def drop_quantity(self, part: int) -> dict | None:
         """Drop the early quantity read of `part` (`start_quantity`) when no read of the
         part took it, and return its usage when Jev answered it, for the part to book."""
         early = self._early.pop(part, None)
-        return None if early is None else _settle(early, "unused")
+        return None if early is None else await _settle(early, "unused")
 
     async def read_quantity(
         self, request: QuantityRequest, *, llm: SupportsLLM
     ) -> tuple[QuantityOutput, dict | None]:
         """The part's quantity read. The part's early read (`start_quantity`) of the same
-        pass answers it when its request is equal and it does not fail. Another early read
-        is settled once this read is answered, and its usage, when Jev answered it, joins
-        this read's, so the part books each Jev request once."""
+        pass answers it when its request is equal, and when it failed the read falls back
+        on its failure without another Jev request. Another early read is settled once this
+        read is answered, and its usage, when Jev answered it, joins this read's, or the
+        enclosing `recording_llm_usage` record when this read raises, so the part books
+        each Jev request once."""
         started = time.perf_counter()
         part = request.part
         early = None if part is None else self._early.get(part)
@@ -217,22 +229,26 @@ class FallbackBinder:
                 output, call = await early.task
             except Exception as exc:
                 _log_early(early.request, "failed", error=type(exc).__name__)
-            else:
-                _log_early(early.request, "served", call=call)
-                log_binder_part(
-                    call="quantity",
-                    binder=self.name,
-                    served_by=self.name,
-                    ms=elapsed_ms(started),
-                    jev=call,
+                failure = self._failure("quantity", exc, part=part)
+                return await self._fall_back_quantity(
+                    request, llm=llm, started=started, failure=failure, inherited=False
                 )
-                return output, call.usage
-            return await self._read_quantity(request, llm=llm, started=started)
+            _log_early(early.request, "served", call=call)
+            log_binder_part(
+                call="quantity",
+                binder=self.name,
+                served_by=self.name,
+                ms=elapsed_ms(started),
+                jev=call,
+            )
+            return output, call.usage
+        outcome: _EarlyOutcome = "differs" if early.request != request else "unused"
         try:
             output, usage = await self._read_quantity(request, llm=llm, started=started)
-        finally:
-            spent = _settle(early, "differs" if early.request != request else "unused")
-        return output, sum_usage(usage, spent)
+        except BaseException:
+            note_spent_usage(await _settle(early, outcome))
+            raise
+        return output, sum_usage(usage, await _settle(early, outcome))
 
     async def _read_quantity(
         self, request: QuantityRequest, *, llm: SupportsLLM, started: float
@@ -253,6 +269,19 @@ class FallbackBinder:
                     jev=call,
                 )
                 return output, call.usage
+        return await self._fall_back_quantity(
+            request, llm=llm, started=started, failure=failure, inherited=inherited
+        )
+
+    async def _fall_back_quantity(
+        self,
+        request: QuantityRequest,
+        *,
+        llm: SupportsLLM,
+        started: float,
+        failure: JevFailure,
+        inherited: bool,
+    ) -> tuple[QuantityOutput, dict | None]:
         answer = await self.fallback.read_quantity(request, llm=llm)
         log_binder_part(
             call="quantity",

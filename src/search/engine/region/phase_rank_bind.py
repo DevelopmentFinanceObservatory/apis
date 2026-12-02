@@ -448,12 +448,12 @@ def start_quantity_read(state: ResolveState) -> None:
         )
 
 
-def drop_quantity_read(state: ResolveState) -> dict | None:
+async def drop_quantity_read(state: ResolveState) -> dict | None:
     """Drop the part's early quantity read (`start_quantity_read`) when no read took it,
     and return its usage when Jev answered it, which the part's answer books."""
     binder = state.binder
     if isinstance(binder, FallbackBinder):
-        return binder.drop_quantity(state.variable_index)
+        return await binder.drop_quantity(state.variable_index)
     return None
 
 

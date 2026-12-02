@@ -31,7 +31,12 @@ from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient, late_families_of
-from search.engine.clients.llm import SupportsLLM, recording_llm_usage, sum_usage
+from search.engine.clients.llm import (
+    SupportsLLM,
+    note_spent_usage,
+    recording_llm_usage,
+    sum_usage,
+)
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import continuation_semaphore
 from search.engine.deadline import _cancel_trailing_tasks
@@ -463,6 +468,9 @@ async def resolve_variable(
         # stands (`_run_phases`), and for the withheld warning.
         allowed = None if source_scope is None else source_scope.provenances
         lost = DegradedReads()
+        # The early read's usage joins the answer, or, when the attempt raises and no answer
+        # carries it, the enclosing `recording_llm_usage` record.
+        early_usage = None
         try:
             with (
                 held_family_memo(),
@@ -525,7 +533,7 @@ async def resolve_variable(
                             enter_phase("dataset_offers")
                             result = _with_dataset_offers(result, state)
                     finally:
-                        early_usage = drop_quantity_read(state)
+                        early_usage = await drop_quantity_read(state)
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
                 if early_usage is not None:
@@ -544,8 +552,10 @@ async def resolve_variable(
                             result, state.graph, deadline=state.deadline
                         )
         except PartyReadingWithdrawn as exc:
+            note_spent_usage(early_usage)
             raise PartyReadingWithdrawn(lost=lost) from exc
         except Exception as exc:
+            note_spent_usage(early_usage)
             # A party reading that fails or refuses is withdrawn, whatever the cause: the
             # resolution without party words makes the reads and elections the base makes,
             # and fails or refuses as it does. Only a failed read marks the part degraded,
