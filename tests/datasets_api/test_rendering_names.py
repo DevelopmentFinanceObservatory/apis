@@ -1,5 +1,6 @@
-"""A mint records the frame name of each data artifact it lists before it answers, named as
-dfo-ai names the frame it reads from that artifact.
+"""Each artifact link names the frame read from its file in its own transaction, and a mint
+records the name of each data artifact it lists before it answers, named as dfo-ai names the
+frame it reads from that artifact.
 
 `rendering_name_vectors.json` holds names dfo-ai's data-mcp gave (`frame_materialisation
 ._ref_or_refusal`, `common.materialisation.frame_name.frame_ref_for`): each vector lists a
@@ -8,7 +9,7 @@ pair it named. Its artifacts cover two recorded mint manifests, a served-from-st
 by `render.stored_artifact_entry`, an incomplete twin, a stamped and an unstamped kinds
 rendering, a cut, a groupby with an unsorted `by`, and the version's own pair.
 
-The mint-path tests run the mint door over the SQLite version store and read
+The door tests run the composed app over the SQLite version store and read
 `datasets.rendering_name` back.
 """
 
@@ -158,8 +159,9 @@ def test_a_mint_records_the_name_of_each_data_artifact_it_renders(version_store)
 
 
 def test_a_mint_served_from_the_store_records_the_name_of_what_it_lists(version_store):
-    """A repeat mint answers from the stored link and renders nothing, and still records the
-    name of the artifact it lists, so a link made before names were recorded gains its row."""
+    """A repeat mint is a head hit: it answers from the stored link and renders nothing, and
+    still records the name of the artifact it lists, so a link made before names were recorded
+    gains its row (`rendering_names.named`, the one repair path)."""
     stat_vars = ["dcid:NamedServedFromStore"]
     client, _ = _client(version_store=version_store, stat_vars=stat_vars, arcs=_arcs(stat_vars))
     body = {**_mint_body(statvars=stat_vars), "options": _SUMMED}
@@ -171,7 +173,7 @@ def test_a_mint_served_from_the_store_records_the_name_of_what_it_lists(version_
 
     assert again.status_code == 200
     assert again.json()["artifacts"] == first["artifacts"]
-    assert set(_names(version_store)) == {_expected(again.json(), _SUMMED)}
+    assert _expected(again.json(), _SUMMED) in _names(version_store)
 
 
 def test_a_name_on_record_keeps_its_first_row(version_store):
@@ -273,11 +275,10 @@ def _names_linked_under(rig, spec_id: str, content_version: str) -> set[str]:
 
 
 def test_every_door_that_links_a_data_file_names_it_before_it_answers():
-    """Each door that links a data file records its name, each starting from an empty table:
-    the mint, GETs that render a file, the refresh's render of the collapse at a head no
-    rendering of it was made from, and a refresh's rebuild. A GET answered from the head and
-    the `/options` rebuild link no data file and name nothing. The operations poll is
-    `test_meta_doors`'."""
+    """Each door that links a data file names it in the link's transaction, each starting from
+    an empty table: the mint, GETs that render a file, the refresh's render of the collapse at a
+    head no rendering of it was made from, and a refresh's rebuild. A GET answered from the head
+    links nothing and names nothing, and the `/options` rebuild links no data file."""
     from . import test_serve_groupby_collapse as collapse_fixture
     from .test_refresh_door import _GROUPBY, _PAST_MAX_AGE, _collapse_rig
 
@@ -306,8 +307,7 @@ def test_every_door_that_links_a_data_file_names_it_before_it_answers():
     assert options.status_code == 200, options.text
     rebuilt = options.json()["content_version"]
     assert rebuilt != collapsed.base_content_version
-    # The rebuild links the canonical frame and the statistics alone, so `/options` names
-    # nothing (`rendering_names`).
+    # The rebuild links the canonical frame and the statistics alone.
     assert _names_linked_under(rig, spec_id, rebuilt) == set()
 
     # No collapse was made from the rebuilt head, so the refresh renders one from it.
@@ -378,27 +378,110 @@ class _StatementRecordingStore(FakeVersionRecordDatasetStore):
             yield tx
 
 
-def _name(frame_version: str) -> RenderingName:
+def _name(frame_version: str, *, content_version: str = "cv_x") -> RenderingName:
     return RenderingName(
         spec_id="spec_x",
         frame_version=frame_version,
-        content_version="cv_x",
+        content_version=content_version,
         rendering={"groupby": {"by": ["recipient"], "op": "sum"}},
         artifact_digest=f"sha256:{frame_version}",
         enrichment_stamp=None,
     )
 
 
-def test_names_are_inserted_in_one_statement_in_frame_version_order():
-    """Two writes naming the same frames in different orders lock the rows in one order, so
-    they cannot deadlock (40P01)."""
+def test_names_are_inserted_in_one_statement_in_order_under_their_versions_link_locks():
+    """A repair takes the link lock of every version it names, in version order, before one
+    statement inserts the names in frame order, as a link write holds its version's lock while
+    it names the link. Two writers of a name then meet on the version lock first, so they
+    cannot deadlock (40P01)."""
     store = _StatementRecordingStore()
     writer = LiveVersionRecordWriter(store=store, now=lambda: datetime(2026, 1, 1, tzinfo=UTC))
 
-    writer.record_rendering_names([_name("cv_c"), _name("cv_a"), _name("cv_b")])
+    writer.record_rendering_names(
+        [
+            _name("cv_c", content_version="cv_2"),
+            _name("cv_a", content_version="cv_1"),
+            _name("cv_b", content_version="cv_2"),
+        ]
+    )
 
-    (inserted,) = [(sql, params) for sql, params in store.executed if "rendering_name" in sql]
-    _sql, params = inserted
+    statements = [
+        (sql, params)
+        for sql, params in store.executed
+        if "pg_advisory_xact_lock" in sql or "rendering_name" in sql
+    ]
+    *locks, (_sql, params) = statements
+    assert [json.loads(str(lock_params[1])) for _sql, lock_params in locks] == [
+        ["spec_x", "cv_1"],
+        ["spec_x", "cv_2"],
+    ]
     width = len(params) // 3
     assert [params[index * width + 1] for index in range(3)] == ["cv_a", "cv_b", "cv_c"]
     assert set(_names(store)) == {"cv_a", "cv_b", "cv_c"}
+
+
+def _fail_the_next_name_insert(store) -> None:
+    """Make the next `datasets.rendering_name` insert on `store` fail, once."""
+    real = store.transaction
+    armed = [True]
+
+    @contextmanager
+    def transaction():
+        with real() as tx:
+            execute = tx.execute
+
+            def failing(sql: str, params: tuple[object, ...] = ()) -> None:
+                if armed[0] and sql.startswith("INSERT INTO datasets.rendering_name"):
+                    armed[0] = False
+                    raise RuntimeError("rendering name insert failed")
+                execute(sql, params)
+
+            tx.execute = failing
+            yield tx
+
+    store.transaction = transaction
+
+
+def _linked_digests(rig, spec_id: str) -> set[str]:
+    with rig.version_store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT artifact_digest FROM datasets.version_artifact WHERE subject_id = %s",
+            (spec_id,),
+        )
+    return {row["artifact_digest"] for row in rows}
+
+
+@pytest.mark.parametrize("door", ["definition_get", "refresh"])
+def test_a_link_whose_name_cannot_be_written_does_not_commit(door: str):
+    """The name is written in the transaction that links the file, so a failed name insert
+    leaves no link: the door refuses retryable, and the retry links the file and names it."""
+    from .test_refresh_door import _collapse_rig
+
+    collapsed = _collapse_rig()
+    rig, spec_id = collapsed.rig, collapsed.spec_id
+    if door == "refresh":
+        collapsed.move_data()
+
+    def call():
+        if door == "definition_get":
+            return rig.client.get(f"/api/datasets/{spec_id}?bundle=false")
+        return rig.refresh(spec_id=spec_id, content_version=collapsed.collapsed_content_version)
+
+    linked = _linked_digests(rig, spec_id)
+    named = _named_in(rig)
+    _fail_the_next_name_insert(rig.version_store)
+
+    refused = call()
+
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["retryable"] is True
+    assert (_linked_digests(rig, spec_id), _named_in(rig)) == (linked, named)
+
+    answered = call()
+
+    assert answered.status_code == 200, answered.text
+    if door == "definition_get":
+        version = answered.json()["content_version"]
+    else:
+        version = answered.json()["frame"]["content_version"]
+    assert set() < _names_linked_under(rig, spec_id, version) <= _named_in(rig)

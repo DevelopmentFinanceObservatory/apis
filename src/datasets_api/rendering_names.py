@@ -1,150 +1,55 @@
-"""The frame names of the data artifacts a mint lists, recorded before the mint answers.
+"""Repair the frame names of files linked before `datasets.rendering_name` existed.
 
-dfo-ai's data-mcp holds a frame read from a manifest's artifact under a pair it derives from the
-manifest's `content_version` and the artifact (dfo-ai
-`common.materialisation.frame_name.frame_ref_for`). `frame_version_for` implements that rule. The
-name is `cv_` and the first 32 hex digits of the SHA-256 of the RFC 8785 form of
-`{"columns": sorted, "content_version"}`, with `groupby`, its `by` sorted, when set,
-`"without_party_totals": true` for the cut, the artifact's `enrichment_stamp` when the columns ask
-for a party's kind, class or whole cells (`default_enrichment.KIND_COLUMNS`), and the artifact's
-`artifact_digest`. A rendering with no columns, no groupby and no cut is named by the version's
-own pair. `tests/datasets_api/rendering_name_vectors.json` holds names dfo-ai's rule gave, and
-`test_rendering_names` pins this rule to them.
+Every link names the frame read from its file in the transaction that writes it
+(`version_store._insert_artifact`, `version_store._insert_link_name`, `frame_name.link_name`),
+with the digest that transaction leaves linked and the link's enrichment stamp, so a file is
+never linked without its name. The first link or mint to write a name dates it.
 
-data-mcp selects the artifact whose `rendering` equals its request's options, or an incomplete
-twin whose `complete_rendering` does, and reads `columns`, `groupby` and `without_party_totals`
-from the options. So `rendering_name` reads those members of the artifact's complete rendering.
-The series statistics name no frame.
+A file linked before migration 0061 created the table has no name. Two doors repair it, each
+recording the name of every data artifact the manifest it answers lists
+(`record_rendering_names`, `VersionRecordWriter.record_rendering_names`) before it answers,
+under the digests and stamps that manifest lists:
 
-Every door that links a data file, and the mint door, records the name of each data artifact it
-lists (`record_rendering_names`, `VersionRecordWriter.record_rendering_names`) in its own
-transaction, with the digests and stamps the answer lists, before it answers:
+- the mint door (`doors.mint`, through `named`), head hits included, for a mint answered at
+  once;
+- the operations poll (`doors.meta`), for a mint answered 202.
 
-- the mint door (`doors.mint`, through `named`), for a mint answered at once, a head hit
-  included, so a file linked before names were recorded gains its row when a mint lists it;
-- the operations poll (`doors.meta`), for a mint answered 202, since the poll answers the done
-  manifest from a fresh snapshot read, which may list a file the worker did not;
-- the definition door's `GET /api/datasets/{id}` (`doors.definition`) on the work executor, for
-  a format or layout it renders and a rebuild;
-- the frame refresh door (`doors.refresh`), for each rendering it links under the frame it
-  answers with, read from the manifest `current.head_rendering` returns.
+The definition door's `GET` and the frame refresh door do not repair a file linked before 0061.
+data-mcp reads frames through the mint, the poll and the snapshot door.
 
-Three doors write nothing. The definition door's `GET` answered from the head on the read
-executor links no file, and no dfo-ai reader names a frame from its answer. The snapshot door
-(`GET /api/datasets/{id}/{content_version}`) lists only files one of those doors linked and
-named. The definition door's `/options` routes render no format: a rebuild there links the
-canonical frame file and the series statistics alone, and data-mcp reads a frame from neither.
+A name carries the stamp of the code index the file was linked under. Once the code index moves,
+a listing shows that file with no stamp, from which data-mcp derives a different name; the mint
+or poll repair writes that name when it lists the file.
 
-A reader that finds no record of a frame pair in dfo-ai's frame store reads the row through
-`GET /api/datasets/{spec_id}/renderings/{frame_version}` (`doors.versions`).
+Migration 0061 must be applied before traffic reaches an image that uses the table: a link
+written without it fails, and its door answers 503. `GET
+/api/datasets/{spec_id}/renderings/{frame_version}` (`doors.versions`) reads the row for a frame
+pair. `tests/datasets_api/rendering_name_vectors.json` holds names dfo-ai's rule gave, and
+`test_rendering_names` pins `frame_name` to them.
 """
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any, cast
+from collections.abc import Callable
 
-import rfc8785
-
-from datasets_api.default_enrichment import KIND_COLUMNS
+from datasets_api.frame_name import link_name
 from datasets_api.manifest_models import ArtifactEntryModel, Manifest
-from datasets_api.render import complete_rendering, is_statistics_rendering
 from datasets_api.timings import phase
 from datasets_api.versions import RenderingName, VersionRecordWriter
-
-WITHOUT_PARTY_TOTALS = "without_party_totals"
-
-
-def requests_kinds(columns: Sequence[str]) -> bool:
-    """Whether `columns` asks for a flow party's kind, class or whole cells."""
-    return not set(KIND_COLUMNS).isdisjoint(columns)
-
-
-def frame_version_for(
-    *,
-    content_version: str,
-    columns: Sequence[str],
-    groupby: Mapping[str, Any] | None,
-    without_party_totals: bool,
-    enrichment_stamp: str | None,
-    artifact_digest: str | None,
-) -> str:
-    """The `content_version` dfo-ai holds the frame of the rendering of `columns`, `groupby` and
-    the party-totals cut, read from the file `artifact_digest` of `content_version` under
-    `enrichment_stamp`. It is `content_version` itself with no columns, groupby or cut, else
-    `cv_` and 32 hex digits of the SHA-256 of the preimage the module states."""
-    if not columns and groupby is None and not without_party_totals:
-        return content_version
-    preimage: dict[str, Any] = {"columns": sorted(columns), "content_version": content_version}
-    if groupby is not None:
-        preimage["groupby"] = {**groupby, "by": sorted(groupby["by"])}
-    if without_party_totals:
-        preimage[WITHOUT_PARTY_TOTALS] = True
-    if enrichment_stamp is not None and requests_kinds(columns):
-        preimage["enrichment_stamp"] = enrichment_stamp
-    if artifact_digest is not None:
-        preimage["artifact_digest"] = artifact_digest
-    return f"cv_{hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]}"
 
 
 def rendering_name(
     artifact: ArtifactEntryModel, *, spec_id: str, content_version: str
 ) -> RenderingName | None:
-    """The name of the frame read from `artifact`, listed under `{spec_id, content_version}`,
-    or `None` for the series statistics and for a rendering whose `columns` is no list of names
-    or whose `groupby.by` is no list of axis names, which name no frame."""
-    rendering = complete_rendering(artifact.rendering)
-    if is_statistics_rendering(rendering):
-        return None
-    columns = _names(rendering.get("columns", []))
-    groupby = rendering.get("groupby")
-    if columns is None or (
-        groupby is not None
-        and (not isinstance(groupby, Mapping) or _names(groupby.get("by")) is None)
-    ):
-        return None
-    groupby = cast("Mapping[str, Any] | None", groupby)
-    cut = rendering.get(WITHOUT_PARTY_TOTALS) is True
-    projected: dict[str, object] = {}
-    if columns:
-        projected["columns"] = columns
-    if groupby is not None:
-        projected["groupby"] = dict(groupby)
-    if cut:
-        projected[WITHOUT_PARTY_TOTALS] = True
-    if not projected:
-        return RenderingName(
-            spec_id=spec_id,
-            frame_version=content_version,
-            content_version=content_version,
-            rendering={},
-            artifact_digest=None,
-            enrichment_stamp=None,
-        )
-    stamp = artifact.enrichment_stamp if requests_kinds(columns) else None
-    return RenderingName(
+    """The name of the frame read from `artifact`, listed under `{spec_id, content_version}`
+    (`frame_name.link_name`), under the digest and stamp the entry states."""
+    return link_name(
         spec_id=spec_id,
-        frame_version=frame_version_for(
-            content_version=content_version,
-            columns=columns,
-            groupby=groupby,
-            without_party_totals=cut,
-            enrichment_stamp=stamp,
-            artifact_digest=artifact.artifact_digest,
-        ),
         content_version=content_version,
-        rendering=projected,
+        rendering=artifact.rendering,
         artifact_digest=artifact.artifact_digest,
-        enrichment_stamp=stamp,
+        enrichment_stamp=artifact.enrichment_stamp,
     )
-
-
-def _names(value: object) -> list[str] | None:
-    if not isinstance(value, list):
-        return None
-    names = [item for item in cast("list[object]", value) if isinstance(item, str)]
-    return names if len(names) == len(cast("list[object]", value)) else None
 
 
 def rendering_names(manifest: Manifest) -> tuple[RenderingName, ...]:

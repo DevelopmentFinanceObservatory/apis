@@ -176,7 +176,6 @@ def test_definition_retrieval_response_carries_server_timing_and_no_cache():
         "record",
         "head_advance",
         "retention",
-        "name_record",
     }
 
 

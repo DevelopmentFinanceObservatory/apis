@@ -13,8 +13,7 @@ stored for it (`ArtifactEntryModel.move_facts`), so a reader picks one rendering
 its digest when the files state different ones and the manifest's shared `move_facts` is
 absent. Working artifacts expire 30 days after `stored_at`. Pinned artifacts are permanent. An
 empty servable listable-artifact set returns `artifact_expired`. Revocation returns
-`snapshot_revoked` before expiry is checked. The door records no frame name
-(`rendering_names`). It lists only files a minting door linked, and that door named them.
+`snapshot_revoked` before expiry is checked.
 
 Reads run on the surface's read executor (`datasets_api.deps`). Full capacity or
 shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and

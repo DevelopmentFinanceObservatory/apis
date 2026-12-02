@@ -1105,7 +1105,7 @@ def test_a_done_operation_lists_only_its_own_rendering_and_statistics(
     """#1172: two renderings and statistics stored under one `(subject_id, content_version)`.
     Each done operation's poll lists the artifacts of the rendering its request posted plus
     statistics, the list the synchronous mint answers with, and records the name of the data
-    file it lists (`rendering_names`)."""
+    file it lists (`rendering_names`), so a file linked before names were recorded gains one."""
     artifact_store = FakeArtifactStore()
     names = _NameRecordingWriter()
     own: dict[int, set[str]] = {}
@@ -1148,7 +1148,7 @@ def test_a_done_operation_lists_only_its_own_rendering_and_statistics(
         listed = {artifact["artifact_digest"] for artifact in resp.json()["manifest"]["artifacts"]}
         assert listed == own[index] | {statistics.artifact_digest}
         assert [name.artifact_digest or name.frame_version for name in names.recorded] == [
-            own[index].pop() if renderings[index].groupby is not None else "cv1"
+            next(iter(own[index])) if renderings[index].groupby is not None else "cv1"
         ]
 
 

@@ -33,8 +33,9 @@ catch-all, as it does stored options that fail
 `MintOptions` validation.
 
 Before a done poll answers, it records the frame name of each data file the manifest lists
-(`rendering_names.record_rendering_names`), as the synchronous mint does. A failed write
-answers `datasets_store_unavailable` (503), retryable.
+(`rendering_names.record_rendering_names`), as the synchronous mint does, so a file linked before
+`datasets.rendering_name` existed gains its name. A failed write answers
+`datasets_store_unavailable` (503), retryable.
 
 The operations poll checks no caller, as the public mint and snapshot reads
 check none.
@@ -398,8 +399,8 @@ def _resolve_operation(
         move_facts_stamp=move_facts_stamp,
     )
     if manifest is not None:
-        # The snapshot read may list a file the worker's manifest did not, so the poll names
-        # the files it answers with.
+        # The repair the mint door makes for a mint answered at once: a file linked before
+        # `datasets.rendering_name` existed gains its name when a poll lists it.
         record_rendering_names(manifest, writer=version_writer)
         # A mint answered 202 logs nothing, so each poll that serves the manifest logs a line
         # under its own caller, as a manifest read does.

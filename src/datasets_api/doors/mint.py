@@ -9,10 +9,13 @@ timeout itself and maps it to retryable 504. Cancelling a queued future releases
 running thread continues after request cancellation and holds its permit until it returns, and
 each of its reads stops at the deadline.
 
-A mint that answers a manifest records the frame name of each data artifact it lists before it
-answers (`datasets_api.rendering_names.named`), on the work executor, whether it rendered the
-artifact, linked it under a version already on record, or served it from the store. A failed
-write refuses the mint as a store failure does.
+Every link names its frame in the transaction that writes it (`version_store._insert_artifact`).
+A mint that answers a manifest also records the frame name of each data artifact it lists before
+it answers (`datasets_api.rendering_names.named`), on the work executor, whether it rendered the
+artifact, linked it under a version already on record, or served it from the store, so a file
+linked before `datasets.rendering_name` existed gains its row. The operations poll makes the
+same repair for a mint answered 202. A failed write refuses the mint as
+a store failure does.
 
 A mint posted with `X-DFO-Mint-Admission: background` is admitted only without waiting and
 only while foreground callers keep a place (`datasets_api.background_admission`), and answers

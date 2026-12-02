@@ -26,8 +26,9 @@ page of that walk. A cursor is bound to the path id, and one that does not decod
 for another id refuses `request_invalid` at `/cursor`. `complete` is true on the page that
 reaches the end of the list, and `next_cursor` is null there.
 
-The door also serves `GET /api/datasets/{id}/renderings/{content_version}`, the row a mint
-recorded naming the frame `{id, content_version}` (`datasets_api.rendering_names`): the dataset
+The door also serves `GET /api/datasets/{id}/renderings/{content_version}`, the row naming the
+frame `{id, content_version}`, written with the link of its file or by a mint
+(`datasets_api.rendering_names`): the dataset
 version it was read from, the rendering members it was named by, and the artifact digest and
 enrichment stamp the name holds. A pair no mint named refuses `snapshot_not_found` (404), and a
 pair whose dataset version, or its base version, is revoked under the id refuses

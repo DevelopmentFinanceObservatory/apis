@@ -212,12 +212,12 @@ class ArtifactRecord:
 
 @dataclass(frozen=True, kw_only=True)
 class RenderingName:
-    """The frame name of one data artifact a mint's manifest lists
-    (`rendering_names.rendering_name`), as `datasets.rendering_name` keeps it.
+    """The frame name of one linked data file (`frame_name.link_name`), as
+    `datasets.rendering_name` keeps it.
 
     `frame_version` is the `content_version` a frame read from the artifact is held under in
-    dfo-ai's frame store (`rendering_names.frame_version_for`), and `content_version` the dataset
-    version the manifest names. `rendering` holds the members of the artifact's rendering the name
+    dfo-ai's frame store (`frame_name.frame_version_for`), and `content_version` the dataset
+    version the file is linked under. `rendering` holds the members of the artifact's rendering the name
     is computed from: `columns`, `groupby` and a true `without_party_totals`, each left out when
     unset. `artifact_digest` and `enrichment_stamp` are the ones the name holds. Both are `None`
     for a rendering named by the version's own pair, and a stamp is set only for columns that ask
@@ -715,8 +715,8 @@ class VersionLister(Protocol):
         ...
 
     def read_rendering_name(self, spec_id: str, frame_version: str) -> RenderingName | None:
-        """The row a mint wrote naming the frame `{spec_id, frame_version}`
-        (`VersionRecordWriter.record_rendering_names`), or `None` when no mint named it.
+        """The row naming the frame `{spec_id, frame_version}`, written with the link of its file
+        or by a mint (`rendering_names`), or `None` when none was written.
 
         Raises:
             DatasetsStoreUnavailable: The store could not be read."""
