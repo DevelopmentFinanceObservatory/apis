@@ -43,6 +43,14 @@ compares the head's dependency fingerprint and rebuilds or serves the head, rend
 format from the stored frame. `/members` runs on the read executor and reports the served id.
 Admitted worker calls finish after a client timeout. The door reads its clients and stores from
 the surface's `Deps` (`datasets_api.deps`) and builds none.
+
+When `GET` runs on the work executor, it records the frame name of each data file its manifest
+lists (`rendering_names.record_rendering_names`) before it answers, so a frame read from a file a
+rebuild or a rendered format linked can be named back to its dataset version
+(`GET /api/datasets/{spec_id}/renderings/{frame_version}`). A head answer on the read executor
+links nothing and records no name. `/options` renders no format. Its rebuild links the
+canonical frame file and the series statistics alone, and no caller reads a frame from either,
+so it records no name.
 """
 
 from __future__ import annotations
@@ -145,6 +153,7 @@ from datasets_api.query_options import (
     pointer_for_key,
 )
 from datasets_api.render import FRAME_FILE_OPTIONS, check_options_supported, linked_under
+from datasets_api.rendering_names import named
 from datasets_api.retention import retaining, with_retention
 from datasets_api.schema import MembersEnvelope, OperationResource, ServedMember
 from datasets_api.shape import StatVarShape
@@ -840,7 +849,10 @@ async def _get_definition_impl(id: str, request: Request, *, deps: Deps) -> Resp
                 if isinstance(head_answer, HeadRead):
                     manifest = await _run_retrieval(
                         deps.work_executor,
-                        retaining(serve_spec, reader=deps.snapshot_reader, now=deps.now),
+                        named(
+                            retaining(serve_spec, reader=deps.snapshot_reader, now=deps.now),
+                            writer=deps.version_writer,
+                        ),
                         timings=call.timings,
                         stored=head_answer.stored,
                         options=options,

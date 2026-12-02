@@ -114,6 +114,9 @@ class RecordingVersionRecordWriter:
         self.record_version(write.record, trace_id=trace_id)
         return NullVersionRecordWriter().write_version(write, trace_id=trace_id)
 
+    def record_rendering_names(self, names) -> None:
+        pass
+
 
 class RaisingVersionRecordWriter:
     """Raise `DatasetsStoreUnavailable` to test mint-door error mapping."""
@@ -135,6 +138,9 @@ class RaisingVersionRecordWriter:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
+        raise DatasetsStoreUnavailable("exemplar diagnostics")
+
+    def record_rendering_names(self, names) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
 

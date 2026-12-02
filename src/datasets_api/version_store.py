@@ -21,6 +21,9 @@ Store errors become `DatasetsStoreUnavailable` after the transaction exits, exce
 
 `record_version` uses `RETURNING` to report whether its insert created the
 row. Concurrent first writes have one winner, without a racy existence read.
+`record_rendering_names` inserts the frame names a mint lists (`datasets.rendering_name`) in one
+transaction, keeping a name already on record, and `LiveVersionLister.read_rendering_name` reads
+one back.
 `record_artifact` adds an idempotent rendering in its own transaction, and
 `record_replacement_artifact` does the same while copying the references of the digest it
 replaces.
@@ -120,6 +123,7 @@ from datasets_api.versions import (
     ListedVersion,
     MaterialisationRecord,
     ReadRendering,
+    RenderingName,
     StoredHeadRead,
     SubjectHead,
     VersionDescriber,
@@ -1054,6 +1058,37 @@ class LiveVersionRecordWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
+    def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
+        """See `VersionRecordWriter.record_rendering_names`. A name already on record keeps its
+        row, so the first mint to list a rendering under a name dates it.
+
+        One statement inserts every name, in `(spec_id, frame_version)` order, so two writes
+        naming the same frames in different orders take their row locks in one order and
+        cannot deadlock."""
+        ordered = sorted({(name.spec_id, name.frame_version): name for name in names}.items())
+        if not ordered:
+            return
+        now = self._now()
+        rows = [(*_rendering_name_values(name), now) for _key, name in ordered]
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                tx.execute(
+                    _INSERT_RENDERING_NAMES_SQL.format(
+                        rows=", ".join(["(%s, %s, %s, %s, %s, %s, %s)"] * len(rows))
+                    ),
+                    tuple(value for row in rows for value in row),
+                )
+        except Exception as exc:
+            failure = (
+                f"recording the rendering names of subject_id {names[0].spec_id!r} "
+                f"content_version {names[0].content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
     def record_frame_sha256(
         self, *, subject_id: str, content_version: str, frame_sha256: str
     ) -> None:
@@ -1072,6 +1107,25 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+
+_INSERT_RENDERING_NAMES_SQL = (
+    "INSERT INTO datasets.rendering_name "
+    "(spec_id, frame_version, content_version, rendering, artifact_digest, enrichment_stamp, "
+    "created_at) VALUES {rows} "
+    "ON CONFLICT (spec_id, frame_version) DO NOTHING"
+)
+
+
+def _rendering_name_values(name: RenderingName) -> tuple[object, ...]:
+    return (
+        name.spec_id,
+        name.frame_version,
+        name.content_version,
+        dict(name.rendering),
+        name.artifact_digest,
+        name.enrichment_stamp,
+    )
 
 
 _FILL_FRAME_SHA256_SQL = (
@@ -1559,6 +1613,39 @@ class LiveVersionLister:
                     recorded_at,
                 ),
             ),
+        )
+
+    def read_rendering_name(self, spec_id: str, frame_version: str) -> RenderingName | None:
+        """See `VersionLister.read_rendering_name`."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        row: Mapping[str, object] | None = None
+        try:
+            with self._store.transaction() as tx:
+                row = tx.fetch_one(
+                    "SELECT spec_id, frame_version, content_version, rendering, "
+                    "artifact_digest, enrichment_stamp, created_at "
+                    "FROM datasets.rendering_name WHERE spec_id = %s AND frame_version = %s",
+                    (spec_id, frame_version),
+                )
+        except Exception as exc:
+            failure = (
+                f"reading the rendering name of spec_id {spec_id!r} frame_version "
+                f"{frame_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        if row is None:
+            return None
+        return RenderingName(
+            spec_id=str(row["spec_id"]),
+            frame_version=str(row["frame_version"]),
+            content_version=str(row["content_version"]),
+            rendering=cast("Mapping[str, object]", row["rendering"]),
+            artifact_digest=cast("str | None", row["artifact_digest"]),
+            enrichment_stamp=cast("str | None", row["enrichment_stamp"]),
+            created_at=cast(datetime, row["created_at"]),
         )
 
     def _root_read_statement[T](

@@ -72,6 +72,11 @@ With none on record the door renders m from H's stored frame, which records case
 code index is outside the rule: a record stands until the raw head moves. Among the versions
 on record the named frame answers, and otherwise the newest.
 
+Each rendering the door makes from the head records the frame name of every data file it
+links (`rendering_names.record_rendering_names`) before the door answers, so the frame it
+answers with can be named back to its dataset version, and so does the manifest a rebuild
+serves.
+
 A stored frame answers only while its stored frame file (`render.servable_frame_location`) is
 servable, for the plain rendering and a derived one alike, since Presentation loads the frame
 from that file. When a derived version's frame file has expired the door renders it again from
@@ -135,6 +140,7 @@ from datasets_api.recorded_rendering import (
 )
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import servable_frame_location
+from datasets_api.rendering_names import record_rendering_names
 from datasets_api.timings import door_call, phase
 from dfo_platform import ProblemSpec
 from dfo_platform.doors import DoorContribution, route_registry_endpoints
@@ -429,6 +435,7 @@ def _rendering_frame(
     )
     if rendered is None:
         return None
+    record_rendering_names(rendered, writer=deps.version_writer)
     # A recorded version made again as the head is noted too, so this refresh renders that
     # minting from the head once.
     if recorded is not None or rendered.content_version != head_content_version:
@@ -546,6 +553,7 @@ def _agreed_frame(
             coverage_snapshot=coverage_snapshot,
         )
         if plain is not None:
+            record_rendering_names(plain, writer=deps.version_writer)
             linked += [artifact.rendering for artifact in plain.artifacts]
     if not _records_every(
         linked,
@@ -708,6 +716,7 @@ def answer_frame_refresh(
     except OperationSubmitted as submitted:
         operation = submitted.operation
     else:
+        record_rendering_names(manifest, writer=deps.version_writer)
         return _answer(manifest.content_version)
     if operation.state == "failed":
         raise RefreshRebuildFailed(

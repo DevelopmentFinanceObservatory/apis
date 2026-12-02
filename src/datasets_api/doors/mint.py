@@ -9,6 +9,11 @@ timeout itself and maps it to retryable 504. Cancelling a queued future releases
 running thread continues after request cancellation and holds its permit until it returns, and
 each of its reads stops at the deadline.
 
+A mint that answers a manifest records the frame name of each data artifact it lists before it
+answers (`datasets_api.rendering_names.named`), on the work executor, whether it rendered the
+artifact, linked it under a version already on record, or served it from the store. A failed
+write refuses the mint as a store failure does.
+
 A mint posted with `X-DFO-Mint-Admission: background` is admitted only without waiting and
 only while foreground callers keep a place (`datasets_api.background_admission`), and answers
 503 `MintBackgroundDeclined` at once otherwise.
@@ -58,6 +63,7 @@ from datasets_api.operations.submit import (
     retry_after_headers,
 )
 from datasets_api.render import check_options_supported
+from datasets_api.rendering_names import named
 from datasets_api.retention import retaining
 from datasets_api.schema import OperationResource
 from datasets_api.timings import door_call, run_with_timings
@@ -154,7 +160,10 @@ async def _mint_response(body: MintRequest, *, deps: Deps, background: bool) -> 
                 deps.work_executor.run(
                     functools.partial(
                         run_with_timings,
-                        retaining(mint, reader=deps.snapshot_reader, now=deps.now),
+                        named(
+                            retaining(mint, reader=deps.snapshot_reader, now=deps.now),
+                            writer=deps.version_writer,
+                        ),
                         call.timings,
                     ),
                     refuse=MintBackgroundDeclined if background else MintBackpressure,

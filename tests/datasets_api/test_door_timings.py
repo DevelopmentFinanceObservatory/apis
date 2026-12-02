@@ -128,6 +128,7 @@ def test_mint_response_carries_server_timing_with_every_expected_phase():
         "record",
         "head_advance",
         "retention",
+        "name_record",
         "handoff",
     }
     counts = _server_timing_counts(resp.headers["server-timing"])
@@ -175,6 +176,7 @@ def test_definition_retrieval_response_carries_server_timing_and_no_cache():
         "record",
         "head_advance",
         "retention",
+        "name_record",
     }
 
 
@@ -303,6 +305,7 @@ def test_spec_id_mint_server_timing_names_every_stage():
         "record",
         "head_advance",
         "retention",
+        "name_record",
         "handoff",
     }
 
@@ -467,6 +470,7 @@ def test_head_hit_mint_server_timing_names_the_version_state_read():
         "snapshot_state",
         "retention",
         "handoff",
+        "name_record",
     }
     assert {"coverage", "head_read", "snapshot_state"} <= _server_timing_metric_names(
         retrieval.headers["server-timing"]

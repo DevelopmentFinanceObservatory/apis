@@ -21,6 +21,7 @@ The surface composes six functional doors into a unified router, error classifie
 ├── /{id}                                (Definition door)
 ├── /{id}/{content_version}              (Snapshot door)
 ├── /{id}/versions                       (Versions door)
+├── /{id}/renderings/{content_version}   (Versions door)
 ├── /heads                               (Heads door)
 ├── /{id}/{content_version}/files/{digest} (Files door)
 ├── /{id}/{content_version}/file         (Files door)
@@ -116,6 +117,7 @@ Returns immutable version metadata and a stable download link for each stored ar
 | `GET`  | `/api/datasets/{id}/{content_version}/files/{digest}` | Resolves a download link to a 302 at a signed URL, tier in `x-dfo-artifact-tier`.       |
 | `GET`  | `/api/datasets/{id}/{content_version}/file`           | Redirects to the version's file in the `format`, `bundle` and `layout` the query names. |
 | `GET`  | `/api/datasets/{id}/versions`                         | Lists a dataset's stored versions, newest first, one page at a time.                    |
+| `GET`  | `/api/datasets/{id}/renderings/{content_version}`     | Reads the dataset version and rendering behind a frame pair a mint named; the path's `content_version` is the frame's (404 when none, 410 when revoked). |
 
 A snapshot lists the version's canonical frame among its artifacts, rendering `{"format": "frame"}` and media type `application/vnd.apache.parquet`, after the requested files and before the statistics file, and downloads it as `dfo_<sources-slug>_<YYYY-MM-DD>_frame_<cv6>.parquet`. A frame1 document is never listed.
 

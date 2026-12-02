@@ -28,7 +28,13 @@ from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.doors.versions import VERSIONS_PAGE_MAX
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
-from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord, VersionRecord, VersionsPageKey
+from datasets_api.versions import (
+    NO_PARTY_ROLE,
+    ArtifactRecord,
+    RenderingName,
+    VersionRecord,
+    VersionsPageKey,
+)
 from spec_registry import IdentityQuarantined, LiveSpecRegistry
 from tests.artifact_store.conftest import FakeGCSClient
 
@@ -586,3 +592,96 @@ def test_versions_list_refuses_a_bad_page_query(
     assert response.status_code == 400, response.text
     assert response.json()["code"] == "request_invalid"
     assert response.json()["pointer"] == pointer
+
+
+_STAMP = "e" * 64
+
+
+def test_a_rendering_name_reads_the_row_a_mint_recorded_for_any_caller(rig: _Rig) -> None:
+    """The route answers the row under the posted pair, beside the snapshot door's
+    `/{id}/{content_version}/...` routes, and the first row written under a name stands."""
+    first = RenderingName(
+        spec_id="spec_a",
+        frame_version=_cv(9),
+        content_version=_cv(1),
+        rendering={"columns": ["party_kind"], "groupby": {"by": ["donor"], "op": "sum"}},
+        artifact_digest="sha256:first",
+        enrichment_stamp=_STAMP,
+    )
+    rig.version_writer.record_rendering_names([first])
+    rig.version_writer.record_rendering_names(
+        [replace(first, artifact_digest="sha256:later", enrichment_stamp=None)]
+    )
+
+    response = rig.client().get(f"/api/datasets/spec_a/renderings/{_cv(9)}")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "spec_id": "spec_a",
+        "frame_version": _cv(9),
+        "content_version": _cv(1),
+        "rendering": {"columns": ["party_kind"], "groupby": {"by": ["donor"], "op": "sum"}},
+        "artifact_digest": "sha256:first",
+        "enrichment_stamp": _STAMP,
+        "created_at": rig.now.isoformat().replace("+00:00", "Z"),
+    }
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param(f"/api/datasets/spec_a/renderings/{_cv(8)}", id="unnamed-pair"),
+        pytest.param(f"/api/datasets/spec_b/renderings/{_cv(9)}", id="another-spec"),
+    ],
+)
+def test_a_rendering_name_no_mint_recorded_refuses_snapshot_not_found(rig: _Rig, path: str) -> None:
+    rig.version_writer.record_rendering_names(
+        [
+            RenderingName(
+                spec_id="spec_a",
+                frame_version=_cv(9),
+                content_version=_cv(1),
+                rendering={"without_party_totals": True},
+                artifact_digest="sha256:a",
+                enrichment_stamp=None,
+            )
+        ]
+    )
+
+    response = rig.client().get(path)
+
+    assert response.status_code == 404, response.text
+    assert response.json()["code"] == "snapshot_not_found"
+    assert response.json()["detail"].startswith("no mint named the frame pair")
+
+
+@pytest.mark.parametrize(
+    "revoked", [pytest.param(_cv(2), id="named-version"), pytest.param(_cv(1), id="its-base")]
+)
+def test_a_rendering_name_of_a_revoked_version_refuses_snapshot_revoked(
+    rig: _Rig, revoked: str
+) -> None:
+    """The route refuses as the snapshot door does when the dataset version the row names, or
+    the version it was derived from, is taken down."""
+    rig.record_version(content_version=_cv(1))
+    rig.record_version(content_version=_cv(2), base_content_version=_cv(1))
+    rig.version_writer.record_rendering_names(
+        [
+            RenderingName(
+                spec_id="spec_a",
+                frame_version=_cv(9),
+                content_version=_cv(2),
+                rendering={"groupby": {"by": ["donor"], "op": "sum"}},
+                artifact_digest="sha256:a",
+                enrichment_stamp=None,
+            )
+        ]
+    )
+    client = rig.client()
+    assert client.get(f"/api/datasets/spec_a/renderings/{_cv(9)}").status_code == 200
+    rig.revoke(content_version=revoked)
+
+    response = client.get(f"/api/datasets/spec_a/renderings/{_cv(9)}")
+
+    assert response.status_code == 410, response.text
+    assert response.json()["code"] == "snapshot_revoked"

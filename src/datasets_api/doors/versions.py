@@ -26,6 +26,14 @@ page of that walk. A cursor is bound to the path id, and one that does not decod
 for another id refuses `request_invalid` at `/cursor`. `complete` is true on the page that
 reaches the end of the list, and `next_cursor` is null there.
 
+The door also serves `GET /api/datasets/{id}/renderings/{content_version}`, the row a mint
+recorded naming the frame `{id, content_version}` (`datasets_api.rendering_names`): the dataset
+version it was read from, the rendering members it was named by, and the artifact digest and
+enrichment stamp the name holds. A pair no mint named refuses `snapshot_not_found` (404), and a
+pair whose dataset version, or its base version, is revoked under the id refuses
+`snapshot_revoked` (410), as the snapshot door does. The route reads the pair as posted, with no
+registry read, and is open to every caller, as the list is.
+
 Reads run on the surface's read executor, and a full executor refuses retryable
 `service_unavailable` (503). The door mounts before the snapshot door, whose
 `GET /api/datasets/{id}/{content_version}` would otherwise read `versions` as a content
@@ -53,6 +61,8 @@ from pydantic import (
     field_serializer,
     model_serializer,
 )
+
+from dataset_store.snapshot import SnapshotNotFound, SnapshotReader, SnapshotRevoked
 
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
@@ -184,6 +194,79 @@ class DatasetVersionsPage(BaseModel):
     complete: bool = Field(description="true when this page reaches the end of the list")
 
 
+class RenderingNameModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    spec_id: str
+    frame_version: str = Field(
+        description=(
+            "the content_version a frame read from the artifact is held under: the version's own "
+            "content_version for a rendering with no columns, groupby or party-totals cut, else "
+            "`cv_` and 32 hex digits of the SHA-256 of its rendering, digest and stamp"
+        )
+    )
+    content_version: str = Field(description="the dataset version the mint's manifest named")
+    rendering: dict[str, object] = Field(
+        description=(
+            "the members of the artifact's rendering the name was computed from: `columns`, "
+            "`groupby` and a true `without_party_totals`, each absent when unset"
+        )
+    )
+    artifact_digest: str | None = Field(
+        description="the digest of the file the frame is read from; null for the version's own pair"
+    )
+    enrichment_stamp: str | None = Field(
+        description=(
+            "the file's enrichment_stamp when its columns ask for a party's kind, class or whole "
+            "cells and it carries one; null otherwise"
+        )
+    )
+    created_at: datetime = Field(description="when the first mint to list the rendering named it")
+
+
+class RenderingNotNamed(SnapshotNotFound):
+    """No mint named the frame pair `{id, content_version}`. Maps to `snapshot_not_found`
+    (404)."""
+
+    def __init__(self, *, id: str, content_version: str) -> None:
+        super().__init__(id=id, content_version=content_version)
+        self.detail = f"no mint named the frame pair {id!r} at {content_version!r}"
+
+
+def read_rendering_name(
+    *,
+    id: str,
+    content_version: str,
+    version_lister: VersionLister,
+    snapshot_reader: SnapshotReader,
+) -> RenderingNameModel:
+    """The row a mint recorded naming the frame `{id, content_version}`, while the dataset
+    version it names is served.
+
+    Raises:
+        RenderingNotNamed: No mint named the pair.
+        SnapshotRevoked: The dataset version the row names, or its base version, is revoked
+            under `id`, as the snapshot door refuses it.
+    """
+    name = version_lister.read_rendering_name(id, content_version)
+    if name is None or name.created_at is None:
+        raise RenderingNotNamed(id=id, content_version=content_version)
+    state = snapshot_reader.read_version_state(id, name.content_version)
+    if state is not None and state.revocation is not None:
+        raise SnapshotRevoked(
+            id=id, content_version=name.content_version, reason=state.revocation.reason
+        )
+    return RenderingNameModel(
+        spec_id=name.spec_id,
+        frame_version=name.frame_version,
+        content_version=name.content_version,
+        rendering=dict(name.rendering),
+        artifact_digest=name.artifact_digest,
+        enrichment_stamp=name.enrichment_stamp,
+        created_at=name.created_at,
+    )
+
+
 def read_versions_page(
     *,
     id: str,
@@ -308,6 +391,30 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
             headers=no_store_headers(server_timing=call.server_timing),
         )
 
+    @router.get(
+        "/api/datasets/{id:dfo_spec_id}/renderings/{content_version}",
+        response_model=RenderingNameModel,
+    )
+    async def get_rendering_name(id: str, content_version: str) -> JSONResponse:
+        current = deps.get()
+        with door_call("renderings", logger=logger) as call:
+            name = await current.read_executor.run(
+                functools.partial(
+                    run_with_timings,
+                    read_rendering_name,
+                    call.timings,
+                    id=id,
+                    content_version=content_version,
+                    version_lister=current.version_lister,
+                    snapshot_reader=current.snapshot_reader,
+                ),
+                refuse=VersionsBackpressure,
+            )
+        return JSONResponse(
+            name.model_dump(mode="json"),
+            headers=no_store_headers(server_timing=call.server_timing),
+        )
+
     return DoorContribution(
         router=router,
         registry_endpoints=route_registry_endpoints(router, "datasets.snapshot"),
@@ -319,6 +426,8 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
             # path id or served id bound to it.
             IdentityQuarantined,
             VersionsBackpressure,
+            RenderingNotNamed,
+            SnapshotRevoked,
         ),
         endpoint_exemplars={
             "datasets.snapshot": (
@@ -326,6 +435,8 @@ def build_versions_door(*, deps: DepsCell) -> DoorContribution:
                 SpecNotFound(id="spec_exemplar"),
                 IdentityQuarantined(subject_id="spec_exemplar", id_kind="spec"),
                 VersionsBackpressure(),
+                RenderingNotNamed(id="spec_exemplar", content_version="cv_exemplar"),
+                SnapshotRevoked(id="spec_exemplar", content_version="cv_exemplar", reason=None),
             )
         },
     )
@@ -336,8 +447,11 @@ __all__ = [
     "VERSIONS_PAGE_MAX",
     "DatasetVersion",
     "DatasetVersionsPage",
+    "RenderingNameModel",
+    "RenderingNotNamed",
     "VersionsBackpressure",
     "VersionsRequestInvalid",
     "build_versions_door",
+    "read_rendering_name",
     "read_versions_page",
 ]
