@@ -7,6 +7,7 @@ import re
 import pytest
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 
+from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.execution_identity import (
     ENGINE_VERSION,
     REDUCTION_POLICY_VERSION,
@@ -43,3 +44,63 @@ def test_execution_identity_is_frozen() -> None:
     identity = current_execution_identity()
     with pytest.raises(Exception, match="cannot assign"):
         identity.engine_version = "9.9.9"  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    ("verbs", "engine_version"),
+    [
+        ((), ENGINE_VERSION),
+        (("rank", "aggregate"), ENGINE_VERSION),
+        (("rank", "growth", "growth"), f"{ENGINE_VERSION}+growth-1"),
+        (("share_of", "growth", "rank"), f"{ENGINE_VERSION}+growth-1.share-of-2"),
+    ],
+    ids=["engine", "unversioned-verbs", "growth", "two-verbs"],
+)
+def test_a_tree_states_each_versioned_verb_as_one_build_identifier(
+    monkeypatch: pytest.MonkeyPatch, verbs: tuple[str, ...], engine_version: str
+) -> None:
+    """Each verb at a non-zero output version is one semver build identifier, `_` written
+    `-`, in name order."""
+    monkeypatch.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {"growth": 1, "share_of": 2})
+
+    identity = current_execution_identity(verbs=verbs)
+
+    assert identity.engine_version == engine_version
+    assert re.fullmatch(
+        r"\d+\.\d+\.\d+(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?", identity.engine_version
+    )
+
+
+@pytest.mark.parametrize(
+    ("verbs", "engine_version"),
+    [
+        (("growth", "rank", "compare"), f"{ENGINE_VERSION}+compare-1.growth-1"),
+        (
+            ("share_of", "quotient_of", "growth", "compare"),
+            f"{ENGINE_VERSION}+compare-1.growth-1.quotient-of-1.share-of-1",
+        ),
+    ],
+)
+def test_the_running_engine_states_its_versioned_verbs_in_verb_name_order(
+    verbs: tuple[str, ...], engine_version: str
+) -> None:
+    """`compare` 1 and `growth` 1 state their outputs in `PercentagePoints` and
+    `PercentChange`; `share_of` 1 and `quotient_of` 1 refuse a side in either."""
+    assert current_execution_identity(verbs=verbs).engine_version == engine_version
+
+
+@pytest.mark.parametrize(
+    ("recorded", "verbs", "outdated"),
+    [
+        ("0.9.1", ("growth", "filter"), ("growth",)),
+        ("0.9.0", ("rank", "aggregate"), ()),
+        ("0.9.1+growth-1", ("growth", "filter"), ()),
+        ("0.9.1+growth-1", ("growth", "share_of"), ("share_of",)),
+        ("0.9.1+compare-1.growth-1.quotient-of-1.share-of-1", ("share_of", "compare"), ()),
+        ("engine-test", ("compare",), ("compare",)),
+    ],
+)
+def test_a_recorded_identity_is_outdated_for_each_verb_whose_output_version_moved_past_it(
+    recorded: str, verbs: tuple[str, ...], outdated: tuple[str, ...]
+) -> None:
+    assert execution_identity.outdated_verbs(recorded, verbs) == outdated

@@ -56,6 +56,11 @@ class TestPublishedCapsEqualEnforcedValues:
             == execution_identity.current_execution_identity().canonical_string()
         )
 
+    def test_analysis_verb_output_versions_read_the_running_engine(self, monkeypatch):
+        # A perturbed map proves the field reads the runner's versions, not a copy.
+        monkeypatch.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {"growth": 7})
+        assert _capabilities().analysis_verb_output_versions == {"growth": 7}
+
     def test_operation_envelope_is_active(self):
         assert _capabilities().operation_envelope_active is True
 

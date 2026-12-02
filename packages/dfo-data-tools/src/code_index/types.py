@@ -479,18 +479,20 @@ class DatasetDeclaration:
     in the years the default tables have yet to publish: IATI's publishers report the
     current year while the CRS lags behind. When a part's pass ends with no observations on
     a default shape, its window starts after the last year that shape's family holds at any
-    place, and a family of the same five-tuple published only by tables declaring the field
-    and holding that family's measure values holds a year of the window, a second pass
-    resolves the part as a part naming those tables does. Its answer stands when it is
-    definite and its elected members share the measure values of the first pass's, such as
-    flow type and netting basis, and it then states `dataset_defaulted`
+    place, and a family of the same five-tuple published only by tables declaring the field,
+    declared equivalent to the default's (`MeasureEquivalence`) and holding that family's
+    measure values holds a year of the window, a second pass resolves the part as a part
+    naming those tables does. Its answer stands when it is definite, applies every value the
+    question named on a property its shape declares and carries no departure that answers
+    another question. It states `dataset_defaulted`, and `measure_not_applied` where its
+    measure values differ from the first pass's
     (`search.engine.region.pipeline._default_after_others`). So "gross disbursements to
-    Kenya in 2026" answers from IATI, while a window touching a year the default holds, a
-    request for the latest year, a part excluding the table, and a default reading of
-    another measure keep the default tables' answer or no data. A reading of another
-    measure, such as DAC2a's net ODA line for "aid to Kenya in 2026", keeps its no data
-    with one option asking the part again within the table. Only an opt-in table may
-    declare it.
+    Kenya in 2026" answers from IATI, and "aid to Kenya in 2026", which DAC2a reads as net
+    ODA, answers from IATI's gross disbursements and says so. A window touching a year the
+    default holds, a request for the latest year and a part excluding the table keep the
+    default tables' answer or no data, and so does a question naming a value the table does
+    not hold: "net ODA to Kenya in 2026" keeps DAC2a's no data, with no option. Only an
+    opt-in table may declare it.
     """
 
     id: str
@@ -579,6 +581,26 @@ class ComponentRecipe:
     drop_unbound: frozenset[str] = frozenset()
     zero_absent: bool = False
     destinations: ComponentDestinations | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MeasureEquivalence:
+    """Datasets whose families on a shared five-tuple measure the same quantity, though
+    their StatVars differ.
+
+    `id` names the group and `datasets` lists two or more declared dataset ids. Two families
+    of one five-tuple whose datasets all sit in one group are equivalent. The CRS, DAC2a and
+    IATI each publish official flows to a recipient on the FinancialFlow amount five-tuple,
+    under their own codes. The families' constraint measure values, such as netting basis,
+    may still differ, and a reader that compares them says which measure it shows
+    (`search.engine.region.dataset_offers`, `search.engine.clients.graph.late_families_of`).
+    A dataset that measures the same quantity in another vocabulary is aligned at import.
+
+    The code index serves a group with the datasets it declares (`code_index.loader`), and
+    leaves out a group left with fewer than two."""
+
+    id: str
+    datasets: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

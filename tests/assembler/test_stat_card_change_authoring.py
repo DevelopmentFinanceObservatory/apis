@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import jsonschema
 import pytest
+from dfo_frame_grammar import Frame
 
 from assembler.errors import BindingInvalid, ConstraintViolation
 from assembler.mint.validate import component_registry
 from assembler.pipeline import write_component
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
+from dfo_analysis_engine.engine.growth import run_growth
 
 from ._pipeline_support import _stat_card_intent
 
@@ -374,3 +376,66 @@ def test_minted_stat_card_change_validates_against_the_pinned_schema(
     jsonschema.Draft202012Validator(release.component_schemas["stat_card"]).validate(
         record.resolved_payload["component"]
     )
+
+
+def _relative_growth_frame():
+    """The frame `run_growth` gives for Ethiopia's disbursements rising from 100 to 131.58,
+    a relative change over 2020 to 2021."""
+    growth = run_growth(
+        Frame.build(
+            role_keys=["recipient"],
+            rows=[
+                {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": "country/ETH",
+                    "time_period": period,
+                    "value": value,
+                    "unit": "USDollar",
+                }
+                for period, value in {"2020": 100.0, "2021": 131.58}.items()
+            ],
+        ),
+        window_start="2020",
+        window_end="2021",
+        entity_by=("recipient",),
+    ).frame
+    return build_resolved_frame(
+        frame_ref=FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "b" * 32),
+        role_keys=("recipient",),
+        # The builder fills the reserved `status` column itself.
+        rows=[
+            {
+                column: cell
+                for column, cell in zip(growth.columns, row, strict=True)
+                if column != "status"
+            }
+            for row in growth.rows
+        ],
+    )
+
+
+def test_a_card_over_a_relative_growth_binds_its_value_in_percent(
+    frame_store, revision_store, release_registry
+):
+    frame = _relative_growth_frame()
+    frame_store.put(resolved_frame=frame)
+    intent = {
+        "type": "stat_card",
+        "frame_ref": {
+            "spec_id": frame.frame_ref.spec_id,
+            "content_version": frame.frame_ref.content_version,
+        },
+        "select": {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"},
+    }
+
+    created = _write(
+        intent,
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+    component = revision_store.read_revision(
+        component_id=created.component_id, revision=1
+    ).resolved_payload["component"]
+    assert (component["value"], component["unit"]) == (pytest.approx(31.58), "PercentChange")

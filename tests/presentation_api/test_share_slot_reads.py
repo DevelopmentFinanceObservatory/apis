@@ -8,6 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 
+import presentation_api.doors.shares as shares_door
 import presentation_api.retention as presentation_retention
 from assembler.errors import FrameUnavailable
 from assembler.fakes import FakeReleaseRegistry
@@ -132,3 +133,23 @@ def test_a_slot_cards_etag_follows_its_frames_retention(
     assert unchanged.status_code == 304
     assert (pinned.status_code, pinned.json()["retention"]) == (200, {"pinned": True})
     assert pinned.headers["etag"] != first.headers["etag"]
+
+
+def test_a_slot_card_etag_minted_before_the_period_fields_answers_the_new_body(
+    door: _Door, monkeypatch: pytest.MonkeyPatch
+):
+    """A slot card's body states the card's period fields, so an ETag minted for a body
+    without them (shape version 3) answers 200, and the new ETag revalidates."""
+    share = door.share(door.card(), latest=False)
+    path = f"/api/presentation/shares/{share['id']}/slots/1"
+    with monkeypatch.context() as patch:
+        patch.setattr(shares_door, "_SLOT_BODY_VERSION", 3)
+        base_era = door.client.get(path).headers["etag"]
+
+    fresh = door.client.get(path, headers={"if-none-match": base_era})
+    again = door.client.get(path, headers={"if-none-match": fresh.headers["etag"]})
+
+    assert fresh.status_code == 200
+    assert "period_start" in fresh.json()
+    assert fresh.headers["etag"] != base_era
+    assert (again.status_code, again.headers["etag"]) == (304, fresh.headers["etag"])

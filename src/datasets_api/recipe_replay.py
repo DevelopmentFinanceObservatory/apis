@@ -93,6 +93,7 @@ from datasets_api.analysis import (
     LocatedRoot,
     RecipeFrozen,
     RecipeNotMigrated,
+    RecipeOutdated,
     ResolvedRoot,
     RootExpired,
     RootNotStored,
@@ -648,7 +649,7 @@ def _computed(
             permit=lambda _price: permit(),
             then=functools.partial(_computed_facts, recipe["roots"]),
         )
-    except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated) as unreadable:
+    except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated, RecipeOutdated) as unreadable:
         # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
         return ReplayOutcome.ROOTS_UNREADABLE, str(unreadable)
     except CapacityOverCeiling as capacity:

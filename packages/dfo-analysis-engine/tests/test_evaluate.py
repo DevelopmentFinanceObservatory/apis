@@ -29,7 +29,7 @@ from dfo_analysis_engine.evaluate import (
     evaluate,
     latest_period_of,
 )
-from dfo_analysis_engine.execution_identity import current_execution_identity
+from dfo_analysis_engine.execution_identity import ENGINE_VERSION, current_execution_identity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import (
     canonicalize_op_spec,
@@ -41,6 +41,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 
 _ROOT = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
 _OTHER_ROOT = FrameRef(spec_id="spec_" + "b" * 32, content_version="cv_" + "2" * 32)
+_THIRD_ROOT = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "3" * 32)
 _LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
 
 
@@ -61,14 +62,15 @@ def _root(index: int) -> dict[str, int]:
 
 
 def _expected_ref(arguments: dict[str, Any], input_content_versions: list[str]) -> FrameRef:
-    """The pair the verb called alone mints for `arguments`."""
+    """The pair the verb called alone over roots mints for `arguments`, under the identity of
+    its own verb."""
     spec_id = op_spec_hash_for(OpSpecAdapter.validate_python(arguments))
     return FrameRef(
         spec_id=spec_id,
         content_version=mint_toolkit_content_version(
             op_spec_hash=spec_id,
             input_content_versions=input_content_versions,
-            execution_identity=current_execution_identity(),
+            execution_identity=current_execution_identity(verbs=[arguments["verb"]]),
         ),
     )
 
@@ -172,7 +174,7 @@ def test_a_summary_states_the_verbs_counts_as_json() -> None:
     assert summary["right_dropped_key_count"] == 0
     assert summary["time"] == {"kind": "observation"}
     assert "frame" not in summary["bounded"]
-    assert summary["execution_identity"]["engine_version"] == "0.9.1"
+    assert summary["execution_identity"]["engine_version"] == ENGINE_VERSION
 
 
 def _reporter_years(cells: list[tuple[str, str, float]], *, stat_var: str = "dcid:Oda") -> Frame:
@@ -1128,3 +1130,230 @@ def test_facts_stand_only_while_each_root_fact_reads_as_computed(
     )
 
     assert stands is (read_under == "not-a-period" and computed_under is None)
+
+
+def _percent_growth_of_gdp() -> Frame:
+    """GDP growth in per cent as a source publishes it, over the span a growth result reads."""
+    return Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:GdpGrowth",
+                "reporter": "dcid:USA",
+                "time_period": "2020/2021",
+                "value": 4.0,
+                "unit": "Percent",
+            }
+        ],
+    )
+
+
+_ODA_GROWTH = _node(
+    "growth",
+    {"frame_ref": _root(0)},
+    window_start="2020",
+    window_end="2021",
+    entity_by=["reporter"],
+)
+
+
+_SHARE = _node("share_of", {"frame_ref": _root(0)}, numerator_by=["reporter"])
+_SPAN_SHARE = _node("share_of", {"frame_ref": _root(2)}, numerator_by=["reporter"])
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "units"),
+    [
+        pytest.param(_ODA_GROWTH, _SPAN_SHARE, ["PercentChange", "Percent"], id="growth-and-share"),
+        pytest.param(
+            _node(
+                "filter",
+                {
+                    "frame_ref": _node(
+                        "join", {"frame_ref": _ODA_GROWTH, "right_frame_ref": _root(1)}
+                    )
+                },
+                predicates=[
+                    {"kind": "category_match", "column": "stat_var", "values": ["dcid:Oda"]}
+                ],
+            ),
+            _SPAN_SHARE,
+            ["PercentChange", "Percent"],
+            id="growth-joined-then-filtered-and-share",
+        ),
+        pytest.param(
+            _node(
+                "growth",
+                {"frame_ref": _SHARE},
+                window_start="2020",
+                window_end="2021",
+                entity_by=["reporter"],
+                change="absolute",
+            ),
+            _SPAN_SHARE,
+            ["PercentagePoints", "Percent"],
+            id="absolute-growth-of-a-share-and-share",
+        ),
+    ],
+)
+def test_two_sides_in_different_per_cent_units_refuse_a_compare(
+    left: dict[str, Any], right: dict[str, Any], units: list[str]
+) -> None:
+    """A relative growth is in `PercentChange`, a share in `Percent` and a change of a per-cent
+    value in `PercentagePoints`, so subtracting one from another refuses on its units, through
+    any verb that carries the rows' units, such as a join and a filter. The share is over the
+    growth's own span, so the two sides share a period."""
+    oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
+    tree = _node("compare", {"frame_ref": left, "right_frame_ref": right})
+    roots = {
+        0: RootFrame(ref=_ROOT, frame=oda),
+        1: RootFrame(ref=_OTHER_ROOT, frame=_percent_growth_of_gdp()),
+        2: RootFrame(ref=_THIRD_ROOT, frame=_reporter_years([("dcid:USA", "2020/2021", 30.0)])),
+    }
+
+    with pytest.raises(AnalysisRefused) as refusal:
+        evaluate(tree, roots)
+
+    assert refusal.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert refusal.value.refusal.fix == dict(zip(("left", "right"), units, strict=True))
+
+
+@pytest.mark.parametrize(
+    ("numerator", "unit"),
+    [
+        pytest.param(_ODA_GROWTH, "dcid:USDollar", id="over-a-growth-step"),
+        pytest.param(_root(2), "PercentChange", id="over-a-stored-growth"),
+        pytest.param(_root(2), "PercentagePoints", id="over-stored-percentage-points"),
+    ],
+)
+def test_a_share_of_a_growth_rate_refuses_as_a_quotient_of_one_does(
+    numerator: dict[str, Any], unit: str
+) -> None:
+    """A growth rate or a difference in percentage points is no amount to divide, so a share of
+    it refuses `quotient_of_side_unit_unsupported`, read from the step's marker or, for a
+    stored root that carries none, from its unit."""
+    oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
+    stored = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                "reporter": reporter,
+                "time_period": "2020/2021",
+                "value": value,
+                "unit": unit,
+            }
+            for reporter, value in (("dcid:USA", 50.0), ("dcid:GBR", 10.0))
+        ],
+    )
+    tree = _node("share_of", {"frame_ref": numerator}, numerator_by=["reporter"])
+    roots = {0: RootFrame(ref=_ROOT, frame=oda), 2: RootFrame(ref=_THIRD_ROOT, frame=stored)}
+
+    with pytest.raises(AnalysisRefused) as refusal:
+        evaluate(tree, roots)
+
+    assert refusal.value.code is RefusalCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED
+    assert refusal.value.refusal.fix["reason"] == "dimensionless"
+
+
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+def test_a_row_the_unit_pin_leaves_out_does_not_veto_a_share_or_a_quotient(verb: str) -> None:
+    """The guard reads the operands the step selects: a row in `PercentagePoints` that the
+    `dcid:USDollar` pins leave out takes no part, so the step computes."""
+    frame = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                "reporter": reporter,
+                "time_period": "2020",
+                "value": value,
+                "unit": unit,
+            }
+            for reporter, value, unit in (
+                ("dcid:USA", 30.0, "dcid:USDollar"),
+                ("dcid:GBR", 70.0, "dcid:USDollar"),
+                ("dcid:FRA", 5.0, "PercentagePoints"),
+            )
+        ],
+    )
+    sides = {"frame_ref": _root(0)}
+    if verb == "quotient_of":
+        sides["denominator_frame_ref"] = _root(0)
+    tree = _node(
+        verb,
+        sides,
+        numerator_by=["reporter"],
+        numerator_unit="dcid:USDollar",
+        denominator_unit="dcid:USDollar",
+    )
+
+    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)})
+
+    assert evaluation.frame.num_rows == 2
+
+
+def test_two_relative_growths_compare_in_percentage_points() -> None:
+    """A growth of a share is a relative growth, in `PercentChange` as the growth it is
+    compared with, and the difference of two per-cent values is in `PercentagePoints`."""
+    oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
+    growth_of_share = _node(
+        "growth",
+        {"frame_ref": _SHARE},
+        window_start="2020",
+        window_end="2021",
+        entity_by=["reporter"],
+    )
+    tree = _node("compare", {"frame_ref": _ODA_GROWTH, "right_frame_ref": growth_of_share})
+
+    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=oda)})
+
+    assert evaluation.frame.table.column("value").to_pylist() == [0.0 - 50.0]
+    assert [cell["ref"] for cell in evaluation.frame.table.column("unit").to_pylist()] == [
+        "PercentagePoints"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tree", "engine_version"),
+    [
+        pytest.param(
+            _node("rank", {"frame_ref": _ODA_GROWTH}, rank_by=["reporter"], aggregation="sum"),
+            f"{ENGINE_VERSION}+growth-1",
+            id="over-growth",
+        ),
+        pytest.param(
+            _node("compare", {"frame_ref": _root(0), "right_frame_ref": _root(0)}),
+            f"{ENGINE_VERSION}+compare-1",
+            id="compare",
+        ),
+        pytest.param(
+            _node(
+                "rank",
+                {
+                    "frame_ref": _node(
+                        "aggregate",
+                        {"frame_ref": _root(0)},
+                        aggregation="sum",
+                        group_by=["reporter", "time_period"],
+                    )
+                },
+                rank_by=["reporter"],
+                aggregation="sum",
+            ),
+            ENGINE_VERSION,
+            id="no-growth",
+        ),
+    ],
+)
+def test_a_tree_holding_a_growth_states_its_output_version(
+    tree: dict[str, Any], engine_version: str
+) -> None:
+    """A growth's output version joins the identity of every frame computed over it, so only
+    a tree holding a growth mints new `ocv_` ids (`execution_identity.VERB_OUTPUT_VERSIONS`)."""
+    oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
+
+    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=oda)})
+
+    assert evaluation.execution_identity.engine_version == engine_version
+    assert evaluation.summary["execution_identity"]["engine_version"] == engine_version

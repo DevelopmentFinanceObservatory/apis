@@ -241,6 +241,44 @@ _RESOLVED_PAYLOAD_DESCRIPTION = (
 )
 
 
+_PERIOD_MODE_DESCRIPTION = (
+    "whether the span of periods this revision draws stays put when the card "
+    "is drawn on newer data. A stat card with a change follows its change basis alone. "
+    "Any other card is rolling when its window states a relative period or omits a side, "
+    "when it has no window, when it picks one period from the data (a stat card without a "
+    "change, an entity-mode bar chart) short of its window's end, or when its last drawn "
+    "value falls before its window's end, and fixed otherwise. A note and a source card "
+    "are fixed. Values and the series shown can change inside a fixed span"
+)
+
+_PERIOD_START_DESCRIPTION = (
+    "the first period of the window the card draws, a period label in the frame's own grain: "
+    "a line or period-mode bar chart's resolved axis window, a table's first row period, an "
+    "entity-mode bar chart's one period, a stat card's period or the earlier of its change's "
+    "basis periods. Null for a note and a source card"
+)
+
+_PERIOD_END_DESCRIPTION = (
+    "the last period of the window the card draws, in the same grain as `period_start`. Null "
+    "exactly when `period_start` is null"
+)
+
+_LATEST_PERIODS_DESCRIPTION = (
+    "how many periods the card draws when its window is the latest N periods: both window "
+    "sides relative, the end at offset 0, on a line chart, a period-mode bar chart or a table "
+    "that draws a value, or a window from offset 0 to 0 on a stat card or an entity-mode bar "
+    "chart, which is 1. It counts periods of `period_grain`, so a window from offset -4 to 0 "
+    "is 5. A table states it only when its rows span exactly that many periods. Null for any "
+    "other card, including a window with a stated or omitted side, no "
+    "window, and a stat card or entity-mode bar chart over a wider window"
+)
+
+_PERIOD_GRAIN_DESCRIPTION = (
+    "the grain of `period_start` and `period_end`: year, month or day. Null when the card "
+    "draws no period or its two sides differ in grain"
+)
+
+
 class ChangedFieldModel(BaseModel):
     """One entry of `changed[]`. `prior` and `new` are present only for a
     scalar field the write set changed. An array or object field carries
@@ -282,6 +320,13 @@ class WriteReplyResponse(BaseModel):
         description="the closed, token-capped fact summary this revision reports"
     )
     resolved_payload: dict[str, object] = Field(description=_RESOLVED_PAYLOAD_DESCRIPTION)
+    period_mode: Literal["fixed", "rolling"] = Field(description=_PERIOD_MODE_DESCRIPTION)
+    period_start: str | None = Field(description=_PERIOD_START_DESCRIPTION)
+    period_end: str | None = Field(description=_PERIOD_END_DESCRIPTION)
+    latest_periods: int | None = Field(ge=1, description=_LATEST_PERIODS_DESCRIPTION)
+    period_grain: Literal["year", "month", "day"] | None = Field(
+        description=_PERIOD_GRAIN_DESCRIPTION
+    )
 
 
 class CreateReplyResponse(WriteReplyResponse):
@@ -341,14 +386,12 @@ class ComponentReadResponse(BaseModel):
         description="the closed, token-capped fact summary this revision reports"
     )
     resolved_payload: dict[str, object] = Field(description=_RESOLVED_PAYLOAD_DESCRIPTION)
-    period_mode: Literal["fixed", "rolling"] = Field(
-        description="whether the span of periods this revision draws stays put when the card "
-        "is drawn on newer data. A stat card with a change follows its change basis alone. "
-        "Any other card is rolling when its window states a relative period or omits a side, "
-        "when it has no window, when it picks one period from the data (a stat card without a "
-        "change, an entity-mode bar chart) short of its window's end, or when its last drawn "
-        "value falls before its window's end, and fixed otherwise. A note and a source card "
-        "are fixed. Values and the series shown can change inside a fixed span"
+    period_mode: Literal["fixed", "rolling"] = Field(description=_PERIOD_MODE_DESCRIPTION)
+    period_start: str | None = Field(description=_PERIOD_START_DESCRIPTION)
+    period_end: str | None = Field(description=_PERIOD_END_DESCRIPTION)
+    latest_periods: int | None = Field(ge=1, description=_LATEST_PERIODS_DESCRIPTION)
+    period_grain: Literal["year", "month", "day"] | None = Field(
+        description=_PERIOD_GRAIN_DESCRIPTION
     )
     retention: RetentionModel | None = Field(
         default=None,

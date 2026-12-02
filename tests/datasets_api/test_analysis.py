@@ -34,6 +34,7 @@ from datasets_api.analysis import (
     AnalysisTooLarge,
     AnchorRequest,
     DatasetRoot,
+    RecipeOutdated,
     RootRecipeMissing,
     SeveralMembers,
     column_for,
@@ -1122,6 +1123,153 @@ def test_a_derived_root_runs_as_the_chain_it_was_computed_by(rendering: dict) ->
     assert from_derived.ref() == chained.ref()
 
 
+def test_a_step_over_a_derived_growth_root_keys_the_growth_output_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A derived root expands into its stored recipe, so a rank over a stored growth keys the
+    growth's output version as a rank over the growth step itself does."""
+    stores = Stores()
+    roots = source(stores)
+    grown = _run(
+        stores,
+        step(
+            "growth",
+            dataset(AID, AID_V1),
+            entity_by=["destination"],
+            window_start="2021",
+            window_end="2022",
+        ),
+    ).evaluation.ref
+    request = AnalysisRequest.model_validate(
+        {"tree": step("rank", grown.model_dump(), rank_by=["destination"])}
+    )
+
+    key = prepare_analysis(request, source=roots).key
+    monkeypatch.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {})
+
+    assert prepare_analysis(request, source=roots).key != key
+
+
+_GROWTH = step(
+    "growth",
+    dataset(AID, AID_V1),
+    entity_by=["financingRecipient"],
+    window_start="2021",
+    window_end="2022",
+)
+_SHARE = step("share_of", dataset(AID, AID_V1), numerator_by=["financingRecipient"])
+
+
+def _at_least(data: object, value: float) -> dict:
+    return step(
+        "filter",
+        data,
+        predicates=[{"kind": "ordered_threshold", "column": "value", "op": "gte", "value": value}],
+    )
+
+
+def _recorded_before_any_output_version(
+    stores: Stores, tree: dict, monkeypatch: pytest.MonkeyPatch
+) -> FrameRef:
+    """The ref of `tree`'s frame, run while every verb was at output version 0."""
+    with monkeypatch.context() as before:
+        before.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {})
+        return _run(stores, tree).evaluation.ref
+
+
+def test_a_stored_growth_filter_recorded_before_growth_1_refuses_rather_than_read_anew(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A filter saved over a fraction-scaled growth, `value >= 0.30`, kept Nigeria (0.5) and
+    left out Kenya (0.2). Expanded at head the growth reads 50 and 20, so the same threshold
+    would admit both. Expanding it refuses `recipe_outdated` and the caller rebuilds it."""
+    stores = Stores()
+    stored = _recorded_before_any_output_version(stores, _at_least(_GROWTH, 0.30), monkeypatch)
+    assert _run(stores, _at_least(_GROWTH, 0.30)).evaluation.summary["rows"] == 2
+
+    with pytest.raises(RecipeOutdated) as raised:
+        _run(stores, _later(stored.model_dump()))
+    assert classify_analysis_exception(raised.value).code == "recipe_outdated"
+    assert raised.value.verbs == ("growth",)
+
+
+def test_a_threshold_saved_at_head_over_an_old_growth_root_expands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A recipe inlines the derived roots it reads, so a threshold saved now over a growth
+    recorded before `growth` 1 read that growth computed again in per cent: `value >= 30`
+    keeps Nigeria (50) alone, and the recipe expands."""
+    stores = Stores()
+    grown = _recorded_before_any_output_version(stores, _GROWTH, monkeypatch)
+    kept = _run(stores, _at_least(grown.model_dump(), 30)).evaluation
+
+    assert kept.summary["rows"] == 1
+    assert _run(stores, _later(kept.ref.model_dump())).evaluation.summary["rows"] == 1
+
+
+def _later(data: object) -> dict:
+    """A step over `data` that reads no value: its rows for Kenya and Nigeria."""
+    return step(
+        "filter",
+        data,
+        predicates=[
+            {
+                "kind": "category_match",
+                "column": "financingRecipient",
+                "values": ["country/KEN", "country/NGA"],
+            }
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "tree",
+    [
+        pytest.param(_GROWTH, id="growth-alone-refreshes-at-the-new-scale"),
+        pytest.param(
+            step("rank", _GROWTH, rank_by=["financingRecipient"], limit=1),
+            id="growth-top-n-by-order",
+        ),
+        pytest.param(_SHARE, id="share-of"),
+        pytest.param(_PER_PERSON, id="quotient-of"),
+        pytest.param(_at_least(_SHARE, 30), id="threshold-over-a-share"),
+    ],
+)
+def test_a_recipe_whose_saved_parameters_read_no_rescaled_value_expands(
+    tree: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recorded before every output version, these recipes save no threshold over a value
+    whose scale moved: a growth alone or ranked by order computes at the new scale, and a
+    share or a quotient reads the same values as before."""
+    stores = Stores()
+    stored = _recorded_before_any_output_version(stores, tree, monkeypatch)
+
+    assert _run(stores, _later(stored.model_dump())).evaluation.summary["rows"] >= 1
+
+
+def test_a_share_of_a_share_keys_apart_from_the_key_before_share_of_1(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`share_of` 1 refuses a share of a share that output version 0 computed, so its key moves
+    and no answer stored before it is served again."""
+    request = AnalysisRequest.model_validate(
+        {"tree": step("share_of", step("share_of", dataset(AID, AID_V1)))}
+    )
+    roots = source(Stores())
+    key = prepare_analysis(request, source=roots).key
+    monkeypatch.setattr(
+        execution_identity,
+        "VERB_OUTPUT_VERSIONS",
+        {
+            verb: version
+            for verb, version in execution_identity.VERB_OUTPUT_VERSIONS.items()
+            if verb not in ("share_of", "quotient_of")
+        },
+    )
+
+    assert prepare_analysis(request, source=roots).key != key
+
+
 def test_a_derived_root_without_a_stored_recipe_refuses() -> None:
     stores = Stores()
     missing = {"spec_id": "ops_" + "c" * 32, "content_version": "ocv_" + "d" * 32}
@@ -1827,10 +1975,12 @@ def test_a_refused_sum_is_named_only_on_a_refusal_of_the_root_it_belongs_to(
     assert ("groupby" in refused.value.refusal.fix) is summed_read
 
 
-def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> None:
+def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The answer key holds the tree, the roots and their versions and the engine: a root whose
     facts change keys the same answer, while another tree or another root version keys
-    another."""
+    another. A verb's output version keys only the trees holding that verb."""
     stores = Stores()
     roots = source(stores)
 
@@ -1857,6 +2007,22 @@ def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> Non
     )
     ranked = prepared(step("rank", dataset(AID, AID_V1), rank_by=["destination"], limit=1))
     assert ranked.key != summed.key
+    growth = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["destination"],
+        window_start="2020",
+        window_end="2021",
+    )
+    grown = prepared(growth)
+    monkeypatch.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {})
+    assert prepared(growth).key != grown.key
+    assert (
+        prepared(
+            step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["destination"])
+        ).key
+        == summed.key
+    )
 
 
 def _long_keyed_totals(*, totals: int = 21, length: int = 220_000) -> Frame:

@@ -48,6 +48,7 @@ from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.calls import CarriedFacts
+from dfo_analysis_engine.execution_identity import ENGINE_VERSION
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.op_spec import Verb
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
@@ -180,14 +181,18 @@ def test_a_tree_answers_its_stored_frame_and_a_rerun_answers_the_same_reading_no
 
     assert first.status_code == 200, first.text
     body = first.json()
-    assert body["execution_identity"] == capabilities["analysis_execution_identity"]
+    # A quotient_of tree states the verb's output version, which capabilities publish.
+    assert capabilities["analysis_verb_output_versions"]["quotient_of"] == 1
+    assert body["execution_identity"] == {
+        **capabilities["analysis_execution_identity"],
+        "engine_version": f"{ENGINE_VERSION}+quotient-of-1",
+    }
     assert body["status"] == "ready"
     member = body["ref"]["members"][0]
     assert member["output_digest"] == body["output_digest"]
     assert body["summary"]["verb"] == "quotient_of"
     assert body["rows"] == body["summary"]["rows"] == 4
     assert body["role_keys"] == ["financingRecipient", "financingRecipient_party_kind"]
-    assert body["execution_identity"]["engine_version"] == "0.9.1"
     assert first.headers["cache-control"] == "no-store"
     assert stores.snapshot_reader.read_version(member["spec"]["spec_id"], member["content_version"])
     assert again.json() == body
@@ -1187,8 +1192,8 @@ def _sweep_marked(stores: Stores, pair: dict[str, str]) -> None:
         )
 
 
-def _stored_pair(client: TestClient) -> dict[str, str]:
-    first = client.post(_PATH, json={"tree": _TREE})
+def _stored_pair(client: TestClient, tree: dict[str, Any] = _TREE) -> dict[str, str]:
+    first = client.post(_PATH, json={"tree": tree})
     assert first.status_code == 200, first.text
     member = first.json()["ref"]["members"][0]
     return {"spec_id": member["spec"]["spec_id"], "content_version": member["content_version"]}
@@ -1639,6 +1644,48 @@ def test_a_door_frees_every_frame_it_read_or_computed_before_it_gives_its_bytes_
     # A verification's stored frame is read, compared by its output digest, under a reservation
     # of its own once the computation's has ended.
     assert alive_at_release == ([0, 0] if call == "verify" else [0])
+
+
+_GROWTH_TREE = step(
+    "growth",
+    dataset(AID, AID_V1),
+    entity_by=["destination"],
+    window_start="2021",
+    window_end="2022",
+)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "failure"),
+    [
+        ("roots_unavailable", "roots"),
+        ("different", "output-cap"),
+        ("different", "planning"),
+    ],
+)
+def test_a_verification_computing_nothing_states_the_identity_of_its_trees_verbs(
+    monkeypatch: pytest.MonkeyPatch, outcome: str, failure: str
+) -> None:
+    """A growth's output version is part of the identity a tree holding one runs under
+    (`execution_identity.VERB_OUTPUT_VERSIONS`), so a verification whose roots cannot be read,
+    or whose computation or planning is refused, states it as a computed one would: a named
+    pair's verbs are read from its stored recipe."""
+    stores = Stores()
+    roots = _ExpiringSource(source(stores))
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client, _GROWTH_TREE)
+        if failure == "roots":
+            roots.expired = {(AID, AID_V1): "locate"}
+        elif failure == "output-cap":
+            monkeypatch.setattr(analysis, "PUBLISH_MAX_ROWS", 1)
+        else:
+            monkeypatch.setattr(analysis, "_planned_request", _planning_refused)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == outcome
+    assert body["execution_identity"]["engine_version"] == f"{ENGINE_VERSION}+growth-1"
 
 
 @pytest.mark.parametrize("refusal", ["output-cap", "engine"])

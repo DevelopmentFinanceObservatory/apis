@@ -31,7 +31,7 @@ def test_dual_provenance_ispartof_still_yields_one_parent_for_set_ref(monkeypatc
             return {
                 "data": {"Agg": {"arcs": {"isPartOf": {"nodes": [{"dcid": "c1"}, {"dcid": "c2"}]}}}}
             }
-        assert prop == "->name"
+        assert prop == "->[name]"
         return {"data": {"Agg": {"arcs": {"name": {"nodes": [{"value": "Aggregate Label"}]}}}}}
 
     monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)

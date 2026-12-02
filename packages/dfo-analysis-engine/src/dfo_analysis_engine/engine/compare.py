@@ -54,7 +54,7 @@ from typing import Literal, cast
 
 import pyarrow as pa
 from dfo_client_contract.analysis_summary import NAMED_CAP
-from dfo_frame_grammar import Frame, array_kernel
+from dfo_frame_grammar import Frame, array_kernel, unit_cell_array
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -91,6 +91,7 @@ from dfo_analysis_engine.engine.common import (
     record_exclusion,
     validate_entity_columns,
 )
+from dfo_analysis_engine.unit_refs import difference_unit
 
 
 class CompareAmbiguousSliceError(Exception):
@@ -599,8 +600,11 @@ def run_compare(
     # selections, less any axis the sides declare to different values. The
     # right side's unit/facets are returned above, for the trace and
     # digest to record in full. Every row of the left slice carries its
-    # resolved unit, so its `unit` column is the output's.
+    # resolved unit, so its `unit` column is the output's, except that a
+    # difference of two per-cent values is in percentage points
+    # (`unit_refs.difference_unit`).
     count = len(period_comparisons)
+    unit = difference_unit(left.unit)
     output_frame, reporter_cells = reported(
         frame_from_columns(
             {
@@ -609,7 +613,9 @@ def run_compare(
                 VALUE_COLUMN: pa.array(
                     [comparison.delta for comparison in period_comparisons], type=pa.float64()
                 ),
-                UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
+                UNIT_COLUMN: left_matched.column(UNIT_COLUMN)
+                if unit == left.unit
+                else unit_cell_array(unit, count),
                 **facet_columns(output_facets, count=count),
                 **attribute_column(
                     agreed_cells(

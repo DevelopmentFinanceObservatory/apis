@@ -278,6 +278,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2022",
+          "period_end": "2024",
+          "latest_periods": null,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -411,7 +415,7 @@
             "schema_version": 1,
             "normal_form_hash": "rnf_00000000000000000000000000000001",
             "replay_key": "rpk_00000000000000000000000000000001",
-            "execution_identity": "engine-test|grammar-1.0.0|reduction-test",
+            "execution_identity": "0.9.1+growth-1|1.3.0|0.3.0",
             "tree": {
               "frame": {
                 "spec_id": "ops_00000000000000000000000000000001",
@@ -518,7 +522,7 @@
           "schema_version": 2,
           "normal_form_hash": "rnf_00000000000000000000000000000001",
           "replay_key": "rpk_00000000000000000000000000000001",
-          "execution_identity": "engine-test|grammar-1.0.0|reduction-test",
+          "execution_identity": "0.9.1+growth-1|1.3.0|0.3.0",
           "tree": {
             "frame": {
               "spec_id": "ops_00000000000000000000000000000001",
@@ -969,6 +973,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2022",
+          "period_end": "2025",
+          "latest_periods": null,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -1446,6 +1454,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2024",
+          "period_end": "2025",
+          "latest_periods": 2,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
