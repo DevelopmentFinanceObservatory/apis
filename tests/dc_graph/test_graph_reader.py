@@ -108,7 +108,7 @@ def test_node_label_request_shape():
     assert request.method == "POST"
     assert request.url.path == "/core/api/v2/node"
     payload = json.loads(request.content)
-    assert payload == {"nodes": ["country/KEN"], "property": "->name"}
+    assert payload == {"nodes": ["country/KEN"], "property": "->[name]"}
 
 
 def test_node_label_absent_node_returns_none_not_raises():

@@ -587,7 +587,7 @@ class GraphClient:
         self._cap_error_cls = cap_error_cls
 
         self._cache_lock = threading.Lock()
-        self._label_cache: cachetools.TLRUCache[tuple[str, str], str | None] | None = (
+        self._label_cache: cachetools.TLRUCache[tuple[str, str], str] | None = (
             cachetools.TLRUCache(
                 maxsize=label_cache_size, ttu=_ttu_from_stamp_key, timer=self._timer
             )
@@ -607,7 +607,7 @@ class GraphClient:
             else None
         )
         self._arc_targets_counters = _CacheCounters()
-        self._type_cache: cachetools.TLRUCache[tuple[str, str], tuple[str, ...] | None] | None = (
+        self._type_cache: cachetools.TLRUCache[tuple[str, str], tuple[str, ...]] | None = (
             cachetools.TLRUCache(
                 maxsize=type_cache_size, ttu=_ttu_from_stamp_key, timer=self._timer
             )
@@ -906,13 +906,14 @@ class GraphClient:
 
     def node_label(self, dcid: str) -> str | None:
         """Return the node's `label_or_self_name`, or `None` for an absent or unnamed node. It
-        shares the optional cache with `node_labels_batch`. A node the graph answered without a
-        name caches as `None`; an unanswered dcid caches nothing.
+        shares the optional cache with `node_labels_batch`, which holds only names the graph
+        gave (`_cached_single_arc`).
         """
         stamp = self._generation.stamp()
         return self._cached_single_arc(
             dcid,
-            arc_property="->name",
+            arc_property=_NAME_ARC,
+            arc_name="name",
             field="value",
             cache=self._label_cache,
             counters=self._label_counters,
@@ -928,6 +929,7 @@ class GraphClient:
         types = self._cached_single_arc(
             dcid,
             arc_property="->typeOf",
+            arc_name="typeOf",
             field="dcid",
             cache=self._type_cache,
             counters=self._type_counters,
@@ -941,12 +943,16 @@ class GraphClient:
         dcid: str,
         *,
         arc_property: str,
+        arc_name: str,
         field: str,
         cache: cachetools.TLRUCache | None,
         counters: _CacheCounters,
         pick: Callable[[list[str], str], T | None],
         stamp: GenerationStamp,
     ) -> T | None:
+        """`dcid`'s `arc_name` values read with `arc_property`, as `pick` reduces them. Only a
+        value caches: the mixer answers an absent node, a node without the arc and some nodes
+        that hold it alike with an empty entry, so an empty answer caches nothing."""
         cache_key = (stamp.key, dcid)
         if cache is not None:
             with self._cache_lock:
@@ -960,10 +966,9 @@ class GraphClient:
         arcs = (node_data or {}).get("arcs", {}) if node_data is not None else {}
         result = None
         if arcs:
-            arc_name = arc_property.removeprefix("->")
             values = [n.get(field) for n in arcs.get(arc_name, {}).get("nodes", [])]
             result = pick(values, dcid)
-        if dcid in data and cache is not None:
+        if result is not None and cache is not None:
             with self._cache_lock:
                 cache[cache_key] = result
         return result
@@ -975,7 +980,7 @@ class GraphClient:
         """
         return self._single_arc_batch(
             dcids,
-            arc_property="->name",
+            arc_property=_NAME_ARC,
             arc_name="name",
             field="value",
             cache=self._label_cache,
@@ -1010,15 +1015,14 @@ class GraphClient:
         pick: Callable[[list[str], str], T | None],
     ) -> dict[str, T]:
         """Fetch uncached dcids in chunks and merge hits with results in first-occurrence input
-        order. A dcid the graph answered without a value is omitted from the result, and caches as
-        `None` only when it was the one dcid read; a dcid missing from the response caches
-        nothing. `cache=None` treats every dcid as a miss.
+        order. A dcid the graph answered without a value is omitted from the result. Only a value
+        caches, as in `_cached_single_arc`. `cache=None` treats every dcid as a miss.
         """
         if not dcids:
             return {}
         stamp = self._generation.stamp()
         unique_dcids = list(dict.fromkeys(dcids))
-        hits: dict[str, T | None] = {}
+        hits: dict[str, T] = {}
         if cache is not None:
             with self._cache_lock:
                 misses = []
@@ -1044,8 +1048,7 @@ class GraphClient:
             if misses
             else {}
         )
-        fetched: dict[str, T | None] = {}
-        read_alone = len(misses) == 1
+        fetched: dict[str, T] = {}
         for dcid in misses:
             node_data = data.get(dcid)
             if node_data is None:
@@ -1056,14 +1059,14 @@ class GraphClient:
                 if n.get(field)
             ]
             picked = pick(values, dcid)
+            if picked is None:
+                continue
             fetched[dcid] = picked
-            # An empty entry from a multi-dcid chunk may depend on the chunk's composition, so
-            # only a dcid read alone is trusted empty.
-            if cache is not None and (picked is not None or read_alone):
+            if cache is not None:
                 with self._cache_lock:
                     cache[(stamp.key, dcid)] = picked
         known = {**fetched, **hits}
-        return {dcid: value for dcid in unique_dcids if (value := known.get(dcid)) is not None}
+        return {dcid: known[dcid] for dcid in unique_dcids if dcid in known}
 
     def _fetch_single_arc_chunk(
         self,
@@ -3395,11 +3398,17 @@ def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
     return display_name(names, dcid) or (dcid if dcid in names else None)
 
 
+_NAME_ARC: Final[str] = "->[name]"
+"""The read of a node's names. The mixer answers `->name` naming one dcid with an empty entry for
+some named nodes (`country/JPN`, `country/SWE`), and names them in this form."""
+
+
 def _arc_spec(properties: Sequence[str]) -> str:
-    """`"->prop"` for one property, `"->[p1,p2,...]"` for several."""
+    """`"->prop"` for one property, `"->[p1,p2,...]"` for several, and `_NAME_ARC` for `name`
+    alone."""
     for prop in properties:
         reject_unsafe_property_token(prop)
-    if len(properties) == 1:
+    if len(properties) == 1 and properties[0] != "name":
         return f"->{properties[0]}"
     return f"->[{','.join(properties)}]"
 

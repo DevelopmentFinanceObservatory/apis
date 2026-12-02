@@ -127,7 +127,7 @@ def _subjects_post(posts: list[dict]):
 
     def fake_post(self, path, payload, *, deadline=None):
         posts.append(payload)
-        if payload["property"] == "->name":
+        if payload["property"] == "->[name]":
             return {
                 "data": {
                     dcid: {"arcs": {"name": {"nodes": [{"value": dcid}]}}}

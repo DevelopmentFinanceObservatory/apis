@@ -421,7 +421,7 @@ def test_exists_batch_recovers_grouped_false_empties_with_singleton_evidence(mon
             arcs = {"name": {"nodes": [{"value": dcid}]}} if dcid in known else {}
             return {"data": {dcid: {"arcs": arcs}}}
 
-        assert property_name == "->name"
+        assert property_name == "->[name]"
         # ``measuredValue`` remains a normal low-payload batch positive. The
         # rest omit a name, just as a grouped ``->*`` false-empty would; they
         # must get authoritative singleton arc checks instead of an absence.
@@ -442,7 +442,7 @@ def test_exists_batch_recovers_grouped_false_empties_with_singleton_evidence(mon
     )
 
     assert client.exists_batch(requested) == known
-    assert calls[0] == ("->name", list(dict.fromkeys(requested)))
+    assert calls[0] == ("->[name]", list(dict.fromkeys(requested)))
     # exists_batch does not send a large ``->*`` batch: it uses its one
     # low-payload name batch, then exactly one singleton probe per apparent
     # miss. The singleton-confirmed fakes remain absent.
@@ -529,7 +529,7 @@ def test_exists_batch_rejects_malformed_singleton_arc_evidence(
         property_name = payload["property"]
         nodes = list(payload["nodes"])
         calls.append((property_name, nodes))
-        if property_name == "->name":
+        if property_name == "->[name]":
             # A well-formed no-label result reaches the singleton fallback.
             return {"data": {"country/ARE": {"arcs": {}}}}
         assert property_name == "->*"
@@ -544,7 +544,7 @@ def test_exists_batch_rejects_malformed_singleton_arc_evidence(
     with pytest.raises(GraphReadError, match=r"malformed (node data|arcs)"):
         client.exists_batch(["country/ARE"])
 
-    assert calls == [("->name", ["country/ARE"]), ("->*", ["country/ARE"])]
+    assert calls == [("->[name]", ["country/ARE"]), ("->*", ["country/ARE"])]
     assert client._arcs_cache == {}
 
 
