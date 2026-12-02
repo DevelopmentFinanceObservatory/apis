@@ -58,6 +58,7 @@ from origin_catalogue.topic_walk import walk_topics
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.retrieval.facet_policy import read_declared_policies
 from statvar_members.enumerate import _candidate_properties
+from tests.dc_graph.lone_name_mixer import wire_nodes
 from tests.graph_release.support import origin_release
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue, un_mirror, un_variable
 from tests.origin_catalogue.support import build_arc_tables
@@ -318,8 +319,7 @@ class _Graph:
         for request in self.on(host):
             if request.method == "POST":
                 payload = json.loads(request.content)
-                # A read naming one dcid names it twice; count it once.
-                sent.extend(dict.fromkeys(payload.get("nodes", [])))
+                sent.extend(wire_nodes(payload) if "nodes" in payload else [])
                 sent.extend(payload.get("variable", {}).get("dcids", []))
             else:
                 sent.extend(request.url.params.get_list("variable.dcids"))
@@ -699,9 +699,7 @@ def test_subject_reads_naming_no_series_the_un_tables_hold_route_as_before(
     client.node_subjects(
         "count", property="measuredProperty", filters={"populationType": "Person"}, max_results=10
     )
-    assert [list(dict.fromkeys(json.loads(r.content)["nodes"])) for r in graph.on(_OURS_HOST)] == [
-        ["count"]
-    ]
+    assert [wire_nodes(json.loads(r.content)) for r in graph.on(_OURS_HOST)] == [["count"]]
     assert graph.on(_UN_HOST) == []
 
     client.node_subjects(
@@ -1775,6 +1773,4 @@ def test_declared_methods_read_unheld_variables_in_one_request(
             )
         }
     }
-    assert [list(dict.fromkeys(json.loads(r.content)["nodes"])) for r in graph.on(_OURS_HOST)] == [
-        unheld
-    ]
+    assert [wire_nodes(json.loads(r.content)) for r in graph.on(_OURS_HOST)] == [unheld]

@@ -128,7 +128,39 @@ def test_a_refusal_naming_one_dcid_fails_the_read():
     with pytest.raises(GraphReadError) as excinfo:
         _client(server).node_labels_batch(_DCIDS)
     assert excinfo.value.upstream_status == 403
-    assert server.posted[-1] == ["undata/sdg/SERIES-EN_ATM_CO2"] * 2
+    # The read naming the dcid twice is refused, and so is the one retry naming it once.
+    assert server.posted[-2:] == [
+        ["undata/sdg/SERIES-EN_ATM_CO2"] * 2,
+        ["undata/sdg/SERIES-EN_ATM_CO2"],
+    ]
+
+
+@pytest.mark.parametrize("capped", [False, True], ids=["buffered", "streamed"])
+def test_a_refused_doubled_lone_read_is_sent_once_more_as_given(capped: bool):
+    """A front door that refuses a read naming one dcid twice is asked once more with the dcid
+    named once, and that answer stands."""
+    dcid = "undata/sdg/SERIES-EN_ATM_CO2"
+    posted: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        posted.append(nodes)
+        if nodes == [dcid, dcid]:
+            return httpx.Response(
+                403, text=_FRONT_DOOR_PAGE, headers={"content-type": "text/html; charset=UTF-8"}
+            )
+        return httpx.Response(
+            200, json={"data": {dcid: {"arcs": {"name": {"nodes": [{"value": "CO2"}]}}}}}
+        )
+
+    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler))
+
+    if capped:
+        targets = client.node_all_arc_targets_many([dcid], max_bytes=100_000)
+        assert [target.value for target in targets[dcid]["name"]] == ["CO2"]
+    else:
+        assert client.node_labels_batch([dcid]) == {dcid: "CO2"}
+    assert posted == [[dcid, dcid], [dcid]]
 
 
 @pytest.mark.parametrize(

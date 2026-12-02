@@ -1,10 +1,10 @@
 """A fake `/v2/node` that answers names the way the dev mixer does.
 
-The dev mixer answers a `->name` read naming one dcid with an empty entry for some named nodes
-(`country/JPN`, `country/UKR`, `country/SWE` among them), and a `->*` read naming one of them
-leaves its `name` arc out. A read naming several dcids names them, and so does a read naming the
-one dcid twice, which the mixer answers under that dcid once. `lone_name_mixer` serves `names`
-with that fault.
+The dev mixer answers an outgoing read naming one dcid with some of its arcs left out: no name
+for `country/JPN`, `country/UKR` or `country/SSD`, and only `typeOf` from a `->*` read of
+`country/JPN`. A read naming several dcids answers them whole, and so does a read naming the one
+dcid twice, which the mixer answers under that dcid once. `lone_name_mixer` serves `names` with
+that fault, harsher than the mixer: every lone read loses every name.
 """
 
 from __future__ import annotations
@@ -25,6 +25,17 @@ def _requested(spec: str) -> tuple[str, ...]:
     return (body,)
 
 
+def wire_nodes(payload: dict) -> list[str]:
+    """The dcids a `/v2/node` request body names. An outgoing read of one dcid goes out as the
+    exact pair `[d, d]` and reads as `[d]`; every other `nodes` list reads as sent and must hold
+    no repeat, so a fake built on this sees any other doubling."""
+    nodes = payload["nodes"]
+    if payload["property"].startswith("->") and len(nodes) == 2 and nodes[0] == nodes[1]:
+        return [nodes[0]]
+    assert len(set(nodes)) == len(nodes), f"a /v2/node read repeats a dcid: {nodes!r}"
+    return list(nodes)
+
+
 def lone_name_mixer(
     names: Mapping[str, str],
     requests: list[dict] | None = None,
@@ -32,10 +43,11 @@ def lone_name_mixer(
     unnamed: Collection[str] = (),
 ) -> httpx.MockTransport:
     """`/v2/node` holding each node of `names` with that one name and a `typeOf` arc to
-    `Place`, and each of `unnamed` with the `typeOf` arc alone. A `->name` or `->*` read whose
-    `nodes` list holds one entry answers without the `name` arc; every other read naming `name`
-    or `->*` names the node. Each distinct requested dcid is answered once, an unknown one with
-    an empty entry. Each request body is appended to `requests` when given."""
+    `Place`, and each of `unnamed` with the `typeOf` arc alone. A read whose `nodes` list holds
+    one entry answers without the `name` arc, whatever its property spec (`->name`, `->[name]`,
+    `->[name,alternateName]`, `->*`); a read naming several entries names the node. Each
+    distinct requested dcid is answered once, an unknown one with an empty entry. Each request
+    body is appended to `requests` when given."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
@@ -44,7 +56,7 @@ def lone_name_mixer(
         nodes = payload["nodes"]
         spec = payload["property"]
         every = spec == "->*"
-        lone = len(nodes) == 1 and spec in ("->name", "->*")
+        lone = len(nodes) == 1
         named = not lone and (every or "name" in _requested(spec))
         data: dict[str, dict] = {}
         for dcid in dict.fromkeys(nodes):

@@ -24,6 +24,7 @@ from origin_catalogue import BASE, CatalogueSnapshot
 from origin_catalogue.arc_tables import ArcTables
 from origin_catalogue.artifact import decode_arc_tables, encode_build
 from origin_catalogue.graph import OriginGraphClient, UnGeneration
+from tests.dc_graph.lone_name_mixer import wire_nodes
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 from tests.origin_catalogue.support import build_arc_tables
 
@@ -66,8 +67,7 @@ class _Mixer:
         spec = payload["property"].removeprefix("->")
         wanted = None if spec == "*" else spec.strip("[]").split(",")
         data: dict = {}
-        # A read naming one dcid names it twice; answer and count it once.
-        for dcid in dict.fromkeys(payload["nodes"]):
+        for dcid in wire_nodes(payload):
             self.sent.append(dcid)
             arcs = self.answers.get(dcid, {})
             if wanted is not None:

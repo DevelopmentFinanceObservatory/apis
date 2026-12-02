@@ -13,7 +13,6 @@ import pytest
 
 import dc_graph.client as graph_module
 from dc_graph import (
-    NAME_ARC,
     UNRESOLVED_NODE,
     ArcSubject,
     ArcSubjectPage,
@@ -28,6 +27,7 @@ from dc_graph import (
     parse_arc_targets,
 )
 from dc_graph.client import GraphOmittedDcidsError, _arc_spec
+from tests.dc_graph.lone_name_mixer import wire_nodes
 
 from .conftest import read_fixture_text
 
@@ -109,7 +109,7 @@ def test_node_label_request_shape():
     assert request.method == "POST"
     assert request.url.path == "/core/api/v2/node"
     payload = json.loads(request.content)
-    assert payload == {"nodes": ["country/KEN", "country/KEN"], "property": NAME_ARC}
+    assert payload == {"nodes": ["country/KEN", "country/KEN"], "property": "->[name]"}
 
 
 def test_node_label_absent_node_returns_none_not_raises():
@@ -750,8 +750,8 @@ def _sequenced(bodies: list[dict], *, slow: int | None = None, delay: float = 0.
 
 
 def _named(request: httpx.Request) -> list[str]:
-    """The distinct dcids a `/v2/node` request names. The client names a lone dcid twice."""
-    return list(dict.fromkeys(json.loads(request.content)["nodes"]))
+    """The dcids a `/v2/node` request names, by `wire_nodes`."""
+    return wire_nodes(json.loads(request.content))
 
 
 def _nodes_sent(requests: list[httpx.Request]) -> list[list[str]]:
@@ -872,6 +872,10 @@ def test_node_all_arc_targets_many_pages_a_capped_node_the_mixer_continues_alone
     )
 
     assert _sent_tokens(requests) == [None, "tok1", "tok2"]
+    # Each page goes out with the nodes list of the first, which names the dcid twice.
+    assert [json.loads(request.content)["nodes"] for request in requests] == [
+        ["country/KEN", "country/KEN"]
+    ] * 3
     targets = result["country/KEN"]
     assert targets is not None
     assert [target.value for target in targets["name"]] == ["Kenya"]
@@ -1730,7 +1734,7 @@ def test_node_subjects_bare_request_shape():
     assert len(requests) == 1
     payload = json.loads(requests[0].content)
     assert payload == {
-        "nodes": ["lifeExpectancy", "lifeExpectancy"],
+        "nodes": ["lifeExpectancy"],
         "property": "<-measuredProperty",
     }
 
@@ -1776,7 +1780,7 @@ def test_node_subjects_pages_via_next_token_until_exhausted():
     assert len(requests) == 2
     second_payload = json.loads(requests[1].content)
     assert second_payload == {
-        "nodes": ["lifeExpectancy", "lifeExpectancy"],
+        "nodes": ["lifeExpectancy"],
         "property": "<-measuredProperty",
         "nextToken": "tok1",
     }
@@ -2432,11 +2436,11 @@ def test_child_places_batch_issues_one_request_per_parent():
         assert request.url.path == "/core/api/v2/node"
     payloads = [json.loads(r.content) for r in requests]
     assert payloads[0] == {
-        "nodes": ["africa", "africa"],
+        "nodes": ["africa"],
         "property": "<-containedInPlace+{typeOf:Country}",
     }
     assert payloads[1] == {
-        "nodes": ["SubSaharanAfrica", "SubSaharanAfrica"],
+        "nodes": ["SubSaharanAfrica"],
         "property": "<-containedInPlace+{typeOf:Country}",
     }
     assert result == {
@@ -2521,16 +2525,16 @@ def test_child_places_batch_pages_each_parent_independently():
 
     assert len(requests) == 3
     assert json.loads(requests[0].content) == {
-        "nodes": ["a", "a"],
+        "nodes": ["a"],
         "property": "<-containedInPlace+{typeOf:Country}",
     }
     assert json.loads(requests[1].content) == {
-        "nodes": ["a", "a"],
+        "nodes": ["a"],
         "property": "<-containedInPlace+{typeOf:Country}",
         "nextToken": "tok1",
     }
     assert json.loads(requests[2].content) == {
-        "nodes": ["b", "b"],
+        "nodes": ["b"],
         "property": "<-containedInPlace+{typeOf:Country}",
     }
     assert result == {"a": ["child/1", "child/2"], "b": ["child/3"]}

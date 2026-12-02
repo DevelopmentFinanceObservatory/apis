@@ -1,5 +1,8 @@
 """Tests `node_labels_batch` caching, input order, and error handling with a fake transport."""
 
+import json
+
+import httpx
 import pytest
 
 from dc_graph import GraphClient, GraphReadError
@@ -267,6 +270,7 @@ def test_a_node_read_alone_is_named_where_a_lone_read_answers_it_empty(dcid) -> 
     assert client.node_labels_batch([dcid]) == {dcid: _NAMES[dcid]}
     assert client.node_label(dcid) == _NAMES[dcid]
     assert client.node_arcs_many([dcid], properties=("name",)) == {dcid: {"name": (_NAMES[dcid],)}}
+    assert client.node_names_many([dcid]) == {dcid: (_NAMES[dcid],)}
     arcs = client.node_arcs(dcid)
     targets = client.node_all_arc_targets_many([dcid])[dcid]
     assert client.exists_batch([dcid]) == {dcid}
@@ -274,7 +278,7 @@ def test_a_node_read_alone_is_named_where_a_lone_read_answers_it_empty(dcid) -> 
     assert arcs is not None
     assert [entry["value"] for entry in arcs["name"]["nodes"]] == [_NAMES[dcid]]
     assert [target.value for target in targets["name"]] == [_NAMES[dcid]]
-    assert [request["nodes"] for request in requests] == [[dcid, dcid]] * 4
+    assert [request["nodes"] for request in requests] == [[dcid, dcid]] * 5
 
 
 def test_the_one_uncached_dcid_of_a_batch_is_named() -> None:
@@ -356,3 +360,30 @@ def test_exists_batch_probes_a_nameless_node_with_one_arc_read() -> None:
 
     assert client.exists_batch(["thing/A"]) == {"thing/A"}
     assert [request["property"] for request in requests] == ["->[name]", "->*"]
+
+
+def test_a_batched_walk_sends_its_token_with_the_list_it_was_issued_for() -> None:
+    """A paged read naming several dcids goes out as given on every page, and a reverse read
+    naming one dcid goes out as given."""
+    requests: list[dict] = []
+    pages = [
+        {"data": {"a": {"arcs": {"typeOf": {"nodes": [{"dcid": "T1"}]}}}}, "nextToken": "tok1"},
+        {"data": {"b": {"arcs": {"typeOf": {"nodes": [{"dcid": "T2"}]}}}}},
+        {"data": {"lead": {"arcs": {"typeOf": {"nodes": [{"dcid": "child"}]}}}}},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json=pages[len(requests) - 1])
+
+    client = GraphClient(base_url="http://fake/core/api", transport=httpx.MockTransport(handler))
+
+    arcs = client.node_arcs_many(["a", "b"], properties=("typeOf",))
+    client.node_subjects("lead", property="typeOf", max_results=10)
+
+    assert arcs == {"a": {"typeOf": ("T1",)}, "b": {"typeOf": ("T2",)}}
+    assert [(request["nodes"], request.get("nextToken")) for request in requests] == [
+        (["a", "b"], None),
+        (["a", "b"], "tok1"),
+        (["lead"], None),
+    ]
