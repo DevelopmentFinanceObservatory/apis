@@ -652,9 +652,6 @@ class _Outcome:
     sides: Mapping[str, str] | None = None
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets)
-    # For a verb setting two sides against each other, the reporter cell of the other side's
-    # row each result row read, which the result's own cells leave out.
-    counterpart_cells: pa.Array | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -831,24 +828,23 @@ def framed_reporters(
     frame: Frame,
     *,
     cells: pa.Array | None,
-    counterpart: pa.Array | None,
     inputs: Sequence[Input],
     overlapping: frozenset[str],
 ) -> frozenset[str]:
     """The members of `overlapping` a call's result `frame` counts, from the rows its values
     read (`engine.columnar.named_reporters`): those its rows' reporter cells name, `cells` or
-    else its `reporting_organisation` column, and, for a verb setting two sides against each
-    other, those the matched row of the other side behind each result row names
-    (`counterpart`), which the result's cells leave out. A row of either side that no result
-    row matched, as a period of one side the other lacks, counts nothing. A join's rows are
-    both sides' own. A result holding no `reporting_organisation` column counts those every row
-    of every input names."""
+    else its `reporting_organisation` column. A row of a verb setting two sides against each
+    other names the reporters of the matched row of the other side behind it
+    (`engine.columnar.FRAMED_SEPARATOR`), and a later step keeping the row keeps them, so a
+    row of either side that no result row matched, as a period of one side the other lacks,
+    counts nothing. A join's rows are both sides' own. A result holding no
+    `reporting_organisation` column counts those every row of every input names."""
     if REPORTING_ORGANISATION_COLUMN not in frame.columns:
         return frozenset().union(*(_input_reporters(each, overlapping) for each in inputs))
     return named_reporters(
         cells if cells is not None else frame.table.column(REPORTING_ORGANISATION_COLUMN),
         overlapping,
-    ) | named_reporters(counterpart, overlapping)
+    )
 
 
 def _input_reporters(read: Input, overlapping: frozenset[str]) -> frozenset[str]:
@@ -950,7 +946,6 @@ def _finished(
         framed_reporters=framed_reporters(
             frame,
             cells=outcome.result.reporter_cells,
-            counterpart=outcome.counterpart_cells,
             inputs=inputs,
             overlapping=overlapping,
         ),
@@ -1876,7 +1871,6 @@ def _slice_pair(
         summed_reporters=result.summed_reporters
         if isinstance(result, SumOfResult | PairedResult)
         else no_sets(),
-        counterpart_cells=None if isinstance(result, SumOfResult) else result.counterpart_cells,
     )
 
 
@@ -1940,7 +1934,6 @@ def _share_of(
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
-        counterpart_cells=result.counterpart_cells,
     )
 
 
@@ -1995,7 +1988,6 @@ def _quotient_of(
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
-        counterpart_cells=result.counterpart_cells,
     )
 
 

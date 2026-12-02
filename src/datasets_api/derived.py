@@ -103,7 +103,12 @@ from datasets_api.render import (
 from datasets_api.retention import version_retention
 from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from datasets_api.versions import ArtifactRecord, VersionRecordWriter
-from datasets_api.warnings import REPORTER_CODES, REPORTERS_COMBINED, REPORTERS_SUMMED
+from datasets_api.warnings import (
+    REPORTER_CODES,
+    REPORTERS_COMBINED,
+    REPORTERS_SUMMED,
+    reporters_combined_message,
+)
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.config import PublicSiteSettings
 from materialise.bundle import (
@@ -305,6 +310,11 @@ def frame_warnings(
     also warns under a policy naming two reporters no single value added together, so there
     the manifest can warn where a run under that policy would not.
 
+    A `reporters_combined` row's evidence is the reporters its frame sets side by side under
+    the policy it ran under, so its count is restated as the members of `serving_policy`
+    among them (`_combined_under`): a row counting 3 states 2 under a policy naming two of the
+    three, and none under a policy naming one.
+
     The reporter warning, `reporters_summed` or `reporters_combined`, is the verdict of one run
     on the frame's rows: the row of `serving_policy` decides it whenever one qualifies, so a row
     of an older policy adds none beside it, and a frame never serves both codes, since
@@ -324,8 +334,15 @@ def frame_warnings(
         held = own if mine else newest
         for warning in row.warnings:
             code = str(warning["code"])
+            served_warning = (
+                _combined_under(warning, row, serving_policy)
+                if code == REPORTERS_COMBINED
+                else dict(warning)
+            )
+            if served_warning is None:
+                continue
             codes.setdefault(code)
-            held[code] = dict(warning)
+            held[code] = served_warning
     if owned:
         newest = {code: warning for code, warning in newest.items() if code not in REPORTER_CODES}
     served = [
@@ -346,6 +363,26 @@ def served_run_warnings(
     description states its reporter verdict from them (`description_record.served_record`)."""
     stored = reader.read_recipe_with_warnings(spec_id=spec_id, content_version=content_version)
     return [] if stored is None else frame_warnings(stored[1], serving_policy=serving_policy)
+
+
+def _combined_under(
+    warning: Mapping[str, Any], row: RunWarnings, serving_policy: frozenset[str]
+) -> dict[str, Any] | None:
+    """`row`'s `reporters_combined` `warning` counted under `serving_policy`: the members of it
+    among the reporters the row's frame sets side by side (`RunWarnings.summed_reporters`,
+    which a combined row holds as one set, or their union past its budget), with its message
+    and `reporting_organisation_count` restated, or `None` under two. A row holding no
+    evidence keeps the warning as stored."""
+    if not row.summed_reporters:
+        return dict(warning)
+    count = len(frozenset().union(*row.summed_reporters) & serving_policy)
+    if count < 2:
+        return None
+    return {
+        **warning,
+        "message": reporters_combined_message(count),
+        "reporting_organisation_count": count,
+    }
 
 
 def _warns_under(row: RunWarnings, serving_policy: frozenset[str]) -> bool:

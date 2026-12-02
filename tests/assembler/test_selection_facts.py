@@ -114,9 +114,10 @@ def test_same_dimension_totals_paired_apart_give_different_facts_for_a_health_ca
     assert facts[0].entity_columns == ["recipient"]
 
 
-def _reported_frame(reporters: dict[str, str] | None):
+def _reported_frame(reporters: dict[str, str | None] | None, *, frame_ref: FrameRef = _FRAME_REF):
     """Health grants to Ethiopia and Kenya, each recipient's rows filed by the reporting
-    organisation `reporters` names, or rows naming no reporter when it is `None`."""
+    organisation `reporters` names, or rows naming no reporter when it is `None`, in the frame
+    `frame_ref` names."""
     rows = [
         {
             **_row(stat_var="dcid:Health_Grant", period=period),
@@ -126,7 +127,7 @@ def _reported_frame(reporters: dict[str, str] | None):
         for recipient in ("country/ETH", "country/KEN")
         for period in ("2020", "2021")
     ]
-    frame = _stored_resolved_frame(frame_ref=_FRAME_REF, role_keys=("recipient",), rows=rows)
+    frame = _stored_resolved_frame(frame_ref=frame_ref, role_keys=("recipient",), rows=rows)
     return dataclasses.replace(frame, overlapping_reporters=_MEMBERS)
 
 
@@ -179,6 +180,43 @@ def test_a_card_counts_the_reporting_organisations_of_the_rows_it_draws(
     facts = _facts(
         release=release,
         frame=_reported_frame(reporters),
+        intent={"type": "line_chart", "select": select},
+    )
+
+    assert facts.reporting_organisations == counted
+
+
+# A computed frame: an Analysis output's pair.
+_COMPUTED_REF = FrameRef(spec_id="ops_" + "e" * 32, content_version="ocv_" + "f" * 32)
+
+
+@pytest.mark.parametrize(
+    ("select", "counted"),
+    [
+        pytest.param(
+            {"stat_var": "dcid:Health_Grant", "recipient": "country/ETH"},
+            None,
+            id="a-row-showing-no-reporter-keeps-the-version-count",
+        ),
+        pytest.param(
+            {"stat_var": "dcid:Health_Grant", "recipient": "country/KEN"},
+            1,
+            id="rows-each-showing-their-reporter-narrow-it",
+        ),
+    ],
+)
+def test_a_computed_card_drawing_a_row_that_shows_no_reporter_keeps_the_version_count(
+    release, select, counted
+):
+    """Ethiopia's rows of a computed frame set North's figures beside South's, as a compare's
+    rows do, so their column shows no reporter, and the stored frame cannot say which they
+    read: a card drawing them keeps the version's count. Kenya's rows show North, read
+    alone."""
+    facts = _facts(
+        release=release,
+        frame=_reported_frame(
+            {"country/ETH": None, "country/KEN": "provenance/North"}, frame_ref=_COMPUTED_REF
+        ),
         intent={"type": "line_chart", "select": select},
     )
 

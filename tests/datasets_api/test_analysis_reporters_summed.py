@@ -1174,6 +1174,30 @@ def test_a_stale_combined_row_is_not_served_beside_the_own_policys_sum(own_first
     assert frame_warnings(rows, serving_policy=frozenset({_A, _B, _C})) == _WARNED
 
 
+@pytest.mark.parametrize(
+    ("serving", "served"),
+    [
+        pytest.param(frozenset({_A, _B}), _combined(2), id="a-narrower-policy-counts-two"),
+        pytest.param(frozenset({_A, _B, _C}), _combined(3), id="the-row-s-own-policy-counts-three"),
+        pytest.param(frozenset({_A}), [], id="a-policy-naming-one-warns-nothing"),
+    ],
+)
+def test_a_combined_row_of_another_policy_states_the_count_of_the_serving_one(
+    serving: frozenset[str], served: list[dict[str, Any]]
+) -> None:
+    """A run under a policy of A, B and C set the three side by side and stored a row counting
+    3, with those three as its evidence. Under a policy naming two of them the manifest counts
+    the two, as a run under it would, and under a policy naming one it warns nothing."""
+    row = RunWarnings(
+        policy_key=overlap_policy_key({_A, _B, _C}),
+        overlapping_reporters=frozenset({_A, _B, _C}),
+        summed_reporters=frozenset({frozenset({_A, _B, _C})}),
+        warnings=tuple(_combined(3)),
+    )
+
+    assert frame_warnings([row], serving_policy=serving) == served
+
+
 def test_a_manifest_under_no_row_of_its_own_policy_reads_the_newest_qualifying_row() -> None:
     def row(reporters: set[str], message: str) -> RunWarnings:
         return RunWarnings(

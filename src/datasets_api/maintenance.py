@@ -941,7 +941,7 @@ from datasets_api.warning_backfill import (
     run_backfill_warnings,
     select_rows,
 )
-from datasets_api.warnings import REPORTER_CODES, REPORTERS_SUMMED
+from datasets_api.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
 from description.stored import (
@@ -3833,19 +3833,6 @@ def _verdict(
     return reporter_warnings(summed=0, framed=counted)
 
 
-def _with_verdict(
-    warnings: Sequence[Mapping[str, object]], verdict: Sequence[MaterialisationWarning]
-) -> list[Mapping[str, object]]:
-    """`warnings` with their reporter warning, of which a version holds at most one, replaced by
-    `verdict` in its place, or `verdict` last where they hold none."""
-    held = [warning.get("code") in REPORTER_CODES for warning in warnings]
-    if not any(held):
-        return [*warnings, *verdict]
-    at = held.index(True)
-    kept = [warning for warning, reporter in zip(warnings, held, strict=True) if not reporter]
-    return [*kept[:at], *verdict, *kept[at:]]
-
-
 def _skipped(
     candidate: _ReporterCandidate, *, reader: LiveSnapshotReader
 ) -> ReportersCombinedOutcome | None:
@@ -3925,13 +3912,13 @@ def _backfill_reporters_combined_of(
     read: list[object] = [json.dumps(candidate.warnings)]
     if outcome is not ReportersCombinedOutcome.UNCHANGED:
         assignments.append("warnings = %s::jsonb")
-        values.append(json.dumps(_with_verdict(candidate.warnings, verdict)))
+        values.append(json.dumps(with_verdict_in_place(candidate.warnings, verdict)))
         if candidate.body_warnings is not None:
             assignments.append(
                 "immutable_body = jsonb_set(immutable_body, '{warnings}', %s::jsonb)"
             )
             condition.append("immutable_body -> 'warnings' = %s::jsonb")
-            values.append(json.dumps(_with_verdict(candidate.body_warnings, verdict)))
+            values.append(json.dumps(with_verdict_in_place(candidate.body_warnings, verdict)))
             read.append(json.dumps(candidate.body_warnings))
     with store.transaction() as tx:
         written = tx.fetch_one(

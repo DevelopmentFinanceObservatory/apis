@@ -488,6 +488,66 @@ def test_the_backfill_leaves_every_derived_version_and_counts_it(
     assert _stored_warnings(rig, spec_id, content_version) == before
 
 
+@pytest.mark.parametrize(
+    ("declared", "recipients", "verdict"),
+    [
+        pytest.param(
+            _APART, (_RECIPIENT, _SECOND_RECIPIENT), _COMBINED_TWO, id="keeping-them-apart"
+        ),
+        pytest.param(
+            _FOUR,
+            (_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT),
+            [("reporters_summed", 2)],
+            id="summed",
+        ),
+    ],
+)
+def test_a_collapse_minted_again_stores_its_verdict_and_policy_stamp(
+    declared: _Declared,
+    recipients: tuple[str, ...],
+    verdict: list[tuple[str, int | None]],
+) -> None:
+    """A collapse stored before versions counted their reporters holds no reporter warning
+    and no stamp, and the backfill cannot count it. A mint that renders it again counts its
+    input rows, so the version's row takes that verdict and the current policy's stamp, in
+    its column and its body."""
+    spec_id, sidecar = _ledger_spec(recipients=recipients)
+    rig = _rig(declared, absent_zero=True)
+    options = {"bundle": False, **_SUM}
+    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options=options)
+    content_version = minted["content_version"]
+    fresh = copy.deepcopy(_stored_warnings(rig, spec_id, content_version))
+    assert _reporter_codes(fresh[0]) == verdict
+    _without_reporter_warnings(rig, spec_id, content_version)
+
+    again = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options=options)
+
+    assert again["content_version"] == content_version
+    column, body = _stored_warnings(rig, spec_id, content_version)
+    assert _reporter_codes(column) == _reporter_codes(body) == verdict
+    assert (column, body) == fresh
+    assert _policy_stamp(rig, spec_id, content_version) == _rig_policy(rig)
+
+
+def test_a_raw_version_minted_again_stores_its_verdict_and_policy_stamp(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A version stored with no reporter verdict and no stamp, minted again, takes the verdict
+    the build counts and the current policy's stamp, so the backfill reads it no more."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    rig = _rig(_APART, absent_zero=True)
+    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    content_version = minted["content_version"]
+    fresh = copy.deepcopy(_stored_warnings(rig, spec_id, content_version))
+    _without_reporter_warnings(rig, spec_id, content_version)
+
+    _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+
+    assert _stored_warnings(rig, spec_id, content_version) == fresh
+    assert _policy_stamp(rig, spec_id, content_version) == _rig_policy(rig)
+    assert _backfilled(rig, dry_run=False, capsys=capsys)["added"] == 0
+
+
 def test_the_backfill_counts_a_party_totals_cut_as_a_raw_version(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
