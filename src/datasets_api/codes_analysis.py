@@ -97,9 +97,10 @@ ANALYSIS_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     ),
     "recipe_outdated": (
         "Recipe Outdated",
-        "The stored recipe the request computes again was recorded before the current output "
-        "version of a verb its tree holds, so a parameter it saved may read on another scale; "
-        "building the frame again from its question gives a recipe that expands.",
+        "The stored recipe the request computes again saves a threshold on value over a verb's "
+        "output recorded on a scale the verb has since left, a growth recorded as a fraction, "
+        "so it would keep other rows now; building the frame again from its question gives a "
+        "recipe that expands.",
     ),
 }
 

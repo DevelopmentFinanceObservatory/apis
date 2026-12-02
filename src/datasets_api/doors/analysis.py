@@ -36,10 +36,11 @@
   settles the recipe with `normalise-recipes` (`analysis.RecipeNotMigrated`), and one whose
   recipe the owner accepted as frozen, or whose body is no recipe, refuses `recipe_frozen`
   (422) with `retry_mode` `do_not_retry` and no fix (`analysis.RecipeFrozen`). One whose
-  recipe was recorded before the current output version of a verb its tree holds refuses
-  `recipe_outdated` (422) with `retry_mode` `correct_and_retry` and `fix` `{verbs}`, the verbs
-  whose output moved (`analysis.RecipeOutdated`); building the frame again from its question
-  gives a recipe that expands.
+  recipe saves a threshold on `value` over a verb's output recorded on a scale the verb has
+  since left, a growth recorded as a fraction, refuses `recipe_outdated` (422) with
+  `retry_mode` `correct_and_retry` and `fix` `{verbs}`, those verbs
+  (`analysis.RecipeOutdated`); building the frame again from its question gives a recipe that
+  expands.
 
 `POST /api/datasets/analysis/anchor` takes roots and the populations a rolling step counts over
 (`analysis.AnchorRequest`) and answers the latest period, its rule and the series it leaves out,
