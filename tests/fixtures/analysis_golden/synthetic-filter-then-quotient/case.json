@@ -1,5 +1,5 @@
 {
- "content_version": "ocv_96b6b308031a3a1eb79bef851da84224",
+ "content_version": "ocv_a127598d94ad8aa999a7d9ed0124091b",
  "expected": {
   "frame_content_version": "cv_d374855aab116a24e68d82804abff431",
   "output_digest": "out_e64e2b613cf8ceb4e3b0cd93a54cf5ce"
@@ -7,13 +7,13 @@
  "origin": "synthetic",
  "recipe": {
   "anchor": null,
-  "execution_identity": "0.9.1|1.3.0|0.3.0",
+  "execution_identity": "0.9.1+quotient-of-1|1.3.0|0.3.0",
   "left_out": {
    "complete": true,
    "series": []
   },
   "normal_form_hash": "rnf_3bad36ec748ff1385d7a24df2c6e4e02",
-  "replay_key": "rpk_8c2dad6ff23004ae959ee273b7726c45",
+  "replay_key": "rpk_432c8fe848b50d0304f4e15707a06d72",
   "roots": [
    {
     "dataset": {
@@ -50,10 +50,10 @@
     "scope": {}
    }
   ],
-  "schema_version": 1,
+  "schema_version": 2,
   "tree": {
    "frame": {
-    "content_version": "ocv_96b6b308031a3a1eb79bef851da84224",
+    "content_version": "ocv_a127598d94ad8aa999a7d9ed0124091b",
     "spec_id": "ops_b4eda00cfa9e3987217b7a2e1e8f7e05"
    },
    "inputs": {

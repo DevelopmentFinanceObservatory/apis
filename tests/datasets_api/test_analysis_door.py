@@ -181,14 +181,18 @@ def test_a_tree_answers_its_stored_frame_and_a_rerun_answers_the_same_reading_no
 
     assert first.status_code == 200, first.text
     body = first.json()
-    assert body["execution_identity"] == capabilities["analysis_execution_identity"]
+    # A quotient_of tree states the verb's output version, which capabilities publish.
+    assert capabilities["analysis_verb_output_versions"]["quotient_of"] == 1
+    assert body["execution_identity"] == {
+        **capabilities["analysis_execution_identity"],
+        "engine_version": f"{ENGINE_VERSION}+quotient-of-1",
+    }
     assert body["status"] == "ready"
     member = body["ref"]["members"][0]
     assert member["output_digest"] == body["output_digest"]
     assert body["summary"]["verb"] == "quotient_of"
     assert body["rows"] == body["summary"]["rows"] == 4
     assert body["role_keys"] == ["financingRecipient", "financingRecipient_party_kind"]
-    assert body["execution_identity"]["engine_version"] == ENGINE_VERSION
     assert first.headers["cache-control"] == "no-store"
     assert stores.snapshot_reader.read_version(member["spec"]["spec_id"], member["content_version"])
     assert again.json() == body

@@ -73,7 +73,6 @@ from time import monotonic
 from typing import Any, Literal, assert_never, cast, overload
 
 import pyarrow as pa
-import pyarrow.compute as pc
 import rfc8785
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
@@ -84,6 +83,7 @@ from dfo_frame_grammar.grammar import (
     UNIT_COLUMN,
     ComposedUnit,
     StatVarPart,
+    UnitCell,
     parse_time_period,
 )
 from pydantic import ValidationError
@@ -1830,17 +1830,22 @@ def _slice_pair(
     )
 
 
-def _refuse_ratio_sides(numerator: Input, denominator: Input) -> None:
+def _refuse_ratio_sides(
+    numerator: Input,
+    denominator: Input,
+    *,
+    units: tuple[UnitCell | None, UnitCell | None] | None = None,
+) -> None:
     """Refuse `quotient_of_side_unit_unsupported` for the first side whose values are a ratio
     already, no amount to divide: one marked `dimensionless` (a share or a relative growth,
-    or a result derived from one), or one whose rows state a unit a verb writes on a change of
-    a value (`unit_refs.computed_per_cent`), as a stored growth read back as a root does. A
-    share of growth rates would otherwise read as a share in `Percent`."""
-    for side, frame in (("numerator", numerator), ("denominator", denominator)):
-        refs = pc.struct_field(frame.frame.table.column(UNIT_COLUMN).combine_chunks(), "ref")
-        if (frame.marker is not None and frame.marker.dimensionless) or any(
-            computed_per_cent(ref) for ref in pc.unique(refs).to_pylist()
-        ):
+    or a result derived from one), or, given `units`, the units the step's own operands
+    resolved to after their entity and unit selection, one a verb writes on a change of a
+    value (`unit_refs.computed_per_cent`), as a stored growth read back as a root states. A
+    row the selection leaves out takes no part. A share of growth rates would otherwise read as
+    a share in `Percent`."""
+    for index, (side, frame) in enumerate((("numerator", numerator), ("denominator", denominator))):
+        computed = units is not None and computed_per_cent(units[index])
+        if computed or (frame.marker is not None and frame.marker.dimensionless):
             raise AnalysisRefused(
                 Refusal.quotient_of_side_unit_unsupported(side=side, reason="dimensionless")
             )
@@ -1870,6 +1875,11 @@ def _share_of(
             overlapping_reporters=overlapping,
         ),
         [numerator, denominator],
+    )
+    _refuse_ratio_sides(
+        numerator,
+        denominator,
+        units=(result.numerator_resolved_unit, result.denominator_resolved_unit),
     )
     return _Outcome(
         result=result,
@@ -1920,6 +1930,11 @@ def _quotient_of(
                     side=side, reason="operation_stat_var", stat_var=part.stat_var
                 )
             )
+    _refuse_ratio_sides(
+        numerator,
+        denominator,
+        units=(result.numerator_resolved_unit, result.denominator_resolved_unit),
+    )
     return _Outcome(
         result=result,
         input_content_versions=_input_content_versions(

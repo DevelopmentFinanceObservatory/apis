@@ -71,9 +71,36 @@ def test_a_tree_states_each_versioned_verb_as_one_build_identifier(
     )
 
 
-def test_the_running_engine_versions_compare_and_growth_in_verb_name_order() -> None:
-    """`compare` 1: a difference of per-cent values is in `PercentagePoints`. `growth` 1: a
-    relative change is in per cent under `PercentChange`."""
-    identity = current_execution_identity(verbs=("growth", "rank", "compare"))
+@pytest.mark.parametrize(
+    ("verbs", "engine_version"),
+    [
+        (("growth", "rank", "compare"), f"{ENGINE_VERSION}+compare-1.growth-1"),
+        (
+            ("share_of", "quotient_of", "growth", "compare"),
+            f"{ENGINE_VERSION}+compare-1.growth-1.quotient-of-1.share-of-1",
+        ),
+    ],
+)
+def test_the_running_engine_states_its_versioned_verbs_in_verb_name_order(
+    verbs: tuple[str, ...], engine_version: str
+) -> None:
+    """`compare` 1 and `growth` 1 state their outputs in `PercentagePoints` and
+    `PercentChange`; `share_of` 1 and `quotient_of` 1 refuse a side in either."""
+    assert current_execution_identity(verbs=verbs).engine_version == engine_version
 
-    assert identity.engine_version == f"{ENGINE_VERSION}+compare-1.growth-1"
+
+@pytest.mark.parametrize(
+    ("recorded", "verbs", "outdated"),
+    [
+        ("0.9.1", ("growth", "filter"), ("growth",)),
+        ("0.9.0", ("rank", "aggregate"), ()),
+        ("0.9.1+growth-1", ("growth", "filter"), ()),
+        ("0.9.1+growth-1", ("growth", "share_of"), ("share_of",)),
+        ("0.9.1+compare-1.growth-1.quotient-of-1.share-of-1", ("share_of", "compare"), ()),
+        ("engine-test", ("compare",), ("compare",)),
+    ],
+)
+def test_a_recorded_identity_is_outdated_for_each_verb_whose_output_version_moved_past_it(
+    recorded: str, verbs: tuple[str, ...], outdated: tuple[str, ...]
+) -> None:
+    assert execution_identity.outdated_verbs(recorded, verbs) == outdated

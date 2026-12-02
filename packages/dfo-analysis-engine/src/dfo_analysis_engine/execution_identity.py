@@ -31,8 +31,15 @@ ENGINE_VERSION = "0.9.1"
 # change is stated in per cent under `PercentChange`, and an absolute change of a per-cent
 # value under `PercentagePoints` (`unit_refs`), where 0 stated a fraction with no unit and
 # kept the input's unit. `compare` 1: a difference of two per-cent values is stated under
-# `PercentagePoints`, where 0 kept the sides' unit.
-VERB_OUTPUT_VERSIONS: Mapping[str, int] = {"compare": 1, "growth": 1}
+# `PercentagePoints`, where 0 kept the sides' unit. `share_of` and `quotient_of` 1: a side in
+# `PercentChange` or `PercentagePoints`, or derived from a share or a relative growth,
+# refuses, where 0 computed a share of a share or of growth rates.
+VERB_OUTPUT_VERSIONS: Mapping[str, int] = {
+    "compare": 1,
+    "growth": 1,
+    "quotient_of": 1,
+    "share_of": 1,
+}
 
 # The reduction policy's version -- separate from `ENGINE_VERSION` because a
 # reduction policy (e.g. "skip nulls, use fsum") can change independently of
@@ -70,6 +77,32 @@ class ExecutionIdentity:
         to sort or validate a fourth nested object.
         """
         return f"{self.engine_version}|{self.frame_grammar_version}|{self.reduction_policy_version}"
+
+
+def recorded_output_versions(engine_version: str) -> dict[str, int]:
+    """The output version of each verb an `engine_version` names in its build metadata
+    (`current_execution_identity`), `-` written back as `_`; a verb it does not name read
+    at 0. An identifier that is no `<verb>-<version>` pair names nothing."""
+    _, _, metadata = engine_version.partition("+")
+    versions: dict[str, int] = {}
+    for identifier in filter(None, metadata.split(".")):
+        verb, _, version = identifier.rpartition("-")
+        if verb and version.isdigit():
+            versions[verb.replace("-", "_")] = int(version)
+    return versions
+
+
+def outdated_verbs(engine_version: str, verbs: Iterable[str]) -> tuple[str, ...]:
+    """The verbs of `verbs` whose current output version (`VERB_OUTPUT_VERSIONS`) is past the
+    one `engine_version` records, sorted: a frame recorded under it read their output on an
+    earlier scale or rule, so a saved parameter over it, such as a filter threshold, may mean
+    something else now."""
+    recorded = recorded_output_versions(engine_version)
+    return tuple(
+        sorted(
+            verb for verb in set(verbs) if VERB_OUTPUT_VERSIONS.get(verb, 0) > recorded.get(verb, 0)
+        )
+    )
 
 
 def current_execution_identity(*, verbs: Iterable[str] = ()) -> ExecutionIdentity:

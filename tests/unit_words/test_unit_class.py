@@ -200,16 +200,24 @@ _EXPORTS = "Amount_EconomicActivity_ExportsOfGoodsServicesAndPrimaryIncome_Nomin
         pytest.param(
             "PercentChange",
             None,
-            UnitClass("percent", "PercentChange", None, per_head=False, ratio_denominator=None),
+            UnitClass(
+                "percent_change", "PercentChange", None, per_head=False, ratio_denominator=None
+            ),
             True,
-            id="growth-rate-is-a-percent",
+            id="growth-rate-is-a-percent-change",
         ),
         pytest.param(
             "PercentagePoints",
             None,
-            UnitClass("percent", "PercentagePoints", None, per_head=False, ratio_denominator=None),
+            UnitClass(
+                "percentage_points",
+                "PercentagePoints",
+                None,
+                per_head=False,
+                ratio_denominator=None,
+            ),
             True,
-            id="change-of-a-percent-is-a-percent",
+            id="change-of-a-percent-is-in-points",
         ),
         pytest.param(
             None,
