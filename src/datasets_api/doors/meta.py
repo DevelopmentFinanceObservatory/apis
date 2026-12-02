@@ -32,6 +32,11 @@ route maps a revoked version and an unknown version to the platform's `internal_
 catch-all, as it does stored options that fail
 `MintOptions` validation.
 
+Before a done poll answers, it records the frame name of each data file the manifest lists
+(`rendering_names.record_rendering_names`), as the synchronous mint does, so a file linked before
+`datasets.rendering_name` existed gains its name. A failed write answers
+`datasets_store_unavailable` (503), retryable.
+
 The operations poll checks no caller, as the public mint and snapshot reads
 check none.
 
@@ -106,6 +111,7 @@ from datasets_api.render import (
     rendition_token,
     resolved_rendering_keys,
 )
+from datasets_api.rendering_names import record_rendering_names
 from datasets_api.retention import with_retention
 from datasets_api.schema import (
     OperationEnvelope,
@@ -116,6 +122,7 @@ from datasets_api.schema import (
 )
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from datasets_api.versions import VersionRecordWriter
 from dfo_platform import HealthResponse, ProblemSpec, health_response
 from dfo_platform.build import build_commit
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
@@ -343,6 +350,7 @@ def _resolve_operation(
     enrichment_digest: str,
     code_index: CodeIndex,
     serving_basis: Callable[[], str],
+    version_writer: VersionRecordWriter,
     move_facts_stamp: str | None = None,
 ) -> OperationResource:
     if operation_store is None:
@@ -391,6 +399,9 @@ def _resolve_operation(
         move_facts_stamp=move_facts_stamp,
     )
     if manifest is not None:
+        # The repair the mint door makes for a mint answered at once: a file linked before
+        # `datasets.rendering_name` existed gains its name when a poll lists it.
+        record_rendering_names(manifest, writer=version_writer)
         # A mint answered 202 logs nothing, so each poll that serves the manifest logs a line
         # under its own caller, as a manifest read does.
         record_manifest(manifest)
@@ -500,6 +511,7 @@ def build_meta_door(
                     enrichment_digest=current.code_index.enrichment_digest,
                     code_index=current.code_index,
                     serving_basis=functools.partial(family_basis, current),
+                    version_writer=current.version_writer,
                     move_facts_stamp=serving_facts_stamp(current.code_index),
                 ),
                 refuse=OperationBackpressure,

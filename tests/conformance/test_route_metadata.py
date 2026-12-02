@@ -122,7 +122,7 @@ def test_fixture_route_count_per_surface():
         counts[row["surface"]] = counts.get(row["surface"], 0) + 1
     assert counts == {
         "search": 7,
-        "datasets": 67,
+        "datasets": 68,
         "graph": 19,
         "presentation": 21,
         "skills": 4,

@@ -122,6 +122,22 @@ from datasets_api.config import (
 )
 from datasets_api.decode import build_decode_plan, distinct_string_cells
 from datasets_api.default_enrichment import resolve_enrichment, with_default_enrichment
+
+# `complete_rendering`, `is_statistics_rendering` and `METADATA_KEY` live in `frame_name`, which
+# `version_store` imports, and are re-exported here for the render's callers.
+from datasets_api.frame_name import (
+    METADATA_KEY as METADATA_KEY,
+)
+from datasets_api.frame_name import (
+    STATISTICS_RENDERING_KEY,
+    STATISTICS_RENDERING_VALUE,
+)
+from datasets_api.frame_name import (
+    complete_rendering as complete_rendering,
+)
+from datasets_api.frame_name import (
+    is_statistics_rendering as is_statistics_rendering,
+)
 from datasets_api.groupby import (
     SUMMED_READ_BY,
     MemberCoverage,
@@ -4349,10 +4365,6 @@ LAYOUT_KEY = "layout"
 """The bare rendering's data layout (`DATA_LAYOUT_VERSION`). A bundle has none, since its
 rendition token covers the layout of the data file inside it."""
 
-METADATA_KEY = "metadata"
-"""Marks the rendering of an artifact a graph metadata read failed for
-(`incomplete_rendering`). No other rendering carries it."""
-
 METADATA_INCOMPLETE = "incomplete"
 """The `METADATA_KEY` value of an artifact rendered without its sources' documentation or
 without graph names, because the read failed."""
@@ -4446,11 +4458,6 @@ def incomplete_rendering(rendering: Mapping[str, object]) -> dict[str, object]:
 def is_incomplete_rendering(rendering: Mapping[str, object]) -> bool:
     """Whether `rendering` is one `incomplete_rendering` made."""
     return rendering.get(METADATA_KEY) == METADATA_INCOMPLETE
-
-
-def complete_rendering(rendering: Mapping[str, object]) -> dict[str, object]:
-    """`rendering` without `METADATA_KEY`: the rendering a request for the artifact matches."""
-    return {key: value for key, value in rendering.items() if key != METADATA_KEY}
 
 
 def artifact_rendering_keys(
@@ -4719,20 +4726,8 @@ STATISTICS_MEDIA_TYPE = "application/vnd.apache.parquet"
 """Both `series-statistics/1` and requested Parquet use `application/vnd.apache.parquet`. Rendering
 metadata identifies statistics with `{"statistics": "series"}`."""
 
-_STATISTICS_RENDERING_KEY = "statistics"
-_STATISTICS_RENDERING_VALUE = "series"
-
-
-_STATISTICS_RENDERING: Mapping[str, object] = {
-    _STATISTICS_RENDERING_KEY: _STATISTICS_RENDERING_VALUE
-}
+_STATISTICS_RENDERING: Mapping[str, object] = {STATISTICS_RENDERING_KEY: STATISTICS_RENDERING_VALUE}
 """Fixed rendering key for series statistics, independent of request options."""
-
-
-def is_statistics_rendering(rendering: Mapping[str, object]) -> bool:
-    """Matches the `series-statistics/1` rendering key. Snapshot retrieval uses this to include
-    statistics independently of the requested format."""
-    return rendering.get(_STATISTICS_RENDERING_KEY) == _STATISTICS_RENDERING_VALUE
 
 
 def render_and_store_series_statistics(
