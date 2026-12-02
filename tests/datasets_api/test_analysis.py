@@ -1122,6 +1122,33 @@ def test_a_derived_root_runs_as_the_chain_it_was_computed_by(rendering: dict) ->
     assert from_derived.ref() == chained.ref()
 
 
+def test_a_step_over_a_derived_growth_root_keys_the_growth_output_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A derived root expands into its stored recipe, so a rank over a stored growth keys the
+    growth's output version as a rank over the growth step itself does."""
+    stores = Stores()
+    roots = source(stores)
+    grown = _run(
+        stores,
+        step(
+            "growth",
+            dataset(AID, AID_V1),
+            entity_by=["destination"],
+            window_start="2021",
+            window_end="2022",
+        ),
+    ).evaluation.ref
+    request = AnalysisRequest.model_validate(
+        {"tree": step("rank", grown.model_dump(), rank_by=["destination"])}
+    )
+
+    key = prepare_analysis(request, source=roots).key
+    monkeypatch.setattr(execution_identity, "VERB_OUTPUT_VERSIONS", {})
+
+    assert prepare_analysis(request, source=roots).key != key
+
+
 def test_a_derived_root_without_a_stored_recipe_refuses() -> None:
     stores = Stores()
     missing = {"spec_id": "ops_" + "c" * 32, "content_version": "ocv_" + "d" * 32}

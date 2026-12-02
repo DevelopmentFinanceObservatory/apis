@@ -3998,11 +3998,16 @@ def _keyed_tree(node: object) -> object:
 
 
 def _tree_verbs(node: object) -> Iterator[str]:
-    """The verb of every step node of the working tree `node`."""
+    """The verb of every step of the working tree `node`: each step node's, and each node of a
+    stored recipe expanded into it (`_expand`, for a derived root or a ref root naming an
+    `ops_` pair), whose `op_spec` names its verb."""
     if isinstance(node, StepNode):
         yield str(node.verb)
         node = dict(node.inputs)
     if isinstance(node, Mapping):
+        op_spec = node.get("op_spec")
+        if isinstance(op_spec, Mapping) and (verb := op_spec.get("verb")) is not None:
+            yield str(verb)
         for value in node.values():
             yield from _tree_verbs(value)
     elif isinstance(node, list):

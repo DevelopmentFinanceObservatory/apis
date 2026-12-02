@@ -375,8 +375,8 @@ dfo-analysis-engine = { workspace = true }
 # definition, options and snapshot routes.
 # Follow-up: move all ten to a real spec-kit tag once one is cut, so a future
 # force-push or GC on spec-kit's dev can't silently break this lock.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "3173d17e90b7b3f249cdd8ae18f0ef5064f3476e", subdirectory = "python/spec-kit" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "3173d17e90b7b3f249cdd8ae18f0ef5064f3476e", subdirectory = "python/client-contract" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "434f107b627f3474e3801f92b3e1e49bf58990bd", subdirectory = "python/spec-kit" }
+dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "434f107b627f3474e3801f92b3e1e49bf58990bd", subdirectory = "python/client-contract" }
 # Pinned to a release tag; the evals repository protects v* tags from moving.
 dfo-evals = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git", tag = "v0.1.0" }
 

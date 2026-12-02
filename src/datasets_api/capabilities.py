@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from code_index.types import CodeSystemDeclaration, IndexStamp, level_axes, summable_axes
 from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.config import DatasetsBuildSettings
+from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.execution_identity import current_execution_identity
 from materialise.facets import DEPLOYMENT_FACET_POLICY, DEPLOYMENT_FACET_POLICY_VERSION
 from materialise.recipe_bodies import RECIPE_CLASSES
@@ -263,11 +264,21 @@ class Capabilities(BaseModel):
     analysis_execution_identity: dict[str, str] = Field(
         description=(
             "the engine that computes analysis frames here: engine_version, "
-            "frame_grammar_version and reduction_policy_version, the same object an analysis "
-            "answer carries as execution_identity, except that an answer whose tree holds a "
-            "verb at a non-zero output version names it in engine_version as build metadata "
-            "(0.9.1+growth.1). Its pipe-joined canonical string is the execution identity "
-            "hashed into a derived frame's replay_key and a toolkit result's content_version"
+            "frame_grammar_version and reduction_policy_version. An analysis answer carries "
+            "it as execution_identity, with engine_version adding, as semver build metadata, "
+            "each verb of its tree that analysis_verb_output_versions gives a non-zero "
+            "version: one identifier per verb, the verb with _ written -, a -, then its "
+            "version, in name order and joined by . (0.9.1+growth-1). That identity's "
+            "pipe-joined canonical string is the execution identity hashed into a derived "
+            "frame's replay_key and a toolkit result's content_version"
+        )
+    )
+    analysis_verb_output_versions: dict[str, int] = Field(
+        description=(
+            "each analysis verb's output version, by verb, a verb not listed at 0. A verb's "
+            "output version moves when its output changes for the same inputs, so only a "
+            "frame computed by that verb, or over one, takes a new content_version and "
+            "replay_key"
         )
     )
     caps: CapabilityCaps = Field(description="published input limits and response caps")
@@ -315,6 +326,7 @@ def build_capabilities(
         summable_axes=sorted(summable_axes(declarations)),
         groupby_level_axes=sorted(level_axes(declarations)),
         analysis_execution_identity=dataclasses.asdict(current_execution_identity()),
+        analysis_verb_output_versions=dict(execution_identity.VERB_OUTPUT_VERSIONS),
         caps=CapabilityCaps(
             definition_candidate_cap=CANDIDATE_CAP,
             definition_subject_ceiling=settings.member_subject_ceiling,
