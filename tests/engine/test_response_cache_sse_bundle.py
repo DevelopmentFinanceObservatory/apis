@@ -552,7 +552,7 @@ def _scope_record_closes_inside_the_region(mp: pytest.MonkeyPatch) -> None:
             yield lost
         closed.set()
 
-    async def filled_after_a_scope_closed(*args: Any, **kwargs: Any) -> RegionResult:
+    async def filled_after_a_scope_closed(*args: Any, **kwargs: Any) -> tuple[RegionResult, bool]:
         result = await fill_gap(*args, **kwargs)
         assert await asyncio.to_thread(closed.wait, 5), "no place-options job closed"
         return result
