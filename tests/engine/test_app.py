@@ -15,18 +15,20 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from dc_graph import GraphClient
-from dc_graph.read_tally import UNPHASED
+from dc_graph.read_tally import UNPHASED, ReadTally
 from dfo_platform.build import build_commit
+from dfo_platform.caller import UNRESOLVED_IDENTITY
 from dfo_platform.request_deadline import bounded_deadline
 from search.engine.config import settings
-from search.engine.core import RequestBudget, request_budget
+from search.engine.core import RequestBudget, ResolveRecord, _log_resolve, request_budget
 from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region import RegionResult
+from search.engine.resolve_trace import TraceOutcome
 from search.models import Resolution
 from tests.engine._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.engine._builders import value_slot
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import member_walk_reader, resolve_log_lines
+from tests.engine._harness import make_request, member_walk_reader, resolve_log_lines
 from tests.engine._refusal_detail import assert_names_plainly
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -1143,8 +1145,30 @@ def test_resolve_line_tallies_the_graph_requests_each_leg_phase_sent():
     assert graph.sent
     assert logged["graph_requests"] == len(graph.sent)
     assert sum(reads["requests"] for reads in by_phase.values()) == len(graph.sent)
-    assert logged["graph_request_ms"] == sum(reads["request_ms"] for reads in by_phase.values())
+    # The total rounds once, so it differs from the sum of rounded phases by at most half a
+    # millisecond per phase.
+    phase_ms = sum(reads["request_ms"] for reads in by_phase.values())
+    assert abs(logged["graph_request_ms"] - phase_ms) <= len(by_phase) / 2
     assert set(by_phase) - {UNPHASED}
+
+
+def test_resolve_line_rounds_the_summed_graph_time_once():
+    """Ten phases of 0.4 ms each sum to 4 ms; rounding each phase first would log 0."""
+    tally = ReadTally()
+    for i in range(10):
+        tally.sent(f"phase{i}")
+        tally.answered(f"phase{i}", 0.4)
+    with resolve_log_lines() as lines:
+        _log_resolve(
+            make_request("fertility rate in Kenya"),
+            ResolveRecord(graph_reads=tally),
+            caller=None,
+            transport="buffered",
+            identity=UNRESOLVED_IDENTITY,
+            trace=TraceOutcome.off,
+        )
+    [logged] = lines
+    assert logged["graph_request_ms"] == 4
 
 
 def test_sse_pipeline_failure_logs_its_traceback_once(monkeypatch):

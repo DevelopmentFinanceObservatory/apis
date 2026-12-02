@@ -122,7 +122,7 @@ class FallbackBinder:
             try:
                 output, call = await self.primary.quantity(request)
             except Exception as exc:
-                failure = self._failure("quantity", exc, part=request.part, started=started)
+                failure = self._failure("quantity", exc, part=request.part)
             else:
                 log_binder_part(
                     call="quantity",
@@ -163,6 +163,7 @@ class FallbackBinder:
         step: ApplyPolicies = apply_policies
         failure = self._earlier_failure(request.part)
         inherited = failure is not None
+        sent = False
         if failure is None:
             try:
                 result, call = await self.primary.elect(
@@ -173,7 +174,8 @@ class FallbackBinder:
                     raise PolicyContractError(
                         "the jev bind call raised after the house policies ran"
                     ) from exc
-                failure = self._failure("bind", exc, part=request.part, started=started)
+                sent = isinstance(exc, JevFailure)
+                failure = self._failure("bind", exc, part=request.part)
             else:
                 log_binder_part(
                     call="bind",
@@ -185,7 +187,9 @@ class FallbackBinder:
                 return result, call.usage
         result, usage = await self.fallback.bind(request, llm=llm)
         if failure is not None and not inherited:
-            result = dataclasses.replace(result, jev_ms=failure.call.ms)
+            # A Jev time books only when a request carried it; a defect that raised
+            # outside a request records none.
+            result = dataclasses.replace(result, jev_ms=failure.call.ms if sent else None)
         log_binder_part(
             call="bind",
             binder=self.name,
@@ -241,15 +245,13 @@ class FallbackBinder:
         _note_fallback(earlier.reason)
         return JevFailure(earlier.reason, earlier.kind, JevCall(ms=0))
 
-    def _failure(
-        self, call: Call, exc: Exception, *, part: int | None, started: float
-    ) -> JevFailure:
+    def _failure(self, call: Call, exc: Exception, *, part: int | None) -> JevFailure:
         """`exc` as the failure a fallback records: itself when it is a `JevFailure`, else
         a defect logged at ERROR and recorded under ``error``. Later calls of `part` fall
         back on it."""
         if not isinstance(exc, JevFailure):
             logger.error("jev %s call raised; falling back to Gemini", call, exc_info=exc)
-            exc = JevFailure("error", type(exc).__name__, JevCall(ms=elapsed_ms(started)))
+            exc = JevFailure("error", type(exc).__name__, JevCall(ms=0))
         _note_fallback(exc.reason)
         if part is not None:
             self._failures[part] = exc

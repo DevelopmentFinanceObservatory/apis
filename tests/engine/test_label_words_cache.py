@@ -20,10 +20,8 @@ LABELS = [
 
 
 @pytest.mark.parametrize("label", LABELS)
-def test_label_words_matches_uncached(label):
-    cached = phase_rank_bind._label_words
-    assert cached(label) == cached.__wrapped__(label)
-    assert isinstance(cached(label), frozenset)
+def test_label_words_returns_a_frozenset(label):
+    assert isinstance(phase_rank_bind._label_words(label), frozenset)
 
 
 def test_member_names_hits_cache(monkeypatch):

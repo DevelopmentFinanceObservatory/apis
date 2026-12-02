@@ -394,8 +394,8 @@ def _log_resolve(
                     else None
                 ),
                 "graph_request_ms": (
-                    sum(reads["request_ms"] for reads in graph_by_phase.values())
-                    if graph_by_phase is not None
+                    round(sum(reads.ms for reads in record.graph_reads.by_phase().values()))
+                    if record.graph_reads is not None
                     else None
                 ),
                 "graph_by_phase": graph_by_phase,
