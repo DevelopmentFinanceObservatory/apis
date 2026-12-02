@@ -96,7 +96,7 @@ def _stored(**changes: Any) -> dict[str, object]:
         pytest.param(None, ("schema",), id="no-stored-fingerprint"),
         pytest.param({**_BASE.as_json(), "schema": 1}, ("schema",), id="earlier-schema"),
         pytest.param({**_BASE.as_json(), "schema": 2}, ("schema",), id="schema-two"),
-        pytest.param({**_BASE.as_json(), "schema": 3}, (), id="schema-three-reads-as-four"),
+        pytest.param({**_BASE.as_json(), "schema": 4}, ("schema",), id="later-schema"),
         pytest.param({"schema": 2, "members": "x"}, ("schema",), id="malformed"),
         pytest.param({**_BASE.as_json(), "imported_data": 7}, ("schema",), id="non-text-import"),
         pytest.param(_stored(members=members_digest(["A"])), ("members",), id="members"),
@@ -197,6 +197,46 @@ def test_build_dependencies_records_each_latest_member_and_the_stored_shape_read
         {"stat_var": "dcid:B", "elected": None, "served": None, "facet_ids": [], "omitted": []},
     ]
     assert decode_dependencies(dependencies.as_json()) == dependencies
+
+
+@pytest.mark.parametrize(
+    ("stat_vars", "served", "changed"),
+    [
+        pytest.param(("A", "B"), (2023, 2024), True, id="group-served-several-years"),
+        pytest.param(("A", "B"), (2024, 2024), False, id="group-served-one-year"),
+        pytest.param(("A", "B"), (2024, None), False, id="group-member-served-nothing"),
+        pytest.param(("A",), (2024,), False, id="single-stat-var"),
+    ],
+)
+def test_a_stored_latest_head_rebuilds_only_when_its_members_served_several_years(
+    stat_vars, served, changed
+):
+    """A head stored under the current schema whose `latest` members served different years
+    differs once refreshed, the rebuild a read serving one year needs; a group that served
+    one year, a member that served nothing, and a single StatVar compare as stored."""
+    latest = RequestedWindow(kind="latest")
+    stored = replace(
+        _BASE,
+        latest_years=tuple(
+            (f"dcid:{name}", LatestYear(elected=None, served=year))
+            for name, year in zip(stat_vars, served, strict=True)
+        ),
+    )
+
+    current = refreshed_dependencies(
+        stored,
+        [_request(f"dcid:{name}", latest) for name in stat_vars],
+        graph=FakeGraphReader(
+            arcs={
+                "provenance/OECDDAC2A": {"lastDataRefreshDate": ("2026-10-07",)},
+                "provenance/ONEConversionTablesDAC": {"lastDataRefreshDate": ("2026-09-30",)},
+            }
+        ),
+        coverage=None,
+        code_index=_INDEX,
+    )
+
+    assert ("latest_years" in dependency_changes(stored.as_json(), current)) is changed
 
 
 def test_a_refreshed_fingerprint_reads_every_stored_ref_in_one_call():
@@ -662,7 +702,7 @@ def test_build_dependencies_records_what_the_run_dispatched():
     assert dependencies.recipes == (recipe_dependency_fingerprint(_RECIPE_ID),)
     assert dependencies.window == (2015, 2026)
     assert dependencies.as_json() == {
-        "schema": 4,
+        "schema": 3,
         "members": members_digest(["A", "B"]),
         "sources": [
             {"ref": "provenance/W", "token": None},
