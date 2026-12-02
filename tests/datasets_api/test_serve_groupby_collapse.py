@@ -27,6 +27,7 @@ from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api.description_store import read_description
+from datasets_api.version_store import LiveHeadStore
 from datasets_api.warnings import reporters_summed_message
 from description.facts import CaveatFact
 from origin_catalogue import DFO, Catalogue
@@ -318,6 +319,58 @@ def test_a_repeat_collapsed_mint_answers_from_the_recorded_version(
 
     assert persisted_versions == [first["content_version"]]
     assert second["warnings"] == first["warnings"]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"format": "parquet", "bundle": False, "layout": "frame"}, id="plain"),
+        pytest.param({"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}, id="sum"),
+    ],
+)
+@pytest.mark.parametrize("mixed", [False, True], ids=["one-year-head", "mixed-year-head"])
+def test_a_repeat_latest_mint_rebuilds_a_head_serving_members_at_different_years(
+    options: dict, mixed: bool
+) -> None:
+    """A `latest` mint's head is reused by a repeat mint inside the recheck window, with no
+    SDMX read. A head whose fingerprint records its members served at 2019 and 2020, as one
+    minted before a `latest` read served one year records, is not reused: the repeat mint
+    reads SDMX again and rebuilds."""
+    transport = _sdmx_transport()
+    reads: list[httpx.Request] = []
+
+    def counting(request: httpx.Request) -> httpx.Response:
+        reads.append(request)
+        return transport.handler(request)
+
+    version_store = FakeVersionRecordDatasetStore()
+    client = _client(
+        graph=_graph(),
+        sdmx_transport=httpx.MockTransport(counting),
+        version_store=version_store,
+        head_writer=LiveHeadStore(store=version_store),
+        code_index=_code_index(),
+        coverage=_coverage_service(),
+    )
+    spec_id, sidecar = _spec_id_and_sidecar(window={"kind": "latest"})
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
+    if mixed:
+        with version_store.transaction() as tx:
+            (head,) = tx.fetch_all("SELECT subject_id, dependencies FROM datasets.subject_head", ())
+            latest_years = [
+                {"stat_var": f"dcid:{member}", "elected": year, "served": year}
+                | {"facet_ids": [], "omitted": []}
+                for member, year in ((_MEMBER_A, 2019), (_MEMBER_B, 2020))
+            ]
+            tx.execute(
+                "UPDATE datasets.subject_head SET dependencies = %s WHERE subject_id = %s",
+                ({**head["dependencies"], "latest_years": latest_years}, head["subject_id"]),
+            )
+    read_before = len(reads)
+
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
+
+    assert (len(reads) > read_before) is mixed
 
 
 _STORED_SUMMED = {

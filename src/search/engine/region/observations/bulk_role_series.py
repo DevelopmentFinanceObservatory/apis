@@ -31,7 +31,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import NamedTuple
 
@@ -753,10 +753,14 @@ def _bulk_role_series(
     read naming that year alone, the members a pair of which ends after the elected year
     (`_ending_after`), and keeps every member's points at the read's one period alone
     (`_at_member_latest`). A member with no point in that year serves nothing. A read none of
-    whose pairs holds a point in the elected year (`_holds_year`) falls back. Under `ranked`
-    it reads every member's `LATEST` rows again over the plan's bound roles
-    (`_bound_entities`) and serves the newest period among them, as a mint of the group
-    falls back. Under `fixed`, which reads only some of
+    whose pairs holds a point in the elected year (`_holds_year`) reads further. Under
+    `ranked` it first reads every member at the elected year over the plan's bound roles
+    (`_bound_entities`), as a mint reads every chunk at that year, and serves that year when
+    a pair holds it. Only when none does it falls back: it reads every member's `LATEST`
+    rows over the same roles and serves the newest period among them, as a mint of the
+    group falls back. A read serving pairs beyond the population the plan counted states
+    the series it serves after conversion as its population, so its truncation warning and
+    headline count what it serves. Under `fixed`, which reads only some of
     its pairs, it serves no series, and returns `OBSERVATIONS_NO_POINTS`. A dateless read
     takes every year.
 
@@ -887,6 +891,9 @@ def _read_and_assemble(
         return found
 
     fell_back: Sequence[str] = ()
+    # The members whose pairs a widened read of the elected year served beyond the ones the
+    # plan dispatched.
+    widened: Sequence[str] = ()
     try:
         if latest:
             newest = read(fetch_plan.facet_svs, "LATEST")
@@ -900,6 +907,23 @@ def _read_and_assemble(
             if year is not None and not _holds_year(pair_points, year):
                 without = list(fetch_plan.facet_svs)
                 if fetch_plan.order == "ranked":
+                    members = list(plan.served_members)
+                    entities = _bound_entities(plan, fetch_plan)
+                    wider = entities != fetch_plan.entities_for_series or bool(
+                        set(members) - set(fetch_plan.facet_svs)
+                    )
+                    if wider:
+                        # A pair the index dated before the year can hold it, as a mint
+                        # reading every chunk at the elected year finds, so the read asks
+                        # for the year again over the plan's whole bound roles first.
+                        at_year = read(members, [str(year)], entities)
+                        held = pair_rows(
+                            {**rows, **{sv: at_year.get(sv, {}) for sv in members}},
+                            every_pair_of=members,
+                        )
+                        if _holds_year(held, year):
+                            widened, pair_points = members, held
+                if not widened and fetch_plan.order == "ranked":
                     logger.warning(
                         "coverage index and the bulk role read disagree: %r returned no point "
                         "in the year coverage elects; serving the newest period of the read",
@@ -909,15 +933,12 @@ def _read_and_assemble(
                     # which the read dispatched none of, so it reads every member's `LATEST`
                     # rows again over the plan's whole bound roles, as a mint reads every
                     # chunk again, unless the first read already covered them.
-                    fell_back = list(plan.served_members)
-                    entities = _bound_entities(plan, fetch_plan)
-                    if entities != fetch_plan.entities_for_series or (
-                        set(fell_back) - set(fetch_plan.facet_svs)
-                    ):
+                    fell_back = members
+                    if wider:
                         newest = read(fell_back, "LATEST", entities)
                     rows.update({sv: newest.get(sv, {}) for sv in fell_back})
                     pair_points = pair_rows(rows, every_pair_of=fell_back)
-                else:
+                elif not widened:
                     # A `fixed` read holds some of a member's pairs, and the newest period a
                     # mint falls back to can sit at one it did not read, so it serves none.
                     logger.warning(
@@ -990,10 +1011,20 @@ def _read_and_assemble(
             converted = convert_pairs(served.points, facet=best, conversion=conversion)
         except (*UPSTREAM_READ_ERRORS, TimeoutError) as exc:
             return conversion_failed_omission(exc)
+    kept = converted.points if converted is not None else served.points
+    if fell_back or widened:
+        # The read served pairs beyond the population the plan counted in the elected year,
+        # so the series it serves after conversion are the population it states.
+        fetch_plan = replace(
+            fetch_plan,
+            total_population=len(kept),
+            population_n_obs=sum(len(points) for points in kept.values()),
+            preview_n_obs=sum(len(points) for points in kept.values()),
+        )
     observations, warning = _assemble_role_bulk_series(
         served.stated,
         fetch_plan,
-        converted.points if converted is not None else served.points,
+        kept,
         member_constraints=member_constraints,
         graph=graph,
         converted=converted,
@@ -1001,7 +1032,7 @@ def _read_and_assemble(
         estimated=served.estimated,
         served_years=None if plan.served_years is None else plan.served_years.years,
     )
-    if fell_back and (counted := served_latest(plan, served.points)) is not None:
+    if fell_back and (counted := served_latest(plan, kept)) is not None:
         # The read fell back to another year than the one its headline states.
         observations = observations.stating_served_latest(counted)
     return observations, warning

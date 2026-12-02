@@ -35,6 +35,7 @@ from materialise.recipe_bodies import RECIPE_BODIES
 from search.engine.concurrency import scoped_concurrency
 from search.engine.events import ObservationsEvent
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
+from search.engine.region.observations import bulk_role_series as bulk_role_series_module
 from search.engine.region.observations.fetch import _at_latest_periods, _SeriesRead
 from search.engine.region.state import EngineOptions
 from search.models import TimeWindow, Warning
@@ -55,6 +56,7 @@ from tests.materialise._rate_table_support import recipe_table_bodies
 _ALTCRED = "country/ALT"
 _TO_2020, _TO_2022 = tuple(range(2010, 2021)), tuple(range(2012, 2023))
 _TO_2023, _TO_2024 = tuple(range(2012, 2024)), tuple(range(2012, 2025))
+_TO_2025 = tuple(range(2012, 2026))
 _INDEX_DISAGREES = "the coverage index and the observations read disagree"
 
 
@@ -724,9 +726,10 @@ def test_a_bulk_read_whose_elected_year_no_pair_holds_serves_the_newest_period_a
     minted = _minted_by_stat_var(world, (flow_a, flow_b), role="debtor")
 
     assert served == minted == {flow_a: {(BLAND, "2023")}, flow_b: {(ALAND, "2023")}}
-    # `LATEST` for flow B, the one member dispatched, then the fallback's `LATEST` read of
-    # flow A, which the index dates before 2024 and the read dispatched no pair of.
-    assert answer.recorder.counts()["sdmx.role_series"] == 2
+    # `LATEST` for flow B, the one member dispatched, a read of 2024 for both flows, which
+    # holds no row, then the fallback's `LATEST` read of both, flow A being one the index
+    # dates before 2024 and the read dispatched no pair of.
+    assert answer.recorder.counts()["sdmx.role_series"] == 3
 
 
 def test_a_bulk_read_falls_back_to_the_newest_period_any_returned_series_holds(
@@ -765,28 +768,34 @@ def test_a_bulk_read_falls_back_to_the_newest_period_any_returned_series_holds(
 
 
 @pytest.mark.parametrize(
-    ("route", "bland_creditor"),
+    ("route", "bland_creditor", "bland_read", "year"),
     [
-        pytest.param("named_bulk", CREDITOR, id="bound-places"),
-        pytest.param("discovered_bulk", _ALTCRED, id="every-role-open"),
+        pytest.param("named_bulk", CREDITOR, None, "2023", id="bound-places"),
+        pytest.param("discovered_bulk", _ALTCRED, None, "2023", id="every-role-open"),
+        pytest.param("named_bulk", CREDITOR, _TO_2025, "2024", id="elected-year-off-the-index"),
     ],
 )
 def test_a_bulk_fallback_reads_every_place_for_the_newest_period(
-    route: str, bland_creditor: str, search_settings
+    route: str,
+    bland_creditor: str,
+    bland_read: tuple[int, ...] | None,
+    year: str,
+    search_settings,
 ) -> None:
     """The index dates the flow at Aland to 2024 and at Bland to 2023, so it elects 2024 and
-    the bulk read dispatches Aland's pair alone. SDMX holds Aland to 2022 and Bland to 2023.
-    No pair holds 2024, so the read serves the newest period across it, Bland's 2023, which
-    it finds by reading `LATEST` again over every place the answer binds, or, with every
-    role open, over the narrowest role of every pair the flow holds in any year, here both
-    creditors, as a mint of the flow does."""
+    the bulk read dispatches Aland's pair alone. SDMX holds Aland to 2022. The read first
+    asks for 2024 again over every place the answer binds, or, with every role open, over
+    the narrowest role of every pair the flow holds in any year, here both creditors, as a
+    mint reads every chunk at the elected year. Where SDMX holds Bland to 2025 that read
+    finds Bland's 2024, which both surfaces serve. Where SDMX holds Bland to 2023 no row
+    holds 2024, and the read serves the newest period across it, Bland's 2023."""
     search_settings(obs_preview_max_pairs=1)
     flow = "TESTFIXTURE/LatestParity/Flow"
     world = World(
         route=route,
         rows=(
             Row(flow, "f-ids", ALAND, _TO_2024, sdmx_years=_TO_2022),
-            Row(flow, "f-ids", BLAND, _TO_2023, creditor=bland_creditor),
+            Row(flow, "f-ids", BLAND, _TO_2023, creditor=bland_creditor, sdmx_years=bland_read),
         ),
         stat_vars={flow: ("latestParityAmount", None)},
     )
@@ -801,7 +810,74 @@ def test_a_bulk_fallback_reads_every_place_for_the_newest_period(
         for p in s.points
     }
 
-    assert served == _minted_by_stat_var(world, (flow,), role="debtor")[flow] == {(BLAND, "2023")}
+    assert served == _minted_by_stat_var(world, (flow,), role="debtor")[flow] == {(BLAND, year)}
+
+
+def _fallback_world() -> World:
+    """The index dates the flow at Aland to 2024 alone and at Bland, from two creditors, to
+    2023, so 2024 holds one series of the three and elects. SDMX holds Aland to 2022, so the
+    read falls back to Bland's two series of 2023."""
+    flow = "TESTFIXTURE/LatestParity/Flow"
+    return World(
+        route="named_bulk",
+        rows=(
+            Row(flow, "f-ids", ALAND, (2024,), sdmx_years=_TO_2022),
+            Row(flow, "f-ids", BLAND, (2023,)),
+            Row(flow, "f-ids", BLAND, (2023,), creditor=_ALTCRED),
+        ),
+        stat_vars={flow: ("latestParityAmount", None)},
+    )
+
+
+def test_a_bulk_fallback_counts_the_series_it_serves(search_settings) -> None:
+    """The elected year's population is Aland's one series, and the fallback serves Bland's
+    two. Shown one at a time, the preview shows one and warns that it shows one of two,
+    and the headline counts two."""
+    search_settings(obs_preview_max_pairs=1, role_bulk_series_max=1)
+
+    answer = _latest_answer(_fallback_world())
+
+    (spec,) = answer.specs
+    observations = spec.resolved.observations
+    assert observations is not None and len(observations.series) == 1
+    assert answer.result is not None
+    (truncated,) = [w for w in answer.result.warnings if w.code == "observations_series_truncated"]
+    assert truncated.params is not None
+    assert (truncated.params["shown"], truncated.params["total"]) == (1, 2)
+    headline = spec.resolved.headline
+    assert headline is not None and (headline.year, headline.series) == (2023, 2)
+
+
+def test_a_bulk_fallback_counts_only_the_series_its_conversion_keeps(
+    search_settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fallback serves Bland's two series in euros, and the conversion leaves out
+    Altcred's, as a missing deflator leaves out an entity's rows. The preview serves one
+    series and the headline counts one."""
+    search_settings(obs_preview_max_pairs=1)
+    converting = bulk_role_series_module.convert_pairs
+
+    def leaving_out_altcred(pair_points, **kwargs):
+        converted = converting(pair_points, **kwargs)
+        kept = {
+            pair: points
+            for pair, points in converted.points.items()
+            if ("creditor", _ALTCRED) not in pair[1]
+        }
+        return replace(converted, points=kept)
+
+    monkeypatch.setattr(bulk_role_series_module, "convert_pairs", leaving_out_altcred)
+
+    with world_module.door_loop():
+        answer = _fallback_world().first(
+            [ALAND, BLAND], DATES["latest"], preview=True, unit_text="EUR"
+        )
+
+    (spec,) = answer.specs
+    observations = spec.resolved.observations
+    assert observations is not None and len(observations.series) == 1
+    headline = spec.resolved.headline
+    assert headline is not None and (headline.year, headline.series) == (2023, 1)
 
 
 _CREDITORS = tuple(f"country/C{i:02d}" for i in range(5))
