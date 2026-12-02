@@ -421,7 +421,7 @@ def test_exists_batch_recovers_grouped_false_empties_with_singleton_evidence(mon
             arcs = {"name": {"nodes": [{"value": dcid}]}} if dcid in known else {}
             return {"data": {dcid: {"arcs": arcs}}}
 
-        assert property_name in ("->name", "->[name]")
+        assert property_name == "->[name]"
         # ``measuredValue`` remains a normal low-payload batch positive. The
         # rest omit a name, just as a grouped ``->*`` false-empty would; they
         # must get authoritative singleton arc checks instead of an absence.
@@ -442,13 +442,11 @@ def test_exists_batch_recovers_grouped_false_empties_with_singleton_evidence(mon
     )
 
     assert client.exists_batch(requested) == known
-    assert calls[0] == ("->name", list(dict.fromkeys(requested)))
+    assert calls[0] == ("->[name]", list(dict.fromkeys(requested)))
     # exists_batch does not send a large ``->*`` batch: it uses its one
-    # low-payload name batch and the label read's one confirmation of the
-    # nameless entries, then exactly one singleton probe per apparent miss.
-    # The singleton-confirmed fakes remain absent.
-    assert calls[1] == ("->[name]", calls[0][1][1:])
-    assert calls[2:] == [("->*", [dcid]) for dcid in calls[0][1][1:]]
+    # low-payload name batch, then exactly one singleton probe per apparent
+    # miss. The singleton-confirmed fakes remain absent.
+    assert calls[1:] == [("->*", [dcid]) for dcid in calls[0][1][1:]]
 
 
 def test_exists_batch_does_not_probe_singletons_for_batch_positives(monkeypatch) -> None:
@@ -491,11 +489,7 @@ def test_exists_batch_propagates_singleton_confirmation_errors(monkeypatch) -> N
     with pytest.raises(GraphReadError, match="singleton probe failed"):
         client.exists_batch(["country/ARE", "sdg/EG_FEC_RNEW"])
 
-    assert calls == [
-        ["country/ARE", "sdg/EG_FEC_RNEW"],
-        ["country/ARE", "sdg/EG_FEC_RNEW"],
-        ["country/ARE"],
-    ]
+    assert calls == [["country/ARE", "sdg/EG_FEC_RNEW"], ["country/ARE"]]
 
 
 @pytest.mark.parametrize(
@@ -535,7 +529,7 @@ def test_exists_batch_rejects_malformed_singleton_arc_evidence(
         property_name = payload["property"]
         nodes = list(payload["nodes"])
         calls.append((property_name, nodes))
-        if property_name in ("->name", "->[name]"):
+        if property_name == "->[name]":
             # A well-formed no-label result reaches the singleton fallback.
             return {"data": {"country/ARE": {"arcs": {}}}}
         assert property_name == "->*"
@@ -550,11 +544,7 @@ def test_exists_batch_rejects_malformed_singleton_arc_evidence(
     with pytest.raises(GraphReadError, match=r"malformed (node data|arcs)"):
         client.exists_batch(["country/ARE"])
 
-    assert calls == [
-        ("->name", ["country/ARE"]),
-        ("->[name]", ["country/ARE"]),
-        ("->*", ["country/ARE"]),
-    ]
+    assert calls == [("->[name]", ["country/ARE"]), ("->*", ["country/ARE"])]
     assert client._arcs_cache == {}
 
 
@@ -783,7 +773,7 @@ def test_node_observation_properties_batch_present_arc_returns_tuple_in_api_orde
     monkeypatch,
 ) -> None:
     def fake_post(self, path, payload, *, deadline=None):
-        assert payload["property"] == "->observationProperties"
+        assert payload["property"] == "->[observationProperties]"
         return {
             "data": {
                 "sv/ROLE_BEARING": {

@@ -352,7 +352,9 @@ def _labels(run: NodeRun, nodes: Sequence[str]) -> dict[str, str | None]:
     `dc_graph.GraphClient.node_label` picks it (`label_or_self_name`), `None`
     for a node a read naming it alone answers with none."""
     found: dict[str, str | None] = {}
-    for node, arcs in read_arcs(run, nodes, "->name").items():
+    # Bracketed like `dc_graph.GraphClient`'s single-property reads: the dev mixer answers
+    # a one-node `->name` read empty for nodes that hold a name.
+    for node, arcs in read_arcs(run, nodes, "->[name]").items():
         names = [value for entry in arcs.get("name", ()) if (value := entry.get("value"))]
         label = label_or_self_name(names, node)
         found[node] = None if label is None else run.string(label)

@@ -8,7 +8,8 @@ import dc_graph
 import search.engine.clients.graph_client as graph_client_module
 from graph_generation.stamp import UNKNOWN_KEY
 from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.errors import GraphInfraError
+from search.engine.errors import EngineInputError, GraphInfraError
+from search.engine.region.refs import confirm_dcids_present
 
 
 @dataclass(frozen=True)
@@ -161,19 +162,50 @@ def test_node_labels_batch_index_override_applies_to_cached_labels_too(monkeypat
     assert result == {"CRSTypeOfFinance110": "standard grant"}
 
 
-def test_a_label_read_that_drops_the_node_twice_raises_the_retryable_infra_error(
-    monkeypatch,
-) -> None:
-    """A read that leaves a posted place out, and leaves it out of the confirmation too, is a
-    graph failure (`GraphInfraError`, a retryable 503), so `confirm_dcids_present` never turns
-    it into an `invalid_role_ref` refusal."""
+def _nigeria_answers(*answers: dict):
+    """A `post` answering the n-th request with `answers[n]` (the last one repeating)."""
+    calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
-        return {"data": {}}
+        calls.append(list(payload["nodes"]))
+        return {"data": answers[min(len(calls), len(answers)) - 1]}
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    return fake_post
+
+
+_NIGERIA = {"country/NGA": {"arcs": {"name": {"nodes": [{"value": "Nigeria"}]}}}}
+
+
+def _confirm(client: LiveGraphClient) -> dict[str, str]:
+    return confirm_dcids_present(
+        {"destination": ["country/NGA"]},
+        read=client.node_labels_batch,
+        pointer_for=lambda group, _absent: f"/entities/{group}",
+    )
+
+
+def test_a_posted_place_the_read_drops_once_is_confirmed(monkeypatch) -> None:
+    monkeypatch.setattr(dc_graph.GraphClient, "post", _nigeria_answers({}, _NIGERIA))
     monkeypatch.setattr(graph_client_module, "get_index", lambda: _FakeCodeIndex({}))
-    client = LiveGraphClient(base="http://fake")
+
+    assert _confirm(LiveGraphClient(base="http://fake")) == {"country/NGA": "Nigeria"}
+
+
+def test_a_posted_place_the_read_drops_twice_is_a_retryable_infra_error(monkeypatch) -> None:
+    """A read that leaves a posted place out, and leaves it out of the retry too, failed, so
+    `confirm_dcids_present` raises `GraphInfraError` (a retryable 503)."""
+    monkeypatch.setattr(dc_graph.GraphClient, "post", _nigeria_answers({}))
+    monkeypatch.setattr(graph_client_module, "get_index", lambda: _FakeCodeIndex({}))
 
     with pytest.raises(GraphInfraError):
-        client.node_labels_batch(["country/NGA"])
+        _confirm(LiveGraphClient(base="http://fake"))
+
+
+def test_a_posted_place_the_graph_answers_empty_is_an_invalid_role_ref(monkeypatch) -> None:
+    monkeypatch.setattr(dc_graph.GraphClient, "post", _nigeria_answers({"country/NGA": {}}))
+    monkeypatch.setattr(graph_client_module, "get_index", lambda: _FakeCodeIndex({}))
+
+    with pytest.raises(EngineInputError) as raised:
+        _confirm(LiveGraphClient(base="http://fake"))
+
+    assert (raised.value.code, raised.value.status) == ("invalid_role_ref", 422)

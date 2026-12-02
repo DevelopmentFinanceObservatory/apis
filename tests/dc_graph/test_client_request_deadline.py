@@ -4,7 +4,6 @@ passes no deadline, on the calling thread, on a worker thread, and in the client
 from __future__ import annotations
 
 import asyncio
-import json
 import threading
 import time
 
@@ -18,16 +17,14 @@ _CLIENT_TIMEOUT_S = 30.0
 
 
 class _RecordingTransport(httpx.BaseTransport):
-    """Answer every POST naming each requested node and record each request's read timeout."""
+    """Answer every POST with an empty body and record each request's read timeout."""
 
     def __init__(self) -> None:
         self.read_timeouts: list[float] = []
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         self.read_timeouts.append(request.extensions["timeout"]["read"])
-        nodes = json.loads(request.content).get("nodes", [])
-        named = {"arcs": {"name": {"nodes": [{"value": "Named"}]}}}
-        return httpx.Response(200, json={"data": dict.fromkeys(nodes, named)})
+        return httpx.Response(200, json={"data": {}})
 
 
 def _client(transport: _RecordingTransport) -> GraphClient:

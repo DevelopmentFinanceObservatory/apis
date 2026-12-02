@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 
 from code_index.shared import get_index
+from dc_graph.presence import presence_checked
 from dfo_platform.named import named_capped
 from dfo_platform.roles import FlowFamily
 from materialise.provenance_doc import ProvenanceNameReader, provenance_names
@@ -85,15 +86,16 @@ def confirm_dcids_present[V](
     """Batch-read distinct DCIDs once and return the confirmed values.
 
     The first group with absent or unlabelled DCIDs raises `invalid_role_ref`
-    (422), using its sorted missing values and `pointer_for`'s pointer. `read`
-    leaves a DCID out only when the graph answered it without the value; a read
-    that fails, or that drops a requested DCID, raises `GraphInfraError` (503)
-    instead (`dc_graph.GraphClient.node_labels_batch`).
+    (422), using its sorted missing values and `pointer_for`'s pointer. The read
+    runs inside `dc_graph.presence.presence_checked()`, so `read` leaves out only
+    a DCID the graph answered without the value, and a read that fails or drops
+    a requested DCID raises `GraphInfraError` (503, retryable).
     """
     all_dcids = list(dict.fromkeys(dcid for dcids in dcid_groups.values() for dcid in dcids))
     if not all_dcids:
         return {}
-    confirmed = dict(read(all_dcids))
+    with presence_checked():
+        confirmed = dict(read(all_dcids))
     for group, dcids in dcid_groups.items():
         absent = sorted({dcid for dcid in dcids if dcid not in confirmed})
         if absent:

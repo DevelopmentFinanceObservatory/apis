@@ -1015,8 +1015,7 @@ def test_a_dcid_outside_the_arc_tables_is_read_live_and_alone(
     assert list(arcs) == [_GDP, _UNLISTED, _CRS_VARIABLE]
     assert parse_arcs(arcs[_UNLISTED] or {}, ["name"]) == {"name": ("Female population",)}
     assert labels == {_GDP: "Gross domestic product", _UNLISTED: "Female population"}
-    # The fake answers no `typeOf` arc, so the type read confirms `amount` once more.
-    assert graph.dcids_sent(_OURS_HOST) == [_UNLISTED, _UNLISTED, _AMOUNT, _AMOUNT]
+    assert graph.dcids_sent(_OURS_HOST) == [_UNLISTED, _UNLISTED, _AMOUNT]
     assert graph.on(_UN_HOST) == []
 
 

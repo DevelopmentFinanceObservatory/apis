@@ -44,6 +44,7 @@ from dc_graph.errors import (
     GraphReadError,
     ReadErrorFactory,
 )
+from dc_graph.presence import presence_is_checked
 from dc_graph.visible_arcs import dfo_visible
 from dfo_platform.cloud_run_auth import cloud_run_auth
 from dfo_platform.executor import submit_with_context
@@ -905,26 +906,31 @@ class GraphClient:
         return True
 
     def node_label(self, dcid: str) -> str | None:
-        """Return the node's `label_or_self_name`, or `None` for an absent or unnamed node. It
-        reads through `node_labels_batch` and shares its cache and confirmation read.
+        """Return the node's `label_or_self_name`, or `None` for an absent or unnamed node, or
+        for one the graph leaves out of the read and its retry. It reads through
+        `node_labels_batch` and shares its cache.
         """
         return self.node_labels_batch([dcid]).get(dcid)
 
     def node_type(self, dcid: str) -> str | None:
         """Return the first `->typeOf` dcid, or `None`. It reads through `node_types_batch` and
-        shares its cache, which holds every type, and its confirmation read.
+        shares its cache, which holds every type.
         """
         types = self.node_types_batch([dcid]).get(dcid)
         return types[0] if types else None
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        """Fetch each node's `label_or_self_name` in chunks of at most
-        `single_arc_batch_chunk_size`. Omit dcids with none. Continuations trigger chunk halving,
-        and results share `node_label`'s cache.
+        """Fetch each node's `label_or_self_name` with `->[name]`, in chunks of at most
+        `single_arc_batch_chunk_size`, halving a chunk that reports a continuation. Results
+        share `node_label`'s cache, and omit dcids with no name.
+
+        A dcid the graph leaves out of the read is read once more with the others it left out.
+        One it leaves out again is logged and omitted, uncached; inside
+        `dc_graph.presence.presence_checked()` it raises the configured read error, after the
+        dcids read correctly are cached. A failed request raises the read error.
         """
         return self._single_arc_batch(
             dcids,
-            arc_property="->name",
             arc_name="name",
             field="value",
             cache=self._label_cache,
@@ -933,13 +939,15 @@ class GraphClient:
         )
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """Fetch every distinct `->typeOf` dcid, in the graph's order, in chunks of at most
-        `single_arc_batch_chunk_size`. Omit nodes without a type arc. Results share
-        `node_type`'s cache.
+        """Fetch every distinct `->typeOf` dcid, in the graph's order, with `->[typeOf]`, in
+        chunks of at most `single_arc_batch_chunk_size`, halving a chunk that reports a
+        continuation. Results share `node_type`'s cache, and omit nodes with no type.
+
+        A dcid the graph leaves out is retried, logged and omitted, or raises inside
+        `presence_checked()`, as in `node_labels_batch`. A failed request raises the read error.
         """
         return self._single_arc_batch(
             dcids,
-            arc_property="->typeOf",
             arc_name="typeOf",
             field="dcid",
             cache=self._type_cache,
@@ -951,23 +959,17 @@ class GraphClient:
         self,
         dcids: list[str],
         *,
-        arc_property: str,
         arc_name: str,
         field: str,
         cache: cachetools.TLRUCache | None,
         counters: _CacheCounters,
         pick: Callable[[list[str], str], T | None],
     ) -> dict[str, T]:
-        """Fetch uncached dcids in chunks and merge hits with results in first-occurrence input
-        order. `cache=None` treats every dcid as a miss.
+        """Fetch uncached dcids' `arc_name` arc in chunks and merge hits with results in
+        first-occurrence input order. `cache=None` treats every dcid as a miss.
 
-        A dcid the first read leaves without a value, or leaves out, is read again as a group in
-        the bracketed form `->[arc_name]`. The dev mixer answers a one-node `->name` read with an
-        empty entry for nodes that hold a name (`country/NGA`, `country/UGA`), and answers the
-        bracketed form correctly, so an empty first answer proves nothing. The confirmation's
-        answer is final: a value is kept, an empty entry is an absent node and caches as `None`,
-        and a dcid the confirmation also leaves out raises the read error, since a read that drops
-        a requested node failed and says nothing about the node.
+        The read sends the bracketed `->[arc_name]` (`_arc_spec`). An empty entry is an absent
+        node and caches as `None`, alone or in a group. Omitted dcids follow `node_labels_batch`.
         """
         if not dcids:
             return {}
@@ -989,53 +991,45 @@ class GraphClient:
             misses = unique_dcids
             counters.misses += len(misses)
 
-        data = (
-            self._fetch_arc_chunks(
-                misses,
+        arc_property = _arc_spec([arc_name])
+
+        def read(part: list[str]) -> dict:
+            return self._fetch_arc_chunks(
+                part,
                 property_arc=arc_property,
                 chunk_size=self._single_arc_batch_chunk_size,
                 semaphore=None,
             )
-            if misses
-            else {}
-        )
+
+        data = read(misses) if misses else {}
+        left_out = [dcid for dcid in misses if dcid not in data]
+        if left_out:
+            data = {**data, **read(left_out)}
         fetched = {
             dcid: _pick_arc_values(data[dcid], arc_name=arc_name, field=field, pick=pick, dcid=dcid)
             for dcid in misses
             if dcid in data
         }
-        suspects = [dcid for dcid in misses if fetched.get(dcid) is None]
-        if suspects:
-            confirmed = self._fetch_arc_chunks(
-                suspects,
-                property_arc=f"->[{arc_name}]",
-                chunk_size=self._single_arc_batch_chunk_size,
-                semaphore=None,
-            )
-            omitted = [dcid for dcid in suspects if dcid not in confirmed]
-            if omitted:
-                logger.warning(
-                    "graph /v2/node left out %d requested dcid(s) reading %s, and again "
-                    "reading ->[%s]: %s",
-                    len(omitted),
-                    arc_property,
-                    arc_name,
-                    omitted[:10],
-                )
-                error = GraphOmittedDcidsError(
-                    f"graph omitted {omitted!r} from /v2/node data reading {arc_property} even "
-                    f"after a re-request of ->[{arc_name}] scoped to the dcids it left empty",
-                    dcids=omitted,
-                )
-                raise self._read_error_cls(str(error)) from error
-            for dcid in suspects:
-                fetched[dcid] = _pick_arc_values(
-                    confirmed[dcid], arc_name=arc_name, field=field, pick=pick, dcid=dcid
-                )
         if cache is not None:
             with self._cache_lock:
                 for dcid, picked in fetched.items():
                     cache[(stamp.key, dcid)] = picked
+        omitted = [dcid for dcid in left_out if dcid not in data]
+        if omitted:
+            logger.warning(
+                "graph /v2/node left out %d requested dcid(s) reading %s, and again on the "
+                "retry: %s",
+                len(omitted),
+                arc_property,
+                omitted[:10],
+            )
+            if presence_is_checked():
+                error = GraphOmittedDcidsError(
+                    f"graph omitted {omitted!r} from /v2/node data reading {arc_property} even "
+                    "after a re-request scoped to just those dcids",
+                    dcids=omitted,
+                )
+                raise self._read_error_cls(str(error)) from error
         known = {**fetched, **hits}
         return {dcid: value for dcid in unique_dcids if (value := known.get(dcid)) is not None}
 
@@ -2413,7 +2407,7 @@ class GraphClient:
         def _read_chunk(chunk: list[str]) -> dict:
             return self._fetch_single_arc_chunk(
                 chunk,
-                property_arc="->observationProperties",
+                property_arc=_arc_spec(["observationProperties"]),
                 semaphore=self._node_arc_semaphore,
                 deadline=deadline,
             )
@@ -2961,7 +2955,9 @@ class GraphClient:
                 "currency units is a fault, not an empty roster"
             )
 
-        hop2 = self._post_arc_spec_paged(member_dcids, "->iso4217AlphaCode", deadline=deadline)
+        hop2 = self._post_arc_spec_paged(
+            member_dcids, _arc_spec(["iso4217AlphaCode"]), deadline=deadline
+        )
         result: dict[str, str] = {**CURRENCY_UNIT_OF_MEASURE_ISO_CODES, **named_by_code}
         for dcid in member_dcids:
             node_entry = hop2.get(dcid)
@@ -3385,11 +3381,11 @@ def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
 
 
 def _arc_spec(properties: Sequence[str]) -> str:
-    """`"->prop"` for one property, `"->[p1,p2,...]"` for several."""
+    """`"->[p1,p2,...]"`, bracketed for one property too: the dev mixer answers a one-node
+    `->name` read with an empty entry for nodes that hold a name (`country/NGA`), and answers
+    `->[name]` with the name, alone and grouped."""
     for prop in properties:
         reject_unsafe_property_token(prop)
-    if len(properties) == 1:
-        return f"->{properties[0]}"
     return f"->[{','.join(properties)}]"
 
 
