@@ -1027,7 +1027,7 @@ def build_version(
     _check_work_deadline(deps, "storing the canonical frame and the series statistics")
     batch = InventoryBatch()
     artifact_store = deps.artifact_store.deferred(batch)
-    reporters = FramedReporters(deps.code_index)
+    reporters = FramedReporters(deps.code_index, trace=result.trace)
     frame_record = _store_canonical_frame(
         result,
         frames=reporters.tap(result.frame_chunks()),

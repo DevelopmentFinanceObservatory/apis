@@ -1104,6 +1104,29 @@ def _reporters_caveat(
         caveats.append(caveat)
 
 
+def served_record(record: DescriptionRecord, *, counted: int | None) -> DescriptionRecord:
+    """`record`, a dataset version's, with its `reporters_combined` caveat restated from
+    `counted`, the reporting organisations a read counts in the version's frame
+    (`reporter_counts.FrameReporters`), as the read restates the manifest's warning
+    (`manifest.served_reporter_warnings`), so a description and its manifest agree: none where
+    the record states `reporters_summed`, else one caveat counting `counted` where it is two or
+    more, else none. A computed version's caveats come from its run, and a record read with no
+    count (`counted` `None`) keeps what it stored."""
+    if counted is None or record.computed is not None or record.caveats is None:
+        return record
+    kept = [caveat for caveat in record.caveats if caveat.kind != _COMBINED]
+    if counted >= 2 and all(caveat.kind != "reporters_summed" for caveat in kept):
+        kept.append(CaveatFact(kind=_COMBINED, count=counted))
+    if kept == record.caveats:
+        return record
+    version = lowest_schema_version(
+        variables=record.variables, series=record.series, steps=record.steps or [], caveats=kept
+    )
+    return record.model_copy(
+        update={"caveats": kept, "schema_version": max(record.schema_version, version)}
+    )
+
+
 def _combined_caveat(
     warning: Mapping[str, object],
     _facts: ManifestFacts,

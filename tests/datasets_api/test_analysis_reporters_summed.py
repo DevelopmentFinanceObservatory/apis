@@ -1150,6 +1150,30 @@ def test_a_manifest_under_no_row_of_its_own_policy_reads_the_newest_qualifying_r
     ]
 
 
+def test_a_combined_row_of_an_older_policy_counts_its_evidence_under_the_serving_policy() -> None:
+    """A run under a policy of four reporters counted four in the frame. Served under a policy
+    keeping three of them, with no row of its own, the manifest counts those three."""
+    _D = "provenance/D"
+    older = RunWarnings(
+        policy_key=overlap_policy_key({_A, _B, _C, _D}),
+        overlapping_reporters=frozenset({_A, _B, _C, _D}),
+        summed_reporters=frozenset({frozenset({_A, _B, _C, _D})}),
+        warnings=(
+            {
+                "code": "reporters_combined",
+                "severity": "info",
+                "message": reporters_combined_message(4),
+                "reporting_organisation_count": 4,
+            },
+        ),
+    )
+
+    (served,) = frame_warnings([older], serving_policy=frozenset({_A, _B, _C}))
+
+    assert served["reporting_organisation_count"] == 3
+    assert served["message"] == reporters_combined_message(3)
+
+
 def test_two_instances_serving_different_overlap_policies_each_answer_their_own_warnings() -> None:
     """Two instances over one store, one serving a code index declaring the Ledger's overlap
     and one declaring none, run and hit the same sum in turn. Each stored or computed answer's

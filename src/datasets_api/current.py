@@ -600,7 +600,7 @@ def _store_head_hit_derived(
     writes the inventory rows, reads the profile's labels and records after the reservation
     ends. The frame's rows are counted as they stream (`reporter_counts.FramedReporters`), so
     the response states the reporting organisations they set side by side."""
-    reporters = FramedReporters(deps.code_index)
+    reporters = FramedReporters(deps.code_index, trace=manifest.trace)
     derived_frame_record = render_and_store_canonical_frame(
         frame_chunks=reporters.tap(derived.frame_chunks()),
         subject_id=subject_id,

@@ -682,7 +682,8 @@ class VerbCall:
     member `frame` shows (`engine.columnar.reported`); None when no cell names any beside it.
     A next call reads them in place of the column (`as_input`), so a sum over an earlier sum
     counts the reporters that earlier sum read. `framed_reporters` are the overlapping
-    reporters the result's rows set side by side (`framed_reporters`)."""
+    reporters the result counts (`framed_reporters`): its rows' and, for a two-sided verb or a
+    result with no reporter column, every input row's."""
 
     ref: FrameRef
     frame: Frame
@@ -816,13 +817,13 @@ def framed_reporters(
     inputs: Sequence[Input],
     overlapping: frozenset[str],
 ) -> frozenset[str]:
-    """The members of `overlapping` a call's result `frame` sets side by side: those its rows'
-    reporter cells name, `cells` or else its `reporting_organisation` column
+    """The members of `overlapping` a call's result `frame` counts: those its rows' reporter
+    cells name, `cells` or else its `reporting_organisation` column
     (`engine.columnar.named_reporters`). A verb setting two sides against each other
-    (`_TWO_SIDED`) adds those every input names, since its rows' cells name only the first
-    side's, whichever input each side reads. A join's rows are both sides' own. A result holding
-    no `reporting_organisation` column counts those every input names, the rows its values
-    read."""
+    (`_TWO_SIDED`) adds those every row of every input names, whether or not a result row
+    reads that row, since its rows' cells name only the first side's; it can count a reporter
+    no result value reads. A join's rows are both sides' own. A result holding no
+    `reporting_organisation` column counts those every row of every input names."""
     if REPORTING_ORGANISATION_COLUMN not in frame.columns or isinstance(op_spec, _TWO_SIDED):
         read = frozenset().union(*(_input_reporters(each, overlapping) for each in inputs))
     else:

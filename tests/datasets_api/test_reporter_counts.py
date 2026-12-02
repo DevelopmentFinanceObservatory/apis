@@ -5,14 +5,26 @@ object."""
 from __future__ import annotations
 
 import io
-from collections.abc import Sequence
+import logging
+from collections import OrderedDict
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
+from google.api_core.exceptions import ServiceUnavailable
+from google.auth.exceptions import TransportError
 
 from artifact_store import RangedObject, Tier
+from artifact_store.errors import ArtifactNotFoundError
 from artifact_store.store import RANGE_READS_AT_ONCE
-from datasets_api.reporter_counts import _named_in
+from dataset_store.snapshot import ManifestFacts
+from datasets_api import reporter_counts
+from datasets_api.render import CANONICAL_FRAME_RENDERING
+from datasets_api.reporter_counts import FramedReporters, FrameReporters, _named_in
 from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
 
 from ._artifact_doubles import FakeArtifactStore
@@ -137,3 +149,143 @@ def test_a_frame_with_no_reporter_column_names_none_and_reads_its_footer_alone()
 
     with store.open_range(artifact_digest=digest, tier=Tier.working) as ranged:
         assert _named_in(ranged, frozenset(_REPORTERS)) == frozenset()
+
+
+# A code index whose one dataset, the ledger, declares overlapping accounts, its members the
+# frame's reporters.
+_LEDGER = "provenance/Ledger"
+_INDEX = SimpleNamespace(
+    datasets={_LEDGER: SimpleNamespace(members_report_overlapping_accounts=True)},
+    provenances_of=lambda dataset: tuple(_REPORTERS) if dataset == _LEDGER else (),
+)
+_LEDGER_TRACE = {"facets": [{"axis": "provenance", "ref": _LEDGER}]}
+
+
+def _stored(digest: str, *, trace: Mapping[str, object] = _LEDGER_TRACE) -> Any:
+    """A servable version of the ledger whose canonical frame is the object `digest`."""
+    facts = ManifestFacts(
+        prepared_at=datetime(2026, 1, 1, tzinfo=UTC),
+        definition={},
+        coverage={},
+        citation={},
+        trace=trace,
+        warnings=[],
+    )
+    location = SimpleNamespace(
+        artifact_digest=digest, tier="working", rendering=CANONICAL_FRAME_RENDERING
+    )
+    version = SimpleNamespace(
+        facts=facts, subject_id="spec_" + digest[-32:], content_version="cv_1"
+    )
+    return SimpleNamespace(version=version, servable=[location], aged_out=[location])
+
+
+@pytest.fixture(autouse=True)
+def _no_kept_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reporter_counts, "_counts", OrderedDict())
+
+
+class _Failing(FakeArtifactStore):
+    """A store whose ranged opens fail as `error` does, each recorded in `opens`."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self._error = error
+        self.opens = 0
+
+    def open_range(self, *, artifact_digest: str, tier: Tier) -> Any:
+        self.opens += 1
+        raise self._error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(ServiceUnavailable("reload"), id="503-on-reload"),
+        pytest.param(TransportError("connection reset"), id="transport"),
+    ],
+)
+def test_a_store_failure_reads_as_an_unread_frame_and_is_logged(
+    error: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = _Failing(error)
+    count = FrameReporters(artifact_store=store, code_index=_INDEX)  # ty: ignore[invalid-argument-type]
+
+    with caplog.at_level(logging.WARNING, logger=reporter_counts.__name__):
+        assert count(_stored("sha256:" + "a" * 64)) is None
+
+    assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+
+def test_an_unread_count_is_kept_a_while_and_aged_out_locations_are_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A version whose object is gone pays one open, the servable location's alone, and none
+    again until `UNREAD_KEPT_SECONDS` pass."""
+    clock = [1_000.0]
+    monkeypatch.setattr(reporter_counts, "_now", lambda: clock[0])
+    store = _Failing(ArtifactNotFoundError(digest="sha256:" + "b" * 64, tier=Tier.working))
+    count = FrameReporters(artifact_store=store, code_index=_INDEX)  # ty: ignore[invalid-argument-type]
+    stored = _stored("sha256:" + "b" * 64)
+
+    assert count(stored) is None
+    assert count(stored) is None
+    assert store.opens == 1
+    clock[0] += reporter_counts.UNREAD_KEPT_SECONDS
+    assert count(stored) is None
+    assert store.opens == 2
+
+
+@pytest.mark.parametrize(
+    ("trace", "counted"),
+    [
+        pytest.param(_LEDGER_TRACE, 3, id="reads-the-declaring-dataset"),
+        pytest.param(
+            {"components": [{"provenance": _LEDGER}], "facets": []},
+            3,
+            id="composite-of-the-declaring-dataset",
+        ),
+        pytest.param(
+            {"components": [{"provenance": "provenance/Other"}], "facets": []},
+            0,
+            id="composite-of-another-dataset",
+        ),
+    ],
+)
+def test_a_mint_and_a_later_read_of_its_frame_count_alike(
+    trace: Mapping[str, object], counted: int
+) -> None:
+    """The mint counts the frame as it streams under the members its trace counts, and a read
+    of the stored frame counts it under the same rule (`counted_reporters`), so a composite
+    whose trace names no declaring dataset warns at neither, whatever cells its rows hold."""
+    table = pa.table({REPORTING_ORGANISATION_COLUMN: _REPORTERS[:3] * 4, "value": [1.0] * 12})
+    sink = io.BytesIO()
+    pq.write_table(table, sink)
+    store = FakeArtifactStore()
+    digest = store.put(sink.getvalue(), tier=Tier.working).digest
+    framed = FramedReporters(_INDEX, trace=trace)  # ty: ignore[invalid-argument-type]
+    for _ in framed.tap([SimpleNamespace(table=table)]):  # ty: ignore[invalid-argument-type]
+        pass
+
+    read = FrameReporters(artifact_store=store, code_index=_INDEX)(_stored(digest, trace=trace))  # ty: ignore[invalid-argument-type]
+
+    assert framed.count == read == counted
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(b"not a parquet file at all, just bytes", id="no-magic"),
+        pytest.param(b"PAR1" + b"\x00" * 8 + (10_000).to_bytes(4, "little") + b"PAR1", id="long"),
+        pytest.param(b"PAR1", id="shorter-than-a-footer"),
+    ],
+)
+def test_bytes_ending_in_no_parquet_footer_read_as_unread_after_one_request(data: bytes) -> None:
+    store = FakeArtifactStore()
+    digest = store.put(data, tier=Tier.working).digest
+
+    with store.open_range(artifact_digest=digest, tier=Tier.working) as ranged:
+        assert _named_in(ranged, frozenset(_REPORTERS)) is None
+
+    assert all(start >= 0 for start, _ in store.ranged_reads.get(digest, []))
+    assert len(store.ranged_reads.get(digest, [])) <= 1

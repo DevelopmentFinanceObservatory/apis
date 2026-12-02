@@ -28,7 +28,7 @@ from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api import reporter_counts
-from datasets_api.description_store import read_description
+from datasets_api.description_store import LiveDescriptionStore, read_description
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
 from description.facts import CaveatFact
 from origin_catalogue import DFO, Catalogue
@@ -835,10 +835,11 @@ def _ledger_client(
     version_lister=None,
     settings=None,
     release: IndexServingRelease | None = None,
+    description_store=None,
 ):
     """A client serving a release whose code index declares `declared`, as a production
     request reads its release's index, or `release` when given, storing Analysis recipes in
-    `recipe_store`, built with `settings`."""
+    `recipe_store` and reading descriptions from `description_store`, built with `settings`."""
     return _client(
         graph=_ledger_graph(dataset_refreshed=dataset_refreshed, declared=declared),
         sdmx_transport=_ledger_sdmx_transport(declared),
@@ -853,6 +854,7 @@ def _ledger_client(
         recipe_store=recipe_store,
         version_lister=version_lister,
         settings=settings,
+        description_store=description_store,
     )
 
 
@@ -1046,14 +1048,20 @@ def test_a_version_recorded_without_its_reporter_count_warns_on_read(
 ):
     """A version recorded before versions counted their reporting organisations stores no
     `reporters_combined`, or one counting another number. Every read counts the rows its own
-    frame holds, so a snapshot read and a repeat mint warn as the first mint did, once. The
-    snapshot read fetches the stored frame by range and never whole."""
+    frame holds, so a snapshot read and a repeat mint warn as the first mint did, once, and
+    the version's description, recorded from the same stored warnings, states the caveat with
+    the count the manifest serves. The snapshot read fetches the stored frame by range and never
+    whole."""
     monkeypatch.setattr(reporter_counts, "_counts", OrderedDict())
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     store = FakeVersionRecordDatasetStore()
     artifacts = _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
     client = _ledger_client(
-        declared=_APART, absent_zero=True, version_store=store, artifact_store=artifacts
+        declared=_APART,
+        absent_zero=True,
+        version_store=store,
+        artifact_store=artifacts,
+        description_store=LiveDescriptionStore(store=store),
     )
     first = _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
     content_version = first["content_version"]
@@ -1076,6 +1084,24 @@ def test_a_version_recorded_without_its_reporter_count_warns_on_read(
             "WHERE subject_id = %s AND content_version = %s",
             (json.dumps([*kept, stale] if stored == "stale" else kept), spec_id, content_version),
         )
+        # Its description was recorded from the same stored warnings.
+        described = tx.fetch_one(
+            "SELECT record FROM datasets.description_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (spec_id, content_version),
+        )
+        assert described is not None
+        record = cast(dict, described["record"])
+        if isinstance(record, str):
+            record = json.loads(record)
+        caveats = [c for c in record["caveats"] if c["kind"] != "reporters_combined"]
+        if stored == "stale":
+            caveats.append({"kind": "reporters_combined", "count": 5})
+        tx.execute(
+            "UPDATE datasets.description_record SET record = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (json.dumps({**record, "caveats": caveats}), spec_id, content_version),
+        )
 
     gets_before = len(artifacts.gets)
     snapshot = client.get(f"/api/datasets/{spec_id}/{content_version}")
@@ -1095,6 +1121,13 @@ def test_a_version_recorded_without_its_reporter_count_warns_on_read(
     ]
     assert _reporter_warnings(snapshot.json()) == _reporter_warnings(first)
     assert _reporter_warnings(again) == _reporter_warnings(first)
+    description = client.get(f"/api/datasets/{spec_id}/{content_version}/description")
+    assert description.status_code == 200, description.text
+    assert [
+        caveat["count"]
+        for caveat in description.json()["caveats"]
+        if caveat["kind"] == "reporters_combined"
+    ] == [2]
 
 
 def _reporter_warnings(manifest: dict) -> list[dict]:

@@ -211,11 +211,15 @@ def warning_model(warning: Mapping[str, object]) -> WarningModel:
 _REPORTER_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
 
 
-def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
-    """The datasets a version with `trace` reads rows from: the provenance refs its rows carry
-    (`provenance_refs_of`) and those of its components (`source_refs_of`), each once, in
-    first-seen order."""
-    facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
+def trace_datasets(trace: ManifestTrace | Mapping[str, Any]) -> tuple[str, ...]:
+    """The datasets a version with `trace`, a live `ManifestTrace` or a stored trace mapping,
+    reads rows from: the provenance refs its rows carry (`provenance_refs_of`) and those of its
+    components (`source_refs_of`), each once, in first-seen order."""
+    facets = (
+        trace.facets
+        if isinstance(trace, ManifestTrace)
+        else cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
+    )
     return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))
 
 

@@ -16,6 +16,7 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any, Never, cast
 
 import pyarrow as pa
@@ -83,6 +84,7 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from description.citation import citation_line
 from description.facts import (
     Builds,
+    CaveatFact,
     ComposedVariable,
     ComputedFacts,
     DescriptionRecord,
@@ -3923,6 +3925,82 @@ def _store_unavailable() -> None:
 
 def _invalid_stored_record() -> None:
     DescriptionRecord.model_validate({"schema_version": 2})
+
+
+_LEDGER = "provenance/Ledger"
+# A code index whose one dataset, the ledger, declares overlapping accounts among its members.
+_LEDGER_INDEX = SimpleNamespace(
+    datasets={_LEDGER: SimpleNamespace(members_report_overlapping_accounts=True)},
+    provenances_of=lambda dataset: (
+        ("provenance/North", "provenance/South") if dataset == _LEDGER else ()
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("trace", "members", "caveats"),
+    [
+        pytest.param(
+            {"facets": [{"axis": "provenance", "ref": _LEDGER}]},
+            {"provenance/North", "provenance/South"},
+            [CaveatFact(kind="reporters_combined", count=2)],
+            id="ledger",
+        ),
+        pytest.param({}, set(), [], id="no-declaring-dataset"),
+    ],
+)
+def test_a_dataset_record_s_combined_caveat_counts_the_frame_it_describes(
+    trace: dict, members: set[str], caveats: list[CaveatFact]
+):
+    """A version recorded with a stale `reporters_combined` caveat counting 5 serves, beside
+    the frame, a caveat counting the members its rows name, as a read of its manifest counts
+    them (`description_record.served_record`); a version reading no declaring dataset counts
+    none. A card counts under the same members (`ResolvedFrame.overlapping_reporters`)."""
+    frame_ref = malaria_ethiopia_frame_ref()
+    rows = [
+        {**row, "reporting_organisation": reporter}
+        for row, reporter in zip(
+            malaria_ethiopia_rows(),
+            ["provenance/North", "provenance/South", "provenance/Elsewhere"] * 3,
+            strict=True,
+        )
+    ]
+    artifacts = _FakeArtifactStore()
+    data = json.dumps(build_frame_doc(role_keys=("recipient",), rows=rows)).encode("utf-8")
+    digest = artifacts.seed(tier=Tier.working, data=data)
+    version = _version(frame_ref)
+    version = replace(version, facts=replace(version.facts, trace=trace))
+    snapshots = _FakeSnapshotReader(
+        versions={(frame_ref.spec_id, frame_ref.content_version): version},
+        locations={
+            (frame_ref.spec_id, frame_ref.content_version): [
+                _location(digest=digest, tier=Tier.working.value)
+            ]
+        },
+    )
+    stale = _computed_record(_published_ops_frame_ref()).model_copy(
+        update={
+            "id": frame_ref.spec_id,
+            "content_version": frame_ref.content_version,
+            "computed": None,
+            "basis": "mint",
+            "schema_version": 5,
+            "caveats": [CaveatFact(kind="reporters_combined", count=5)],
+        }
+    )
+    store = _store(
+        snapshots=snapshots,
+        artifacts=artifacts,
+        graph=_FakeGraphReader(labels={}),
+        description_reader=_RecordReader(stale),
+        code_index=_LEDGER_INDEX,
+    )
+
+    resolved = store.load(frame_ref=frame_ref)
+
+    assert resolved.description_record is not None
+    assert resolved.description_record.caveats == caveats
+    assert resolved.overlapping_reporters == members
 
 
 def test_a_failed_record_read_fails_the_load_before_the_frame_is_fetched():

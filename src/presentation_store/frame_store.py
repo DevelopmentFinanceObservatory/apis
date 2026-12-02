@@ -225,7 +225,7 @@ from datasets_api.allowance import AllowanceExhausted, SharedAllowanceLedger
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.derived import recipe_citation
-from datasets_api.description_record import composed_variables, title_named
+from datasets_api.description_record import composed_variables, served_record, title_named
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.manifest import (
     HEALED_FIELDS,
@@ -237,6 +237,7 @@ from datasets_api.manifest_models import CitationModel
 from datasets_api.recipe_store import RecipeReader, RecipeRecord
 from datasets_api.recorded_rendering import RenderingNotRecorded, rendering_of
 from datasets_api.render import servable_frame_location
+from datasets_api.reporter_counts import counted_reporters
 from datasets_api.retention_admission import (
     CopyClaimUnsettled,
     OpenPinBudgetExhausted,
@@ -253,8 +254,9 @@ from description.steps import Step
 from description.steps_text import bound_entities, composed_names, step_output_names
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
 from description.world_bank import WORLD_BANK_NAMESPACE
+from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_platform.caller import Caller
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
 from dfo_platform.executor import submit_with_context
 from dfo_platform.timings import phase
 from graph_generation import GenerationStamp
@@ -788,6 +790,25 @@ def _code_labels(
     return labels
 
 
+def _column_position(doc: Mapping[str, object], column: str) -> int | None:
+    """The position of `column` among the frame document's columns, `None` when it holds none."""
+    columns = list(cast("Sequence[str]", doc["columns"]))
+    return columns.index(column) if column in columns else None
+
+
+def _counted_under(
+    doc: Mapping[str, object], *, stored: StoredVersion, index: Callable[[], CodeIndex]
+) -> frozenset[str]:
+    """The reporting organisations a card and the version's caveat count in the frame `doc`
+    (`reporter_counts.counted_reporters`), none for a frame holding no reporter column or a
+    version storing no manifest facts. `index` is called only for a frame holding one."""
+    if _column_position(doc, REPORTING_ORGANISATION_COLUMN) is None or not isinstance(
+        stored.facts, ManifestFacts
+    ):
+        return frozenset()
+    return counted_reporters(index(), trace=stored.facts.trace)
+
+
 def _codes_by_label(
     *,
     columns: Sequence[str],
@@ -1181,6 +1202,23 @@ class LiveFrameStore:
                 self._refreshing.discard(cache_key)
                 self._refresh_ended.notify_all()
 
+    def _served_record(
+        self, record: DescriptionRecord | None, *, doc: Mapping[str, object], stored: StoredVersion
+    ) -> DescriptionRecord | None:
+        """`record` with its `reporters_combined` caveat counting the reporting organisations
+        the frame `doc` holds, as a read of the version's manifest counts them
+        (`description_record.served_record`)."""
+        position = _column_position(doc, REPORTING_ORGANISATION_COLUMN)
+        # A frame holding no reporter column counted none at its mint, so its record states no
+        # `reporters_combined` caveat.
+        if record is None or record.computed is not None or position is None:
+            return record
+        counted = _counted_under(doc, stored=stored, index=lambda: self._code_index)
+        cells = [row[position] for row in cast("Sequence[Sequence[object]]", doc["rows"])]
+        return served_record(
+            record, counted=len(named_reporters(pa.array(cells, type=pa.string()), counted))
+        )
+
     def _resolve(
         self,
         frame_ref: FrameRef,
@@ -1210,6 +1248,7 @@ class LiveFrameStore:
             record, inputs, description_final = self._description_records(frame_ref)
             data = self._fetch_bytes(canonical)
             doc, size_bytes = _decode_frame(data, location=canonical, max_rows=self._frame_max_rows)
+            record = self._served_record(record, doc=doc, stored=stored)
             continuation = frame_continuation(manifest=document)
             structural_view = _structural_view(doc, continuation=continuation, location=canonical)
             graph_generation, catalogue_build = self._read_under()
@@ -1241,6 +1280,9 @@ class LiveFrameStore:
                     rows=cast("Sequence[Sequence[object]]", doc["rows"]),
                     index=lambda: self._code_index,
                 ),
+                overlapping_reporters=_counted_under(
+                    doc, stored=stored, index=lambda: self._code_index
+                ),
             )
             citation_due, citation_retry_at, anchor_final = True, None, False
             recheck_at = (
@@ -1258,6 +1300,7 @@ class LiveFrameStore:
             record, inputs = frame.description_record, frame.input_records
             if cached.description_due(now):
                 record, inputs, description_final = self._description_records(frame_ref)
+                record = self._served_record(record, doc=frame.frame, stored=stored)
                 recheck_at = (
                     None
                     if description_final and continuation_known(manifest=document)

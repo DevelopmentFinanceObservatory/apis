@@ -20,17 +20,22 @@ canonical frame to count keeps the stored warnings.
 from __future__ import annotations
 
 import io
+import logging
+import math
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from itertools import batched
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from google.api_core.exceptions import GoogleAPIError
+from google.auth.exceptions import TransportError
 
 from artifact_store import ArtifactStore, RangedObject, Tier
-from artifact_store.errors import ArtifactStoreError
+from artifact_store.errors import ArtifactNotFoundError, ArtifactStoreError
 from artifact_store.store import RANGE_READS_AT_ONCE
 from code_index import CodeIndex
 from code_index.members import reports_overlapping_accounts
@@ -41,14 +46,18 @@ from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
 from materialise.codes import MaterialisationWarning
 from materialise.formats import Frame
+from materialise.trace import ManifestTrace
 
 if TYPE_CHECKING:
     from _typeshed import WriteableBuffer
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "FrameReporters",
     "FramedReporters",
     "ReporterCount",
+    "counted_reporters",
     "overlapping_reporters",
 ]
 
@@ -59,8 +68,15 @@ its frame cannot be read (`FrameReporters`)."""
 _COUNTS_KEPT: Final = 4096
 """How many `(subject, content version, policy)` counts a process keeps."""
 
-_counts: OrderedDict[tuple[str, str, frozenset[str]], int] = OrderedDict()
+UNREAD_KEPT_SECONDS: Final = 60.0
+"""How long a process keeps a count that found no frame to read (`None`), so a version whose
+object is gone or whose store failed reads its stored warnings again without a request until
+then."""
+
+_counts: OrderedDict[tuple[str, str, frozenset[str]], tuple[int | None, float]] = OrderedDict()
+"""Each count by key, with the monotonic time it lapses: never for a count of a frame read."""
 _counts_lock = threading.Lock()
+_now: Callable[[], float] = time.monotonic
 
 
 def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
@@ -82,13 +98,40 @@ def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
     )
 
 
+def _declaring_datasets(codes: CodeIndex) -> frozenset[str]:
+    """The datasets `codes` declares `members_report_overlapping_accounts` for."""
+    return frozenset(
+        dataset for dataset in codes.datasets if reports_overlapping_accounts(codes, dataset)
+    )
+
+
+def _reads_declaring(declaring: frozenset[str], trace: ManifestTrace | Mapping[str, Any]) -> bool:
+    """Whether a version with `trace` reads rows from a dataset of `declaring`
+    (`manifest.trace_datasets`). Only such a version's frame can name the overlap policy's
+    members, so a version reading none counts none."""
+    return not declaring.isdisjoint(trace_datasets(trace))
+
+
+def counted_reporters(
+    codes: CodeIndex, *, trace: ManifestTrace | Mapping[str, Any]
+) -> frozenset[str]:
+    """The reporting organisations a version with `trace` counts: the overlap policy's members
+    (`overlapping_reporters`) when its trace names a dataset declaring overlapping accounts,
+    else none. A mint counting its frame as it streams (`FramedReporters`) and a read counting
+    the stored frame (`FrameReporters`) both count under it, so they agree."""
+    if not _reads_declaring(_declaring_datasets(codes), trace):
+        return frozenset()
+    return overlapping_reporters(codes)
+
+
 class FramedReporters:
     """The reporting organisations a frame being built sets side by side, counted chunk by chunk
-    as it streams (`tap`), under the overlap policy of `index` (`overlapping_reporters`), so a
-    first mint warns as a later read of its stored frame does (`warnings`)."""
+    as it streams (`tap`), under the members a version with `trace` counts under the overlap
+    policy of `index` (`counted_reporters`), so a first mint warns as a later read of its stored
+    frame does (`warnings`)."""
 
-    def __init__(self, index: CodeIndex) -> None:
-        self._overlapping = overlapping_reporters(index)
+    def __init__(self, index: CodeIndex, *, trace: ManifestTrace | Mapping[str, Any]) -> None:
+        self._overlapping = counted_reporters(index, trace=trace)
         self._reporters: set[str] = set()
 
     def tap(self, frames: Iterable[Frame]) -> Iterator[Frame]:
@@ -116,36 +159,34 @@ class FramedReporters:
 
 class FrameReporters:
     """A `ReporterCount` over `artifact_store`, under the overlap policy of `code_index`
-    (`overlapping_reporters`), reading a version's servable locations first and then those
-    past retention, whose objects may outlive it. A version whose trace names no dataset
-    declaring overlapping accounts (`manifest.trace_datasets`) counts none and reads nothing."""
+    (`overlapping_reporters`), reading the first canonical frame among a version's servable
+    locations. A version whose trace names no dataset declaring overlapping accounts counts none
+    and reads nothing, as its mint counted none (`counted_reporters`). A count that reads no
+    frame, its object gone or its store failing, is `None` and kept `UNREAD_KEPT_SECONDS`."""
 
     def __init__(self, *, artifact_store: ArtifactStore, code_index: CodeIndex) -> None:
         self._store = artifact_store
         self._overlapping = overlapping_reporters(code_index)
-        self._declaring = frozenset(
-            dataset
-            for dataset in code_index.datasets
-            if reports_overlapping_accounts(code_index, dataset)
-        )
+        self._declaring = _declaring_datasets(code_index)
 
     def __call__(self, stored: ServableVersion) -> int | None:
         facts = stored.version.facts
-        if not isinstance(facts, ManifestFacts) or not self._declaring.intersection(
-            trace_datasets(facts.trace)
+        if not isinstance(facts, ManifestFacts) or not _reads_declaring(
+            self._declaring, facts.trace
         ):
             return 0
         key = (stored.version.subject_id, stored.version.content_version, self._overlapping)
         with _counts_lock:
-            if key in _counts:
+            kept = _counts.get(key)
+            if kept is not None and _now() < kept[1]:
                 _counts.move_to_end(key)
-                return _counts[key]
-        named = self._named([*stored.servable, *stored.aged_out])
-        if named is None:
-            return None
-        count = len(named)
+                return kept[0]
+        named = self._named(stored.servable)
+        count = None if named is None else len(named)
+        lapses = math.inf if count is not None else _now() + UNREAD_KEPT_SECONDS
         with _counts_lock:
-            _counts[key] = count
+            _counts[key] = (count, lapses)
+            _counts.move_to_end(key)
             while len(_counts) > _COUNTS_KEPT:
                 _counts.popitem(last=False)
         return count
@@ -154,7 +195,8 @@ class FrameReporters:
         """The members of the overlap policy the rows of the first canonical frame among
         `locations` that reads name, none for a frame holding no `reporting_organisation`
         column, or `None` when none reads. A frame1 document holds its columns row by row, so
-        it is not read and a version holding only one keeps its stored warnings."""
+        it is not read and a version holding only one keeps its stored warnings. A store or
+        transport failure reads as a frame that does not read, and is logged."""
         for link in locations:
             if not is_canonical_frame_rendering(link.rendering):
                 continue
@@ -162,9 +204,25 @@ class FrameReporters:
                 with self._store.open_range(
                     artifact_digest=link.artifact_digest, tier=Tier(link.tier)
                 ) as ranged:
-                    return _named_in(ranged, self._overlapping)
-            except (ArtifactStoreError, OSError, pa.ArrowException):
+                    named = _named_in(ranged, self._overlapping)
+            except ArtifactNotFoundError:
                 continue
+            except (
+                ArtifactStoreError,
+                GoogleAPIError,
+                TransportError,
+                OSError,
+                pa.ArrowException,
+            ) as error:
+                logger.warning(
+                    "reporter count of %s at %s failed: %r",
+                    link.artifact_digest,
+                    link.tier,
+                    error,
+                )
+                continue
+            if named is not None:
+                return named
         return None
 
 
@@ -172,15 +230,25 @@ _FOOTER_READ: Final = 64 * 1024
 """How many trailing bytes the first request fetches, which hold the footer of most frames."""
 
 
-def _named_in(ranged: RangedObject, overlapping: frozenset[str]) -> frozenset[str]:
+_MAGIC: Final = b"PAR1"
+_EMPTY_FRAME_BYTES: Final = 12
+"""The fewest bytes a Parquet file holds: its leading and trailing magic and footer length."""
+
+
+def _named_in(ranged: RangedObject, overlapping: frozenset[str]) -> frozenset[str] | None:
     """The members of `overlapping` the `reporting_organisation` column of the Parquet frame
-    `ranged` holds names. The only byte ranges requested are the footer and that column's
+    `ranged` holds names, or `None` when its trailing bytes are no Parquet footer, before any
+    request past the first. The only byte ranges requested are the footer and that column's
     chunks, fetched `RANGE_READS_AT_ONCE` row groups at a time, which bounds the bytes held to
     that many chunks."""
     size = ranged.size
+    if size < _EMPTY_FRAME_BYTES:
+        return None
     tail_start = max(0, size - _FOOTER_READ)
     (tail,) = ranged.fetch([(tail_start, size)])
     footer_start = size - 8 - int.from_bytes(tail[-8:-4], "little")
+    if tail[-4:] != _MAGIC or footer_start < len(_MAGIC):
+        return None
     if footer_start < tail_start:
         (head,) = ranged.fetch([(footer_start, tail_start)])
         tail_start, tail = footer_start, head + tail
