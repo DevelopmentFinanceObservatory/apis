@@ -1102,34 +1102,34 @@ class LiveFrameStore:
     def _with_stored_record(
         self, cache_key: tuple[str, str], frame: ResolvedFrame, stored: StoredVersion
     ) -> ResolvedFrame:
-        """`frame` with the `incomplete_after` its version stores and the reporter verdict its
-        manifest serves (`_served_record`), read on every load. A later mint of a dataset
-        version replaces the first (`datasets_api.version_store`), a backfill a dataset
-        version's warnings (`datasets-maintenance backfill-reporters-combined`) and a run a
-        computed version's run warning row, so a cached frame takes them on its next load, as
-        it takes a version's changed continuations, and the cache keeps the frame that holds
-        them. Neither reads a frame; a computed version's verdict reads its recipe and run
-        warning rows in one store read. A frame already holding both is returned as cached."""
+        """`frame` with the `incomplete_after` its version stores, read with the version every
+        load reads, and on the way out the reporter verdict its manifest serves
+        (`_served_record`). A later mint of a dataset version replaces the first
+        (`datasets_api.version_store`), so a cached frame takes it on its next load, as it takes
+        a version's changed continuations, and the cache keeps the frame that holds it. The
+        cache keeps the stored description record, so a recheck compares stored with stored,
+        and every load states the verdict afresh: a backfill rewrites a dataset version's
+        warnings and a run a computed version's run warning row. Neither reads a frame; a
+        computed version's verdict reads its recipe and run warning rows in one store read."""
         held = stored.facts.incomplete_after
         record = None if held is None else [dict(entry) for entry in held]
+        if frame.manifest.get("incomplete_after") != record:
+            manifest = {k: v for k, v in frame.manifest.items() if k != "incomplete_after"}
+            if record is not None:
+                manifest["incomplete_after"] = record
+            updated = replace(frame, manifest=manifest)
+            entry = self._cache_get(cache_key)
+            if entry is not None and entry.resolved is frame:
+                self._cache_put(cache_key, replace(entry, resolved=updated), expected=entry)
+            frame = updated
         described = self._served_record(
             frame.description_record,
             stored=stored,
             frame_ref=FrameRef(spec_id=cache_key[0], content_version=cache_key[1]),
         )
-        if (
-            frame.manifest.get("incomplete_after") == record
-            and described is frame.description_record
-        ):
+        if described is frame.description_record:
             return frame
-        manifest = {k: v for k, v in frame.manifest.items() if k != "incomplete_after"}
-        if record is not None:
-            manifest["incomplete_after"] = record
-        updated = replace(frame, manifest=manifest, description_record=described)
-        entry = self._cache_get(cache_key)
-        if entry is not None and entry.resolved is frame:
-            self._cache_put(cache_key, replace(entry, resolved=updated), expected=entry)
-        return updated
+        return replace(frame, description_record=described)
 
     def _cached_or_resolved_frame(
         self,

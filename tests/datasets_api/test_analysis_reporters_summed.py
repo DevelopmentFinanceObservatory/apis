@@ -1320,6 +1320,8 @@ def _publish_body(
     store: FakeVersionRecordDatasetStore,
     member: dict[str, Any],
     steps: list[dict[str, Any]],
+    *,
+    role_keys: tuple[str, ...] = ("recipient",),
 ) -> dict[str, Any]:
     """The publish call of the pair `member` names, its frame as served and its inputs as
     `store` records them, stating `steps`."""
@@ -1343,7 +1345,7 @@ def _publish_body(
     return {
         "spec_id": spec_id,
         "content_version": content_version,
-        "role_keys": ["recipient"],
+        "role_keys": list(role_keys),
         "rows": rows,
         "input_content_versions": inputs if isinstance(inputs, list) else json.loads(inputs),
         "steps": steps,
@@ -1420,6 +1422,97 @@ def test_a_client_s_posted_reporters_summed_gives_way_to_the_run_row() -> None:
         [("reporters_combined", 2)],
         [(None, None), (None, 2)],
     )
+
+
+def _split_instance(
+    store: FakeVersionRecordDatasetStore, artifacts: Any, *, overlapping: bool = True
+) -> Any:
+    """A client over `_SPLIT` sharing `store` and `artifacts`, under a code index declaring the
+    Ledger's overlap when `overlapping`, whose publish door takes `_PUBLISHER`."""
+    return _ledger_client(
+        declared=replace(_SPLIT, overlapping=overlapping),
+        version_store=store,
+        artifact_store=artifacts,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        description_store=LiveDescriptionStore(store=store),
+        settings=DatasetsBuildSettings(first_party_principal=_PUBLISHER),
+    )
+
+
+def _summed_run(client: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Mint `_SPLIT` and run the sum of its one StatVar over both members' rows, returning the
+    tree and its answer's member."""
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": {"spec_id": spec_id, "content_version": raw["content_version"]}},
+    }
+    answered = client.post("/api/datasets/analysis", json={"tree": tree})
+    assert answered.status_code == 200, answered.text
+    (member,) = answered.json()["ref"]["members"]
+    return tree, member
+
+
+def test_a_republish_of_the_steps_served_after_the_policy_drops_the_dataset_is_accepted() -> None:
+    """A run under a code index declaring the Ledger overlapping stores its sum's steps. Under
+    one declaring nothing, the description serves them with no `reporters_summed`, and a
+    client republishing those steps is accepted: reporter verdicts are no stored fact a
+    republish must repeat."""
+    store = FakeVersionRecordDatasetStore()
+    artifacts = _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+    declaring = _split_instance(store, artifacts)
+    plain = _split_instance(store, artifacts, overlapping=False)
+    _tree, member = _summed_run(declaring)
+    spec_id, content_version = member["spec"]["spec_id"], member["content_version"]
+    warnings = plain.get(f"/api/datasets/derived/{spec_id}/{content_version}").json()["warnings"]
+    assert warnings == []
+    with store.transaction() as tx:
+        record = read_description(tx, id=spec_id, content_version=content_version)
+    assert record is not None
+    served = served_record(record, warnings=warnings)
+    steps = [step.model_dump(mode="json") for step in served.steps or []]
+
+    published = plain.post(
+        "/api/datasets/frames/publish",
+        json=_publish_body(plain, store, member, steps, role_keys=()),
+        headers=_AUTH,
+    )
+
+    assert published.status_code == 200, published.text
+
+
+def test_a_summed_run_of_a_frame_a_client_published_first_states_the_summed_caveat() -> None:
+    """A client publishes a sum's frame first, its steps flagging no reporter verdict. The run
+    of the same sum warns `reporters_summed`, and the description states that caveat on its
+    top step from the run row, whatever the client's steps flagged."""
+    learned_store = FakeVersionRecordDatasetStore()
+    learned = _split_instance(
+        learned_store,
+        _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=learned_store)),
+    )
+    _tree, member = _summed_run(learned)
+    body = _publish_body(
+        learned, learned_store, member, _posted_steps(learned_store, member, last={}), role_keys=()
+    )
+
+    store = FakeVersionRecordDatasetStore()
+    client = _split_instance(
+        store, _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+    )
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    published = client.post("/api/datasets/frames/publish", json=body, headers=_AUTH)
+    assert published.status_code == 200, published.text
+    _tree, rerun = _summed_run(client)
+    assert rerun == member
+
+    caveats, steps = _reporter_facts(client, member)
+    assert caveats == [("reporters_summed", None)]
+    assert steps[-1] == (True, None)
+    assert all(step == (None, None) for step in steps[:-1])
 
 
 def test_a_computed_frame_s_description_states_the_caveat_its_derived_manifest_serves() -> None:

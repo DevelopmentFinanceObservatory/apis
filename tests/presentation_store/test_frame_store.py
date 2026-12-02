@@ -4116,6 +4116,49 @@ def test_a_cached_computed_frame_s_record_follows_its_serving_run_row():
     ]
 
 
+def test_an_unsettled_card_with_a_reporter_warning_keeps_its_words_through_a_recheck():
+    """A computed frame whose record holds `steps: null` is read again once the recheck wait
+    passes. Its run row warns `reporters_combined`, which the load states on the way out; the
+    cache holds the stored record, so the record read again is unchanged and the load re-reads
+    no label, citation or anchor."""
+    clock = _Clock()
+    recipes = _FakeRecipeReader()
+    store, frame_ref, graph, _ = _computed_frame_store(
+        rows=_ZAMBIA_GROWTH_ROWS,
+        columns=[
+            "stat_var",
+            "observationAbout",
+            "time_period",
+            "value",
+            "unit",
+            "measurementMethod",
+            "provenance",
+        ],
+        steps=None,
+        clock=clock,
+        recipe_reader=recipes,
+    )
+    recipes.put(frame_ref, anchor=None)
+    recipes.run_warnings[(frame_ref.spec_id, frame_ref.content_version)] = [
+        RunWarnings(
+            policy_key=overlap_policy_key(frozenset()),
+            overlapping_reporters=frozenset(),
+            summed_reporters=frozenset(),
+            warnings=(_COMBINED_TWO,),
+        )
+    ]
+    first = store.load(frame_ref=frame_ref)
+    reads = (graph.calls, list(graph.node_arcs_many_calls), recipes.reads)
+    clock.pass_recheck()
+
+    again = store.load(frame_ref=frame_ref)
+
+    assert first.description_record is not None and again.description_record is not None
+    assert again.description_record.caveats == [CaveatFact(kind="reporters_combined", count=2)]
+    assert (graph.calls, graph.node_arcs_many_calls) == reads[:2]
+    assert recipes.reads > reads[2]
+
+
 def test_a_computed_record_whose_caveats_are_unknown_still_states_its_step_count():
     """The record's caveats are unknown, so they stay unknown, and its last step states the
     count the warnings give."""

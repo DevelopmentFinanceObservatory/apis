@@ -22,7 +22,6 @@ import pytest
 from artifact_store import LiveArtifactInventory, Tier
 from assembler.ports import FrameRef
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from datasets_api import maintenance
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.maintenance import run_backfill_reporters_combined
 from datasets_api.reporter_counts import overlapping_reporters
@@ -48,7 +47,6 @@ from .test_serve_groupby_collapse import (
     _Declared,
     _ledger_client,
     _ledger_code_index,
-    _ledger_coverage_service,
     _ledger_spec,
     _mint,
 )
@@ -236,31 +234,22 @@ def _backfilled(
     overlapping: frozenset[str] | None = None,
     code_index: Any = None,
     budget: int = 1 << 30,
-    fold_max_rows: int = 1_000_000,
 ) -> dict:
-    """Run the backfill under `code_index` and `overlapping`, the rig's code index and its
-    policy by default, with the coverage the rig's mints read, and return its counts line."""
+    """Run the backfill under `overlapping`, else the policy of `code_index`, else the rig's
+    code index's, and return its counts line."""
     codes = (
         code_index
         if code_index is not None
         else _ledger_code_index(rig.declared, absent_zero=rig.absent_zero)
     )
     capsys.readouterr()
-    with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(
-            maintenance,
-            "get_coverage_service",
-            lambda: _ledger_coverage_service(rig.declared),
-        )
-        failed = run_backfill_reporters_combined(
-            store=rig.store,
-            artifact_store=rig.artifacts,
-            code_index=codes,
-            overlapping=overlapping if overlapping is not None else overlapping_reporters(codes),
-            budget=budget,
-            fold_max_rows=fold_max_rows,
-            dry_run=dry_run,
-        )
+    failed = run_backfill_reporters_combined(
+        store=rig.store,
+        artifact_store=rig.artifacts,
+        overlapping=overlapping if overlapping is not None else overlapping_reporters(codes),
+        budget=budget,
+        dry_run=dry_run,
+    )
     assert failed == 0
     [counts] = [
         line
@@ -311,27 +300,6 @@ def _reporter_codes(warnings: list) -> list[tuple[str, int | None]]:
     [
         pytest.param(
             _APART, (_RECIPIENT, _SECOND_RECIPIENT), {}, [("reporters_combined", 2)], id="raw"
-        ),
-        pytest.param(
-            _APART,
-            (_RECIPIENT, _SECOND_RECIPIENT),
-            _SUM,
-            [("reporters_combined", 2)],
-            id="collapse-keeping-them-apart",
-        ),
-        pytest.param(
-            _FOUR,
-            (_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT),
-            _SUM,
-            [("reporters_summed", 2)],
-            id="collapse-adding-two-beside-two-apart",
-        ),
-        pytest.param(
-            _TWO_MEMBERS,
-            (_RECIPIENT,),
-            _SUM,
-            [("reporters_summed", 2)],
-            id="collapse-adding-every-reporter",
         ),
     ],
 )
@@ -423,53 +391,38 @@ def test_a_rerun_under_another_policy_recounts_a_stored_reporters_combined(
     assert [w for w in column if w["code"] != "reporters_combined"] == kept
 
 
-def test_a_policy_no_longer_declaring_the_dataset_removes_a_collapse_s_reporters_summed(
+@pytest.mark.parametrize(
+    ("declared", "recipients", "stripped"),
+    [
+        pytest.param(_APART, (_RECIPIENT, _SECOND_RECIPIENT), True, id="keeping-them-apart"),
+        pytest.param(_FOUR, (_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT), False, id="summed"),
+    ],
+)
+def test_the_backfill_leaves_every_derived_version_and_counts_it(
+    declared: _Declared,
+    recipients: tuple[str, ...],
+    stripped: bool,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A collapse minted while the Ledger was declared overlapping stores `reporters_summed`.
-    Under a code index declaring no dataset overlapping, its collapse folded again counts no
-    reporter, so the run removes the warning, and the raw base's `reporters_combined` too."""
-    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT))
-    rig = _rig(_FOUR, absent_zero=True)
+    """A collapse's stored frame cannot give its verdict, so the run reads no derived version's
+    frame and writes none, under any policy: each is counted under `derived_left`. A collapse
+    minted before the count states no reporter verdict until it is minted again."""
+    spec_id, sidecar = _ledger_spec(recipients=recipients)
+    rig = _rig(declared, absent_zero=True)
     minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **_SUM})
-    column, _body = _stored_warnings(rig, spec_id, minted["content_version"])
-    assert _reporter_codes(column) == [("reporters_summed", 2)]
+    content_version = minted["content_version"]
+    if stripped:
+        _without_reporter_warnings(rig, spec_id, content_version)
+    before = _stored_warnings(rig, spec_id, content_version)
 
     counts = _backfilled(
         rig,
         dry_run=False,
         capsys=capsys,
-        code_index=_ledger_code_index(replace(_FOUR, overlapping=False), absent_zero=True),
+        code_index=_ledger_code_index(replace(declared, overlapping=False), absent_zero=True),
     )
 
-    assert counts["removed"] == 2
-    column, body = _stored_warnings(rig, spec_id, minted["content_version"])
-    assert _reporter_codes(column) == _reporter_codes(body) == []
-
-
-def test_a_collapse_whose_base_passes_the_fold_ceiling_is_left_with_no_frame_read(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """The base frame's recorded rows pass the fold ceiling, so the run leaves the collapse
-    before it reads any frame: the artifact store raises on every read."""
-    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT))
-    rig = _rig(_FOUR, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **_SUM})
-    content_version = minted["content_version"]
-    _without_reporter_warnings(rig, spec_id, content_version)
-    with rig.store.transaction() as tx:
-        # The raw base counts no reporter, so only the collapse is a candidate.
-        tx.execute(
-            "UPDATE datasets.version_record SET output_profile = NULL, warnings = '[]' "
-            "WHERE subject_id = %s AND base_content_version IS NULL",
-            (spec_id,),
-        )
-    before = _stored_warnings(rig, spec_id, content_version)
-    rig.artifacts.refusing = True
-
-    counts = _backfilled(rig, dry_run=False, capsys=capsys, fold_max_rows=1)
-
-    assert (counts["past_decode_budget"], counts["added"]) == (1, 0)
+    assert counts["derived_left"] == 1
     assert _stored_warnings(rig, spec_id, content_version) == before
 
 
@@ -512,10 +465,8 @@ def test_the_backfill_logs_and_leaves_a_version_it_cannot_read(
         run_backfill_reporters_combined(
             store=rig.store,
             artifact_store=rig.artifacts,
-            code_index=_ledger_code_index(_APART, absent_zero=True),
             overlapping=overlapping_reporters(_ledger_code_index(_APART, absent_zero=True)),
             budget=budget,
-            fold_max_rows=1_000_000,
             dry_run=False,
         )
         == 0
