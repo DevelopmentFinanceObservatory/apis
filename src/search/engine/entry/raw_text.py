@@ -79,6 +79,7 @@ from search.engine.events import (
     StepEvent,
 )
 from search.engine.exclusion_read import (
+    ExcludedSource,
     LeftOut,
     QueryReading,
     admit_exclusions,
@@ -732,8 +733,9 @@ async def _read_and_extract(
     """
     if extract_llm is None:
         extract_llm = llm
+    sources = source_dictionary(current_catalogue())
     if (stored := stored_exclusion_read(query, llm=llm)) is not None:
-        reading = admit_exclusions(query, stored, sources=source_dictionary(current_catalogue()))
+        reading = admit_exclusions(query, stored, sources=sources)
         result, usage, timing_extract = await _run_extract_phase(
             reading.text, llm=extract_llm, deadline=deadline
         )
@@ -752,10 +754,10 @@ async def _read_and_extract(
     stands = False
     try:
         read, read_usage, read_agreed = await _await_bounded(
-            read_exclusions(query, llm=llm), deadline=deadline
+            read_exclusions(query, llm=llm, sources=sources), deadline=deadline
         )
         timing_read = now_ms() - t0
-        reading = admit_exclusions(query, read, sources=source_dictionary(current_catalogue()))
+        reading = admit_exclusions(query, read, sources=sources)
         if reading.text == query:
             result, usage, timing_extract = await speculative
             stands = True
@@ -1130,7 +1132,7 @@ class _ExtractionPrep:
             warning
             for exclusion in self.organisation_exclusions
             if i in exclusion.targets
-            for warning in exclusion.warnings(shown)
+            for warning in exclusion.warnings(shown, scope=region.source_scope)
         ]
         if warnings:
             region = dataclasses.replace(region, warnings=(*region.warnings, *warnings))
@@ -1167,73 +1169,107 @@ def _shown_specs(region: RegionResult, *, max_candidates: int) -> tuple[Spec, ..
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _OrganisationExclusion:
-    """A stretch that leaves out sources (`LeftOut.sources`) and names some of them in bare
-    wording that may name an organisation as a party to the flow (`StretchSource.publisher`
-    false), whatever else it leaves out: "excluding the World Bank" and "excluding debt
-    relief and the World Bank", where "excluding data from the World Bank" names the
-    publisher alone. `organisations` holds each such source's
-    words with the parties the entity pack stores for them (`organisations_named`): IDA and
-    IBRD for the World Bank. Search excludes no party (C170a), so a reading that counts one
-    of them on a flow axis (`source_choice.parties_counted`) still holds the organisation in
-    that role. `targets` are the positions in `unique` of the measures the stretch
-    qualifies."""
+    """A blanked stretch that leaves out organisations by their bare name, which may name
+    them as parties to the flow, whatever else it leaves out: "excluding the World Bank"
+    and "excluding debt relief and the World Bank", where "excluding data from the World
+    Bank" names the publisher alone (`ExcludedSource.organisation`,
+    `ExcludedSource.publisher`). `organisations` holds each such source with the parties
+    the entity pack stores for its words (`organisations_named`): IDA and IBRD for the
+    World Bank. Search excludes no party (C170a), so a reading that counts one of them on a
+    flow axis (`source_choice.parties_counted`) still holds the organisation in that role.
+    `targets` are the positions in `unique` of the measures the stretch qualifies."""
 
     stretch: LeftOut
-    organisations: tuple[tuple[str, frozenset[str]], ...]
+    organisations: tuple[tuple[ExcludedSource, frozenset[str]], ...]
     targets: tuple[int, ...]
 
-    def warnings(self, specs: Sequence[Spec]) -> list[Warning]:
-        """One `query_qualifier_dropped` warning for each of `specs` that counts one of
-        `organisations` as a party, under its `spec_id`, naming only the organisations it
-        counts and the roles it counts them in."""
+    def warnings(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> list[Warning]:
+        """For each of `specs` that counts one of `organisations` as a party, one
+        `query_qualifier_dropped` warning under its `spec_id` per outcome of the source
+        exclusion, naming only the organisations it counts and the roles it counts them in.
+        Where the part's source scope left an organisation out (`_left_out_by`), the warning
+        says it was left out as a source of data; where the exclusion removed nothing, idle
+        or dropped (`source_choice.idle_exclusion_warnings`), it says the exclusion was not
+        applied."""
         found: list[Warning] = []
         for spec in specs:
             counted = [
-                (words, axes)
-                for words, parties in self.organisations
+                (source, axes)
+                for source, parties in self.organisations
                 if (axes := parties_counted(spec, parties))
             ]
-            if not counted:
-                continue
-            names = " and ".join(words for words, _ in counted)
-            axes = sorted({axis for _, axes in counted for axis in axes})
-            role = " or ".join(_PARTY_ROLE_NOUNS[axis] for axis in axes)
-            roles = " or ".join(f"{_PARTY_ROLE_NOUNS[axis]}s" for axis in axes)
-            found.append(
-                Warning(
-                    code=QUERY_QUALIFIER_DROPPED,
-                    severity="degraded",
-                    message=(
-                        f'The requested exclusion "{self.stretch.phrase}" left out {names} as '
-                        f"a source of data, not as a {role}: this answer counts {names} among "
-                        f"its {roles}, and search does not leave out a {role}."
-                    ),
-                    spec_id=spec.spec_id,
-                )
-            )
+            for applied in (True, False):
+                group = [
+                    (source, axes)
+                    for source, axes in counted
+                    if _left_out_by(scope, source) is applied
+                ]
+                if group:
+                    found.append(self._warning(group, spec, applied=applied))
         return found
+
+    def _warning(
+        self,
+        counted: Sequence[tuple[ExcludedSource, tuple[RoleAxis, ...]]],
+        spec: Spec,
+        *,
+        applied: bool,
+    ) -> Warning:
+        names = " and ".join(source.text for source, _ in counted)
+        axes = sorted({axis for _, axes in counted for axis in axes})
+        role = " or ".join(_PARTY_ROLE_NOUNS[axis] for axis in axes)
+        roles = " or ".join(f"{_PARTY_ROLE_NOUNS[axis]}s" for axis in axes)
+        outcome = (
+            f"left out {names} as a source of data, not as a {role}"
+            if applied
+            else "was not applied"
+        )
+        return Warning(
+            code=QUERY_QUALIFIER_DROPPED,
+            severity="degraded",
+            message=(
+                f'The requested exclusion "{self.stretch.phrase}" {outcome}: this answer counts '
+                f"{names} among its {roles}, and search does not leave out a {role}."
+            ),
+            spec_id=spec.spec_id,
+        )
 
 
 _PARTY_ROLE_NOUNS: dict[RoleAxis, str] = {"origin": "donor", "destination": "recipient"}
 
 
+def _left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:
+    """Whether `scope` leaves `source` out: it holds an excluding mention of `source`'s words
+    that resolved and that candidacy did not mark idle (`SourceScope.idle`)."""
+    if scope is None:
+        return False
+    words = normalise_source_text(source.text)
+    return any(
+        mention.polarity == "exclude"
+        and named is not None
+        and position not in scope.idle
+        and normalise_source_text(mention.text or "") == words
+        for position, (mention, named) in enumerate(
+            zip(scope.mentions, scope.references, strict=True)
+        )
+    )
+
+
 def _organisation_exclusions(
     left_out: Sequence[LeftOut], targets: Sequence[tuple[int, ...]]
 ) -> tuple[_OrganisationExclusion, ...]:
-    """Each of `left_out`, parallel to its `targets`, that leaves out an organisation the
-    entity pack knows in bare wording (`_OrganisationExclusion`). Each source's own flags
-    decide, since the source scope leaves out every source a blanked stretch names."""
+    """Each blanked stretch of `left_out`, parallel to its `targets`, that leaves out an
+    organisation the entity pack knows by its bare name (`_OrganisationExclusion`)."""
     found: list[_OrganisationExclusion] = []
     for stretch, qualified in zip(left_out, targets, strict=True):
-        if stretch.at is None:
+        if not stretch.at:
             continue
-        bare = dict.fromkeys(
-            source.text
-            for source in stretch.sources
-            if source.polarity == "exclude" and not source.publisher
-        )
         organisations = tuple(
-            (words, parties) for words in bare if (parties := organisations_named(words))
+            (source, parties)
+            for source in stretch.sources
+            if source.organisation
+            and not source.publisher
+            and (parties := organisations_named(source.text))
         )
         if organisations:
             found.append(_OrganisationExclusion(stretch, organisations, qualified))

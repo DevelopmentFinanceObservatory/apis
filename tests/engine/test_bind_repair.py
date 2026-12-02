@@ -29,7 +29,13 @@ from search.engine.bind_repair import (
     defaulted_slots_named,
     occurrence_negated,
 )
-from search.engine.exclusion_read import Exclusion, ExclusionRead, LeftOut, admit_exclusions
+from search.engine.exclusion_read import (
+    ExcludedItem,
+    Exclusion,
+    ExclusionRead,
+    LeftOut,
+    admit_exclusions,
+)
 from search.engine.qualifier_match import QualifierMatch, QualifierTie
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
@@ -259,7 +265,7 @@ def _imf_slot(**update: object) -> SlotBindingDraft:
 
 
 _WITHOUT_IMF = LeftOut(
-    phrase="without IMF credit", things=("IMF credit",), at=0, shown="without IMF credit"
+    phrase="without IMF credit", things=("IMF credit",), at=(0,), shown="without IMF credit"
 )
 
 
@@ -279,7 +285,10 @@ class TestApplyNamedExclusions:
                 exclusions=[
                     Exclusion(
                         phrase="not including multilateral and without IMF credit",
-                        left_out=["multilateral", "IMF credit"],
+                        items=[
+                            ExcludedItem(span=w, text=w, kind="other", publisher=False)
+                            for w in ("multilateral", "IMF credit")
+                        ],
                     )
                 ]
             ),
@@ -309,7 +318,7 @@ class TestApplyNamedExclusions:
                 LeftOut(
                     phrase="excluding IMF credit",
                     things=("IMF credit",),
-                    at=0,
+                    at=(0,),
                     shown="excluding IMF credit",
                 ),
                 (),
@@ -321,7 +330,7 @@ class TestApplyNamedExclusions:
                 LeftOut(
                     phrase="without IMF credit",
                     things=("without IMF credit",),
-                    at=0,
+                    at=(0,),
                     shown="without IMF credit",
                 ),
                 (),
@@ -333,7 +342,7 @@ class TestApplyNamedExclusions:
                 LeftOut(
                     phrase="without IMF credit",
                     things=("without", "IMF", "credit"),
-                    at=0,
+                    at=(0,),
                     shown="without IMF credit",
                 ),
                 (),

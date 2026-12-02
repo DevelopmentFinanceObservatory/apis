@@ -31,6 +31,7 @@ from search.engine.conjoin import combine_regions
 from search.engine.entry import raw_text
 from search.engine.envelope import now_ms
 from search.engine.exclusion_read import (
+    ExcludedItem,
     Exclusion,
     ExclusionRead,
     LeftOut,
@@ -691,7 +692,7 @@ def _layer2_key(
     async def _combiner(regions, **kwargs):
         yield None
 
-    async def _read_exclusions(query, *, llm):
+    async def _read_exclusions(query, *, llm, sources=None):
         return ExclusionRead(exclusions=list(exclusions)), None, FixedAgreement(True)
 
     async def _run() -> None:
@@ -2014,20 +2015,38 @@ def test_a_party_reading_the_pass_admits_no_flow_for_refuses_and_says_so(
     assert [warning.code for warning in disclosed.warnings] == [ORGANISATION_READ_AS_PARTY]
 
 
+def _src(span: str, text: str | None = None, *, publisher: bool = False) -> ExcludedItem:
+    """An item the read calls a source: a dataset or table, by `span`, else `text`."""
+    return ExcludedItem(span=span, text=text or span, kind="source", publisher=publisher)
+
+
+def _org(span: str, text: str | None = None, *, publisher: bool = False) -> ExcludedItem:
+    """An item the read calls an organisation."""
+    return ExcludedItem(span=span, text=text or span, kind="organisation", publisher=publisher)
+
+
+def _other(span: str) -> ExcludedItem:
+    """An item the read calls neither a source nor an organisation."""
+    return ExcludedItem(span=span, text=span, kind="other", publisher=False)
+
+
 def _left_out(
     query: str,
     *stretches: str,
-    things: Sequence[str] = (),
+    items: Sequence[ExcludedItem] | None = None,
     sources: SourceDictionary,
 ) -> QueryReading:
     """`query` with each of `stretches` admitted under `sources`, the dictionary the door
-    reads the sources each names with, each leaving out `things`, else its words less its
-    first."""
+    reads the sources each names with, each leaving out `items`, else its words less its
+    first, read as no source."""
     return admit_exclusions(
         query,
         ExclusionRead(
             exclusions=[
-                Exclusion(phrase=stretch, left_out=list(things) or stretch.split()[1:])
+                Exclusion(
+                    phrase=stretch,
+                    items=list(items) if items is not None else _others(stretch.split()[1:]),
+                )
                 for stretch in stretches
             ]
         ),
@@ -2035,146 +2054,129 @@ def _left_out(
     )
 
 
-# Each row: the query, the stretch it leaves out, the extraction's variables and entity spans
-# of the blanked text, each variable's source mentions, and whether the stretch leaves out
-# sources alone.
+def _others(words: Sequence[str]) -> list[ExcludedItem]:
+    return [_other(word) for word in words]
+
+
+# Each row: the query, the stretch the read returns, the items it leaves out, the
+# extraction's variables and entity spans of the blanked text, each variable's source
+# mentions, and whether the stretch leaves out sources alone.
 _STRETCHES = [
-    (
+    pytest.param(
         "aid to Kenya excluding the CRS",
         "excluding the CRS",
+        [_src("CRS")],
         ["aid"],
         ["Kenya"],
         [[_out("CRS")]],
         True,
+        id="a-table",
     ),
-    (
-        "aid to Kenya, not from the CRS",
-        "not from the CRS",
-        ["aid"],
-        ["Kenya"],
-        [[_out("CRS")]],
-        True,
-    ),
-    (
-        "ODA to Kenya apart from DAC2a",
-        "apart from DAC2a",
-        ["ODA"],
-        ["Kenya"],
-        [[_out("DAC2a")]],
-        True,
-    ),
-    ("AOD a Kenia sin el CRS", "sin el CRS", ["AOD"], ["Kenia"], [[_out("CRS")]], True),
-    # A data word beside a source names nothing else.
-    (
-        "ODA to Kenya excluding CRS data",
-        "excluding CRS data",
-        ["ODA"],
-        ["Kenya"],
-        [[_out("CRS")]],
-        True,
-    ),
-    (
+    pytest.param(
         "GDP of Kenya excluding IMF figures",
         "excluding IMF figures",
+        [_org("IMF", "International Monetary Fund", publisher=True)],
         ["GDP"],
         ["Kenya"],
         [[_out("IMF")]],
         True,
+        id="an-organisation-as-publisher",
     ),
-    (
-        "ODA to Kenya excluding the CRS database",
-        "excluding the CRS database",
-        ["ODA"],
-        ["Kenya"],
+    pytest.param(
+        "AOD a Kenia sin el CRS",
+        "sin el CRS",
+        [_src("CRS", "Creditor Reporting System")],
+        ["AOD"],
+        ["Kenia"],
         [[_out("CRS")]],
         True,
+        id="spanish",
     ),
-    # Every source of a list goes, and a source outside the stretch stays asked for.
-    (
-        "ODA to Kenya excluding CRS and DAC2a",
-        "excluding CRS and DAC2a",
-        ["ODA"],
+    # The dictionary resolves the English name where the query's words name no source.
+    pytest.param(
+        "aide au Kenya hors Système de notification des pays créanciers",
+        "hors Système de notification des pays créanciers",
+        [_src("Système de notification des pays créanciers", "Creditor Reporting System")],
+        ["aid"],
         ["Kenya"],
-        [[_out("CRS"), _out("DAC2a")]],
+        [[_out("Creditor Reporting System")]],
         True,
+        id="by-its-english-name",
     ),
-    (
+    pytest.param(
         "ODA to Kenya, neither the CRS nor DAC2a",
         "neither the CRS nor DAC2a",
+        [_src("CRS"), _src("DAC2a")],
         ["ODA"],
         ["Kenya"],
         [[_out("CRS"), _out("DAC2a")]],
         True,
+        id="a-list",
     ),
-    (
+    # What the read does not leave out stays asked for.
+    pytest.param(
         "debt of Kenya from IDS and not CRS",
         "not CRS",
+        [_src("CRS")],
         ["debt"],
         ["Kenya"],
         [[_in("IDS"), _out("CRS")]],
         True,
+        id="beside-an-inclusion",
     ),
-    (
-        "ODA to Kenya excluding CRS and including DAC2a",
-        "excluding CRS",
-        ["ODA"],
-        ["Kenya"],
-        [[_out("CRS"), _in("DAC2a")]],
-        True,
-    ),
-    # A comma and "from" carry the negated list on; a contrast ends it.
-    (
-        "ODA to Kenya without CRS, from DAC2a",
-        "without CRS",
-        ["ODA"],
-        ["Kenya"],
-        [[_out("CRS"), _out("DAC2a")]],
-        True,
-    ),
-    (
+    pytest.param(
         "ODA to Kenya without CRS but from DAC2a",
         "without CRS",
+        [_src("CRS")],
         ["ODA"],
         ["Kenya"],
         [[_out("CRS"), _in("DAC2a")]],
         True,
+        id="a-contrast",
     ),
-    # An item of the list naming no source leaves the stretch to its disclosure.
-    (
+    # An item naming no source leaves the stretch to its disclosure.
+    pytest.param(
         "aid to Kenya excluding the CRS, Norway and DAC2a",
         "excluding the CRS, Norway and DAC2a",
+        [_src("CRS"), _other("Norway"), _src("DAC2a")],
         ["aid"],
         ["Kenya"],
         [[_out("CRS"), _out("DAC2a")]],
         False,
+        id="an-item-naming-no-source",
     ),
-    # A source word inside a longer thing left out is no source.
-    (
+    # A longer thing an organisation's name starts is no source.
+    pytest.param(
         "external debt of Kenya without IMF credit",
         "without IMF credit",
+        [_other("IMF credit")],
         ["external debt"],
         ["Kenya"],
         [[]],
         False,
+        id="a-longer-thing",
     ),
-    ("aid to Kenya, not imputed", "not imputed", ["aid"], ["Kenya"], [[]], False),
     # A source attaches from the stretch's blank, to the nearest measure before it.
-    (
+    pytest.param(
         "GDP of Kenya excluding the WEO and IDS external debt of Kenya",
         "excluding the WEO",
+        [_src("WEO")],
         ["GDP", "external debt"],
         ["Kenya"],
         [[_out("WEO")], [_in("IDS")]],
         True,
+        id="the-measure-before",
     ),
 ]
 
 
-@pytest.mark.parametrize(("query", "stretch", "measures", "spans", "mentions", "alone"), _STRETCHES)
-def test_a_stretch_is_read_for_the_sources_it_leaves_out(
-    dictionary: SourceDictionary, query, stretch, measures, spans, mentions, alone
+@pytest.mark.parametrize(
+    ("query", "stretch", "items", "measures", "spans", "mentions", "alone"), _STRETCHES
+)
+def test_a_stretch_leaves_out_the_sources_its_items_name(
+    dictionary: SourceDictionary, query, stretch, items, measures, spans, mentions, alone
 ):
-    reading = _left_out(query, stretch, sources=dictionary)
+    reading = _left_out(query, stretch, items=items, sources=dictionary)
     scan = scan_sources(
         reading.text,
         dictionary=dictionary,
@@ -2187,121 +2189,105 @@ def test_a_stretch_is_read_for_the_sources_it_leaves_out(
     assert all(s.phrase in scan.source_stretches for s in reading.left_out) is alone
 
 
-# Each row: a query whose read ends a stretch on its data words, that stretch, the text the
-# door's readers take, the stretches it admits, and the measure's source mentions, `None`
-# where the scan's reading is not what the row pins.
-_DATA_STRETCHES = [
-    (
+# Each row: a query, the stretch the read returns for it, the items it leaves out, the text
+# the door's readers take, the stretches it admits, and the measure's source mentions.
+_SHORT_STRETCHES = [
+    pytest.param(
         "ODA to Nigeria in 2022 excluding data from the CRS",
         "excluding data",
+        [_src("CRS", publisher=True)],
         "ODA to Nigeria in 2022 ;",
         ["excluding data from the CRS"],
         [_out("CRS")],
+        id="through-the-source",
     ),
-    (
+    pytest.param(
         "ODA to Nigeria excluding the figures from the World Bank in 2022",
         "excluding the figures",
+        [_org("World Bank", publisher=True)],
         "ODA to Nigeria ; in 2022",
         ["excluding the figures from the World Bank"],
         [_out("World Bank")],
+        id="no-further",
     ),
-    (
-        "ODA to Nigeria not including data from the CRS",
-        "not including data",
-        "ODA to Nigeria ;",
-        ["not including data from the CRS"],
-        [_out("CRS")],
-    ),
-    (
-        "ODA to Nigeria excluding all data from the CRS database",
-        "excluding all data",
-        "ODA to Nigeria ;",
-        ["excluding all data from the CRS database"],
-        [_out("CRS")],
-    ),
-    # Every source of a list under one cue goes, whether or not the read cut the list.
-    (
+    pytest.param(
         "ODA to Nigeria excluding data from the CRS and DAC2a in 2022",
         "excluding data",
+        [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
         "ODA to Nigeria ; in 2022",
         ["excluding data from the CRS and DAC2a"],
         [_out("CRS"), _out("DAC2a")],
+        id="through-the-list",
     ),
-    (
-        "ODA to Nigeria excluding the CRS, DAC2a",
-        "excluding the CRS",
-        "ODA to Nigeria ;",
-        ["excluding the CRS, DAC2a"],
-        [_out("CRS"), _out("DAC2a")],
-    ),
-    # The list runs on through lexicon words before each next source.
-    (
-        "ODA to Nigeria excluding data from the CRS, from DAC2a",
-        "excluding data",
-        "ODA to Nigeria ;",
-        ["excluding data from the CRS, from DAC2a"],
-        [_out("CRS"), _out("DAC2a")],
-    ),
-    # An occurrence inside the stretch of the one before is that stretch's, split at its cue.
-    (
+    # Each occurrence of the phrase reads its items up to the next one, split at its cue.
+    pytest.param(
         "ODA to Nigeria excluding data from the CRS and excluding data from DAC2a",
         "excluding data",
+        [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
         "ODA to Nigeria ; ;",
         ["excluding data from the CRS", "excluding data from DAC2a"],
         [_out("CRS"), _out("DAC2a")],
+        id="two-occurrences",
     ),
-    (
+    pytest.param(
         "ODA to Nigeria excluding data in 2020 and excluding data from the CRS",
         "excluding data",
+        [_src("CRS", publisher=True)],
         "ODA to Nigeria ; in 2020 and ;",
         ["excluding data", "excluding data from the CRS"],
         [_out("CRS")],
+        id="an-item-past-the-next-occurrence",
     ),
-    # Debt data from the CRS may be the CRS's debt data: the stretch runs through the CRS,
-    # leaves out no source and is disclosed, so the CRS is not the only source asked for.
-    (
+    # A blank stops at the clause's end: an item past it stays in the words that ask for it.
+    pytest.param(
+        "ODA to Kenya excluding the OECD; DAC2a data for Kenya",
+        "excluding the OECD",
+        [_org("OECD"), _src("DAC2a")],
+        "ODA to Kenya ;; DAC2a data for Kenya",
+        ["excluding the OECD"],
+        [_out("OECD"), _in("DAC2a")],
+        id="past-a-semicolon",
+    ),
+    pytest.param(
+        "ODA to Nigeria (excluding CRS), according to DAC2a",
+        "excluding CRS",
+        [_src("CRS"), _src("DAC2a")],
+        "ODA to Nigeria (;), according to DAC2a",
+        ["excluding CRS"],
+        [_out("CRS"), _in("DAC2a")],
+        id="past-a-parenthesis",
+    ),
+    pytest.param(
         "ODA to Nigeria excluding debt data from the CRS",
         "excluding debt data",
+        [_other("debt data from the CRS")],
         "ODA to Nigeria ;",
         ["excluding debt data from the CRS"],
         [],
-    ),
-    # A source key the next word continues names a longer thing.
-    (
-        "ODA excluding data from the IMF programme countries",
-        "excluding data",
-        "ODA ; from the IMF programme countries",
-        ["excluding data"],
-        None,
-    ),
-    (
-        "ODA to Nigeria excluding data from 2020",
-        "excluding data",
-        "ODA to Nigeria ; from 2020",
-        ["excluding data"],
-        [],
+        id="a-longer-thing",
     ),
 ]
 
 
-@pytest.mark.parametrize(("query", "stretch", "text", "admitted", "mentions"), _DATA_STRETCHES)
-def test_a_stretch_ending_on_its_data_words_runs_on_through_the_source_named_next(
-    dictionary: SourceDictionary, query, stretch, text, admitted, mentions
+@pytest.mark.parametrize(
+    ("query", "stretch", "items", "text", "admitted", "mentions"), _SHORT_STRETCHES
+)
+def test_a_stretch_cut_short_blanks_through_the_items_it_leaves_out(
+    dictionary: SourceDictionary, query, stretch, items, text, admitted, mentions
 ):
-    reading = _left_out(query, stretch, sources=dictionary)
+    reading = _left_out(query, stretch, items=items, sources=dictionary)
     scan = scan_sources(
         reading.text,
         dictionary=dictionary,
         measures=["ODA"],
-        entity_spans=["Nigeria"],
+        entity_spans=["Nigeria", "Kenya"],
         index=get_index(),
         left_out=reading.left_out,
     )
 
     assert reading.text == text
     assert [s.phrase for s in reading.left_out] == admitted
-    if mentions is not None:
-        assert list(scan.per_measure[0]) == mentions
+    assert list(scan.per_measure[0]) == mentions
 
 
 # Each row: a query, its extraction's variable, entity and dropped phrase, and whether a
@@ -2622,6 +2608,7 @@ def test_a_source_the_query_leaves_out_applies_no_phrase(catalogue: CatalogueSna
     reading = _left_out(
         "education aid to Kenya excluding the CRS",
         "excluding the CRS",
+        items=[_src("CRS")],
         sources=source_dictionary(catalogue),
     )
     with bound_catalogue(catalogue):
@@ -2709,74 +2696,62 @@ def _reading(index: int, table: str, donor: str) -> tuple[Spec, str]:
     return spec.model_copy(update={"resolved": resolved}), table
 
 
-# Each row: the query, the stretch the read returns for it, the entities extraction returns
-# from the blanked text, the source mentions the part's scope compiles, the readings the
-# part answers with as (table, origin), how many the response shows, and the part warnings
-# that name an organisation as a party, as (position of the reading, organisations named).
-_EXCLUDED_SOURCE_ROWS = [
-    pytest.param(
-        "ODA to Nigeria excluding data from the CRS and DAC2a",
-        "excluding data",
-        ["Nigeria"],
-        [_out("CRS"), _out("DAC2a")],
-        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
-        6,
-        [],
-        id="one-cue-two-sources",
-    ),
-    pytest.param(
-        "ODA to Nigeria excluding data from the CRS and DAC2a",
-        "excluding data from the CRS",
-        ["Nigeria"],
-        [_out("CRS"), _out("DAC2a")],
-        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
-        6,
-        [],
-        id="one-cue-read-through-the-first",
-    ),
-    pytest.param(
-        "ODA to Nigeria excluding data from the CRS",
-        "excluding data",
-        ["Nigeria"],
-        [_out("CRS")],
-        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
-        6,
-        [],
-        id="data-from-the-crs",
-    ),
+def _read(*entries: tuple[str, Sequence[ExcludedItem]]) -> ExclusionRead:
+    """A read returning each of `entries`, a phrase and the items it leaves out."""
+    return ExclusionRead(
+        exclusions=[Exclusion(phrase=phrase, items=list(items)) for phrase, items in entries]
+    )
+
+
+_WB = _org("World Bank")
+_WB_DATA = _org("World Bank", publisher=True)
+_CRS_DATA = _src("CRS", "Creditor Reporting System", publisher=True)
+_DAC2A_DATA = _src("DAC2a", publisher=True)
+_NINE = ["CRS", "DAC2a", "DAC1", "IDS", "WEO", "IMF", "OECD", "FAO", "ILO"]
+
+
+# Each row: the query, the read's phrases and items, the entities extraction returns from
+# the blanked text, the source mentions the part's scope compiles, the readings the part
+# answers with as (table, origin), how many the response shows, the part warnings that name
+# an organisation as a party, as (position of the reading, organisations named), and the
+# stretches the response says it did not apply.
+_DOOR_ROWS = [
     pytest.param(
         "ODA to Nigeria excluding data from the World Bank",
-        "excluding data",
+        _read(("excluding data from the World Bank", [_WB_DATA])),
         ["Nigeria"],
         [_out("World Bank")],
         [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
         6,
+        [],
         [],
         id="publisher-wording",
     ),
     pytest.param(
         "ODA to Nigeria excluding the World Bank",
-        "excluding the World Bank",
+        _read(("excluding the World Bank", [_WB])),
         ["Nigeria"],
         [_out("World Bank")],
         [(_DAC2A_TABLE, _OFFICIAL_DONORS), (_DAC2A_TABLE, "country/FRA")],
         6,
         [(0, ["World Bank"])],
+        [],
         id="bare-organisation",
     ),
     pytest.param(
         "ODA to Nigeria excluding the World Bank and IMF",
-        "excluding the World Bank and IMF",
+        _read(("excluding the World Bank and IMF", [_WB, _org("IMF")])),
         ["Nigeria"],
         [_out("World Bank"), _out("IMF")],
         [(_DAC2A_TABLE, _IDA)],
         6,
         [(0, ["World Bank"])],
+        [],
         id="only-the-organisation-counted",
     ),
     pytest.param(
         "ODA to Nigeria excluding the World Bank",
-        "excluding the World Bank",
+        _read(("excluding the World Bank", [_WB])),
         ["Nigeria"],
         [_out("World Bank")],
         [
@@ -2786,93 +2761,206 @@ _EXCLUDED_SOURCE_ROWS = [
         ],
         2,
         [],
+        [],
         id="counted-only-past-the-cap",
     ),
-    # Debt data from the CRS may be the CRS's debt data, so the stretch is disclosed whole.
     pytest.param(
-        "ODA to Nigeria excluding debt data from the CRS",
-        "excluding debt data",
+        "ODA excluding debt relief and the World Bank to Nigeria",
+        _read(("excluding debt relief and the World Bank", [_other("debt relief"), _WB])),
         ["Nigeria"],
-        [],
-        [(_CRS_TABLE, _OFFICIAL_DONORS)],
-        6,
-        [],
-        id="debt-data",
-    ),
-    # A source key the next word continues names a longer thing.
-    pytest.param(
-        "ODA to Nigeria excluding data from the IMF programme countries",
-        "excluding data",
-        ["Nigeria", "IMF programme countries"],
-        [],
+        [_out("World Bank")],
         [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
         6,
-        [],
-        id="imf-programme-countries",
+        [(0, ["World Bank"])],
+        ["excluding debt relief and the World Bank"],
+        id="more-than-sources",
     ),
+    # Each cue's items carry their own flags, whatever order the read returns them in.
     pytest.param(
-        "ODA to Nigeria excluding data from 2020",
-        "excluding data",
+        "ODA to Nigeria excluding data from the CRS and excluding the World Bank",
+        _read(("excluding data from the CRS", [_CRS_DATA]), ("excluding the World Bank", [_WB])),
         ["Nigeria"],
-        [],
+        [_out("CRS"), _out("World Bank")],
         [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
         6,
+        [(0, ["World Bank"])],
         [],
-        id="data-from-2020",
+        id="two-cues",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding data from the CRS and excluding the World Bank",
+        _read(("excluding the World Bank", [_WB]), ("excluding data from the CRS", [_CRS_DATA])),
+        ["Nigeria"],
+        [_out("CRS"), _out("World Bank")],
+        [(_DAC2A_TABLE, _OFFICIAL_DONORS)],
+        6,
+        [(0, ["World Bank"])],
+        [],
+        id="two-cues-reversed",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding the CRS and not including DAC2a",
+        _read(("excluding the CRS", [_src("CRS"), _src("DAC2a")])),
+        ["Nigeria"],
+        [_out("CRS"), _out("DAC2a")],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="a-second-cue-past-a-short-phrase",
+    ),
+    pytest.param(
+        "ODA to Nigeria sans le SNPC et DAC2a",
+        _read(
+            ("sans le SNPC et DAC2a", [_src("SNPC", "Creditor Reporting System"), _src("DAC2a")])
+        ),
+        ["Nigeria"],
+        [_out("SNPC"), _out("DAC2a")],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="french",
+    ),
+    pytest.param(
+        "AOD a Nigeria sin el CRS ni DAC2a",
+        _read(("sin el CRS ni DAC2a", [_src("CRS", "Creditor Reporting System"), _src("DAC2a")])),
+        ["Nigeria"],
+        [_out("CRS"), _out("DAC2a")],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [],
+        id="spanish",
+    ),
+    # A source past the part's cap of mentions is not applied, so the stretch is disclosed.
+    pytest.param(
+        f"ODA to Nigeria excluding {', '.join(_NINE[:-1])} and {_NINE[-1]}",
+        _read((f"excluding {', '.join(_NINE[:-1])} and {_NINE[-1]}", [_src(n) for n in _NINE])),
+        ["Nigeria"],
+        [_out(name) for name in _NINE[:8]],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [f"excluding {', '.join(_NINE[:-1])} and {_NINE[-1]}"],
+        id="a-ninth-source",
     ),
 ]
 
 
 @pytest.mark.parametrize(
-    ("query", "stretch", "entities", "mentions", "readings", "shown", "named"),
-    _EXCLUDED_SOURCE_ROWS,
+    ("query", "read", "entities", "mentions", "readings", "shown", "named", "disclosed"),
+    _DOOR_ROWS,
 )
-def test_raw_door_reads_each_source_a_stretch_names_once(
+def test_raw_door_reads_each_stretch_once_for_scope_and_warnings(
     monkeypatch,
     catalogue: CatalogueSnapshot,
     query,
-    stretch,
+    read,
     entities,
     mentions,
     readings,
     shown,
     named,
+    disclosed,
 ):
-    """The read of the sources a stretch names decides the blank, the part's source scope
-    and the warnings. Every source of a list under one cue is left out, so none is asked
-    for. A stretch the read cannot read as sources alone is disclosed as not applied. An
-    organisation left out in bare wording warns on each reading the response shows that
+    """One record per stretch decides the blank, the part's source scope and the warnings.
+    Every source the read leaves out is left out, so none is asked for. A stretch leaving out
+    more than sources, or a source the part's cap drops, is disclosed as not applied. An
+    organisation left out by its bare name warns on each reading the response shows that
     counts it as a donor, under that reading's `spec_id` and naming only what it counts;
-    data words name the publisher alone and warn nothing."""
-    reading, scope, response, ids = _answer_through_raw_door(
-        monkeypatch, catalogue, query, stretch, entities=entities, readings=readings, shown=shown
+    publisher wording warns nothing."""
+    _, scope, response, ids = _answer_through_raw_door(
+        monkeypatch, catalogue, query, read, entities=entities, readings=readings, shown=shown
     )
 
     _assert_scope(scope, mentions)
     assert _named_as_party(response, ids, mentions) == named
-    # A stretch naming more than sources is disclosed, one naming sources alone is not.
-    disclosed = [s.phrase for s in reading.left_out if not s.sources_alone]
     assert [w.message for w in response.diagnostics.warnings] == [
         f'The requested qualifier "{phrase}" was not applied.' for phrase in disclosed
     ]
+
+
+# Each row: a query and the reads a model may return for it, cut short, whole, or as
+# separate phrases in either order.
+_SPAN_VARIANTS = [
+    pytest.param(
+        "ODA to Nigeria excluding data from the CRS and DAC2a",
+        [
+            _read(("excluding data", [_CRS_DATA, _DAC2A_DATA])),
+            _read(("excluding data from the CRS", [_CRS_DATA, _DAC2A_DATA])),
+            _read(("excluding data from the CRS and DAC2a", [_CRS_DATA, _DAC2A_DATA])),
+            _read(("excluding data from the CRS", [_CRS_DATA]), ("DAC2a", [_DAC2A_DATA])),
+            _read(("DAC2a", [_DAC2A_DATA]), ("excluding data from the CRS", [_CRS_DATA])),
+        ],
+        id="one-cue",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding the CRS and not including DAC2a",
+        [
+            _read(("excluding the CRS", [_src("CRS"), _src("DAC2a")])),
+            _read(("excluding the CRS and not including DAC2a", [_src("CRS"), _src("DAC2a")])),
+            _read(("excluding the CRS", [_src("CRS")]), ("not including DAC2a", [_src("DAC2a")])),
+            _read(("not including DAC2a", [_src("DAC2a")]), ("excluding the CRS", [_src("CRS")])),
+        ],
+        id="two-cues",
+    ),
+    pytest.param(
+        "ODA to Nigeria excluding data from the CRS and excluding the World Bank",
+        [
+            _read(("excluding data", [_CRS_DATA, _WB])),
+            _read(("excluding data from the CRS and excluding the World Bank", [_CRS_DATA, _WB])),
+            _read(
+                ("excluding data from the CRS", [_CRS_DATA]), ("excluding the World Bank", [_WB])
+            ),
+            _read(
+                ("excluding the World Bank", [_WB]), ("excluding data from the CRS", [_CRS_DATA])
+            ),
+        ],
+        id="a-publisher-and-a-bare-name",
+    ),
+]
+
+
+@pytest.mark.parametrize(("query", "reads"), _SPAN_VARIANTS)
+def test_short_whole_and_separate_spans_answer_alike(
+    monkeypatch, catalogue: CatalogueSnapshot, query, reads
+):
+    """However the read cuts or splits a list it leaves out, the door blanks, scopes and
+    warns alike."""
+    answers = []
+    for read in reads:
+        reading, scope, response, _ = _answer_through_raw_door(
+            monkeypatch, catalogue, query, read, readings=[(_DAC2A_TABLE, _OFFICIAL_DONORS)]
+        )
+        assert scope is not None
+        answers.append(
+            (
+                reading.compiled(),
+                [(m.text, m.polarity) for m in scope.mentions],
+                [(w.message, w.spec_id) for w in response.parts[0].warnings],
+                [w.message for w in response.diagnostics.warnings],
+            )
+        )
+
+    assert all(answer == answers[0] for answer in answers)
 
 
 def _answer_through_raw_door(
     monkeypatch: pytest.MonkeyPatch,
     catalogue: CatalogueSnapshot,
     query: str,
-    stretch: str,
+    read: ExclusionRead,
     *,
-    things: Sequence[str] = (),
     entities: Sequence[str] = ("Nigeria",),
     readings: Sequence[tuple[str, str]] = ((_DAC2A_TABLE, _OFFICIAL_DONORS),),
     shown: int = 6,
 ) -> tuple[QueryReading, SourceScope | None, Resolution, list[str]]:
-    """`query` with `stretch` admitted, leaving out `things`, read by the raw-text door with
-    `entities` extracted from the blanked text, and answered with `readings`, as (table,
-    origin), of which the response shows `shown`: the reading, the part's source scope, the
-    response and the readings' spec ids."""
-    reading = _left_out(query, stretch, things=things, sources=source_dictionary(catalogue))
+    """`query` with `read` admitted, read by the raw-text door with `entities` extracted from
+    the blanked text, and answered with `readings`, as (table, origin), of which the response
+    shows `shown`: the reading, the part's source scope, the response and the readings' spec
+    ids."""
+    reading = admit_exclusions(query, read, sources=source_dictionary(catalogue))
     extraction = Extraction(
         kind="resolution",
         variables=["ODA"],
@@ -3044,6 +3132,13 @@ def test_the_raw_text_door_reads_a_series_code_the_query_writes(
             (0, 1),
             id="before-every-measure",
         ),
+        pytest.param(
+            "ODA excluding debt relief to Kenya and OOF excluding debt relief to Uganda",
+            "excluding debt relief",
+            ["ODA", "OOF"],
+            (0, 1),
+            id="one-stretch-after-each-measure",
+        ),
     ],
 )
 def test_a_stretch_qualifies_the_measure_it_attaches_to(
@@ -3070,7 +3165,7 @@ def test_a_stretch_the_query_does_not_write_qualifies_every_measure(dictionary: 
         measures=["ODA", "GDP"],
         entity_spans=["Kenya"],
         index=get_index(),
-        left_out=[LeftOut("excluding the CRS", ("CRS",), None, "excluding the CRS")],
+        left_out=[LeftOut("excluding the CRS", ("CRS",), (), "excluding the CRS")],
     )
     assert (scan.stretch_targets, scan.per_measure, scan.source_stretches) == (
         ((0, 1),),
@@ -3143,234 +3238,6 @@ def test_a_refusal_on_the_organisation_s_words_says_it_was_read_as_a_party(entit
 
 _FAO = "Food and Agriculture Organization of the United Nations"
 
-
-def _reviewed(
-    query: str,
-    stretch: str,
-    mentions: list[SourceMention],
-    warned: list[str],
-    *,
-    things: Sequence[str] = (),
-    id: str,
-) -> Any:
-    return pytest.param(query, stretch, things, mentions, warned, id=id)
-
-
-# Each row: the query, the stretch the read returns for it, the source mentions the part's
-# scope compiles, and the organisations a donor warning names on a reading from DAC2a that
-# binds Official Donors, with the words the stretch leaves out where the read names fewer
-# than its words less its cue.
-_REVIEWED_WORDINGS = [
-    # A source name holding "and" and "of" is one source.
-    _reviewed(
-        f"ODA to Nigeria excluding data from the {_FAO}",
-        "excluding data",
-        [_out(_FAO)],
-        [],
-        id="name-holding-and-and-of",
-    ),
-    # A source the read's phrase holds is read whatever the read says it leaves out.
-    _reviewed(
-        "ODA to Nigeria excluding data from the CRS and DAC2a",
-        "excluding data from the CRS",
-        [_out("CRS"), _out("DAC2a")],
-        [],
-        things=["data"],
-        id="phrase-holds-the-first-source",
-    ),
-    # A phrase naming no source opens no list, and a stretch naming more than sources still
-    # warns for the organisation it leaves out in bare words.
-    _reviewed(
-        "ODA excluding debt relief and the World Bank to Nigeria",
-        "excluding debt relief",
-        [_in("World Bank")],
-        [],
-        id="no-source-list-opened",
-    ),
-    _reviewed(
-        "ODA excluding debt relief and the World Bank to Nigeria",
-        "excluding debt relief and the World Bank",
-        [_out("World Bank")],
-        ["World Bank"],
-        id="more-than-sources-warns",
-    ),
-    # The possessive leaves out its owner, the publisher, and discloses what it owns.
-    _reviewed(
-        "ODA to Nigeria excluding data from the World Bank's IDA",
-        "excluding data",
-        [_out("World Bank")],
-        [],
-        id="possessive",
-    ),
-    # Publisher wording names the publisher, so no donor warning.
-    _reviewed(
-        "ODA to Nigeria excluding data published by the World Bank",
-        "excluding data published by the World Bank",
-        [_out("World Bank")],
-        [],
-        id="published-by",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data reported by the World Bank",
-        "excluding data",
-        [_out("World Bank")],
-        [],
-        id="reported-by",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding figures according to the World Bank",
-        "excluding figures according to the World Bank",
-        [_out("World Bank")],
-        [],
-        id="according-to",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data by the World Bank",
-        "excluding data",
-        [_out("World Bank")],
-        [],
-        id="data-by",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data provided by the World Bank",
-        "excluding data",
-        [_out("World Bank")],
-        [],
-        id="provided-by",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data sourced from the World Bank",
-        "excluding data",
-        [_out("World Bank")],
-        [],
-        id="sourced-from",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data that comes from the World Bank",
-        "excluding data",
-        [_out("World Bank")],
-        [],
-        id="that-comes-from",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding the data of the World Bank",
-        "excluding the data",
-        [_out("World Bank")],
-        [],
-        id="data-of",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding the World Bank's figures",
-        "excluding the World Bank's figures",
-        [_out("World Bank")],
-        [],
-        id="possessive-data",
-    ),
-    # A data word after the last item names no publisher before it: the World Bank warns.
-    _reviewed(
-        "ODA to Nigeria excluding the World Bank and IMF data",
-        "excluding the World Bank and IMF data",
-        [_out("World Bank"), _out("IMF")],
-        ["World Bank"],
-        id="trailing-data-word",
-    ),
-    # A shared cue carries the list through each wording to the next source.
-    _reviewed(
-        "ODA to Nigeria neither from the CRS nor from DAC2a",
-        "neither from the CRS",
-        [_out("CRS"), _out("DAC2a")],
-        [],
-        id="neither-nor-from",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data from the CRS and from DAC2a",
-        "excluding data from the CRS",
-        [_out("CRS"), _out("DAC2a")],
-        [],
-        id="and-from",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data from the CRS and not from DAC2a",
-        "excluding data",
-        [_out("CRS"), _out("DAC2a")],
-        [],
-        id="and-not-from",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data from the CRS and excluding DAC2a",
-        "excluding data",
-        [_out("CRS"), _out("DAC2a")],
-        [],
-        id="and-excluding",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding the World Bank and data from the CRS",
-        "excluding the World Bank",
-        [_out("World Bank"), _out("CRS")],
-        ["World Bank"],
-        id="bare-then-data-from",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data, from the CRS and DAC2a",
-        "excluding data",
-        [_out("CRS"), _out("DAC2a")],
-        [],
-        id="comma-after-data",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data from the CRS (and DAC2a)",
-        "excluding data",
-        [_out("CRS"), _out("DAC2a")],
-        [],
-        id="parentheses",
-    ),
-    # The list ends at an inclusion cue, a contrast, a longer thing and a closed clause.
-    _reviewed(
-        "ODA to Nigeria excluding the CRS and including DAC2a",
-        "excluding the CRS",
-        [_out("CRS"), _in("DAC2a")],
-        [],
-        id="ends-at-including",
-    ),
-    _reviewed(
-        "ODA to Nigeria not from the CRS but from DAC2a",
-        "not from the CRS",
-        [_out("CRS"), _in("DAC2a")],
-        [],
-        id="ends-at-a-contrast",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data from the CRS and DAC2a ODA",
-        "excluding data",
-        [_out("CRS"), _in("DAC2a")],
-        [],
-        id="ends-at-a-longer-thing",
-    ),
-    _reviewed(
-        "ODA to Nigeria excluding data from the CRS; and DAC2a",
-        "excluding data",
-        [_out("CRS"), _in("DAC2a")],
-        [],
-        id="ends-at-a-closed-clause",
-    ),
-]
-
-
-@pytest.mark.parametrize(("query", "stretch", "things", "mentions", "warned"), _REVIEWED_WORDINGS)
-def test_raw_door_reads_each_wording_of_an_excluded_source_list(
-    monkeypatch, catalogue: CatalogueSnapshot, query, stretch, things, mentions, warned
-):
-    """One grammar reads every wording of a list of excluded sources: the part's scope
-    leaves out each source the list names, and only bare wording warns that the answer
-    counts an organisation as a donor."""
-    _, scope, response, ids = _answer_through_raw_door(
-        monkeypatch, catalogue, query, stretch, things=things
-    )
-
-    _assert_scope(scope, mentions)
-    assert _named_as_party(response, ids, mentions) == ([(0, warned)] if warned else [])
-
-
 _GRID_SOURCES = {
     "CRS": "the CRS",
     "DAC2a": "DAC2a",
@@ -3381,77 +3248,55 @@ _GRID_SOURCES = {
 
 _GRID_IDS = {"CRS": "crs", "DAC2a": "dac2a", "World Bank": "wb", _FAO: "fao"}
 
-_GRID_CONNECTORS = {
-    "and": " and {}",
-    "and-from": " and from {}",
-    "or": " or {}",
-    "nor-from": " nor from {}",
-    "and-not-from": " and not from {}",
-    "and-excluding": " and excluding {}",
-    "comma": ", {}",
-    "oxford-comma": ", and {}",
-    "parentheses": " (and {})",
-}
-
-_GRID_WORDINGS = {
-    "bare": "",
-    "data-from": "data from ",
-    "published-by": "data published by ",
-    "according-to": "figures according to ",
-    "provided-by": "data provided by ",
-}
-
 _COUNTED_AS_DONORS = frozenset({"World Bank", _FAO})
 """The grid's organisations whose donor rows Official Donors, Total holds in DAC2a."""
 
 
-def _source_list_grid() -> list[Any]:
-    """Each cue, connector, publisher wording and ordered pair of sources, read with the
-    phrase through the first source and, where the wording writes data words, with the
-    phrase through the cue's first data word, the short span a read may return."""
+def _record_grid() -> list[Any]:
+    """Each ordered pair of sources, with each kind and publisher flag a read may give both
+    items."""
     rows = []
-    for cue, (joined, connector), (worded, wording), (first, second) in product(
-        ("excluding", "without"),
-        _GRID_CONNECTORS.items(),
-        _GRID_WORDINGS.items(),
-        permutations(_GRID_SOURCES, 2),
+    for (first, second), kind, publisher in product(
+        permutations(_GRID_SOURCES, 2), ("source", "organisation", "other"), (False, True)
     ):
-        lead = f"{cue} {wording}{_GRID_SOURCES[first]}"
-        query = f"ODA to Nigeria {lead}{connector.format(_GRID_SOURCES[second])}"
-        warned = [s for s in (first, second) if not wording and s in _COUNTED_AS_DONORS]
-        phrases = {"through-first": lead}
-        if wording:
-            phrases["short"] = f"{cue} {wording.split()[0]}"
-        for span, phrase in phrases.items():
-            names = f"{_GRID_IDS[first]}-{_GRID_IDS[second]}"
-            rows.append(
-                pytest.param(
-                    query,
-                    phrase,
-                    [first, second],
-                    warned,
-                    id=f"{cue}-{joined}-{worded}-{names}-{span}",
-                )
+        query = f"ODA to Nigeria excluding {_GRID_SOURCES[first]} and {_GRID_SOURCES[second]}"
+        items = [
+            ExcludedItem(span=name, text=name, kind=kind, publisher=publisher)
+            for name in (first, second)
+        ]
+        excluded = [] if kind == "other" else [first, second]
+        bare = kind == "organisation" and not publisher
+        warned = [name for name in excluded if bare and name in _COUNTED_AS_DONORS]
+        flag = "publisher" if publisher else "bare"
+        rows.append(
+            pytest.param(
+                query,
+                items,
+                excluded,
+                warned,
+                id=f"{_GRID_IDS[first]}-{_GRID_IDS[second]}-{kind}-{flag}",
             )
+        )
     return rows
 
 
-@pytest.mark.parametrize(("query", "stretch", "excluded", "warned"), _source_list_grid())
-def test_a_negated_source_list_leaves_out_every_source_whatever_its_wording(
-    monkeypatch, catalogue: CatalogueSnapshot, query, stretch, excluded, warned
+@pytest.mark.parametrize(("query", "items", "excluded", "warned"), _record_grid())
+def test_each_item_record_decides_scope_and_warning(
+    monkeypatch, catalogue: CatalogueSnapshot, query, items, excluded, warned
 ):
-    """Whatever cue opens it, whatever joins its items and whatever words name the
-    publisher, and wherever the read's phrase ends, a list a negation opens leaves out each
-    source it names, so the part's scope allows neither, and a donor warning names an
-    organisation counted as a donor only where the list names it in bare words."""
-    mentions = [_out(text) for text in excluded]
-
-    _, scope, response, ids = _answer_through_raw_door(monkeypatch, catalogue, query, stretch)
+    """A source or organisation item the dictionary resolves is left out and an item the
+    read calls other is not; only an organisation named by its bare name warns on a reading
+    that counts it as a donor, naming only it."""
+    phrase = query.removeprefix("ODA to Nigeria ")
+    reading, scope, response, ids = _answer_through_raw_door(
+        monkeypatch, catalogue, query, _read((phrase, items))
+    )
+    mentions = [_out(name) for name in excluded]
 
     _assert_scope(scope, mentions)
-    # A second cue ("and excluding") opens a stretch of its own, which warns on its own.
     named = _named_as_party(response, ids, mentions)
     assert sorted(name for _, names in named for name in names) == sorted(warned)
+    assert [s.sources_alone for s in reading.left_out] == [bool(excluded)]
 
 
 def test_a_bare_organisation_exclusion_keys_apart_from_a_publisher_exclusion(
@@ -3470,11 +3315,11 @@ def test_a_bare_organisation_exclusion_keys_apart_from_a_publisher_exclusion(
             query,
             extraction,
             catalogue,
-            exclusions=[Exclusion(phrase=phrase, left_out=[left_out])],
+            exclusions=[Exclusion(phrase=phrase, items=[item])],
         )
-        for query, phrase, left_out in (
-            ("ODA to Nigeria excluding the World Bank", "excluding the World Bank", "World Bank"),
-            ("ODA to Nigeria excluding data from the World Bank", "excluding data", "data"),
+        for query, phrase, item in (
+            ("ODA to Nigeria excluding the World Bank", "excluding the World Bank", _WB),
+            ("ODA to Nigeria excluding data from the World Bank", "excluding data", _WB_DATA),
         )
     )
 

@@ -29,7 +29,7 @@ from search.engine.conjoin import _build_part, _unbound_terms
 from search.engine.core import resolve_async
 from search.engine.entry import raw_text
 from search.engine.entry.parsed import _dedupe_parts_with_indices
-from search.engine.exclusion_read import LeftOut
+from search.engine.exclusion_read import ExcludedSource, LeftOut
 from search.engine.fanout import restated_sources
 from search.engine.options import surface as surface_module
 from search.engine.options.resolve import ResolvedOptionsTarget
@@ -959,36 +959,50 @@ _IBRD = "InternationalBankForReconstructionAndDevelopment"
 
 
 @pytest.mark.parametrize(
-    ("served", "bound", "counted"),
+    ("served", "bound", "unserved", "counted"),
     [
-        pytest.param(_DAC2A, [("origin", "DACOfficialDonors")], ("origin",), id="whole-total"),
-        pytest.param(_DAC2A, [("origin", _IDA)], ("origin",), id="the-party"),
-        pytest.param(_DAC2A, [("origin", "country/FRA")], (), id="another-donor"),
-        pytest.param(_DAC2A, [("destination", "country/NGA")], (), id="no-donor-bound"),
-        pytest.param(_CRS, [("origin", "DACOfficialDonors")], (), id="no-marker-there"),
+        pytest.param(_DAC2A, [("origin", "DACOfficialDonors")], (), ("origin",), id="whole-total"),
+        pytest.param(_DAC2A, [("origin", _IDA)], (), ("origin",), id="the-party"),
+        pytest.param(_DAC2A, [("origin", "country/FRA")], (), (), id="another-donor"),
+        pytest.param(_DAC2A, [("destination", "country/NGA")], (), (), id="no-donor-bound"),
+        pytest.param(_CRS, [("origin", "DACOfficialDonors")], (), (), id="no-marker-there"),
+        pytest.param(
+            _DAC2A,
+            [("origin", "country/FRA"), ("origin", _IDA)],
+            (("origin", _IDA),),
+            (),
+            id="the-party-unserved",
+        ),
     ],
 )
 def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
-    monkeypatch, served, bound, counted
+    monkeypatch, served, bound, unserved, counted
 ):
     """ "ODA to Nigeria excluding the World Bank" leaves out the World Bank's datasets, and
     the World Bank's donor rows, IDA and IBRD, stay in DAC2a. An answer counts them where it
-    binds one of them, or a whole total whose marker in its dataset covers them, on the axis
-    the dataset publishes them on, and then it warns `query_qualifier_dropped`, with no
-    `measure_not_applied` departure. An answer that binds another donor, or no donor, counts
-    neither and says nothing."""
+    binds one of them that its read plan serves, or a whole total whose marker in its dataset
+    covers them, on the axis the dataset publishes them on, and then it warns
+    `query_qualifier_dropped`, with no `measure_not_applied` departure. An answer that binds
+    another donor, no donor, or IDA with no data served for it counts neither and says
+    nothing."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
     spec = SimpleNamespace(
         spec_id="spec_a",
         resolved=SimpleNamespace(
-            entities=[SimpleNamespace(role=role, ref=ref) for role, ref in bound]
+            entities=[SimpleNamespace(role=role, ref=ref) for role, ref in bound],
+            unserved_entities=unserved,
         ),
     )
-    stretch = LeftOut("excluding the World Bank", ("World Bank",), 15, "excluding the World Bank")
+    stretch = LeftOut(
+        "excluding the World Bank", ("World Bank",), (15,), "excluding the World Bank"
+    )
     parties = frozenset({_IDA, _IBRD})
-    excluded = raw_text._OrganisationExclusion(stretch, (("World Bank", parties),), (0,))
+    world_bank = ExcludedSource(
+        "World Bank", ("dc/s/WorldBank",), organisation=True, publisher=False
+    )
+    excluded = raw_text._OrganisationExclusion(stretch, ((world_bank, parties),), (0,))
 
-    warnings = excluded.warnings([cast(Spec, spec)])
+    warnings = excluded.warnings([cast(Spec, spec)], scope=None)
 
     assert parties_counted(cast(Spec, spec), parties) == counted
     assert [(w.code, w.spec_id) for w in warnings] == (
@@ -1013,6 +1027,7 @@ def test_a_windowed_whole_total_counts_a_party_only_in_its_years(monkeypatch, se
         spec_id="spec_a",
         resolved=SimpleNamespace(
             entities=[SimpleNamespace(role="destination", ref="DACAllRecipients")],
+            unserved_entities=(),
             stat_vars=SimpleNamespace(data_date_range=date_range),
         ),
     )

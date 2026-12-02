@@ -693,7 +693,7 @@ def test_what_a_query_leaves_out_changes_layer2_key() -> None:
     it qualifies; a query leaving out nothing keys as one that omits the field."""
 
     def stretch(phrase: str, *things: str, parts: tuple[int, ...] = (0,), shown: str | None = None):
-        return LeftOut(phrase=phrase, things=things, at=0, shown=shown or phrase), parts
+        return LeftOut(phrase=phrase, things=things, at=(0,), shown=shown or phrase), parts
 
     variables = ["ODA", "OOF"]
     keys = {

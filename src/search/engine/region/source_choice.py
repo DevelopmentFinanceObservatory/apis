@@ -794,11 +794,15 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
     tables), and a marker with a year window holds only where the years `spec`'s data serve
     meet it (`_marker_holds`). An axis `spec` binds no party on, or binds only other parties
     or totals without a marker that holds, counts none, since the index cannot show the
-    party is among what it reads."""
+    party is among what it reads. An entity the answer's read plan serves no point at on its
+    role (`ResolvedSpec.unserved_entities`) binds nothing the data count."""
     index = get_index()
     datasets = served_datasets(spec)
+    unserved = frozenset(spec.resolved.unserved_entities)
     bound: dict[RoleAxis, list[str]] = {}
     for entity in spec.resolved.entities:
+        if (entity.role, entity.ref) in unserved:
+            continue
         if (axis := role_key_axis(entity.role)) is not None:
             bound.setdefault(axis, []).append(entity.ref)
     counted: list[RoleAxis] = []

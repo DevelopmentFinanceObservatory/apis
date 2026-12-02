@@ -14,6 +14,7 @@ import json
 import subprocess
 import sys
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,10 +22,13 @@ from pydantic import BaseModel, create_model
 
 import search.engine.clients.llm as llm_module
 import search.engine.extract as extract_module
+from origin_catalogue.artifact import load_catalogue
+from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.clients.llm import LLM, Agreement, Sampled, SecondSamples, for_stage
 from search.engine.errors import LLMInfraError, LLMOutputRefused
 from search.engine.exclusion_read import (
     EXCLUSION_READ_VERSION,
+    ExcludedItem,
     Exclusion,
     ExclusionRead,
     read_exclusions,
@@ -43,6 +47,7 @@ from search.engine.extraction_store import (
     MemoryExtractionStore,
     extraction_key,
 )
+from search.engine.source_scope import source_dictionary
 
 _QUERY = "GDP of Kenya"
 _ANSWER = Extraction(kind="resolution", variables=["GDP"])
@@ -71,6 +76,9 @@ class _CountingModels:
         self.seeds.append(config.seed)
         answer = self._answers.get(config.seed, _ANSWER)
         return SimpleNamespace(text=answer.model_dump_json(), usage_metadata=_UsageMeta())
+
+
+_EVAL_CATALOGUE = Path(__file__).resolve().parents[1] / "fixtures" / "origin_catalogue_eval"
 
 
 def _llm(
@@ -327,7 +335,14 @@ def test_a_held_read_serves_its_first_sample_while_the_second_runs(monkeypatch, 
 
 
 _READ_QUERY = "ODA to Kenya excluding grants"
-_READ = ExclusionRead(exclusions=[Exclusion(phrase="excluding grants", left_out=["grants"])])
+_READ = ExclusionRead(
+    exclusions=[
+        Exclusion(
+            phrase="excluding grants",
+            items=[ExcludedItem(span="grants", text="grants", kind="other", publisher=False)],
+        )
+    ]
+)
 
 
 @pytest.mark.parametrize(
@@ -335,7 +350,18 @@ _READ = ExclusionRead(exclusions=[Exclusion(phrase="excluding grants", left_out=
     [
         pytest.param(_READ, True, id="same-read"),
         pytest.param(
-            ExclusionRead(exclusions=[Exclusion(phrase="Excluding grants", left_out=["grants"])]),
+            ExclusionRead(
+                exclusions=[
+                    Exclusion(
+                        phrase="Excluding grants",
+                        items=[
+                            ExcludedItem(
+                                span="grants", text="grants", kind="other", publisher=False
+                            )
+                        ],
+                    )
+                ]
+            ),
             True,
             id="same-blanks",
         ),
@@ -358,6 +384,79 @@ def test_an_exclusion_read_is_stored_only_when_its_samples_agree(monkeypatch, se
     assert sorted(models.seeds) == [1, 2]
     assert usage is not None and usage["input_tokens"] == 22
     assert stored_exclusion_read(_READ_QUERY, llm=llm) == (_READ if agreed else None)
+
+
+_LIST_QUERY = "ODA to Nigeria excluding data from the CRS and DAC2a"
+
+
+def _list_read(*entries: tuple[str, tuple[str, ...]]) -> ExclusionRead:
+    """A read of `_LIST_QUERY` returning each phrase with the sources it names."""
+    return ExclusionRead(
+        exclusions=[
+            Exclusion(
+                phrase=phrase,
+                items=[
+                    ExcludedItem(span=span, text=span, kind="source", publisher=True)
+                    for span in spans
+                ],
+            )
+            for phrase, spans in entries
+        ]
+    )
+
+
+_WHOLE_LIST = _list_read(("excluding data from the CRS and DAC2a", ("CRS", "DAC2a")))
+
+
+@pytest.mark.parametrize(
+    ("second", "agreed"),
+    [
+        pytest.param(_list_read(("excluding data", ("CRS", "DAC2a"))), True, id="cut-short"),
+        pytest.param(
+            _list_read(("excluding data from the CRS", ("the CRS",)), ("DAC2a", ("DAC2a",))),
+            True,
+            id="two-phrases",
+        ),
+        pytest.param(
+            ExclusionRead(
+                exclusions=[
+                    Exclusion(
+                        phrase="excluding data from the CRS and DAC2a",
+                        items=[
+                            ExcludedItem(span=span, text=text, kind="source", publisher=True)
+                            for span, text in (
+                                ("CRS", "Creditor Reporting System"),
+                                ("DAC2a", "DAC Table 2a"),
+                            )
+                        ],
+                    )
+                ]
+            ),
+            True,
+            id="another-english-name",
+        ),
+        pytest.param(
+            _list_read(("excluding data from the CRS", ("CRS",))), False, id="one-source-fewer"
+        ),
+    ],
+)
+def test_exclusion_read_samples_agree_when_they_compile_alike(
+    monkeypatch, tmp_path, second, agreed
+):
+    """Two samples agree when they leave out the same sources from the same blanks, however
+    they cut the phrase or name the sources."""
+    catalogue = load_catalogue(stage_fixture(_EVAL_CATALOGUE, tmp_path))
+    llm, _ = _llm(
+        monkeypatch,
+        MemoryExtractionStore(max_bytes=1024 * 1024),
+        answers={1: _WHOLE_LIST, 2: second},
+    )
+
+    _, _, read_agreed = asyncio.run(
+        read_exclusions(_LIST_QUERY, llm=llm, sources=source_dictionary(catalogue))
+    )
+
+    assert _agreed(read_agreed) is agreed
 
 
 def _single_sample_key(query: str, *, version: str, year: int, identity: dict) -> str:
