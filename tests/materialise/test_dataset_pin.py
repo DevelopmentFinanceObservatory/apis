@@ -17,6 +17,8 @@ from materialise.errors import DatasetDisagreementError
 from materialise.facets import (
     CoverageAdmission,
     ElectedDataset,
+    bound_coverage_facets,
+    bound_coverage_facets_of,
     coverage_probe,
     dataset_candidates,
     probe_collection_candidates,
@@ -446,3 +448,48 @@ def test_scoped_role_coverage_admits_every_origin_per_pair_everywhere_it_is_read
         (_BARE_A, _ENTITY, "country/NOR"),
         (_BARE_A, _ENTITY, "country/USA"),
     }
+
+
+def test_coverage_facets_of_many_members_read_the_index_once(monkeypatch):
+    """`bound_coverage_facets_of` reads every member in one pass under a source scope, and
+    each answer equals the one-member read, `[]` for a member with no row."""
+    served, other = "provenance/Served", "provenance/Other"
+    coverage = build_coverage_index(
+        [
+            (_BARE_A, "f-served", "country/DONOR", _ENTITY, [2015, 2016]),
+            (_BARE_A, "f-other", "country/DONOR", _ENTITY, [2016]),
+            (_BARE_B, "f-other", "country/DONOR", _ENTITY, [2010]),
+            (_BARE_B, "f-served", "country/NOR", _ENTITY, [2012]),
+        ],
+        role_names={
+            _BARE_A: RoleNames(donor="donor", recipient="recipient"),
+            _BARE_B: RoleNames(donor="donor", recipient="recipient"),
+        },
+        facet_metadata={
+            "f-served": FacetMetadata(provenance_id=served),
+            "f-other": FacetMetadata(provenance_id=other),
+        },
+    )
+    catalogue = restrictive_catalogue(
+        provenances=[provenance_row(served, BASE), provenance_row(other, BASE)]
+    ).scoped(frozenset({served}))
+    bound = {"donor": frozenset({"country/DONOR"})}
+    members = [_BARE_B, "Unlisted_Bare_A", _BARE_A]
+    reads: list[list[str]] = []
+    read = type(coverage).filter_candidates
+
+    def counted(self, *, variables, **kwargs):
+        reads.append(list(variables))
+        return read(self, variables=variables, **kwargs)
+
+    with bound_catalogue(catalogue):
+        one_by_one = {
+            sv: bound_coverage_facets(stat_var=sv, bound=bound, coverage=coverage) for sv in members
+        }
+        monkeypatch.setattr(type(coverage), "filter_candidates", counted)
+        together = bound_coverage_facets_of(stat_vars=members, bound=bound, coverage=coverage)
+
+    assert together == one_by_one
+    assert [f.provenance_id for f in together[_BARE_A]] == [served]
+    assert together[_BARE_B] == []
+    assert reads == [members]

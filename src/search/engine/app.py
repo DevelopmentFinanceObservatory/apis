@@ -75,8 +75,13 @@ from entity_resolution import (
 from graph_generation import GenerationProvider
 from graph_generation import acquire_shared as acquire_shared_generation
 from graph_generation import release_shared as release_shared_generation
-from graph_release.context import bound_served_release
-from graph_release.service import ReleaseService, get_release_service, release_release_service
+from graph_release.context import bound_release, bound_served_release
+from graph_release.service import (
+    Release,
+    ReleaseService,
+    get_release_service,
+    release_release_service,
+)
 from materialise import GraphReader, place_scope
 from materialise.errors import UpstreamVersionChangedError
 from materialise.facets import VariableBreadthReader, bound_variable_breadth
@@ -155,6 +160,7 @@ from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
 from search.engine.retrieval.bound_values import prepare_index_views
 from search.engine.schema import schema_payload
+from search.engine.sources.mint import warm_target_rows
 from search.engine.stated_scope import read_stated_scope
 from search.engine.unit.conversion_catalogue import (
     ConversionCatalogue,
@@ -874,8 +880,12 @@ async def _open_search_deps(
 
     # The code index's views are built on first read, so build them before serving, from the
     # index a request would read. `to_thread` carries the binding into the worker thread.
-    with bound_served_release(release):
+    # Each release the service swaps in builds the rows its sources mint from before it
+    # serves (`_warm_sources`).
+    with bound_served_release(release) as served:
         await asyncio.to_thread(prepare_index_views)
+        await asyncio.to_thread(_warm_sources, served)
+    owned.callback(release.before_serve(_warm_sources))
 
     shared_resolvekit: SharedResolver | None = None
     if resolver is None:
@@ -1228,6 +1238,17 @@ def _request_scope(
 async def _release_skills_index(skills_index: SharedSkillsIndex) -> None:
     await release_shared_index(skills_index)
     logger.info("SharedSkillsIndex released")
+
+
+def _warm_sources(release: Release) -> None:
+    """Build the rows `release`'s sources mint from (`sources.mint.warm_target_rows`) before
+    the release serves, so its first request mints from memory. A failure is logged and the
+    release still serves: each mint then builds the rows it reads."""
+    try:
+        with bound_release(release):
+            warm_target_rows(release.views.code_index)
+    except Exception:
+        logger.exception("the sources of release %s were not warmed", release.release_id)
 
 
 def _require_jev_key() -> None:

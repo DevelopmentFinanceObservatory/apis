@@ -3,14 +3,16 @@ blocks into a separate `MeasureIndex` (`parse_measure_axes`)."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import itertools
 import json
+import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TypeGuard, cast, get_args
 
-from code_index.declarations import COMPOSITES, MEASURE_EQUIVALENCES
+from code_index.declarations import CODE_SYSTEMS, COMPOSITES, CONCEPTS, QUANTITIES, CodeSystemConfig
 from code_index.query import CodeIndex, DuplicateDcid, fold_text, partly_stated_five_tuples
 from code_index.tokens import tokenize
 from code_index.types import (
@@ -23,6 +25,8 @@ from code_index.types import (
     CodeSystemDeclaration,
     CompositeDeclaration,
     CompositeRead,
+    Concept,
+    ConceptMember,
     DatasetDeclaration,
     DeclaredDefault,
     HouseDefaultCase,
@@ -31,7 +35,6 @@ from code_index.types import (
     IndexStamp,
     MeasureAxis,
     MeasureClassDeclaration,
-    MeasureEquivalence,
     MeasureIndex,
     MeasurePartitionLabel,
     MeasureValueRow,
@@ -41,6 +44,7 @@ from code_index.types import (
     PartyKind,
     PartyRow,
     PartyWord,
+    Quantity,
     ShapeSlotDefault,
     SourceCodeRow,
     StatedWord,
@@ -58,6 +62,8 @@ from code_index.types import (
     misplaced_when_open,
 )
 from dfo_platform.roles import AXIS_LABELS, FlowAccount
+
+logger = logging.getLogger(__name__)
 
 _ABSENT_OBSERVATION_VALUES: frozenset[AbsentObservation] = frozenset({"zero", "unknown"})
 _FLOW_ACCOUNTS: frozenset[FlowAccount] = frozenset(get_args(FlowAccount.__value__))
@@ -120,7 +126,9 @@ def parse_index(
     *,
     source: object = "<document>",
     composites: Sequence[CompositeDeclaration] = COMPOSITES,
-    equivalences: Sequence[MeasureEquivalence] = MEASURE_EQUIVALENCES,
+    quantities: Sequence[Quantity] = QUANTITIES,
+    concepts: Sequence[Concept] = CONCEPTS,
+    code_systems: Sequence[CodeSystemConfig] = CODE_SYSTEMS,
 ) -> CodeIndex:
     """Parses and validates a `CodeIndex` export document. `source` names it in errors.
 
@@ -159,8 +167,10 @@ def parse_index(
     contradict (`_check_whole_totals`). A party without
     a `whole` key is no whole total. The index serves each of `composites` whose component
     tables it declares, and refuses one `_check_composites` refuses. It serves each of
-    `equivalences` with the datasets it declares, and refuses a malformed one
-    (`_check_equivalences`). A code row without a
+    `quantities` with the datasets it declares (`_check_quantities`) and every one of
+    `concepts`, and gives each declaration the `table_local` flag and `nested_within` pairs
+    its system's entry of `code_systems` declares, less the concept members and nestings
+    naming a code it lacks (`_served_concepts`). A code row without a
     `definition` carries none, as does a measure value or measure label in `parse_measure_axes`.
     A code row or measure label without `also_called` has none."""
     try:
@@ -198,7 +208,11 @@ def parse_index(
     _check_partly_stated_values(partly_stated_values, [*statvars, *listed_statvars])
     _check_implied_values(implied_values, declarations, codes, [*statvars, *listed_statvars])
     served_composites = _check_composites(composites, datasets, statvars)
-    served_equivalences = _check_equivalences(equivalences, datasets)
+    served_quantities = _check_quantities(quantities, datasets)
+    declarations = _with_code_system_rules(declarations, code_systems)
+    served_concepts, declarations = _served_concepts(
+        concepts, served_quantities, declarations, codes
+    )
     return CodeIndex(
         stamp=stamp,
         declarations=declarations,
@@ -221,42 +235,139 @@ def parse_index(
         value_parents=value_parents,
         whole_total_sets=whole_total_sets,
         composites=served_composites,
-        measure_equivalences=served_equivalences,
+        quantities=served_quantities,
+        concepts=served_concepts,
     )
 
 
-def _check_equivalences(
-    equivalences: Sequence[MeasureEquivalence], datasets: Sequence[DatasetDeclaration]
-) -> tuple[MeasureEquivalence, ...]:
-    """`equivalences`, each with only the datasets `datasets` declares, less any left with
+def _with_code_system_rules(
+    declarations: Sequence[CodeSystemDeclaration], code_systems: Sequence[CodeSystemConfig]
+) -> list[CodeSystemDeclaration]:
+    """`declarations`, each with the `table_local` flag and `nested_within` pairs its system's
+    entry of `code_systems` declares. A system `code_systems` does not list keeps neither."""
+    rules = {config.code_system: config for config in code_systems}
+    return [
+        dataclasses.replace(
+            declaration, table_local=config.table_local, nested_within=config.nested_within
+        )
+        if (config := rules.get(declaration.code_system)) is not None
+        else declaration
+        for declaration in declarations
+    ]
+
+
+def _check_quantities(
+    quantities: Sequence[Quantity], datasets: Sequence[DatasetDeclaration]
+) -> tuple[Quantity, ...]:
+    """`quantities`, each with only the datasets `datasets` declares, less any left with
     fewer than two.
 
-    Raises `IndexFormatError` for a group declaring fewer than two datasets or one dataset
-    twice, and for two groups sharing an id or a dataset. A release that drops a dataset
-    loads, with the dataset left out of its group."""
+    Raises `IndexFormatError` for a quantity naming one dataset twice, and for two quantities
+    sharing an id or a dataset. A release that drops a dataset loads, with the dataset, its
+    caveats and its scope left out of its quantity."""
     declared = {dataset.id for dataset in datasets}
     ids: set[str] = set()
     grouped: set[str] = set()
-    served: list[MeasureEquivalence] = []
-    for equivalence in equivalences:
-        members = equivalence.datasets
-        if len(set(members)) < 2 or len(set(members)) != len(members):
-            raise IndexFormatError(
-                f"measure equivalence {equivalence.id!r} declares datasets {list(members)!r}"
-            )
-        if equivalence.id in ids:
-            raise IndexFormatError(f"measure equivalence {equivalence.id!r} is declared twice")
+    served: list[Quantity] = []
+    for quantity in quantities:
+        members = quantity.datasets
+        if len(set(members)) != len(members):
+            raise IndexFormatError(f"quantity {quantity.id!r} declares datasets {list(members)!r}")
+        if quantity.id in ids:
+            raise IndexFormatError(f"quantity {quantity.id!r} is declared twice")
         if shared := grouped & set(members):
             raise IndexFormatError(
-                f"measure equivalence {equivalence.id!r} repeats datasets {sorted(shared)!r} "
-                "of another group"
+                f"quantity {quantity.id!r} repeats datasets {sorted(shared)!r} of another"
             )
-        ids.add(equivalence.id)
+        ids.add(quantity.id)
         grouped.update(members)
         kept = tuple(dataset for dataset in members if dataset in declared)
         if len(kept) >= 2:
-            served.append(MeasureEquivalence(id=equivalence.id, datasets=kept))
+            served.append(
+                dataclasses.replace(
+                    quantity,
+                    datasets=kept,
+                    caveats={d: c for d, c in quantity.caveats.items() if d in kept},
+                    scopes={d: c for d, c in quantity.scopes.items() if d in kept},
+                )
+            )
     return tuple(served)
+
+
+def _served_concepts(
+    concepts: Sequence[Concept],
+    quantities: Sequence[Quantity],
+    declarations: Sequence[CodeSystemDeclaration],
+    codes: Sequence[CodeRow],
+) -> tuple[tuple[Concept, ...], list[CodeSystemDeclaration]]:
+    """`concepts` and `declarations` as the index serves them: each concept less the members
+    naming a code of a declared system that the index holds no row of, and each declaration
+    less the `nested_within` pairs naming a code of its system the index does not hold. Each
+    dropped member or pair is logged at WARNING, and a dropped member reads as undeclared for its
+    concept (`CodeIndex.counterpart`). The export refuses both
+    (`code_index.export._check_concepts`, `_check_nested_within`), so only a deploy whose
+    declarations name a code the served release predates drops any.
+
+    Raises `IndexFormatError` where a concept id repeats, a concept states a code system
+    twice, two concepts bind the same codes, or a quantity scopes a dataset to a concept the
+    declarations do not hold."""
+    system_of = {row.dcid: row.code_system for row in codes}
+    declared = {declaration.code_system for declaration in declarations}
+
+    def missing(code_system: str, dcids: Iterable[str]) -> list[str]:
+        if code_system not in declared:
+            return []
+        return [dcid for dcid in dcids if system_of.get(dcid) != code_system]
+
+    ids: set[str] = set()
+    owner: dict[frozenset[tuple[str, frozenset[str]]], str] = {}
+    served: list[Concept] = []
+    for concept in concepts:
+        if concept.id in ids:
+            raise IndexFormatError(f"concept {concept.id!r} is declared twice")
+        ids.add(concept.id)
+        stated = [system for member in concept.members for system in member.code_systems]
+        stated.extend(concept.absent)
+        if len(set(stated)) != len(stated):
+            raise IndexFormatError(f"concept {concept.id!r} states a code system more than once")
+        kept: list[ConceptMember] = []
+        for member in concept.members:
+            key = frozenset(member.bindings().items())
+            if owner.setdefault(key, concept.id) != concept.id:
+                raise IndexFormatError(
+                    f"concepts {owner[key]!r} and {concept.id!r} bind the same codes"
+                )
+            lacking = [
+                dcid for entry in member.codes for dcid in missing(entry.code_system, entry.codes)
+            ]
+            if lacking:
+                logger.warning(
+                    "concept %s drops a member naming codes the index holds no row of: %s",
+                    concept.id,
+                    lacking,
+                )
+                continue
+            kept.append(member)
+        served.append(dataclasses.replace(concept, members=tuple(kept)))
+    for quantity in quantities:
+        if unknown := sorted(set(quantity.scopes.values()) - ids):
+            raise IndexFormatError(
+                f"quantity {quantity.id!r} scopes datasets to undeclared concepts: {unknown}"
+            )
+    nested: list[CodeSystemDeclaration] = []
+    for declaration in declarations:
+        pairs = []
+        for pair in declaration.nested_within:
+            if lacking := missing(declaration.code_system, pair):
+                logger.warning(
+                    "code system %s drops a nesting naming codes the index holds no row of: %s",
+                    declaration.code_system,
+                    lacking,
+                )
+                continue
+            pairs.append(pair)
+        nested.append(dataclasses.replace(declaration, nested_within=tuple(pairs)))
+    return tuple(served), nested
 
 
 def _check_composites(

@@ -6,11 +6,9 @@ The module has no dependency on the pipeline, so core and conjoin can import it.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator, Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Iterator
 
 from dfo_platform.trace import get_trace_id
-from search.engine.dataset_options import with_dataset_options
 from search.engine.events import (
     DoneEvent,
     DoneTelemetry,
@@ -20,6 +18,8 @@ from search.engine.events import (
     StepEvent,
 )
 from search.models import (
+    CatalogueAnswer,
+    DeclinedAnswer,
     Diagnostics,
     EntryPath,
     Part,
@@ -34,9 +34,6 @@ from search.models import (
 )
 from search.render.envelope import compose_envelope_sentence
 from skills_index import SkillsIndex
-
-if TYPE_CHECKING:
-    from search.engine.region.result import DatasetOffer
 
 
 def now_ms() -> int:
@@ -85,9 +82,11 @@ def make_diagnostics(
     )
 
 
-def with_step_timing(response: ResolveResponse, step: str, ms: int) -> ResolveResponse:
+def with_step_timing[R: Resolution | CatalogueAnswer | DeclinedAnswer](
+    response: R, step: str, ms: int
+) -> R:
     """`response` with `ms` booked under `step` in the envelope's `timing_ms.by_step`, for
-    a step that ran before the handler that built the response. A response without
+    a step that ran outside the handler that built the response. A response without
     timing passes through."""
     timing = response.diagnostics.timing_ms
     if timing is None:
@@ -160,18 +159,13 @@ def make_response(
     *,
     include_skills: bool = False,
     skills_index: SkillsIndex | None = None,
-    dataset_offers: Sequence[Sequence[DatasetOffer]] = (),
 ) -> Resolution:
     """Build a resolution and its composed sentence pair.
 
     This is the sole engine constructor, keeping the sentence and plan in sync.
     `include_skills` preserves the request option when parts contain no Specs;
-    `skills_index` shares the generation used by part builders. `dataset_offers` holds
-    each part's region's offers (`RegionResult.dataset_offers`) in part order, from which
-    each definite or no_data part's `dataset_options` and their requests are built
-    (`dataset_options.with_dataset_options`). It is empty when no part has any.
+    `skills_index` shares the generation used by part builders.
     """
-    parts = with_dataset_options(parts, dataset_offers, echo=echo)
     composed = compose_envelope_sentence(parts)
     rendered_sentence, sentence_plan = composed if composed is not None else (None, None)
     return Resolution(

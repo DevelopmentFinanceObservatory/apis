@@ -31,6 +31,7 @@ from code_index.scope_conventions import (
 from code_index.shared import get_index
 from origin_catalogue import bound_catalogue, scoped_reads
 from search.engine import departures
+from search.engine.asked import excluded_datasets_of
 from search.engine.assemble import ScopeNotServedError, with_scope_choices
 from search.engine.entry import dataset_resubmit
 from search.engine.events import DoneEvent, ResponseEvent
@@ -64,6 +65,7 @@ from search.models import (
     SourceMention,
     Spec,
 )
+from search.models.asked import MAX_EXCLUDED_DATASETS
 from search.models.request import _MAX_EXCLUDED_SOURCES
 from search.render.departures import departure_text
 from search.scope import provider
@@ -3954,3 +3956,15 @@ def test_every_composite_table_member_fits_an_echoed_exclusion_list():
 
     assert _IMPUTED in echoed
     assert len(echoed) <= _MAX_EXCLUDED_SOURCES
+
+
+def test_every_declared_dataset_fits_an_asked_exclusion_list():
+    """A part excluding every source records every declared dataset
+    (`asked.excluded_datasets_of`), which `PartAsked.excluded_datasets` must hold."""
+    index = get_index()
+    every = frozenset(m for dataset in index.datasets for m in index.provenances_of(dataset))
+
+    recorded = excluded_datasets_of(every)
+
+    assert recorded == sorted(index.datasets)
+    assert len(recorded) <= MAX_EXCLUDED_DATASETS

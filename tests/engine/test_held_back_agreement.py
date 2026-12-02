@@ -18,6 +18,7 @@ import asyncio
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from functools import partial
+from typing import Any
 
 import httpx
 import pytest
@@ -301,20 +302,31 @@ def test_a_bulk_answer_s_runs_read_the_coverage_candidates_alone(
 ) -> None:
     """A bulk plan's runs read each member's coverage candidates and none of the admitted
     pairs a mint's probe also builds, a scan of every coverage row of the member, so a
-    plan read again after a narrowing pays no scan."""
+    plan read again after a narrowing pays no scan. Every member's candidates are read in
+    one pass over the index, so a family of hundreds of members, as a CRS identity's,
+    scans it once."""
     search_settings(obs_preview_max_pairs=1)
     result, index = _role_answer(monkeypatch, _role_metadata("P1Y"))
     (plan,) = result.served_plans
     assert isinstance(plan, BulkPlan)
+    reads: list[list[str]] = []
+    read = CoverageIndex.filter_candidates
 
     def scanned(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("the runs read the admitted pairs")
 
-    monkeypatch.setattr(CoverageIndex, "admitted_pairs", scanned)
+    def counted(self: CoverageIndex, *, variables: list[str], **kwargs: Any) -> object:
+        reads.append(list(variables))
+        return read(self, variables=variables, **kwargs)
 
-    assert held_runs(replace(plan, held_runs=None), coverage_index=index) == (
+    monkeypatch.setattr(CoverageIndex, "admitted_pairs", scanned)
+    monkeypatch.setattr(CoverageIndex, "filter_candidates", counted)
+    members = (*plan.members, "Unlisted_Debt_Flow")
+
+    assert held_runs(replace(plan, members=members, held_runs=None), coverage_index=index) == (
         HeldRun(kind="projected", source=sources._IDS, start_year=2026, end_year=2030),
     )
+    assert reads == [list(members)]
 
 
 _OPEN_FROM_2020 = {"kind": "range", "start_year": 2020, "include": ["projected"]}

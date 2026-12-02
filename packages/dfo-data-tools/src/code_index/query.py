@@ -25,7 +25,12 @@ from code_index.types import (
     CodeRow,
     CodeSystemDeclaration,
     CompositeDeclaration,
+    Concept,
+    ConceptMember,
+    ConceptRelation,
     ConstraintQuery,
+    Counterpart,
+    CounterpartRelation,
     DatasetDeclaration,
     DeclaredDefault,
     HouseDefaultCase,
@@ -33,11 +38,11 @@ from code_index.types import (
     IndexStamp,
     LevelOption,
     MeasureClassDeclaration,
-    MeasureEquivalence,
     PartlyStatedValue,
     PartyClass,
     PartyKind,
     PartyRow,
+    Quantity,
     ShapeSlotDefault,
     SourceCodeRow,
     StatTypeWordDeclaration,
@@ -53,6 +58,28 @@ from dfo_platform.roles import RoleAxis, axis_for_role
 from statvar_members import FiveTuple
 
 _NO_IMPLIED: Mapping[str, str] = MappingProxyType({})
+
+
+type _BindingKey = frozenset[tuple[str, frozenset[str]]]
+
+_INVERSE_RELATION: Mapping[CounterpartRelation, CounterpartRelation] = MappingProxyType(
+    {"exact": "exact", "narrower": "broader", "broader": "narrower"}
+)
+
+
+def _binding_key(bindings: Mapping[str, Collection[str]]) -> _BindingKey:
+    """`bindings` as a hashable key: each code system with its set of codes."""
+    return frozenset((system, frozenset(codes)) for system, codes in bindings.items())
+
+
+def _relation_to_binding(source: ConceptRelation, target: ConceptRelation) -> CounterpartRelation:
+    """The scope of a concept's `target` member against its `source` member, from each one's
+    relation to the concept (`CodeIndex.counterpart`)."""
+    if source == "exact":
+        return target
+    if target == "exact":
+        return _INVERSE_RELATION[source]
+    return target if target != source else "overlapping"
 
 
 class DuplicateDcid(ValueError):
@@ -439,21 +466,26 @@ class CodeIndex:
     __slots__ = (
         "__weakref__",
         "_children_by_parent",
+        "_code_systems_by_dataset",
         "_codes_by_dcid",
         "_codes_by_system_code",
         "_codes_by_text",
         "_codes_by_tokens",
         "_codes_by_word",
         "_composites",
+        "_concept_by_binding",
+        "_concepts_by_id",
         "_dataset_by_provenance",
         "_default_families",
         "_default_families_by_five_tuple",
-        "_equivalent_datasets",
         "_implied_by_measure",
         "_members_by_source_code",
+        "_multi_system_members",
+        "_nested_within",
         "_partly_stated_by_five_tuple",
         "_party_children",
         "_provenances_by_dataset",
+        "_quantity_by_dataset",
         "_source_codes_by_dcid",
         "_statvars_by_dcid",
         "_units_by_source_code",
@@ -462,6 +494,7 @@ class CodeIndex:
         "broad_readings",
         "codes",
         "codes_by_system",
+        "concepts",
         "dataset_pins",
         "datasets",
         "datasets_by_five_tuple",
@@ -473,11 +506,11 @@ class CodeIndex:
         "listed_by_five_tuple",
         "listed_statvars",
         "measure_classes",
-        "measure_equivalences",
         "parties",
         "partly_stated_values",
         "party_types",
         "population_totals_by_axis",
+        "quantities",
         "shape_slot_defaults",
         "side_classes",
         "slot_plain_names",
@@ -517,18 +550,37 @@ class CodeIndex:
         value_parents: Mapping[str, str] | None = None,
         whole_total_sets: Iterable[WholeTotalSet] = (),
         composites: Iterable[CompositeDeclaration] = (),
-        measure_equivalences: Iterable[MeasureEquivalence] = (),
+        quantities: Iterable[Quantity] = (),
+        concepts: Iterable[Concept] = (),
     ) -> None:
         self.stamp = stamp
         self._composites = {composite.provenance: composite for composite in composites}
-        self.measure_equivalences = tuple(measure_equivalences)
-        """The groups of datasets whose families on a shared five-tuple measure the same
-        quantity (`MeasureEquivalence`), each holding the datasets the index declares."""
-        self._equivalent_datasets = {
-            dataset: frozenset(group.datasets) - {dataset}
-            for group in self.measure_equivalences
-            for dataset in group.datasets
+        self.quantities = tuple(quantities)
+        """The quantities several datasets publish (`Quantity`), each holding the datasets the
+        index declares."""
+        self._quantity_by_dataset = {
+            dataset: quantity for quantity in self.quantities for dataset in quantity.datasets
         }
+        self.concepts = tuple(concepts)
+        """The concepts the tables state in their own codes (`Concept`), in declaration
+        order."""
+        self._concepts_by_id = {concept.id: concept for concept in self.concepts}
+        self._concept_by_binding: dict[_BindingKey, tuple[Concept, ConceptMember]] = {
+            frozenset(member.bindings().items()): (concept, member)
+            for concept in self.concepts
+            for member in concept.members
+        }
+        self._multi_system_members = tuple(
+            sorted(
+                (
+                    member
+                    for concept in self.concepts
+                    for member in concept.members
+                    if len(member.codes) > 1
+                ),
+                key=lambda member: -len(member.codes),
+            )
+        )
         self.shape_slot_defaults = tuple(shape_slot_defaults)
         """The open-slot defaults declared per `populationType` for properties outside the
         code systems, in declaration order."""
@@ -579,6 +631,11 @@ class CodeIndex:
         self.declarations: dict[str, CodeSystemDeclaration] = {
             d.code_system: d for d in declarations
         }
+        nested_within: dict[str, list[str]] = defaultdict(list)
+        for declaration in self.declarations.values():
+            for child, ancestor in declaration.nested_within:
+                nested_within[child].append(ancestor)
+        self._nested_within = {child: tuple(above) for child, above in nested_within.items()}
         self.datasets: dict[str, DatasetDeclaration] = {d.id: d for d in datasets}
         members = dataset_members or {}
         self._provenances_by_dataset: dict[str, tuple[str, ...]] = {
@@ -719,6 +776,16 @@ class CodeIndex:
             _families_by_five_tuple(self.statvars, self.datasets)
         )
         """Each five-tuple's families (`IndexFamily`), in serving order."""
+        code_systems_by_dataset: dict[str, set[str]] = defaultdict(set)
+        for families in self.families_by_five_tuple.values():
+            for family in families:
+                for dataset in family.datasets:
+                    code_systems_by_dataset[dataset].update(
+                        family.properties & self.declarations.keys()
+                    )
+        self._code_systems_by_dataset = {
+            dataset: frozenset(systems) for dataset, systems in code_systems_by_dataset.items()
+        }
         self._default_families_by_five_tuple: dict[FiveTuple, tuple[IndexFamily, ...]] = {
             five_tuple: default
             for five_tuple, families in self.families_by_five_tuple.items()
@@ -888,11 +955,6 @@ class CodeIndex:
             )
             self._default_families[key] = found
         return found
-
-    def equivalent_datasets(self, dataset: str) -> frozenset[str]:
-        """The other datasets of the group `dataset` sits in (`measure_equivalences`). Empty
-        for a dataset no group lists."""
-        return self._equivalent_datasets.get(dataset, frozenset())
 
     def dataset_of(self, provenance: str) -> str:
         """The id of the declared dataset `provenance` is a member of, or `provenance` itself
@@ -1178,6 +1240,135 @@ class CodeIndex:
             (other := self.source_code_unit(provenance, sibling)) is not None and other != pin
             for sibling in shared
         )
+
+    # --- Quantities and concepts ---
+
+    def quantity_of(self, dataset: str, five_tuple: FiveTuple) -> Quantity | None:
+        """The quantity `dataset` publishes on `five_tuple` (`Quantity`), or `None` where no
+        quantity lists the dataset or the five-tuple measures none. A five-tuple with an
+        unresolved denominator measures none."""
+        quantity = self._quantity_by_dataset.get(dataset)
+        if quantity is None or five_tuple.denominator_unresolved:
+            return None
+        measured = (
+            five_tuple.stat_type is not None
+            and five_tuple.measured_property is not None
+            and five_tuple.population_type is not None
+            and quantity.measures(
+                stat_type=five_tuple.stat_type,
+                denominator=five_tuple.measurement_denominator,
+                measured_property=five_tuple.measured_property,
+                population_type=five_tuple.population_type,
+            )
+        )
+        return quantity if measured else None
+
+    def concept(self, concept_id: str) -> Concept | None:
+        """The concept declared under `concept_id`, or `None`."""
+        return self._concepts_by_id.get(concept_id)
+
+    def concept_of(
+        self, bindings: Mapping[str, Collection[str]]
+    ) -> tuple[Concept, ConceptMember] | None:
+        """The concept a binding of exactly `bindings` (code system to codes) reads as, with
+        the member it matches, or `None` where no member binds exactly those codes. A
+        binding of CRS purposes 720, 730 and 740 reads as humanitarian aid; one of 720
+        alone reads as no concept."""
+        return self._concept_by_binding.get(_binding_key(bindings))
+
+    def concept_bindings(
+        self, bound: Mapping[str, Collection[str]]
+    ) -> tuple[dict[str, frozenset[str]], ...]:
+        """`bound` (code system to codes) split into the bindings `counterpart` reads one at a
+        time, in code-system order: the codes of each member binding several code systems,
+        where `bound` holds exactly that member's codes on each, then each remaining code
+        system alone. CRS type of flow 10 bound with type of finance 100 is one binding,
+        DAC2a's ODA grants; type of flow 10 bound with type of finance 110 is two."""
+        remaining = {system: frozenset(codes) for system, codes in bound.items()}
+        groups: list[dict[str, frozenset[str]]] = []
+        for member in self._multi_system_members:
+            wanted = member.bindings()
+            if all(remaining.get(system) == codes for system, codes in wanted.items()):
+                groups.append(wanted)
+                for system in wanted:
+                    del remaining[system]
+        groups.extend({system: codes} for system, codes in remaining.items())
+        return tuple(sorted(groups, key=lambda group: sorted(group)))
+
+    def counterpart(self, bindings: Mapping[str, Collection[str]], *, dataset: str) -> Counterpart:
+        """What `dataset` holds for a binding of exactly `bindings` (code system to codes,
+        one binding of `concept_bindings`) made in another table's vocabulary.
+
+        The binding reads as a concept (`concept_of`). Its counterpart is the concept's member
+        all of whose code systems `dataset` declares (`code_systems_of`): the binding's own
+        member where the dataset holds it, else the first in declaration order. The
+        `relation` compares the counterpart's scope with the binding's: `exact` where both
+        members state the concept exactly or the member is the binding's own, the target
+        member's relation where the binding's is exact, the inverse of the binding's where the
+        target's is exact, and `overlapping` where both differ from the concept on the same
+        side. With no member, the result is `absent` where the concept names one of the
+        dataset's code systems in `Concept.absent`, else `undeclared`, as it is for a binding
+        that reads as no concept. DAC2a holds `DAC2aAidType206` for CRS type of flow 10, and
+        DAC2b is `absent` for it."""
+        found = self.concept_of(bindings)
+        if found is None:
+            return Counterpart(status="undeclared")
+        concept, source = found
+        held = self.code_systems_of(dataset)
+        targets = [member for member in concept.members if member.code_systems <= held]
+        if source in targets:
+            return Counterpart(
+                status="counterpart",
+                concept=concept,
+                source=source,
+                target=source,
+                relation="exact",
+            )
+        if targets:
+            target = targets[0]
+            return Counterpart(
+                status="counterpart",
+                concept=concept,
+                source=source,
+                target=target,
+                relation=_relation_to_binding(source.relation, target.relation),
+            )
+        status = "absent" if held & set(concept.absent) else "undeclared"
+        return Counterpart(status=status, concept=concept, source=source)
+
+    def code_systems_of(self, dataset: str) -> frozenset[str]:
+        """The code systems the families `dataset` publishes declare, on any five-tuple.
+        Empty for a dataset the index publishes no family of."""
+        return self._code_systems_by_dataset.get(dataset, frozenset())
+
+    def is_table_local(self, code_system: str) -> bool:
+        """Whether `code_system` declares its codes one table's own
+        (`CodeSystemDeclaration.table_local`). False for a system the index does not declare."""
+        declaration = self.declarations.get(code_system)
+        return declaration is not None and declaration.table_local
+
+    def code_within(self, code: str, ancestor: str) -> bool:
+        """Whether `ancestor`'s scope holds `code`'s: `ancestor` sits above `code` on the
+        chain of code-row parents and declared nestings
+        (`CodeSystemDeclaration.nested_within`). False where the two are one code.
+        DAC2a's humanitarian aid (216) lies within its ODA (206) by declaration, its ODA
+        grants (201) by the graph's parent arc."""
+        seen: set[str] = set()
+        frontier = [code]
+        while frontier:
+            node = frontier.pop()
+            row = self._codes_by_dcid.get(node)
+            above = [
+                *(() if row is None or row.parent is None else (row.parent,)),
+                *self._nested_within.get(node, ()),
+            ]
+            for parent in above:
+                if parent == ancestor:
+                    return True
+                if parent not in seen:
+                    seen.add(parent)
+                    frontier.append(parent)
+        return False
 
     # --- Value parents ---
 

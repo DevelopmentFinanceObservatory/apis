@@ -1,0 +1,585 @@
+"""The sources a part lists on the wire (`DefinitePart.sources`, `NoDataPart.sources`).
+
+Each part's rows mint from its origin (`mint.mint_sources`), and a definite part adds the
+other publishers of its own StatVars: those its origin's Spec listed in its provenance
+`facet_options` (`PartOrigin.publishers`), then its own Spec's. A row's request posts every
+part of the response, so the rows are built once every part is: the entry doors list them
+on the assembled response, off the event loop (`response_with_sources`), with this part as
+the row's identity entry, carrying the origin, and every other part as the entry that
+reproduces it as it stands, built once from the part and its own region before any
+same-shape merge (`PartReading.entry`). A part's offered equivalent rows are also listed in the deprecated
+`dataset_options` shape (`models.response.dataset_options`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, cast
+
+from code_index.shared import get_index
+from search.engine.asked import part_asked
+from search.engine.deadline import _await_bounded
+from search.engine.envelope import now_ms, with_step_timing
+from search.engine.spec_id import identity_spec_id
+from search.models import (
+    _PARSED_MAX_RAW_QUERY_CHARS,
+    BaseIdentity,
+    CandidatesPart,
+    DatasetResubmitInput,
+    DefinitePart,
+    EntityGroup,
+    EntityRoleKey,
+    IdentityBindingValue,
+    NoDataPart,
+    OriginPublisher,
+    Part,
+    PartOrigin,
+    PartSource,
+    PartSourceYears,
+    QueryEcho,
+    Resolution,
+    ResubmitCandidate,
+    ResubmitCandidatesEntry,
+    ResubmitEntry,
+    ResubmitIdentityEntry,
+    ResubmitPlaceholderEntry,
+    Spec,
+    UnsupportedPart,
+    dataset_options,
+)
+from search.scope.composite import composite_exclusions
+from series_coverage.shared import CoverageSnapshot
+
+from .mint import GreyedSource, MintedSource, mint_sources
+
+if TYPE_CHECKING:
+    from search.engine.region import RegionResult
+
+logger = logging.getLogger(__name__)
+
+SOURCES_STEP = "sources"
+"""The `timing_ms.by_step` key booking the time a response's sources took to mint."""
+
+DEFAULT_KEY = "default"
+"""The `key` of a part's default row (`_default_row`)."""
+
+DEFAULT_LABEL = "Default source"
+"""The `label` of a part's default row."""
+
+
+def response_with_sources(
+    response: Resolution, regions: Sequence[RegionResult], *, coverage: CoverageSnapshot
+) -> Resolution:
+    """`response` with each part's `sources` (`with_sources`), read from what its region in
+    `regions`, given in part order, gives (`part_reading`), and the time the mint took
+    booked under `sources` in `diagnostics.timing_ms.by_step`. Reads coverage and scans the
+    code index's rows, so callers run it off the event loop."""
+    started = now_ms()
+    readings = part_readings(regions, response.parts)
+    parts = with_sources(
+        list(response.parts), readings, echo=response.query_echo, coverage=coverage
+    )
+    listed = response.model_copy(update={"parts": parts})
+    return with_step_timing(listed, SOURCES_STEP, now_ms() - started)
+
+
+@dataclass(frozen=True, slots=True)
+class PartReading:
+    """What a part's rows read, built once per response from the part and its own region
+    (`part_reading`).
+
+    `origin` is the first answer its rows mint from, None for a part that lists none.
+    `entry` is the dataset_resubmit entry that reproduces the part as it stands
+    (`_part_entry`), which every other part's rows post verbatim, None where the door's
+    bounds refuse it. `answered` is the spec_id of a definite part's own answer before any
+    same-shape merge, the one a minted row of the answer states. `excluded` are the
+    provenances the part's source mentions exclude that a composite reads as a component
+    table (`DefinitePart.excluded_sources`, `composite.composite_exclusions`), which every
+    request of its rows echoes."""
+
+    origin: PartOrigin | None
+    entry: ResubmitEntry | None
+    answered: str | None = None
+    excluded: frozenset[str] = frozenset()
+
+
+async def listed_sources(
+    response: Resolution,
+    regions: Sequence[RegionResult],
+    *,
+    coverage: CoverageSnapshot,
+    deadline: float,
+    timed_out: bool = False,
+) -> Resolution:
+    """`response` with its sources (`response_with_sources`), listed off the event loop and
+    bounded by `deadline`, the request's monotonic deadline. A run that timed out, a
+    deadline already passed and a listing still running at the deadline leave `response`
+    unchanged, its parts listing none, since no work runs past the request's deadline."""
+    if timed_out or time.monotonic() >= deadline:
+        return response
+    try:
+        return await _await_bounded(
+            asyncio.to_thread(response_with_sources, response, regions, coverage=coverage),
+            deadline=deadline,
+        )
+    except TimeoutError:
+        logger.warning("the sources of %d part(s) ran past the deadline", len(response.parts))
+        return response
+
+
+def part_readings(regions: Sequence[RegionResult], parts: Sequence[Part]) -> list[PartReading]:
+    """Each of `parts`' readings (`part_reading`), from its region in `regions`, both in part
+    order. A part whose reading raises is logged with its index and reads as nothing: it
+    lists no sources, and no other part can post it, so they list none either."""
+    readings: list[PartReading] = []
+    for index, (region, part) in enumerate(zip(regions, parts, strict=True)):
+        try:
+            readings.append(part_reading(region, part))
+        except Exception:
+            logger.exception("the reading of part %d failed; it lists no sources", index)
+            readings.append(PartReading(origin=None, entry=None))
+    return readings
+
+
+def part_reading(region: RegionResult, part: Part) -> PartReading:
+    """What `part`'s rows read (`PartReading`), from `part` and `region`, the part's own
+    region before any same-shape merge.
+
+    Its origin is the one a dataset_resubmit identity entry switched it from
+    (`Part.origin`); else a definite part's own answer, its region's Spec, since a merge
+    gives the part the merged one; else a no_observations refusal's flagged series, with the
+    part's assumptions and what its request asked (`asked.part_asked`), so an open role the
+    refusal filled reads as filled (`mint._asked_open_roles`). None for every other part.
+
+    An origin that fails to build, or that the request bounds refuse, such as more than 500
+    publishers, is logged and left out, so the part lists no sources and its entry posts no
+    origin, which rebuilds the part as its own origin, as it is here. An entry that fails or
+    that the bounds refuse is logged and None."""
+    excluded = (
+        frozenset(part.excluded_sources)
+        if isinstance(part, DefinitePart)
+        else frozenset(composite_exclusions(region.excluded_sources, get_index()))
+    )
+    own = _guarded(lambda: _own_origin(region, part), what="origin", part=part)
+    origin = part.origin or own
+    entry = _guarded(
+        lambda: _part_entry(region, part, origin=origin, excluded=excluded),
+        what="entry",
+        part=part,
+    )
+    answered = region.spec.spec_id if isinstance(part, DefinitePart) else None
+    return PartReading(origin=origin, entry=entry, answered=answered, excluded=excluded)
+
+
+def _guarded[T](build: Callable[[], T | None], *, what: str, part: Part) -> T | None:
+    """What `build` returns, or None, logged, where it raises: the request bounds refuse
+    it, or it fails."""
+    try:
+        return build()
+    except Exception:
+        logger.exception("the %s of part %r is left out", what, part.variable_text)
+        return None
+
+
+def _own_origin(region: RegionResult, part: Part) -> PartOrigin | None:
+    """`part`'s own answer as an origin: a definite part's region's Spec, with its groups,
+    assumptions, `asked` and the publishers its Spec lists; a no_observations refusal's
+    flagged series. None for every other part and a definite one that states no `asked`."""
+    if isinstance(part, DefinitePart):
+        if part.asked is None:
+            return None
+        spec = region.spec
+        return PartOrigin(
+            identity=spec.definition.identity,
+            entity_groups=_entity_groups(spec),
+            assumptions=part.assumptions,
+            asked=part.asked,
+            publishers=_publishers(part.spec),
+        )
+    if (
+        not isinstance(part, NoDataPart)
+        or part.no_data.reason != "no_observations"
+        or (flagged := part.no_data.flagged_match) is None
+    ):
+        return None
+    return PartOrigin(
+        identity=flagged.definition.identity,
+        entity_groups=_entity_groups(flagged),
+        assumptions=part.assumptions,
+        asked=part_asked(
+            flagged,
+            named=region.named_measure,
+            posted=region.posted_identity,
+            origin=None,
+            excluded=region.excluded_sources,
+        ),
+    )
+
+
+def _part_entry(
+    region: RegionResult, part: Part, *, origin: PartOrigin | None, excluded: frozenset[str]
+) -> ResubmitEntry:
+    """The dataset_resubmit entry that reproduces `part` as it stands, each carrying its
+    operations and `separate` flag. A definite part posts its region's Spec, its own answer
+    before any same-shape merge, with that Spec's groups, its assumptions, `origin` and
+    `excluded`, so the door merges it again as it merged it here. A candidates part posts
+    each reading it shows with its groups and `reading_assumptions`. A no_data or
+    unsupported part posts a placeholder of its reason or code, a no_data one carrying
+    `origin` and `excluded`, which the door restates with no read and no model call; a
+    parsed entry of its restatement would bind it again."""
+    variable_text = part.variable_text or ""
+    operations = list(part.operations)
+    if isinstance(part, DefinitePart):
+        spec = region.spec
+        return ResubmitIdentityEntry(
+            variable_text=variable_text,
+            identity=spec.definition.identity,
+            entity_groups=_entity_groups(spec),
+            separate=part.separate,
+            operations=operations,
+            assumptions=list(part.assumptions),
+            origin=origin,
+            excluded_sources=sorted(excluded),
+        )
+    if isinstance(part, CandidatesPart):
+        return ResubmitCandidatesEntry(
+            variable_text=variable_text,
+            ordering=part.candidates.ordering,
+            truncated=part.candidates.truncated,
+            candidates=[
+                ResubmitCandidate(
+                    identity=spec.definition.identity,
+                    entity_groups=_entity_groups(spec),
+                    assumptions=part.reading_assumptions.get(spec.spec_id),
+                )
+                for spec in part.candidates.specs
+            ],
+            separate=part.separate,
+            operations=operations,
+        )
+    if isinstance(part, NoDataPart):
+        return ResubmitPlaceholderEntry(
+            variable_text=variable_text,
+            status="no_data",
+            reason=part.no_data.reason,
+            separate=part.separate,
+            operations=operations,
+            origin=origin,
+            excluded_sources=sorted(excluded),
+        )
+    unsupported = cast("UnsupportedPart", part)
+    return ResubmitPlaceholderEntry(
+        variable_text=variable_text,
+        status="unsupported",
+        code=unsupported.unsupported.code,
+        separate=part.separate,
+        operations=operations,
+    )
+
+
+def _publishers(spec: Spec) -> list[OriginPublisher]:
+    """The publishers `spec`'s provenance facet options list, in their order."""
+    return [
+        OriginPublisher(ref=ref.ref, label=ref.label)
+        for options in spec.resolved.facet_options
+        if options.axis == "provenance"
+        for option in options.options
+        if (ref := option.value.ref) is not None
+    ]
+
+
+def with_sources(
+    parts: list[Part],
+    readings: Sequence[PartReading],
+    *,
+    echo: QueryEcho,
+    coverage: CoverageSnapshot,
+) -> list[Part]:
+    """`parts` with each definite or no_data part's `sources`, minted from its reading in
+    `readings`, given in part order, against `coverage`, the request's snapshot
+    (`sources_of`), and its offered equivalent rows as its deprecated `dataset_options`.
+    Both are set on every such part, [] where it lists none, so no part keeps rows whose
+    requests were built beside another response's parts."""
+    built: list[Part] = []
+    for index, part in enumerate(parts):
+        if not isinstance(part, DefinitePart | NoDataPart):
+            built.append(part)
+            continue
+        rows = sources_of(parts, readings, index, echo=echo, coverage=coverage)
+        listed = {"sources": rows, "dataset_options": dataset_options(rows)}
+        built.append(part.model_copy(update=listed))
+    return built
+
+
+def sources_of(
+    parts: Sequence[Part],
+    readings: Sequence[PartReading],
+    index: int,
+    *,
+    echo: QueryEcho,
+    coverage: CoverageSnapshot,
+) -> list[PartSource]:
+    """The `sources` of the part at `index` among `parts`, minted from its origin in
+    `readings` against `coverage`, with each request echoing `echo`'s query (`_sources`). A
+    trailing provenance facet_options event rebuilds a part's list through it once the
+    part's Spec holds those options (`enrichment._with_part_sources`). Any exception while
+    listing, a request breaking the door's bounds included, is logged with the part's index
+    and its origin's spec_id, and the part lists none; the answer stands."""
+    if len(readings) != len(parts):
+        raise ValueError(f"{len(readings)} readings for {len(parts)} parts")
+    raw_query = echo.raw_query
+    if raw_query is not None and len(raw_query) > _PARSED_MAX_RAW_QUERY_CHARS:
+        raw_query = None
+    part, origin = parts[index], readings[index].origin
+    if not isinstance(part, DefinitePart | NoDataPart) or origin is None:
+        return []
+    try:
+        return _sources(parts, readings, index, raw_query=raw_query, coverage=coverage)
+    except Exception:
+        logger.exception(
+            "the sources of part %d (origin %s) were dropped",
+            index,
+            identity_spec_id(origin.identity),
+        )
+        return []
+
+
+def _sources(
+    parts: Sequence[Part],
+    readings: Sequence[PartReading],
+    index: int,
+    *,
+    raw_query: str | None,
+    coverage: CoverageSnapshot,
+) -> list[PartSource]:
+    """The rows of the part at `index`, a definite or no_data part with an origin: its
+    origin's minted rows, then the other publishers of its StatVars that no minted row
+    names (`_same_series`). A row's request posts the row's entry for this part and every
+    other part's entry (`PartReading.entry`) verbatim.
+
+    Empty where another part has no entry, or where the mint fails as a whole, which is
+    logged. A request breaking the door's bounds raises `ValidationError`, which the caller
+    logs (`sources_of`)."""
+    part = cast("DefinitePart | NoDataPart", parts[index])
+    reading = readings[index]
+    origin = cast("PartOrigin", reading.origin)
+    others = {position: other.entry for position, other in enumerate(readings) if position != index}
+    if any(entry is None for entry in others.values()):
+        return []
+    try:
+        minted = mint_sources(
+            origin,
+            variable_text=part.variable_text or "",
+            operations=part.operations,
+            excluded=reading.excluded,
+            coverage=coverage,
+        )
+    except Exception:
+        logger.exception(
+            "the sources of part %d (origin %s) failed to mint",
+            index,
+            identity_spec_id(origin.identity),
+        )
+        return []
+
+    def request(entry: ResubmitIdentityEntry) -> DatasetResubmitInput:
+        entries = [
+            entry.model_copy(update={"separate": part.separate})
+            if position == index
+            else cast("ResubmitEntry", others[position])
+            for position in range(len(parts))
+        ]
+        return DatasetResubmitInput(entries=entries, raw_query=raw_query)
+
+    answered = _answered_spec_id(part, reading)
+    rows = [_minted_row(row, part, answered, request=request) for row in minted]
+    own = reading.entry
+    if isinstance(part, DefinitePart) and isinstance(own, ResubmitIdentityEntry):
+        rows.extend(
+            _same_series(
+                part,
+                reading,
+                own,
+                {row.key for row in rows},
+                mark_current=not any(row.current for row in rows),
+                request=request,
+            )
+        )
+        default = _default_row(part, reading, own, request=request)
+        if default is not None and not any(
+            _posts_unpinned_origin(row, index, origin) for row in rows
+        ):
+            rows.insert(0, default)
+    return rows
+
+
+def _posts_unpinned_origin(row: PartSource, index: int, origin: PartOrigin) -> bool:
+    """Whether `row`'s request posts, for the part at `index`, `origin`'s identity with no
+    provenance pin, the request the part's default row posts (`_default_row`)."""
+    entry = None if row.request is None else row.request.entries[index]
+    if not isinstance(entry, ResubmitIdentityEntry):
+        return False
+    pinned = (entry.identity.facets or {}).get("provenance")
+    return pinned is None and _unpinned(entry.identity) == _unpinned(origin.identity)
+
+
+type _Request = Callable[[ResubmitIdentityEntry], DatasetResubmitInput]
+"""The complete input posting one identity entry for the part beside the others'."""
+
+
+def _default_row(
+    part: DefinitePart, reading: PartReading, own: ResubmitIdentityEntry, *, request: _Request
+) -> PartSource | None:
+    """The row returning `part` from a same_series switch to the publisher its origin's
+    election reads (`_same_series_pin`): the origin's identity with no provenance pin,
+    carrying the origin, so the publishers' election picks again. None for any other part,
+    and for an origin pinning a provenance: a part whose question named a dataset lists no
+    default row, since its equivalent rows offer every other dataset of its quantity, each
+    as a minted identity. The caller leaves it out
+    where another row posts the same identity, as the origin's own row does when the origin
+    pins no provenance (`_posts_unpinned_origin`)."""
+    origin = reading.origin
+    if part.origin is None or origin is None or not _same_series_pin(origin, own.identity):
+        return None
+    if (origin.identity.facets or {}).get("provenance") is not None:
+        return None
+    entry = ResubmitIdentityEntry(
+        variable_text=part.variable_text or "",
+        identity=_unpinned(origin.identity),
+        entity_groups=dict(origin.entity_groups) if origin.entity_groups else None,
+        operations=list(part.operations),
+        assumptions=list(origin.assumptions),
+        origin=origin,
+        excluded_sources=sorted(reading.excluded),
+    )
+    return PartSource(
+        key=DEFAULT_KEY,
+        label=DEFAULT_LABEL,
+        kind="default",
+        current=False,
+        status="offered",
+        request=request(entry),
+    )
+
+
+def _same_series_pin(origin: PartOrigin, identity: BaseIdentity) -> bool:
+    """Whether `identity`, a part's own answer, is `origin`'s identity with a provenance
+    pinned that the origin's does not hold: a same_series row switched the part to it."""
+    pinned = (identity.facets or {}).get("provenance")
+    if pinned is None or pinned == (origin.identity.facets or {}).get("provenance"):
+        return False
+    return _unpinned(identity) == _unpinned(origin.identity)
+
+
+def _unpinned(identity: BaseIdentity) -> BaseIdentity:
+    """`identity` with no provenance facet."""
+    facets = {
+        axis: binding for axis, binding in (identity.facets or {}).items() if axis != "provenance"
+    }
+    return identity.model_copy(update={"facets": facets or None})
+
+
+def _answered_spec_id(part: DefinitePart | NoDataPart, reading: PartReading) -> str | None:
+    """The spec_id of the series `part` answers: its own answer's before any same-shape
+    merge (`PartReading.answered`), which a minted row states, or on a no_data part the
+    flagged series', None where it has none."""
+    if reading.answered is not None or isinstance(part, DefinitePart):
+        return reading.answered
+    flagged = part.no_data.flagged_match
+    return None if flagged is None else flagged.spec_id
+
+
+def _minted_row(
+    row: MintedSource, part: DefinitePart | NoDataPart, answered: str | None, *, request: _Request
+) -> PartSource:
+    """The wire row of a minted row. An offer is current when it is the origin's own row of a
+    part that is its own origin, or, on a part a switch rebuilt, when it answers the part's
+    series (`answered`). A current or greyed row posts nothing."""
+    label = get_index().datasets[row.dataset].label
+    if isinstance(row, GreyedSource):
+        return PartSource(
+            key=row.dataset,
+            label=label,
+            kind="equivalent",
+            current=False,
+            status="greyed",
+            reason=row.reason,
+            caveats=list(row.caveats),
+        )
+    current = row.origin if part.origin is None else row.spec_id == answered
+    return PartSource(
+        key=row.dataset,
+        label=label,
+        kind="equivalent",
+        current=current,
+        status="offered",
+        measure_label=row.measure_label,
+        measure_differs=row.measure_differs,
+        years=None if row.years is None else PartSourceYears(first=row.years[0], last=row.years[1]),
+        series=row.series,
+        caveats=list(row.caveats),
+        request=None if current else request(row.entry),
+    )
+
+
+def _same_series(
+    part: DefinitePart,
+    reading: PartReading,
+    own: ResubmitIdentityEntry,
+    named: set[str],
+    *,
+    mark_current: bool,
+    request: _Request,
+) -> list[PartSource]:
+    """One row per publisher of `part`'s StatVars whose dataset (`CodeIndex.dataset_of`)
+    `named`, the minted rows' keys, leaves out, so a member publisher of a minted dataset
+    adds none: those the part's origin's Spec listed in its provenance facet options
+    (`PartOrigin.publishers`), where the part's own answer is the origin's identity less a
+    provenance pin, then any other the part's own Spec lists (`ResolvedSpec.facet_options`).
+    A switch to one publisher pins the provenance, which narrows the Spec's own options to
+    it, so the origin's keep the others listed; after a switch to another dataset the
+    origin's publishers publish other StatVars and are left out. Its request posts the
+    part's own entry (`PartReading.entry`) with that provenance pinned (`identity.facets`).
+    Where `mark_current`, no minted row being current, the row on the answer's own
+    provenance is current and posts nothing."""
+    origin = cast("PartOrigin", reading.origin)
+    spec = part.spec
+    shown = spec.resolved.facets.get("provenance")
+    carried = origin.publishers if _unpinned(own.identity) == _unpinned(origin.identity) else []
+    index = get_index()
+    rows: list[PartSource] = []
+    for publisher in [*carried, *_publishers(spec)]:
+        ref = publisher.ref
+        if ref in named or index.dataset_of(ref) in named:
+            continue
+        named.add(ref)
+        here = mark_current and shown is not None and shown.ref == ref
+        entry = own.model_copy(update={"identity": _pinned(own.identity, ref)})
+        rows.append(
+            PartSource(
+                key=ref,
+                label=publisher.label,
+                kind="same_series",
+                current=here,
+                status="offered",
+                measure_label=spec.resolved.measure_label,
+                request=None if here else request(entry),
+            )
+        )
+    return rows
+
+
+def _pinned(identity: BaseIdentity, provenance: str) -> BaseIdentity:
+    """`identity` with its provenance facet bound to `provenance`."""
+    facets = {**(identity.facets or {}), "provenance": IdentityBindingValue(ref=provenance)}
+    return identity.model_copy(update={"facets": facets})
+
+
+def _entity_groups(spec: Spec) -> dict[EntityRoleKey, EntityGroup] | None:
+    """The groups `spec`'s roles were asked for as, posted beside its identity. Its keys
+    are the role keys of the identity's entities, and the entry validates them."""
+    return cast("dict[EntityRoleKey, EntityGroup] | None", spec.resolved.entity_groups)
