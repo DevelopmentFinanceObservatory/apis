@@ -278,6 +278,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2022",
+          "period_end": "2024",
+          "latest_periods": null,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -969,6 +973,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2022",
+          "period_end": "2025",
+          "latest_periods": null,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -1446,6 +1454,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2024",
+          "period_end": "2025",
+          "latest_periods": 2,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
