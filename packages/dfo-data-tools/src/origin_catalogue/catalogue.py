@@ -988,38 +988,51 @@ def release_walk_current(pages: WalkPages, *, build_id: str) -> bool:
     build `build_id`'s walk table answers. A stored page lists the DFO variables of its
     build's ingestion, so a release of another one may hold a DFO member the page lacks; until
     the catalogue rebuilds, the walk reads the graph. A build that records no ingestion never
-    answers. A mismatch logs one WARNING line, `origin_catalogue_walk_stale` followed by a JSON
-    object, per catalogue build and release. Raises `graph_release.context.ReleaseNotBound`
-    with no release bound."""
+    answers. Either case logs one WARNING line, `origin_catalogue_walk_stale` followed by a
+    JSON object: a mismatch once per catalogue build and release, a build with no ingestion
+    once per build, with `catalogue_ingestion` null and no release fields. Raises
+    `graph_release.context.ReleaseNotBound` with no release bound and an ingestion recorded."""
     ours = pages.ingestion
     if ours is None:
+        if _first_stale((build_id, None)):
+            logger.warning(
+                "origin_catalogue_walk_stale %s",
+                json.dumps({"catalogue_build": build_id, "catalogue_ingestion": None}),
+            )
         return False
     release = current_release()
     theirs = release.manifest.import_execution_id
     if ours.workflow_execution_id == theirs:
         return True
-    pair = (build_id, release.release_id)
+    if _first_stale((build_id, release.release_id)):
+        logger.warning(
+            "origin_catalogue_walk_stale %s",
+            json.dumps(
+                {
+                    "catalogue_build": build_id,
+                    "catalogue_ingestion": ours.workflow_execution_id,
+                    "release": release.release_id,
+                    "release_ingestion": theirs,
+                }
+            ),
+        )
+    return False
+
+
+def _first_stale(pair: tuple[str, str | None]) -> bool:
+    """Whether `pair` is a catalogue build and release, `None` for a build with no ingestion,
+    that `release_walk_current` has not logged yet, marking it logged."""
     with _walk_stale_lock:
         if pair in _walk_stale_logged:
             return False
         _walk_stale_logged.add(pair)
-    logger.warning(
-        "origin_catalogue_walk_stale %s",
-        json.dumps(
-            {
-                "catalogue_build": build_id,
-                "catalogue_ingestion": ours.workflow_execution_id,
-                "release": release.release_id,
-                "release_ingestion": theirs,
-            }
-        ),
-    )
-    return False
+        return True
 
 
 _walk_stale_lock = threading.Lock()
-_walk_stale_logged: set[tuple[str, str]] = set()
-"""The catalogue build and release pairs `release_walk_current` has logged."""
+_walk_stale_logged: set[tuple[str, str | None]] = set()
+"""The catalogue build and release pairs `release_walk_current` has logged, release `None` for
+a build with no ingestion."""
 
 
 def release_held_family(

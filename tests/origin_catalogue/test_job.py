@@ -32,7 +32,7 @@ from origin_catalogue import (
     node_reads,
 )
 from origin_catalogue import job as catalogue_job
-from origin_catalogue.artifact import load_catalogue, read_un_mirror
+from origin_catalogue.artifact import DEFAULT_MAX_RESIDENT_BYTES, load_catalogue, read_un_mirror
 from origin_catalogue.catalogue import Licence, SourceDocumentation, partial_period_of
 from origin_catalogue.enumerate import EnumerationError
 from origin_catalogue.graph import UN_BASE_URL
@@ -474,11 +474,14 @@ class Clock:
         return time.time() + self.offset
 
 
-def settings(tmp_path: Path) -> catalogue_job.JobSettings:
+def settings(
+    tmp_path: Path, *, max_resident_bytes: int = DEFAULT_MAX_RESIDENT_BYTES
+) -> catalogue_job.JobSettings:
     return catalogue_job.JobSettings(
         artifact_uri=f"file://{tmp_path}",
         bq_connection=_CONNECTION,
         graph_base_url="https://mixer/core/api",
+        max_resident_bytes=max_resident_bytes,
     )
 
 
@@ -493,10 +496,11 @@ def run(
     clock: Clock | None = None,
     carry_un_from: str | None = None,
     base_index: Sequence[str] = (),
+    max_resident_bytes: int = DEFAULT_MAX_RESIDENT_BYTES,
 ) -> None:
     un_graph = un_graph or un_deployment()
     catalogue_job.run(
-        settings(tmp_path),
+        settings(tmp_path, max_resident_bytes=max_resident_bytes),
         bq=bq or FakeBigQuery(bq_responses()),
         # FakeGraph answers the node reads the provenance stage makes, and FakeBuilder reads none.
         graph=cast("GraphClient", graph or mixer()),
@@ -1585,6 +1589,42 @@ def test_the_build_tables_the_walk_of_a_selected_family_and_an_ingestion_carries
     [swept] = events(capsys)
     assert swept["walk_swept"] == swept["walk_families"] > 0
     assert swept["walk_rows_read"] == SELECTED_UNLISTED + 1
+
+
+def test_a_build_over_the_budget_publishes_within_it_or_not_at_all(tmp_path, capsys, monkeypatch):
+    """A budget one byte under the build takes the walk family out and publishes a build
+    the loader accepts under that budget; a budget under the build with no walk table
+    publishes nothing."""
+    monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
+    run(tmp_path / "full", graph=_walk_mixer(), builder=_walk_builder())
+    [full] = events(capsys)
+    walk_bytes = full["walk_resident_bytes"]
+    assert walk_bytes > full["walk_pages_resident_bytes"] > 0
+
+    budget = full["total_resident_bytes"] - 1
+    run(
+        tmp_path / "fitted", graph=_walk_mixer(), builder=_walk_builder(), max_resident_bytes=budget
+    )
+
+    trimmed, published = events(capsys)
+    assert trimmed["event"] == "origin_catalogue_job_walk_trimmed"
+    assert [request["filters"] for request in trimmed["walk_families_dropped"]] == [
+        {"populationType": "Person"}
+    ]
+    assert (published["walk_trimmed"], published["walk_pages"]) == (1, 0)
+    assert published["walk_resident_bytes"] == 0
+    assert published["total_resident_bytes"] == full["total_resident_bytes"] - walk_bytes
+    snapshot = load_catalogue(f"file://{tmp_path / 'fitted'}", max_resident_bytes=budget)
+    assert snapshot.arcs.walk == {}
+
+    with pytest.raises(catalogue_job.CatalogueBuildError):
+        run(
+            tmp_path / "over",
+            graph=_walk_mixer(),
+            builder=_walk_builder(),
+            max_resident_bytes=full["total_resident_bytes"] - walk_bytes - 1,
+        )
+    assert builds(tmp_path / "over") == []
 
 
 def test_a_new_dfo_variable_carries_the_base_tables_forward(tmp_path, capsys):

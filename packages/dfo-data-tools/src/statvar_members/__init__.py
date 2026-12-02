@@ -21,7 +21,6 @@ from statvar_members.enumerate import (
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
-    ReverseRequest,
     RoleClass,
     RoleClassElection,
     RoleClassFacts,
@@ -38,13 +37,16 @@ from statvar_members.enumerate import (
     enumerate_members,
     five_tuple_arcs_match,
     five_tuple_from_identity,
-    five_tuple_reverse_filters,
     group_of_arcs,
-    reverse_request,
     role_class_covers,
     role_class_facts,
     root_can_prove_complete,
     slot_bindings_from_identity,
+)
+from statvar_members.reverse import (
+    ReverseRequest,
+    five_tuple_reverse_filters,
+    reverse_request,
 )
 from statvar_members.types import (
     UNRESOLVED_NODE,

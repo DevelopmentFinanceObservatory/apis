@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import Mapping
 from typing import Any
 
+import pytest
+
 from dc_graph import GraphReadError, SubjectPage
-from origin_catalogue.arc_tables import ArcTables
-from origin_catalogue.artifact import encode_build
+from origin_catalogue.arc_tables import EMPTY_WALK_PAGES, ArcTables, WalkPages
+from origin_catalogue.artifact import EncodedBuild, budget_bytes, encode_build
+from origin_catalogue.job import CatalogueBuildError, fit_walk_to_budget
 from origin_catalogue.schema import FAMILIES_FILE, WalkRequest
 from origin_catalogue.un_mirror import wire_arcs
 from origin_catalogue.walk_table import SELECTED_UNLISTED, read_walk_table
@@ -75,12 +80,14 @@ class Mixer:
     """Our mixer over `nodes`: `/v2/node` reads through `FakeUn`, and a reverse read
     answering, in dcid order, every node whose `property` arc names `dcid` and whose arcs
     name each filter's value. `failing_subjects` fails every `/v2/node` read naming one of
-    them. `reverse` records each reverse read's arguments."""
+    them, and `failing_reverse` every reverse read. `reverse` records each reverse read's
+    arguments."""
 
     def __init__(self, nodes: Mapping[str, dict[str, list[dict[str, Any]]]]) -> None:
         self.un = FakeUn(nodes)
         self.reverse: list[tuple[str, str, dict[str, str], int]] = []
         self.failing_subjects: frozenset[str] = frozenset()
+        self.failing_reverse = False
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
         if self.failing_subjects & set(payload["nodes"]):
@@ -97,6 +104,8 @@ class Mixer:
         deadline: float | None = None,
     ) -> SubjectPage:
         self.reverse.append((dcid, property, dict(filters or {}), max_results))
+        if self.failing_reverse:
+            raise GraphReadError("graph returned HTTP 503 for /v2/node", upstream_status=503)
 
         def names(arcs: Mapping[str, list[dict[str, Any]]], prop: str, value: str) -> bool:
             return any(entry.get("dcid") == value for entry in arcs.get(prop, []))
@@ -130,6 +139,11 @@ PERSON_REQUEST = WalkRequest.of(
     property="measuredProperty",
     filters={"populationType": "Person", "statType": "measuredValue"},
 )
+HOUSEHOLD_REQUEST = WalkRequest.of(
+    "count",
+    property="measuredProperty",
+    filters={"populationType": "Household", "statType": "measuredValue"},
+)
 
 
 def test_the_stage_tables_the_selected_family_alone_and_no_family_summary_changes() -> None:
@@ -152,7 +166,13 @@ def test_the_stage_tables_the_selected_family_alone_and_no_family_summary_change
     assert "AsianAlone" not in walk.arcs.targets
     assert walk.arcs.labels[WALK_DENOMINATOR] == "Walk denominator"
     assert all(walk.arcs.arcs(node) is None for node in walk.arcs.walk)
-    assert walk.arcs.arcs(PERSON_LISTED) == tables.arcs(PERSON_LISTED)
+    # The walk's tables share the arc stage's, so the job holds one copy of them.
+    assert (walk.arcs.dfo, walk.arcs.base, walk.arcs.schema) == (
+        tables.dfo,
+        tables.base,
+        tables.schema,
+    )
+    assert walk.arcs.base is tables.base
     # The family summaries read `dfo` and `base` alone, so they encode to the same bytes.
     plain = encode_build(
         sample_tables(),
@@ -195,17 +215,47 @@ def test_the_stored_request_is_the_one_the_walk_sends() -> None:
     assert WalkRequest.of(dcid, property=property, filters=filters) == PERSON_REQUEST
 
 
-def test_a_family_whose_read_fails_is_left_out_whole() -> None:
+@pytest.mark.parametrize(
+    ("stage", "selected"), [("page", ()), ("arcs", (PERSON_REQUEST,))], ids=["page", "arcs"]
+)
+def test_a_family_whose_read_fails_is_left_out_whole_with_one_line_naming_it(
+    caplog: pytest.LogCaptureFixture, stage: str, selected: tuple[WalkRequest, ...]
+) -> None:
+    """A failed page read leaves the family unselected and the sweep incomplete; a failed
+    arc read, here the denominator after the subjects landed, leaves the selected family
+    out, counting none of its reads. Either logs the request, the stage and the error."""
+    caplog.set_level(logging.WARNING, logger="origin_catalogue.walk_table")
     tables = listing(PERSON_LISTED)
     mixer = Mixer(mixer_nodes())
-    mixer.failing_subjects = frozenset({WALK_DENOMINATOR})
+    if stage == "page":
+        mixer.failing_reverse = True
+    else:
+        mixer.failing_subjects = frozenset({WALK_DENOMINATOR})
 
     walk = read_walk_table(mixer, tables=tables)
 
     assert walk.pages.pages == {}
     assert walk.arcs.walk == {}
-    assert walk.selection.requests == (PERSON_REQUEST,)
-    assert walk.left_out == 1
+    assert walk.selection.requests == selected
+    assert walk.selection.sweep_complete == (stage == "arcs")
+    assert walk.left_out == len(selected)
+    assert (walk.rows_read, walk.rows_carried, walk.labels_read) == (0, 0, 0)
+    lines = [
+        json.loads(record.getMessage().removeprefix("origin_catalogue_walk_family_left_out "))
+        for record in caplog.records
+        if record.getMessage().startswith("origin_catalogue_walk_family_left_out ")
+    ]
+    person = {
+        "dcid": PERSON_REQUEST.dcid,
+        "property": PERSON_REQUEST.property,
+        "filters": dict(PERSON_REQUEST.filters),
+        "stage": stage,
+        "error_type": "GraphReadError",
+    }
+    assert [
+        {key: line[key] for key in person} for line in lines if line["filters"] == person["filters"]
+    ] == [person]
+    assert all(line["detail"] for line in lines)
 
 
 def test_a_carried_selection_reads_its_pages_and_takes_carried_rows_without_a_read() -> None:
@@ -225,3 +275,67 @@ def test_a_carried_selection_reads_its_pages_and_takes_carried_rows_without_a_re
     assert walk.pages == first.pages
     assert (walk.reverse_reads, walk.node_requests) == (1, 0)
     assert (walk.rows_read, walk.rows_carried) == (0, len(first.arcs.walk))
+
+
+def _encoder(walk_selection: Any) -> Any:
+    def encode(arcs: ArcTables, pages: WalkPages) -> EncodedBuild:
+        return encode_build(
+            sample_tables(),
+            build_id="fitted",
+            built_at=BUILT_AT,
+            build_seconds=1.0,
+            identity_inputs={},
+            registry_hash="r1",
+            arcs=arcs,
+            walk_pages=pages,
+            walk_selection=walk_selection,
+        )
+
+    return encode
+
+
+@pytest.mark.parametrize(
+    ("budget", "dropped"),
+    [
+        ("full", ()),
+        ("full - 1", (HOUSEHOLD_REQUEST,)),
+        ("bare", (HOUSEHOLD_REQUEST, PERSON_REQUEST)),
+        ("bare - 1", None),
+    ],
+)
+def test_a_build_over_the_budget_takes_out_the_smallest_walk_families_until_it_fits(
+    budget: str, dropped: tuple[WalkRequest, ...] | None
+) -> None:
+    """Two families stored, Household's page holding 3 walk subjects and Person's 51: a
+    budget one byte under the build takes Household out, the bare build's budget takes
+    both out, and a budget the build misses with no walk table fails the build."""
+    tables = listing(PERSON_LISTED, HOUSEHOLD_LISTED)
+    walk = read_walk_table(
+        Mixer(mixer_nodes()), tables=tables, selection=(PERSON_REQUEST, HOUSEHOLD_REQUEST)
+    )
+    assert set(walk.pages.pages) == {PERSON_REQUEST, HOUSEHOLD_REQUEST}
+    encode = _encoder(walk.selection)
+    full = budget_bytes(encode(walk.arcs, walk.pages).manifest)
+    bare = budget_bytes(encode(tables, EMPTY_WALK_PAGES).manifest)
+    limit = {"full": full, "full - 1": full - 1, "bare": bare, "bare - 1": bare - 1}[budget]
+
+    if dropped is None:
+        with pytest.raises(CatalogueBuildError):
+            fit_walk_to_budget(encode, arcs=walk.arcs, pages=walk.pages, max_resident_bytes=limit)
+        return
+    fitted = fit_walk_to_budget(encode, arcs=walk.arcs, pages=walk.pages, max_resident_bytes=limit)
+
+    assert fitted.dropped == dropped
+    assert fitted.needed_bytes == full
+    published = budget_bytes(fitted.build.manifest)
+    assert published <= limit
+    assert fitted.walk_bytes == published - bare
+    kept = {PERSON_REQUEST, HOUSEHOLD_REQUEST} - set(dropped)
+    assert fitted.build.manifest.walk_pages.row_counts["walk_pages"] == len(kept)
+    walk_rows = fitted.build.manifest.arc_tables.row_counts["walk_arcs"]
+    if kept == {PERSON_REQUEST}:
+        # Person's 51 subjects and the denominator one of them names stay; Household's go.
+        assert walk_rows == SELECTED_UNLISTED + 2
+    elif not kept:
+        assert walk_rows == 0
+        assert fitted.walk_bytes == 0

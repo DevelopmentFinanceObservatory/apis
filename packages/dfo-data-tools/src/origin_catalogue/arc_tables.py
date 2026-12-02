@@ -205,21 +205,6 @@ class ArcTablesBuilder:
             "walk": {},
         }
 
-    @classmethod
-    def holding(cls, tables: ArcTables) -> ArcTablesBuilder:
-        """A builder holding every node and row of `tables`, so rows added
-        to it share theirs."""
-        builder = cls()
-        for name, table in (
-            ("dfo", tables.dfo),
-            ("base", tables.base),
-            ("schema", tables.schema),
-            ("walk", tables.walk),
-        ):
-            for node, rows in table.items():
-                builder.add_rows(name, node, rows)
-        return builder
-
     def string(self, value: str) -> str:
         """`value`, shared with every equal string the tables hold."""
         return self._strings.setdefault(value, value)

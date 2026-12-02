@@ -1234,7 +1234,7 @@ def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
 
 
 @pytest.mark.parametrize(
-    ("ingestion", "stale_lines"), [("import-other", 1), (None, 0)], ids=["another", "none"]
+    ("ingestion", "stale_lines"), [("import-other", 1), (None, 1)], ids=["another", "none"]
 )
 def test_a_walk_table_of_another_ingestion_sends_every_walk_read_to_our_mixer(
     graph: _Graph,
@@ -1245,8 +1245,8 @@ def test_a_walk_table_of_another_ingestion_sends_every_walk_read_to_our_mixer(
     stale_lines: int,
 ) -> None:
     """A page lists the DFO variables of its build's ingestion, so under a release of another
-    one, or a build recording none, the walk table answers nothing. Another ingestion logs
-    once per build and release."""
+    one, or a build recording none, the walk table answers nothing, and says so once per build
+    and release."""
     caplog.set_level(logging.WARNING, logger="origin_catalogue.catalogue")
     bind_catalogue(_walk_catalogue(ingestion=ingestion, build_id=f"walk-build-{ingestion}"))
 
