@@ -5,25 +5,28 @@ object."""
 from __future__ import annotations
 
 import io
+from collections.abc import Sequence
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from artifact_store import Tier
+from artifact_store import RangedObject, Tier
+from artifact_store.store import RANGE_READS_AT_ONCE
 from datasets_api.reporter_counts import _named_in
 from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
 
 from ._artifact_doubles import FakeArtifactStore
 
-# pyarrow reads up to this many trailing bytes for the footer in one request.
+# The trailing bytes the first request fetches for the footer.
 _FOOTER_READ = 64 * 1024
 _ROWS = 300_000
 _REPORTERS = [f"provenance/Publisher{n:03d}" for n in range(40)]
 
 
-def _frame_bytes() -> bytes:
-    """A canonical-shaped frame of three 100,000-row groups, zstd-compressed as the canonical
-    frame writer stores it, whose wide value and role columns dwarf its reporter column."""
+def _frame_bytes(*, row_group_size: int = 100_000) -> bytes:
+    """A canonical-shaped frame of 300,000 rows, in three 100,000-row groups by default,
+    zstd-compressed as the canonical frame writer stores it, whose wide value and role columns
+    dwarf its reporter column."""
     table = pa.table(
         {
             "stat_var": [f"dcid:Amount_{n % 97}" for n in range(_ROWS)],
@@ -35,7 +38,7 @@ def _frame_bytes() -> bytes:
         }
     )
     sink = io.BytesIO()
-    pq.write_table(table, sink, compression="zstd", row_group_size=100_000)
+    pq.write_table(table, sink, compression="zstd", row_group_size=row_group_size)
     return sink.getvalue()
 
 
@@ -59,8 +62,8 @@ def test_a_count_requests_only_the_footer_and_the_reporter_column_chunks() -> No
     digest = store.put(data, tier=Tier.working).digest
     allowed = [(len(data) - _FOOTER_READ, len(data)), *_column_ranges(data)]
 
-    with store.open_range(artifact_digest=digest, tier=Tier.working) as reader:
-        named = _named_in(reader, frozenset(_REPORTERS[:3]) | {"provenance/Elsewhere"})
+    with store.open_range(artifact_digest=digest, tier=Tier.working) as ranged:
+        named = _named_in(ranged, frozenset(_REPORTERS[:3]) | {"provenance/Elsewhere"})
 
     assert named == frozenset(_REPORTERS[:3])
     assert store.gets == []
@@ -70,11 +73,67 @@ def test_a_count_requests_only_the_footer_and_the_reporter_column_chunks() -> No
     assert sum(end - start for start, end in reads) < len(data) / 10
 
 
+class _Batches:
+    """A `RangedObject` recording how many ranges each fetch asks for at once."""
+
+    def __init__(self, ranged: RangedObject) -> None:
+        self._ranged = ranged
+        self.sizes: list[int] = []
+
+    @property
+    def size(self) -> int:
+        return self._ranged.size
+
+    def fetch(self, ranges: Sequence[tuple[int, int]]) -> list[bytes]:
+        self.sizes.append(len(ranges))
+        return self._ranged.fetch(ranges)
+
+
+def test_many_row_groups_fetch_their_chunks_a_bounded_batch_at_a_time() -> None:
+    # 2,000-row groups give 150 chunks and a footer past the first 64 KiB request.
+    data = _frame_bytes(row_group_size=2_000)
+    store = FakeArtifactStore()
+    digest = store.put(data, tier=Tier.working).digest
+    footer_start = len(data) - 8 - int.from_bytes(data[-8:-4], "little")
+    assert footer_start < len(data) - _FOOTER_READ
+    chunks = _column_ranges(data)
+
+    with store.open_range(artifact_digest=digest, tier=Tier.working) as ranged:
+        batches = _Batches(ranged)
+        named = _named_in(batches, frozenset(_REPORTERS))
+
+    assert named == frozenset(_REPORTERS)
+    reads = [(start, start + length) for start, length in store.ranged_reads[digest]]
+    assert reads == [
+        (len(data) - _FOOTER_READ, len(data)),
+        (footer_start, len(data) - _FOOTER_READ),
+        *chunks,
+    ]
+    assert batches.sizes[2:] == [
+        min(RANGE_READS_AT_ONCE, len(chunks) - start)
+        for start in range(0, len(chunks), RANGE_READS_AT_ONCE)
+    ]
+
+
+def test_a_frame_inside_the_footer_request_is_counted_from_that_one_request() -> None:
+    sink = io.BytesIO()
+    pq.write_table(pa.table({REPORTING_ORGANISATION_COLUMN: _REPORTERS[:5] * 20}), sink)
+    data = sink.getvalue()
+    store = FakeArtifactStore()
+    digest = store.put(data, tier=Tier.working).digest
+
+    with store.open_range(artifact_digest=digest, tier=Tier.working) as ranged:
+        named = _named_in(ranged, frozenset(_REPORTERS[3:7]))
+
+    assert named == frozenset(_REPORTERS[3:5])
+    assert store.ranged_reads[digest] == [(0, len(data))]
+
+
 def test_a_frame_with_no_reporter_column_names_none_and_reads_its_footer_alone() -> None:
     sink = io.BytesIO()
     pq.write_table(pa.table({"value": [1.0, 2.0]}), sink)
     store = FakeArtifactStore()
     digest = store.put(sink.getvalue(), tier=Tier.working).digest
 
-    with store.open_range(artifact_digest=digest, tier=Tier.working) as reader:
-        assert _named_in(reader, frozenset(_REPORTERS)) == frozenset()
+    with store.open_range(artifact_digest=digest, tier=Tier.working) as ranged:
+        assert _named_in(ranged, frozenset(_REPORTERS)) == frozenset()

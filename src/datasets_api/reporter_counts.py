@@ -3,9 +3,9 @@ rows set side by side, and states the version's reporter warning from that count
 
 A version's frame is fixed by its content version, so the count is read once per process for
 each content version and overlap policy (`FrameReporters`), from the `reporting_organisation`
-column chunks of the version's stored canonical frame alone, through ranged reads
-(`artifact_store.ArtifactStore.open_range`), never the whole object. The rows counted are those whose reporter is a
-member provenance of a dataset the serving code index declares
+column chunks of the version's stored canonical frame alone, through ranged reads requested
+`RANGE_READS_AT_ONCE` at a time (`artifact_store.ArtifactStore.open_range`), never the whole
+object. The rows counted are those whose reporter is a member provenance of a dataset the serving code index declares
 `members_report_overlapping_accounts` for (`overlapping_reporters`), the set an analysis run
 counts under, through the one rule the engine counts by
 (`dfo_analysis_engine.engine.columnar.named_reporters`).
@@ -19,16 +19,19 @@ canonical frame to count keeps the stored warnings.
 
 from __future__ import annotations
 
+import io
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import BinaryIO, Final
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from itertools import batched
+from typing import TYPE_CHECKING, Final
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from artifact_store import ArtifactStore, Tier
+from artifact_store import ArtifactStore, RangedObject, Tier
 from artifact_store.errors import ArtifactStoreError
+from artifact_store.store import RANGE_READS_AT_ONCE
 from code_index import CodeIndex
 from code_index.members import reports_overlapping_accounts
 from dataset_store.snapshot import ManifestFacts, ServableVersion, StoredArtifactLocation
@@ -38,6 +41,9 @@ from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
 from materialise.codes import MaterialisationWarning
 from materialise.formats import Frame
+
+if TYPE_CHECKING:
+    from _typeshed import WriteableBuffer
 
 __all__ = [
     "FrameReporters",
@@ -155,22 +161,121 @@ class FrameReporters:
             try:
                 with self._store.open_range(
                     artifact_digest=link.artifact_digest, tier=Tier(link.tier)
-                ) as reader:
-                    return _named_in(reader, self._overlapping)
+                ) as ranged:
+                    return _named_in(ranged, self._overlapping)
             except (ArtifactStoreError, OSError, pa.ArrowException):
                 continue
         return None
 
 
-def _named_in(reader: BinaryIO, overlapping: frozenset[str]) -> frozenset[str]:
+_FOOTER_READ: Final = 64 * 1024
+"""How many trailing bytes the first request fetches, which hold the footer of most frames."""
+
+
+def _named_in(ranged: RangedObject, overlapping: frozenset[str]) -> frozenset[str]:
     """The members of `overlapping` the `reporting_organisation` column of the Parquet frame
-    `reader` holds names, read one row group at a time: the footer and that column's chunks are
-    the only byte ranges requested, and one row group's chunk the most held at once."""
-    frame = pq.ParquetFile(reader, pre_buffer=False)
-    if REPORTING_ORGANISATION_COLUMN not in frame.schema_arrow.names:
+    `ranged` holds names. The only byte ranges requested are the footer and that column's
+    chunks, fetched `RANGE_READS_AT_ONCE` row groups at a time, which bounds the bytes held to
+    that many chunks."""
+    size = ranged.size
+    tail_start = max(0, size - _FOOTER_READ)
+    (tail,) = ranged.fetch([(tail_start, size)])
+    footer_start = size - 8 - int.from_bytes(tail[-8:-4], "little")
+    if footer_start < tail_start:
+        (head,) = ranged.fetch([(footer_start, tail_start)])
+        tail_start, tail = footer_start, head + tail
+    footer = {tail_start: tail}
+    metadata = pq.read_metadata(pa.PythonFile(_Spans(footer, size=size), mode="r"))
+    paths = [metadata.schema.column(index).path for index in range(metadata.num_columns)]
+    if REPORTING_ORGANISATION_COLUMN not in paths:
         return frozenset()
+    column = paths.index(REPORTING_ORGANISATION_COLUMN)
+    chunks = [
+        (group, _chunk_range(metadata.row_group(group).column(column)))
+        for group in range(metadata.num_row_groups)
+    ]
+    # A chunk inside the trailing bytes already fetched, the whole of a small frame, is read
+    # from them.
+    held = [group for group, (start, _) in chunks if start >= tail_start]
+    named = _named_in_groups(held, footer, size=size, metadata=metadata, overlapping=overlapping)
+    remote = [(group, span) for group, span in chunks if span[0] < tail_start]
+    for batch in batched(remote, RANGE_READS_AT_ONCE):
+        fetched = ranged.fetch([span for _, span in batch])
+        spans = {
+            **footer,
+            **{span[0]: data for (_, span), data in zip(batch, fetched, strict=True)},
+        }
+        groups = [group for group, _ in batch]
+        named |= _named_in_groups(
+            groups, spans, size=size, metadata=metadata, overlapping=overlapping
+        )
+    return frozenset(named)
+
+
+def _named_in_groups(
+    groups: Sequence[int],
+    spans: Mapping[int, bytes],
+    *,
+    size: int,
+    metadata: pq.FileMetaData,
+    overlapping: frozenset[str],
+) -> set[str]:
+    """The members of `overlapping` named in the reporter column chunks of `groups`, read from
+    the fetched `spans` of a `size`-byte frame whose footer `metadata` holds."""
+    if not groups:
+        return set()
+    source = pa.PythonFile(_Spans(spans, size=size), mode="r")
+    frame = pq.ParquetFile(source, metadata=metadata, pre_buffer=False)
     named: set[str] = set()
-    for group in range(frame.num_row_groups):
+    for group in groups:
         cells = frame.read_row_group(group, columns=[REPORTING_ORGANISATION_COLUMN])
         named.update(named_reporters(cells[REPORTING_ORGANISATION_COLUMN], overlapping))
-    return frozenset(named)
+    return named
+
+
+def _chunk_range(chunk: pq.ColumnChunkMetaData) -> tuple[int, int]:
+    """The `[start, end)` bytes of a column chunk, its dictionary page first where it has one."""
+    start = (
+        chunk.dictionary_page_offset
+        if chunk.has_dictionary_page and chunk.dictionary_page_offset
+        else chunk.data_page_offset
+    )
+    return start, start + chunk.total_compressed_size
+
+
+class _Spans(io.RawIOBase):
+    """A file of `size` bytes of which only `spans`, bytes by start offset, were fetched. A
+    read outside them raises, so a Parquet reader over it reads nothing else."""
+
+    def __init__(self, spans: Mapping[int, bytes], *, size: int) -> None:
+        super().__init__()
+        self._spans = sorted(spans.items())
+        self._size = size
+        self._position = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._position
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        base = {io.SEEK_SET: 0, io.SEEK_CUR: self._position, io.SEEK_END: self._size}[whence]
+        self._position = base + offset
+        return self._position
+
+    def readinto(self, buffer: WriteableBuffer) -> int:
+        view = memoryview(buffer).cast("B")
+        wanted = min(len(view), self._size - self._position)
+        if wanted <= 0:
+            return 0
+        for start, data in self._spans:
+            offset = self._position - start
+            if offset >= 0 and offset + wanted <= len(data):
+                view[:wanted] = data[offset : offset + wanted]
+                self._position += wanted
+                return wanted
+        raise OSError(f"bytes {self._position} to {self._position + wanted} were not fetched")

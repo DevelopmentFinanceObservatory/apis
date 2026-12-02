@@ -17,7 +17,7 @@ from artifact_store.errors import (
 )
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
 from artifact_store.store import (
-    RANGE_READ_CHUNK_BYTES,
+    RANGE_READS_AT_ONCE,
     CopyBounds,
     ExistsRead,
     LiveArtifactStore,
@@ -186,21 +186,23 @@ def test_get_raises_not_found_for_a_digest_never_written():
     assert excinfo.value.tier == Tier.working
 
 
-def test_open_range_fetches_the_ranges_read_and_never_the_whole_object():
+def test_open_range_fetches_each_range_exactly_and_never_the_whole_object():
     client = FakeGCSClient()
     store = _store(client, RecordingArtifactInventory())
     data = bytes(range(256)) * 4096
     written = store.put(data, tier=Tier.working)
     bucket = client.bucket(_BUCKETS[Tier.working])
+    spans = [(700_000 + 1_000 * n, 700_010 + 1_000 * n) for n in range(RANGE_READS_AT_ONCE + 3)]
 
-    with store.open_range(artifact_digest=written.digest, tier=Tier.working) as reader:
-        reader.seek(700_000)
-        read = reader.read(10)
+    with store.open_range(artifact_digest=written.digest, tier=Tier.working) as ranged:
+        size = ranged.size
+        fetched = ranged.fetch(spans)
 
-    assert read == data[700_000:700_010]
+    assert size == len(data)
+    assert fetched == [data[start:end] for start, end in spans]
     assert bucket.downloads == []
-    assert [(start, end) for _, start, end in bucket.ranged_downloads] == [
-        (700_000, 700_000 + RANGE_READ_CHUNK_BYTES)
+    assert sorted((start, end) for _, start, end in bucket.ranged_downloads) == [
+        (start, end - 1) for start, end in spans
     ]
 
 

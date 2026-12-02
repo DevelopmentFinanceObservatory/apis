@@ -24,12 +24,13 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING, BinaryIO, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 
 from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
@@ -86,8 +87,8 @@ staged object afterward -- neither this module nor the runtime identity it
 executes under holds a delete grant on either bucket."""
 
 
-RANGE_READ_CHUNK_BYTES = 256 * 1024
-"""The fewest bytes one ranged read of `ArtifactStore.open_range` fetches."""
+RANGE_READS_AT_ONCE = 8
+"""How many ranges `RangedObject.fetch` requests at once on GCS."""
 
 
 class Tier(StrEnum):
@@ -100,6 +101,49 @@ class Tier(StrEnum):
 
     working = "working"
     pinned = "pinned"
+
+
+class RangedObject(Protocol):
+    """A stored object read by byte range (`ArtifactStore.open_range`)."""
+
+    @property
+    def size(self) -> int:
+        """The object's length in bytes."""
+        ...
+
+    def fetch(self, ranges: Sequence[tuple[int, int]]) -> list[bytes]:
+        """The bytes of each `[start, end)` range of `ranges`, in order, each its own
+        request."""
+        ...
+
+
+class _BlobRanges:
+    """A GCS object's byte ranges, `RANGE_READS_AT_ONCE` requested at once, each an exact
+    ranged GET with no checksum, which GCS states only for the whole object."""
+
+    def __init__(self, blob: storage.Blob, *, digest: str, tier: Tier) -> None:
+        self._blob = blob
+        self._digest = digest
+        self._tier = tier
+
+    @property
+    def size(self) -> int:
+        return cast(int, self._blob.size)
+
+    def fetch(self, ranges: Sequence[tuple[int, int]]) -> list[bytes]:
+        def one(span: tuple[int, int]) -> bytes:
+            start, end = span
+            try:
+                return self._blob.download_as_bytes(
+                    start=start, end=end - 1, checksum=None, retry=DEFAULT_RETRY
+                )
+            except NotFound:
+                raise ArtifactNotFoundError(digest=self._digest, tier=self._tier) from None
+
+        if len(ranges) <= 1:
+            return [one(span) for span in ranges]
+        with ThreadPoolExecutor(max_workers=min(RANGE_READS_AT_ONCE, len(ranges))) as pool:
+            return list(pool.map(one, ranges))
 
 
 @dataclass(frozen=True)
@@ -232,11 +276,13 @@ class ArtifactStore(Protocol):
         """
         ...
 
-    def open_range(self, *, artifact_digest: str, tier: Tier) -> AbstractContextManager[BinaryIO]:
-        """A seekable reader of the object the inventory location names, each read fetching
-        only its own byte range (`RANGE_READ_CHUNK_BYTES` at least), for a reader that needs a
-        part of a large object, such as one column of a Parquet frame. The bytes read are not
-        verified against the digest, which only the whole object hashes to.
+    def open_range(
+        self, *, artifact_digest: str, tier: Tier
+    ) -> AbstractContextManager[RangedObject]:
+        """The object the inventory location names, for a reader that needs parts of a large
+        object, such as one column of a Parquet frame: its size and its byte ranges, fetched
+        each on its own (`RangedObject.fetch`). The bytes fetched are not verified against the
+        digest, which only the whole object hashes to.
 
         Raises `ArtifactNotFoundError` if the location or object is missing, and
         `ArtifactLocationDriftError` if the location's bucket is not the tier's.
@@ -904,7 +950,9 @@ class LiveArtifactStore:
         return data
 
     @contextmanager
-    def open_range(self, *, artifact_digest: str, tier: Tier) -> Generator[BinaryIO, None, None]:
+    def open_range(
+        self, *, artifact_digest: str, tier: Tier
+    ) -> Generator[RangedObject, None, None]:
         """Open the object the location names for ranged reads (`ArtifactStore.open_range`).
         A metadata read confirms the object and its size first."""
         location = self._inventory.get_location(artifact_digest, tier=tier)
@@ -918,8 +966,7 @@ class LiveArtifactStore:
             blob.reload()
         except NotFound:
             raise ArtifactNotFoundError(digest=artifact_digest, tier=tier) from None
-        with fileio.BlobReader(blob, chunk_size=RANGE_READ_CHUNK_BYTES) as reader:
-            yield cast("BinaryIO", reader)
+        yield _BlobRanges(blob, digest=artifact_digest, tier=tier)
 
     def location(self, digest: str, *, tier: Tier) -> ArtifactLocation | None:
         return self._inventory.get_location(digest, tier=tier)

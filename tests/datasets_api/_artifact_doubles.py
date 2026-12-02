@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
@@ -42,19 +42,21 @@ class _BufferedSink(io.BytesIO):
         return self._result
 
 
-class _RangedReader(io.BytesIO):
-    """An object's bytes read by range: each `read` appends its `(offset, length)` to
-    `ranges`, as a ranged GET would request them."""
+class _FakeRanges:
+    """An object's bytes read by range: each fetched `[start, end)` range is appended to
+    `ranges` as `(start, length)`, as a ranged GET would request it."""
 
     def __init__(self, data: bytes, ranges: list[tuple[int, int]]) -> None:
-        super().__init__(data)
+        self._data = data
         self._ranges = ranges
 
-    def read(self, size: int | None = -1, /) -> bytes:
-        start = self.tell()
-        data = super().read(size)
-        self._ranges.append((start, len(data)))
-        return data
+    @property
+    def size(self) -> int:
+        return len(self._data)
+
+    def fetch(self, ranges: Sequence[tuple[int, int]]) -> list[bytes]:
+        self._ranges.extend((start, end - start) for start, end in ranges)
+        return [self._data[start:end] for start, end in ranges]
 
 
 class FakeArtifactStore:
@@ -102,13 +104,13 @@ class FakeArtifactStore:
         return self._objects[key]
 
     @contextmanager
-    def open_range(self, *, artifact_digest: str, tier: Tier) -> Generator[io.BytesIO, None, None]:
-        """The stored bytes behind a reader recording each range read in `ranged_reads`."""
+    def open_range(self, *, artifact_digest: str, tier: Tier) -> Generator[_FakeRanges, None, None]:
+        """The stored bytes, each range fetched recorded in `ranged_reads`."""
         key = (artifact_digest, tier.value)
         if key not in self._objects:
             raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
         ranges = self.ranged_reads.setdefault(artifact_digest, [])
-        yield _RangedReader(self._objects[key], ranges)
+        yield _FakeRanges(self._objects[key], ranges)
 
     copy_lands_within = CopyBounds().lands_within
 
