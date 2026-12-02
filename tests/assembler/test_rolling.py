@@ -1198,6 +1198,12 @@ _STAT_CARD_CHANGE = {
         ),
         pytest.param(
             _stored("table", window={"start": _back(-4), "end": _LATEST}),
+            _table(_YEARS[2:], values=_YEARS[2:]),
+            ("2022", "2024", None, "year"),
+            id="table-rows-cover-three-of-five-years",
+        ),
+        pytest.param(
+            _stored("table", window={"start": _back(-4), "end": _LATEST}),
             _table(_YEARS, values=()),
             ("2020", "2024", None, "year"),
             id="table-without-a-value",

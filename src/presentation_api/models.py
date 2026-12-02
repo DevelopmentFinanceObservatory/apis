@@ -268,7 +268,8 @@ _LATEST_PERIODS_DESCRIPTION = (
     "sides relative, the end at offset 0, on a line chart, a period-mode bar chart or a table "
     "that draws a value, or a window from offset 0 to 0 on a stat card or an entity-mode bar "
     "chart, which is 1. It counts periods of `period_grain`, so a window from offset -4 to 0 "
-    "is 5. Null for any other card, including a window with a stated or omitted side, no "
+    "is 5. A table states it only when its rows span exactly that many periods. Null for any "
+    "other card, including a window with a stated or omitted side, no "
     "window, and a stat card or entity-mode bar chart over a wider window"
 )
 

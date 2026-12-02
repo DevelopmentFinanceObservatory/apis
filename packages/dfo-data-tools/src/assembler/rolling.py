@@ -309,9 +309,12 @@ def period_fields(*, intent: Mapping[str, object], component: Mapping[str, objec
     offsets count periods of the frame's own grain. A line chart, a period-mode bar chart and
     a table draw every period once they hold a value. A card that picks one period from the
     data, a stat card or an entity-mode bar chart, draws every period only of a window from
-    offset 0 to 0, which is then `1`. It is `None` for any other card, including a window
-    with a literal or omitted side, no window, and a card that picks one period of a wider
-    window."""
+    offset 0 to 0, which is then `1`. A table's window is its first and last row period,
+    which a per-period selection or a day grain can leave short of the resolved window, so a
+    table states the count only when its rows span exactly that many periods (`_spans`). It
+    is `None` for any other card, including a window with a literal or omitted side, no
+    window, a table whose rows span fewer periods, and a card that picks one period of a
+    wider window."""
     member = intent.get("type")
     window = None if member in _PERIODLESS_MEMBERS else _card_window(component=component)
     grain = _shared_grain(window) if window is not None else None
@@ -320,6 +323,8 @@ def period_fields(*, intent: Mapping[str, object], component: Mapping[str, objec
         if grain is not None
         else None
     )
+    if latest is not None and member == "table" and not _spans(window, count=latest):
+        latest = None
     return {
         "period_mode": period_mode(intent=intent, component=component),
         "period_start": window[0] if window is not None else None,
@@ -364,6 +369,17 @@ def _card_window(*, component: Mapping[str, object]) -> tuple[str, str] | None:
         periods = [period for row in rows if isinstance(period := row.get("period"), str)]
         return (min(periods), max(periods)) if periods else None
     return None
+
+
+def _spans(window: tuple[str, str] | None, *, count: int) -> bool:
+    """Whether `window` runs over exactly `count` periods of its grain. A grain whose periods
+    cannot move, the day, spans none."""
+    if window is None:
+        return False
+    try:
+        return shift_period(window[1], 1 - count) == window[0]
+    except (RollingError, FrameError):
+        return False
 
 
 def _sides(window: object) -> tuple[str, str] | None:
