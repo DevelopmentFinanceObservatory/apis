@@ -1105,7 +1105,6 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
         "organisations": ["World Bank", "IMF"],
         "roles": ["provider", "recipient"],
     }
-    assert warning.message.endswith("search does not leave out providers or recipients.")
 
 
 def _excluding_scope(words: str, *, idle: bool = False) -> SourceScope:

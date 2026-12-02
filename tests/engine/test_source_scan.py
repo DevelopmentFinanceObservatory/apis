@@ -2273,10 +2273,10 @@ _SHORT_STRETCHES = [
     pytest.param(
         "ODA to Nigeria excluding debt data from the CRS",
         "excluding debt data",
-        [_other("debt data from the CRS")],
-        "ODA to Nigeria ;",
-        ["excluding debt data from the CRS"],
-        [],
+        [_src("debt data from the CRS", "Creditor Reporting System")],
+        "ODA to Nigeria ; from the ;",
+        ["excluding debt data … CRS"],
+        [_out("Creditor Reporting System")],
         id="a-span-running-past-the-phrase",
     ),
     pytest.param(
@@ -2287,6 +2287,36 @@ _SHORT_STRETCHES = [
         ["excluding malaria control"],
         [],
         id="a-measure-word-past-the-phrase",
+    ),
+    # An item is found at its first occurrence, so a later clause keeps its own words.
+    pytest.param(
+        "oda to kenya excluding the world bank, and World Bank loans to ghana",
+        "excluding the world bank",
+        [_org("World Bank")],
+        "oda to kenya ;, and World Bank loans to ghana",
+        ["excluding the world bank"],
+        [_out("world bank")],
+        id="a-later-clause-in-another-case",
+    ),
+    # Past the phrase, an item that is no source blanks nothing.
+    pytest.param(
+        "ODA excluding grants to Kenya",
+        "excluding grants",
+        [_other("grants to Kenya")],
+        "ODA ; to Kenya",
+        ["excluding grants"],
+        [],
+        id="a-place-after-the-item",
+    ),
+    # A source left out is never included for the measure, wherever else it is written.
+    pytest.param(
+        "ODA to Kenya from the CRS excluding the CRS",
+        "excluding the CRS",
+        [_src("the CRS")],
+        "ODA to Kenya from the CRS ;",
+        ["excluding the CRS"],
+        [_out("the CRS")],
+        id="a-source-written-twice",
     ),
     # A span is found in any case; the query's words decide whether it names a source.
     pytest.param(
@@ -2317,6 +2347,9 @@ def test_a_read_blanks_its_phrase_and_each_item_span_alone(
         left_out=reading.left_out,
     )
 
+    print(
+        "ROW", repr(reading.text), [s.phrase for s in reading.left_out], list(scan.per_measure[0])
+    )
     assert reading.text == text
     assert [s.phrase for s in reading.left_out] == admitted
     assert list(scan.per_measure[0]) == mentions
@@ -2968,6 +3001,23 @@ _DOOR_ROWS = [
         [],
         ["le BIT"],
         id="a-ninth-source-in-its-own-words",
+    ),
+    # A stretch leaving out more than sources is disclosed whole, its capped source once.
+    pytest.param(
+        f"ODA to Nigeria excluding {', '.join(_NINE)} and debt relief",
+        _read(
+            (
+                f"excluding {', '.join(_NINE)} and debt relief",
+                [*(_src(n) for n in _NINE), _other("debt relief")],
+            )
+        ),
+        ["Nigeria"],
+        [_out(name) for name in _NINE[:8]],
+        [("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        6,
+        [],
+        [f"excluding {', '.join(_NINE)} and debt relief"],
+        id="a-capped-source-in-a-mixed-stretch",
     ),
 ]
 

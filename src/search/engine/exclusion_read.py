@@ -51,7 +51,12 @@ from search.engine.extraction_store import extraction_key
 from search.engine.function_words import FUNCTION_WORDS, NEGATION_CUE
 from search.engine.qualifier_match import label_runs
 from search.engine.response_cache_keys import normalise_query
-from search.engine.source_scan import english_source_name, written_as_source
+from search.engine.source_scan import (
+    english_source_name,
+    refs_named,
+    source_name_spans,
+    written_as_source,
+)
 from search.engine.source_scope import (
     SourceCollection,
     SourceDictionary,
@@ -494,36 +499,55 @@ def _locate(
     labels: Sequence[tuple[int, int]],
 ) -> _Located:
     """`item`, read at the occurrence `phrase` of its phrase in `text`, located by its span
-    (`_find`) from the phrase's start to `limit`, the start of the phrase's next occurrence:
-    where the query writes it as the read does, else its first occurrence. A span that starts
-    inside the phrase and runs past it blanks to its end, so "debt data from the CRS" read
-    from "excluding debt data" leaves the CRS out, less a trailing run the query uses as one
-    code, measure or party label (`qualifier_match.label_runs`), so "malaria control ODA"
-    read from "excluding malaria control" leaves the measure word "ODA". A span past the phrase is a blank of
-    its own, so it is admitted as the phrase is, outside every longer label run
-    (`qualifier_match.label_runs`): "UN" in "UN peacekeeping" names the CRS channel, and a
-    span that is a whole party label ("World Bank") names that party. The words between the
-    phrase and the span stay in the text."""
+    (`_find`) at its first occurrence from the phrase's start to `limit`, the start of the
+    phrase's next occurrence, for a source or organisation its first written as a source
+    name can be. A span wholly past the phrase is a blank of its own, so it is
+    admitted as the phrase is, outside every longer label run (`qualifier_match.label_runs`):
+    "UN" in "UN peacekeeping" names the CRS channel, and a span that is a whole party label
+    ("World Bank") names that party. The words between the phrase and the span stay in the
+    text."""
     start, end = phrase
     words = fold(item.span)
     if not words:
         return _Located(item, None, "", written=False)
     found = _find(words, text, start, limit)
-    span = next(((s, e) for s, e in found if text[s:e] == words), found[0] if found else None)
-    if span is None:
+    if not found:
         return _Located(item, None, words, written=bool(_find(words, text)))
-    if span[0] < end < span[1]:
-        # A span running past the phrase blanks to its end, less a trailing run the query
-        # uses as a label, which the label-run check keeps for the readers that name it.
-        cut = min((lo for lo, _ in labels if end <= lo < span[1]), default=span[1])
-        while cut > end and not text[cut - 1].isalnum():
-            cut -= 1
-        span = (span[0], cut)
-    if span[1] > end and any(
+    span = found[0]
+    if item.kind != "other":
+        # A source or organisation is where the query writes words that can name one: "UN"
+        # in "de l'UN", past the French article "un" (`source_scan.written_as_source`).
+        span = next((s for s in found if written_as_source(text[s[0] : s[1]])), span)
+    if span[0] >= end and any(
         lo <= span[0] and span[1] <= hi and hi - lo > span[1] - span[0] for lo, hi in labels
     ):
         return _Located(item, None, words, written=True, held_by_label=True)
     return _Located(item, span, text[span[0] : span[1]], written=True)
+
+
+def _past_blanks(
+    item: _Located, end: int, text: str, dictionary: SourceDictionary | None
+) -> list[tuple[int, int]]:
+    """What `item` blanks past its phrase, which ends at `end` in `text`: its whole span
+    where the span lies wholly past the phrase; where the span starts inside the phrase and
+    runs past it, the names past the phrase that the source dictionary matches for the
+    source the item names (`source_scan.source_name_spans`), and nothing for any other item,
+    so "grants to Kenya" read from "excluding grants" keeps "to Kenya" and "debt data from
+    the CRS" read as the CRS blanks "CRS"."""
+    if item.span is None or item.span[1] <= end:
+        return []
+    if item.span[0] >= end:
+        return [item.span]
+    if dictionary is None or item.item.kind == "other":
+        return []
+    source = _resolved(item.item, item.words, dictionary)
+    if source is None:
+        return []
+    return [
+        (item.span[0] + first, item.span[0] + last)
+        for first, last, words in source_name_spans(item.words, dictionary)
+        if item.span[0] + first >= end and refs_named(dictionary, words) & set(source.refs)
+    ]
 
 
 def _excluded_sources(
@@ -603,13 +627,13 @@ def admit_exclusions(
        what outlives them is blanked, so "not including multilateral or humanitarian aid"
        leaves "not including multilateral ;", which still states the bilateral scope.
 
-    Every string the read returns is found by one locator (`_find`). The blanks are exactly
-    the spans the read returned: each occurrence of a phrase, and each item's span after the
-    occurrence and before the phrase's next one (`_locate`), which blanks on its own and
-    passes the label-run check as a phrase does, a span starting inside the phrase less a
-    trailing label run past it. No word between them is blanked: a read of "excluding data" that leaves out "CRS" in
-    "ODA excluding data from the CRS for Kenya" blanks "ODA ; from the ; for Kenya", and Kenya
-    still reaches extraction.
+    Every string the read returns is found by one locator (`_find`), each item at its first
+    occurrence from the phrase's start (`_locate`). The blanks are each occurrence of a
+    phrase and what its items blank past it (`_past_blanks`): an item wholly after the
+    phrase, which passes the label-run check as a phrase does, and, for a source item
+    running past the phrase, the source's names there. No word between them is blanked: a
+    read of "excluding data" that leaves out "CRS" in "ODA excluding data from the CRS for
+    Kenya" blanks "ODA ; from the ; for Kenya", and Kenya still reaches extraction.
 
     A phrase splits into one stretch per negation cue (`_pieces`), each leaving out the items
     its own words hold, and the last also those written after the phrase, which it quotes
@@ -666,22 +690,16 @@ def admit_exclusions(
         for occurrence, located in readings:
             text = phrase if occurrence is None else normal[slice(*occurrence)]
             origin = 0 if occurrence is None else occurrence[0]
-            # An item that starts inside the phrase and runs past it extends the phrase's
-            # blank through its end (`_locate`); items wholly past that are blanks of their own.
             end = origin + len(text)
-            reach = max(
-                (
-                    item.span[1]
+            # What the items blank past the phrase, each its own blank (`_past_blanks`).
+            past = sorted(
+                {
+                    span
                     for item in located
-                    if item.span is not None and item.span[0] < end < item.span[1]
-                ),
-                default=end,
+                    if occurrence is not None
+                    for span in _past_blanks(item, end, normal, sources)
+                }
             )
-            past = [
-                item
-                for item in located
-                if occurrence is not None and item.span is not None and item.span[0] >= reach
-            ]
             # An item the query writes only outside the stretch is none of its words.
             spans = list(
                 dict.fromkeys(item.words for item in located if item.counts and item.words)
@@ -694,11 +712,7 @@ def admit_exclusions(
                 # The last stretch also states the items written past the phrase, which its
                 # blanks remove and the answer judges.
                 last = index == len(pieces) - 1
-                beyond = (
-                    normal[end:reach] + "".join(f" … {item.words}" for item in past)
-                    if last and occurrence is not None
-                    else ""
-                )
+                beyond = "".join(f" … {normal[s:e]}" for s, e in past) if last else ""
                 stretch = text[slice(*piece.phrase)] + beyond
                 key = stretch.casefold()
                 quoted.setdefault(key, stretch)
@@ -712,13 +726,10 @@ def admit_exclusions(
                     if item.counts and _piece_of(item, origin, pieces, len(text)) == index
                 )
                 if occurrence is not None:
-                    blank_end = origin + piece.blank[1]
-                    if last and blank_end == end:
-                        blank_end = reach
-                    elif last and reach > end:
-                        item_blanks.append((end, reach))
-                    ranges.setdefault(key, []).append((origin + piece.blank[0], blank_end))
-            item_blanks += [item.span for item in past if item.span is not None]
+                    ranges.setdefault(key, []).append(
+                        (origin + piece.blank[0], origin + piece.blank[1])
+                    )
+            item_blanks += past
     if not things:
         return QueryReading(text=query)
     named = {key: _excluded_sources(held[key], sources) for key in things}
