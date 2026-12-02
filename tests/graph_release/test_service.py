@@ -118,6 +118,15 @@ def _prepare_pack(release: object) -> None:
     """A `before_serve` callback with a stable qualified name."""
 
 
+def test_repeated_before_serve_callback_names_get_an_index_suffix():
+    first, second = (lambda release: None), (lambda release: None)
+
+    names = service_module._callback_names([first, second, _prepare_pack])
+
+    assert names[1] == f"{names[0]}#2"
+    assert names[2] == f"{_prepare_pack.__module__}.{_prepare_pack.__qualname__}"
+
+
 def _recheck(service: ReleaseService, clock: _Clock) -> Release:
     """Moves the clock past the interval, runs the recheck it starts, and
     returns the release served after it."""
@@ -540,8 +549,12 @@ class TestRefusal:
         # Views are stubbed in this class, so the steps left are the origin view and the callback.
         build_ms = swapped["build_ms_by_view"]
         assert isinstance(build_ms, dict)
-        assert set(build_ms) == {"origin", f"before_serve:{_prepare_pack.__qualname__}"}
+        assert set(build_ms) == {
+            "origin",
+            f"before_serve:{_prepare_pack.__module__}.{_prepare_pack.__qualname__}",
+        }
         assert isinstance(swapped["build_cpu_seconds"], float)
+        assert isinstance(swapped["build_thread_cpu_seconds"], float)
         assert swapped["from_release_id"] == first.release_id
         assert swapped["to_release_id"] == second.release_id
         assert isinstance(swapped["drain_seconds"], float) and swapped["drain_seconds"] >= 0.3
@@ -577,6 +590,7 @@ class TestViews:
             "origin",
         }
         assert isinstance(opened["build_cpu_seconds"], float)
+        assert isinstance(opened["build_thread_cpu_seconds"], float)
         assert isinstance(opened["peak_rss_bytes"], int)
         assert release.views.code_index.stamp.coverage_build == manifest.release_id
         assert release.views.measure_index.axes

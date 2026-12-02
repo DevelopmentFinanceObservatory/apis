@@ -203,7 +203,9 @@ class SharedResolver:
         with self._build_lock:
             found = self._packs.get(entities.digest)
             if found is None:
-                found = _build_pack(entities, executor=self.executor)
+                found = _build_pack(
+                    entities, executor=self.executor, source="before_serve" if newest else "request"
+                )
                 self._packs[entities.digest] = found
                 _close_when_dropped(found, self.executor)
             if newest:
@@ -307,12 +309,15 @@ def _wordings_key(entities: ReleaseEntities) -> tuple[str, str]:
     return entities.digest, digest.hexdigest()
 
 
-def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> ResolverPack:
+def _build_pack(
+    entities: ReleaseEntities, *, executor: ThreadPoolExecutor, source: str
+) -> ResolverPack:
     """The pack of `entities` and the curated aliases, a resolver over it and the geo modules,
     its alias index and the group wordings, built on `executor`'s worker. Logs
     `entity_pack_curated_unheld` at WARNING for curated aliases whose dcid `entities` lacks,
     which the pack leaves out. Logs `entity_pack_built` with the milliseconds of each step
-    (`build_ms_by_step`) and the wall and process CPU seconds of the whole build."""
+    (`build_ms_by_step`) and the wall and process CPU seconds of the whole build, and what
+    asked for it (`source`: `start`, `before_serve`, `request` or `gate`)."""
     wall_started, cpu_started = time.monotonic(), time.process_time()
     step_ms: dict[str, float] = {}
     step_started = time.perf_counter()
@@ -337,8 +342,9 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
     mark("pack")
     try:
         alias_index = pack.build_alias_index(records=entities.records, curated=curated_aliases)
-        pack.names_of(entities)
         mark("alias_index")
+        pack.names_of(entities)
+        mark("names")
         register_module(pack.MODULE_ID, pack_dir)
         resolver = Resolver.lite(
             module_ids=list(MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, cache_size=0
@@ -349,16 +355,26 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
         raise
     started = time.monotonic()
     key = _wordings_key(entities)
+    wordings_ms = 0.0
     try:
         group_wordings = _cached_wordings.get(key)
         if group_wordings is None:
-            build = functools.partial(
+            build_wordings = functools.partial(
                 build_group_wordings,
                 resolver,
                 alias_index,
                 shared_memberships().groups,
                 curated=load_query_aliases(),
             )
+
+            def build() -> GroupWordings:
+                nonlocal wordings_ms
+                build_started = time.perf_counter()
+                try:
+                    return build_wordings()
+                finally:
+                    wordings_ms = (time.perf_counter() - build_started) * 1000
+
             # The worker builds them, unless the build runs on the worker already.
             on_worker = threading.current_thread().name.startswith(_WORKER_PREFIX)
             group_wordings = build() if on_worker else executor.submit(build).result()
@@ -367,7 +383,11 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
     except BaseException:
         _discard(resolver, pack_dir)
         raise
+    # The worker's queue wait is the rest of the span, since only the build itself is timed.
+    waited_ms = (time.perf_counter() - step_started) * 1000 - wordings_ms
     mark("group_wordings")
+    step_ms["group_wordings"] = round(wordings_ms, 1)
+    step_ms["group_wordings_queue"] = round(max(waited_ms, 0.0), 1)
     logger.info(
         "group wordings ready in %.2f s: %d aliases, %d skipped, %d unnamed names",
         time.monotonic() - started,
@@ -384,6 +404,7 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
         logging.INFO,
         "entity_pack_built",
         entities_digest=entities.digest,
+        source=source,
         build_seconds=round(time.monotonic() - wall_started, 3),
         build_cpu_seconds=round(time.process_time() - cpu_started, 3),
         build_ms_by_step=step_ms,
@@ -423,7 +444,7 @@ def check_pack(entities: ReleaseEntities, *, cache_dir: Path | None = None) -> N
     _prepare_process(cache_dir)
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_WORKER_PREFIX)
     try:
-        built = _build_pack(entities, executor=executor)
+        built = _build_pack(entities, executor=executor, source="gate")
     except Exception as exc:
         raise PackRefused(
             f"the resolver pack of the entity records does not build: {exc!r}"
@@ -438,7 +459,7 @@ def _build(cache_dir: Path | None) -> SharedResolver:
     entities = current_views().entities
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_WORKER_PREFIX)
     try:
-        built = _build_pack(entities, executor=executor)
+        built = _build_pack(entities, executor=executor, source="start")
     except BaseException:
         executor.shutdown(wait=True)
         raise

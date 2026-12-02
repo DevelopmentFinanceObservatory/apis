@@ -69,7 +69,7 @@ import threading
 import time
 import weakref
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -150,8 +150,8 @@ def _peak_rss_bytes() -> int:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
-# The view build records its steps here, so `build_release_views` keeps its signature and a
-# caller that does not collect timings pays nothing.
+# The view build records its steps in this variable while `_release` collects them; elsewhere
+# `_timed` records nothing.
 _build_ms: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
     "graph_release_build_ms", default=None
 )
@@ -171,8 +171,16 @@ def _timed(name: str, into: dict[str, float] | None = None) -> Iterator[None]:
             target[name] = round(target.get(name, 0.0) + elapsed_ms, 1)
 
 
-def _callback_name(callback: Callable[[Release], None]) -> str:
-    return getattr(callback, "__qualname__", None) or type(callback).__qualname__
+def _callback_names(callbacks: Sequence[Callable[[Release], None]]) -> list[str]:
+    """One key per callback: `module.qualname`, with `#2`, `#3` after a key that repeats."""
+    seen: dict[str, int] = {}
+    names: list[str] = []
+    for callback in callbacks:
+        owner = callback if hasattr(callback, "__qualname__") else type(callback)
+        key = f"{getattr(owner, '__module__', '?')}.{owner.__qualname__}"
+        seen[key] = seen.get(key, 0) + 1
+        names.append(key if seen[key] == 1 else f"{key}#{seen[key]}")
+    return names
 
 
 @contextmanager
@@ -402,7 +410,11 @@ class ReleaseService:
         loaded = self._load(release_id=None)
         build_ms: dict[str, float] = {}
         wall_started, cpu_started = time.monotonic(), time.process_time()
+        thread_cpu_started = time.thread_time()
         release = self._release(loaded, build_ms=build_ms)
+        build_seconds = time.monotonic() - wall_started
+        build_cpu_seconds = time.process_time() - cpu_started
+        build_thread_cpu_seconds = time.thread_time() - thread_cpu_started
         self._served = _Served(release=release, checked_at=clock())
         _return_freed_memory()
         log_event(
@@ -410,8 +422,9 @@ class ReleaseService:
             logging.INFO,
             "graph_release_opened",
             release_id=release.release_id,
-            build_seconds=round(time.monotonic() - wall_started, 3),
-            build_cpu_seconds=round(time.process_time() - cpu_started, 3),
+            build_seconds=round(build_seconds, 3),
+            build_cpu_seconds=round(build_cpu_seconds, 3),
+            build_thread_cpu_seconds=round(build_thread_cpu_seconds, 3),
             build_ms_by_view=build_ms,
             rss_bytes=_rss_bytes(),
             peak_rss_bytes=_peak_rss_bytes(),
@@ -571,15 +584,17 @@ class ReleaseService:
                         raise
                     build_started = time.monotonic()
                     cpu_started = time.process_time()
+                    thread_cpu_started = time.thread_time()
                     build_ms: dict[str, float] = {}
                     # The views build inside the guards, so they are never resident beside a
                     # frame.
                     release = self._release(loaded, build_ms=build_ms)
-                    for prepare in preparers:
-                        with _timed(f"before_serve:{_callback_name(prepare)}", build_ms):
+                    for prepare, name in zip(preparers, _callback_names(preparers), strict=True):
+                        with _timed(f"before_serve:{name}", build_ms):
                             prepare(release)
                     build_seconds = time.monotonic() - build_started
                     build_cpu_seconds = time.process_time() - cpu_started
+                    build_thread_cpu_seconds = time.thread_time() - thread_cpu_started
                     self._served = _Served(release=release, checked_at=self._clock())
                     self._refused = None
                     del served
@@ -593,6 +608,7 @@ class ReleaseService:
                     drain_seconds=round(build_started - drain_started, 3),
                     build_seconds=round(build_seconds, 3),
                     build_cpu_seconds=round(build_cpu_seconds, 3),
+                    build_thread_cpu_seconds=round(build_thread_cpu_seconds, 3),
                     build_ms_by_view=build_ms,
                     rss_bytes=_rss_bytes(),
                     peak_rss_bytes=_peak_rss_bytes(),
