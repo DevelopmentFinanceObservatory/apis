@@ -238,9 +238,11 @@ class RecordingArtifactInventory:
 
 
 class FakeGCSBlob:
-    def __init__(self, bucket: FakeGCSBucket, name: str) -> None:
+    def __init__(self, bucket: FakeGCSBucket, name: str, generation: int | None = None) -> None:
         self._bucket = bucket
         self.name = name
+        # The generation a read requires, as a handle made with `generation=` does.
+        self._pinned_generation = generation
         # A landed upload stores this value; new blobs read the stored value back.
         self.cache_control: str | None = bucket.cache_control.get(name)
         self._content_type: str | None = bucket.content_types.get(name)
@@ -360,7 +362,10 @@ class FakeGCSBlob:
 
         self._bucket.downloads.append(self.name)
         data = self._bucket.objects.get(self.name)
-        if data is None:
+        pinned = self._pinned_generation
+        if data is None or (
+            pinned is not None and self._bucket.generations.get(self.name) != pinned
+        ):
             raise NotFound(f"object {self.name!r} not found in bucket {self._bucket.name!r}")
         return data
 
@@ -528,8 +533,8 @@ class FakeGCSBucket:
         self.generations[name] = self._next_generation
         self._next_generation += 1
 
-    def blob(self, name: str) -> FakeGCSBlob:
-        return FakeGCSBlob(self, name)
+    def blob(self, name: str, generation: int | None = None) -> FakeGCSBlob:
+        return FakeGCSBlob(self, name, generation)
 
     def get_blob(self, name: str, **options: object) -> FakeGCSBlob | None:
         self.get_blob_options = options

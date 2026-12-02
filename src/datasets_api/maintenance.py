@@ -633,12 +633,15 @@ runtime database settings of both stores.
 one fixed command of its own job, whose identity can read both databases and the artifact
 buckets and write none of them (`deploy/README.md` names the job and its grants). It takes no
 argument. It reads its exceptions from `REFERENCE_GATE_ACCEPTS`, which the job's definition
-sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by whitespace, each read as
-`list-frame-references` reads an `--accept`. A list past Cloud Run's 32 KiB cap on one
-variable's value goes in a `gs://` object `REFERENCE_GATE_ACCEPTS_URI` names, holding entries
-in the same form with `#` comment lines; the gate accepts what either source names and logs one
-`datasets_reference_gate_accepts` line counting each source's entries. An object it cannot read
-or parse exits 2 before it judges anything. It runs that listing to stdout with them, then
+sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by spaces, tabs and newlines, with
+`#` comment lines, each read as `list-frame-references` reads an `--accept`. A list past Cloud
+Run's 32 KiB cap on one variable's value goes in an object `REFERENCE_GATE_ACCEPTS_URI` names as
+`gs://bucket/object#GENERATION`, holding the same text, so the list changes only when the job's
+definition names another generation. The gate accepts what either source names and logs one
+`datasets_reference_gate_accepts` line counting each source's entries and naming the object's
+generation and SHA-256. An object it cannot read, a URI that pins no generation, an entry
+outside the id grammar, or a separator or control character other than a space, tab or newline
+exits 2 before it judges anything. It runs that listing to stdout with them, then
 reads every stored recipe row not at schema version 2 and judges it (`replay_verdict`): a
 `Settleable` row is one no sweep has settled, a version 1 row written since the last sweep or
 one the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
@@ -691,6 +694,7 @@ import sys
 import tempfile
 import time
 import traceback
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -701,7 +705,7 @@ from enum import StrEnum
 from functools import cache, partial
 from itertools import permutations
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TextIO, cast, get_args
+from typing import TYPE_CHECKING, Any, NamedTuple, TextIO, cast, get_args
 from uuid import uuid4
 
 import pg8000.exceptions
@@ -899,6 +903,7 @@ from datasets_api.warning_backfill import (
 )
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
+from description.stored import CONTENT_VERSION_PATTERN, VERSION_ID_PATTERN
 from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.recipe import derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
@@ -6409,17 +6414,31 @@ type FramePair = tuple[str, str]
 """A frame pair, `(spec_id, content_version)`."""
 
 
+_ACCEPTED_SPEC_ID = re.compile(VERSION_ID_PATTERN)
+_ACCEPTED_CONTENT_VERSION = re.compile(CONTENT_VERSION_PATTERN)
+
+
 def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition]:
     """An `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION` of `list-frame-references`: the pair
-    and the one disposition the owner accepted it in.
+    and the one disposition the owner accepted it in. The spec id and content version follow
+    the stored description's grammar (`description.stored.VERSION_ID_PATTERN` and
+    `CONTENT_VERSION_PATTERN`), so a flag form, a comment or a second entry run into this one
+    is refused.
 
     Raises:
-        ValueError: `value` names no pair, or a disposition that is not one or is `served`.
+        ValueError: `value` names no pair in that grammar, or a disposition that is not one or
+            is `served`.
     """
     pair, _, named = value.rpartition("=")
     spec_id, _, content_version = pair.partition("@")
-    if not spec_id or not content_version:
-        raise ValueError(f"{value!r} is not SPEC_ID@CONTENT_VERSION=DISPOSITION")
+    if not (
+        _ACCEPTED_SPEC_ID.fullmatch(spec_id)
+        and _ACCEPTED_CONTENT_VERSION.fullmatch(content_version)
+    ):
+        raise ValueError(
+            f"{value!r} is not SPEC_ID@CONTENT_VERSION=DISPOSITION with a spec id matching "
+            f"{VERSION_ID_PATTERN} and a content version matching {CONTENT_VERSION_PATTERN}"
+        )
     try:
         disposition = FrameReferenceDisposition(named)
     except ValueError:
@@ -6446,24 +6465,54 @@ def accepted_references(values: Sequence[str]) -> dict[FramePair, FrameReference
 
 REFERENCE_GATE_ACCEPTS = "REFERENCE_GATE_ACCEPTS"
 """The environment variable `reference-gate` reads its exceptions from, which the job's own
-definition sets: entries of the `--accept` form of `list-frame-references`,
-`SPEC_ID@CONTENT_VERSION=DISPOSITION`, separated by whitespace."""
+definition sets, in the text form `reference_gate_accepts` reads."""
 
 REFERENCE_GATE_ACCEPTS_URI = "REFERENCE_GATE_ACCEPTS_URI"
-"""The environment variable naming the `gs://bucket/object` `reference-gate` also reads its
-exceptions from, for a list past Cloud Run's 32 KiB cap on one variable's value. The object
-holds entries in the form `REFERENCE_GATE_ACCEPTS` takes, separated by any whitespace, and a
-line whose first character other than whitespace is `#` is a comment."""
+"""The environment variable naming the object `reference-gate` also reads its exceptions from,
+for a list past Cloud Run's 32 KiB cap on one variable's value, as
+`gs://bucket/object#GENERATION`. The generation pins the bytes, so the list changes only when
+the job's definition names another. The object holds the text form `reference_gate_accepts`
+reads, in UTF-8."""
+
+
+def _refuse_unsafe_characters(text: str) -> None:
+    """Refuse a byte order mark, a line or paragraph separator other than `\n`, or a control
+    character other than `\n`, `\r` and `\t`, any of which could hide an entry or a comment's
+    end from a reader of the list.
+
+    Raises:
+        ValueError: Naming the character and its line and column.
+    """
+    for line_number, line in enumerate(text.split("\n"), start=1):
+        for column, char in enumerate(line, start=1):
+            if char in "\r\t":
+                continue
+            if char == "\ufeff" or unicodedata.category(char) in {"Cc", "Zl", "Zp"}:
+                raise ValueError(
+                    f"U+{ord(char):04X} at line {line_number} column {column}; entries are "
+                    "separated by spaces, tabs and newlines alone"
+                )
 
 
 def reference_gate_accepts(value: str) -> dict[FramePair, FrameReferenceDisposition]:
-    """The exceptions `REFERENCE_GATE_ACCEPTS` holds as `value`, each read as an `--accept` of
-    `list-frame-references` (`accepted_references`). An empty or blank value accepts nothing.
+    """The exceptions `value` holds, each read as an `--accept` of `list-frame-references`
+    (`accepted_references`). Lines are split on `\n` once every `\r` is dropped, a line whose
+    first character other than a space or tab is `#` is a comment, and entries on a line are
+    separated by spaces and tabs. An empty or blank value accepts nothing.
 
     Raises:
-        ValueError: An entry is malformed, or two name one pair.
+        ValueError: A character `_refuse_unsafe_characters` refuses, an entry that is
+            malformed, or two naming one pair.
     """
-    return accepted_references(value.split())
+    _refuse_unsafe_characters(value)
+    entries = [
+        entry
+        for line in value.replace("\r", "").split("\n")
+        if not line.lstrip(" \t").startswith("#")
+        for entry in line.replace("\t", " ").split(" ")
+        if entry
+    ]
+    return accepted_references(entries)
 
 
 class ReferenceGateAcceptsUnreadable(Exception):
@@ -6473,31 +6522,52 @@ class ReferenceGateAcceptsUnreadable(Exception):
         super().__init__(f"{uri} could not be read: {type(cause).__name__}: {cause}")
 
 
-def reference_gate_accepts_object(uri: str) -> dict[FramePair, FrameReferenceDisposition]:
-    """The exceptions the `gs://` object `uri` holds (`reference_gate_accepts`), its comment
-    lines dropped, read with the runtime identity's default credentials.
+class AcceptsObject(NamedTuple):
+    """The exceptions a pinned object holds, with the generation read and its bytes' SHA-256."""
+
+    accepts: dict[FramePair, FrameReferenceDisposition]
+    generation: int
+    sha256: str
+
+
+_GENERATION = re.compile(r"[1-9][0-9]*")
+
+
+def reference_gate_accepts_object(uri: str) -> AcceptsObject:
+    """The exceptions the generation of the object `uri` pins holds, as
+    `gs://bucket/object#GENERATION` (`reference_gate_accepts`), read with the runtime
+    identity's default credentials. A later generation of the object is never read.
 
     Raises:
-        ValueError: `uri` names no `gs://bucket/object`, or an entry is malformed or two name
-            one pair; the message names `uri`.
-        ReferenceGateAcceptsUnreadable: The read fails or the object is not UTF-8.
+        ValueError: `uri` pins no generation or names no `gs://bucket/object`, or the text is
+            malformed; the message names `uri`.
+        ReferenceGateAcceptsUnreadable: The read fails, as when the pinned generation is gone,
+            or the bytes are not UTF-8.
     """
-    target = _gcs_object(uri)
+    location, marker, generation = uri.rpartition("#")
+    if not marker or not _GENERATION.fullmatch(generation):
+        raise ValueError(f"{uri!r} pins no generation; name gs://bucket/object#GENERATION")
+    try:
+        target = _gcs_object(location)
+    except ValueError as exc:
+        raise ValueError(f"{uri}: {exc}") from None
     try:
         held = (
             _storage_client()
             .bucket(target.bucket)
-            .blob(target.name)
+            .blob(target.name, generation=int(generation))
             .download_as_bytes()
-            .decode("utf-8")
         )
+        text = held.decode("utf-8")
     except Exception as exc:
         raise ReferenceGateAcceptsUnreadable(uri, exc) from exc
-    entries = "\n".join(line for line in held.splitlines() if not line.lstrip().startswith("#"))
     try:
-        return reference_gate_accepts(entries)
+        accepts = reference_gate_accepts(text)
     except ValueError as exc:
         raise ValueError(f"{uri}: {exc}") from exc
+    return AcceptsObject(
+        accepts=accepts, generation=int(generation), sha256=hashlib.sha256(held).hexdigest()
+    )
 
 
 DEFAULT_FRAME_REFERENCE_OBJECT_CHECKS = 16
@@ -6871,7 +6941,8 @@ def _reference_gate_accepted() -> dict[FramePair, FrameReferenceDisposition]:
     """The exceptions `REFERENCE_GATE_ACCEPTS` holds together with those of the object
     `REFERENCE_GATE_ACCEPTS_URI` names (`reference_gate_accepts_object`). A pair both name
     must take one disposition in both. With the URI set it writes one
-    `datasets_reference_gate_accepts` line counting the exceptions each source holds; unset or
+    `datasets_reference_gate_accepts` line counting the exceptions each source holds and
+    naming the object's generation and SHA-256; unset or
     blank, it reads no object and writes no line.
 
     Raises:
@@ -6879,13 +6950,16 @@ def _reference_gate_accepted() -> dict[FramePair, FrameReferenceDisposition]:
             in another disposition in the other.
         ReferenceGateAcceptsUnreadable: The object cannot be read.
     """
-    accepted = reference_gate_accepts(os.environ.get(REFERENCE_GATE_ACCEPTS, ""))
+    try:
+        accepted = reference_gate_accepts(os.environ.get(REFERENCE_GATE_ACCEPTS, ""))
+    except ValueError as exc:
+        raise ValueError(f"{REFERENCE_GATE_ACCEPTS}: {exc}") from exc
     uri = os.environ.get(REFERENCE_GATE_ACCEPTS_URI, "").strip()
     if not uri:
         return accepted
     held = reference_gate_accepts_object(uri)
     united = dict(accepted)
-    for pair, disposition in held.items():
+    for pair, disposition in held.accepts.items():
         if united.setdefault(pair, disposition) is not disposition:
             raise ValueError(
                 f"{uri}: {pair[0]}@{pair[1]}={disposition} names a pair "
@@ -6895,8 +6969,10 @@ def _reference_gate_accepted() -> dict[FramePair, FrameReferenceDisposition]:
         "datasets_reference_gate_accepts",
         sys.stderr,
         uri=uri,
+        generation=held.generation,
+        sha256=held.sha256,
         from_environment=len(accepted),
-        from_object=len(held),
+        from_object=len(held.accepts),
     )
     return united
 
