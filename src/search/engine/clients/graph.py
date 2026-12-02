@@ -978,20 +978,23 @@ class EngineGraphClient(Protocol):
         ...
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        """Fetch confirmed display labels in one ``POST /v2/node``.
+        """Fetch confirmed display labels in one ``POST /v2/node``, and one more for the dcids it
+        leaves without a name (``dc_graph.GraphClient.node_labels_batch``).
 
-        Omit missing nodes. Use the release's code index label when available, which strips the
-        graph name's parenthetical code-system suffix. Otherwise return the graph name.
-        Transport and HTTP failures raise ``GraphInfraError``.
+        Omit nodes the graph holds no name for. Use the release's code index label when
+        available, which strips the graph name's parenthetical code-system suffix. Otherwise
+        return the graph name. Transport and HTTP failures, and a dcid both reads leave out of
+        the response, raise ``GraphInfraError``.
         """
         ...
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
         """Fetch every distinct ``->typeOf`` dcid of each node, in the graph's order, in one
-        ``POST /v2/node``.
+        ``POST /v2/node``, and one more for the dcids it leaves without a type.
 
         Omit missing and type-less nodes. Reads share a cache with ``node_type``, the first.
-        Transport and HTTP failures raise ``GraphInfraError``.
+        Transport and HTTP failures, and a dcid both reads leave out of the response, raise
+        ``GraphInfraError``.
         """
         ...
 

@@ -119,82 +119,88 @@ def test_node_labels_batch_writes_found_labels_to_cache(monkeypatch) -> None:
     assert call_count[0] == 1, "Cache hit must suppress the second POST"
 
 
-def test_node_labels_batch_none_not_cached(monkeypatch) -> None:
-    """Absent nodes (None result) are not cached; a second call re-issues the POST."""
-    call_count = [0]
+def _nigeria(dcid: str) -> dict:
+    return {dcid: {"arcs": {"name": {"nodes": [{"value": "Nigeria"}]}}}}
+
+
+@pytest.mark.parametrize(
+    "first_answer",
+    [
+        pytest.param({"country/NGA": {}}, id="empty-entry"),
+        pytest.param({}, id="left-out"),
+    ],
+)
+def test_a_named_node_the_first_read_leaves_empty_is_confirmed_by_a_bracketed_read(
+    monkeypatch, first_answer
+) -> None:
+    """The dev mixer answers `country/NGA` read alone with `->name` as `{}` and answers
+    `->[name]` with its name. The label comes from the confirmation and caches, so `node_label`
+    then reads nothing."""
+    calls: list[tuple[str, list[str]]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
-        call_count[0] += 1
-        return {"data": {}}  # node absent
+        calls.append((payload["property"], list(payload["nodes"])))
+        if payload["property"] == "->[name]":
+            return {"data": _nigeria("country/NGA")}
+        return {"data": first_answer}
 
     monkeypatch.setattr(GraphClient, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
 
-    result1 = client.node_labels_batch(["absent/NODE"])
-    result2 = client.node_labels_batch(["absent/NODE"])
-
-    assert result1 == {}
-    assert result2 == {}
-    assert call_count[0] == 2, "Absent nodes must not be cached; each call should POST"
+    assert client.node_labels_batch(["country/NGA"]) == {"country/NGA": "Nigeria"}
+    assert client.node_label("country/NGA") == "Nigeria"
+    assert calls == [("->name", ["country/NGA"]), ("->[name]", ["country/NGA"])]
 
 
-def test_node_labels_batch_nameless_present_node_cached_as_missing(monkeypatch) -> None:
-    """A node the graph answered with no name arc is omitted from the result and
-    cached as missing, so the batch and single readers both skip the network next time."""
-    call_count = [0]
+def test_a_confirmed_nameless_node_is_absent_and_caches(monkeypatch) -> None:
+    """A node both reads answer without a name is absent, and both readers serve the cached
+    absence. Only the empty entries go to the confirmation; the named neighbour caches."""
+    calls: list[tuple[str, list[str]]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
-        call_count[0] += 1
-        return {"data": {dcid: {"arcs": {}} for dcid in payload["nodes"]}}
-
-    monkeypatch.setattr(GraphClient, "post", fake_post)
-    client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
-
-    assert client.node_labels_batch(["nameless/NODE"]) == {}
-    assert client.node_labels_batch(["nameless/NODE"]) == {}
-    assert client.node_label("nameless/NODE") is None
-    assert call_count[0] == 1, "the confirmed-missing name is served from the cache"
-    assert client._label_cache[(UNKNOWN_KEY, "nameless/NODE")] is None
-
-
-def test_node_labels_batch_nameless_node_in_multi_dcid_chunk_not_cached(monkeypatch) -> None:
-    """A nameless entry from a chunk holding several dcids is omitted but not cached, since the
-    empty answer may depend on the chunk's composition; the named neighbour caches."""
-
-    def fake_post(self, path, payload, *, deadline=None):
+        calls.append((payload["property"], list(payload["nodes"])))
         return {
             "data": {
-                "nameless/NODE": {"arcs": {}},
-                "country/BBB": {"arcs": {"name": {"nodes": [{"value": "B"}]}}},
+                dcid: {"arcs": {"name": {"nodes": [{"value": "B"}]}}}
+                if dcid == "country/BBB"
+                else {}
+                for dcid in payload["nodes"]
             }
         }
 
     monkeypatch.setattr(GraphClient, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
 
-    assert client.node_labels_batch(["nameless/NODE", "country/BBB"]) == {"country/BBB": "B"}
-    assert (UNKNOWN_KEY, "nameless/NODE") not in client._label_cache
+    assert client.node_labels_batch(["country/ZZZ", "country/BBB"]) == {"country/BBB": "B"}
+    assert client.node_labels_batch(["country/ZZZ"]) == {}
+    assert client.node_label("country/ZZZ") is None
+    assert calls == [
+        ("->name", ["country/ZZZ", "country/BBB"]),
+        ("->[name]", ["country/ZZZ"]),
+    ]
+    assert client._label_cache[(UNKNOWN_KEY, "country/ZZZ")] is None
     assert client._label_cache[(UNKNOWN_KEY, "country/BBB")] == "B"
 
 
-def test_node_label_nameless_present_node_cached_as_missing(monkeypatch) -> None:
-    """`node_label` caches a present node without a name and still re-reads an omitted one."""
-    call_count = [0]
+@pytest.mark.parametrize("reader", ["node_labels_batch", "node_label"])
+def test_a_dcid_both_reads_leave_out_raises_the_read_error_and_caches_nothing(
+    monkeypatch, reader
+) -> None:
+    """A read that drops a requested node failed; it says nothing about the node, so it raises
+    the configured read error (retryable upstream) and never reports the node absent."""
 
     def fake_post(self, path, payload, *, deadline=None):
-        call_count[0] += 1
-        return {"data": {"nameless/NODE": {"arcs": {}}}}
+        return {"data": {}}
 
     monkeypatch.setattr(GraphClient, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
+    read = getattr(client, reader)
 
-    assert client.node_label("nameless/NODE") is None
-    assert client.node_label("nameless/NODE") is None
-    assert call_count[0] == 1
-    assert client.node_label("omitted/NODE") is None
-    assert client.node_label("omitted/NODE") is None
-    assert call_count[0] == 3, "an omitted dcid is never cached"
-    assert (UNKNOWN_KEY, "omitted/NODE") not in client._label_cache
+    with pytest.raises(GraphReadError) as raised:
+        read(["country/NGA"] if reader == "node_labels_batch" else "country/NGA")
+
+    assert raised.value.__cause__.dcids == ("country/NGA",)
+    assert (UNKNOWN_KEY, "country/NGA") not in client._label_cache
 
 
 def test_node_labels_batch_skips_valueless_name_node_beside_valued(monkeypatch) -> None:

@@ -89,20 +89,24 @@ def test_node_labels_batch_chunk_continuation_recovers_by_halving(monkeypatch) -
     )
 
 
-def test_node_labels_batch_no_name_arc_omitted_without_error_or_retry(monkeypatch) -> None:
-    calls: list[list[str]] = []
+def test_node_labels_batch_confirms_empties_in_chunks(monkeypatch) -> None:
+    """The confirmation read of nameless nodes is chunked like the first read."""
+    calls: list[tuple[str, list[str]]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
-        calls.append(list(payload["nodes"]))
-        return {"data": {"a/1": {"arcs": {}}}}
+        calls.append((payload["property"], list(payload["nodes"])))
+        return {"data": {dcid: {"arcs": {}} for dcid in payload["nodes"]}}
 
     monkeypatch.setattr(GraphClient, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=2)
 
-    result = client.node_labels_batch(["a/1"])
-
-    assert result == {}
-    assert len(calls) == 1, "an unnamed node must not trigger a retry"
+    assert client.node_labels_batch(["a/1", "a/2", "a/3"]) == {}
+    assert sorted(calls) == [
+        ("->[name]", ["a/1", "a/2"]),
+        ("->[name]", ["a/3"]),
+        ("->name", ["a/1", "a/2"]),
+        ("->name", ["a/3"]),
+    ]
 
 
 def test_node_labels_batch_preserves_input_order_across_chunks_and_cache_warm_state(
@@ -209,20 +213,18 @@ def test_node_types_batch_chunk_continuation_recovers_by_halving(monkeypatch) ->
     assert posted == [dcids, ["a/1", "a/2"], ["a/3", "a/4"]]
 
 
-def test_node_types_batch_no_type_of_arc_omitted_without_error_or_retry(monkeypatch) -> None:
-    calls: list[list[str]] = []
+def test_node_types_batch_confirms_a_typeless_node_before_omitting_it(monkeypatch) -> None:
+    calls: list[tuple[str, list[str]]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
-        calls.append(list(payload["nodes"]))
+        calls.append((payload["property"], list(payload["nodes"])))
         return {"data": {"a/1": {"arcs": {}}}}
 
     monkeypatch.setattr(GraphClient, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=2)
 
-    result = client.node_types_batch(["a/1"])
-
-    assert result == {}
-    assert len(calls) == 1
+    assert client.node_types_batch(["a/1"]) == {}
+    assert calls == [("->typeOf", ["a/1"]), ("->[typeOf]", ["a/1"])]
 
 
 def test_node_types_batch_preserves_input_order_across_chunks_and_cache_warm_state(

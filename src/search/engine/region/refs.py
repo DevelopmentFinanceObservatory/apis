@@ -85,7 +85,10 @@ def confirm_dcids_present[V](
     """Batch-read distinct DCIDs once and return the confirmed values.
 
     The first group with absent or unlabelled DCIDs raises `invalid_role_ref`
-    (422), using its sorted missing values and `pointer_for`'s pointer.
+    (422), using its sorted missing values and `pointer_for`'s pointer. `read`
+    leaves a DCID out only when the graph answered it without the value; a read
+    that fails, or that drops a requested DCID, raises `GraphInfraError` (503)
+    instead (`dc_graph.GraphClient.node_labels_batch`).
     """
     all_dcids = list(dict.fromkeys(dcid for dcids in dcid_groups.values() for dcid in dcids))
     if not all_dcids:

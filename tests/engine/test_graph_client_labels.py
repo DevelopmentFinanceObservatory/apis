@@ -2,10 +2,13 @@
 
 from dataclasses import dataclass
 
+import pytest
+
 import dc_graph
 import search.engine.clients.graph_client as graph_client_module
 from graph_generation.stamp import UNKNOWN_KEY
 from search.engine.clients.graph_client import LiveGraphClient
+from search.engine.errors import GraphInfraError
 
 
 @dataclass(frozen=True)
@@ -156,3 +159,21 @@ def test_node_labels_batch_index_override_applies_to_cached_labels_too(monkeypat
     result = client.node_labels_batch(["CRSTypeOfFinance110"])
 
     assert result == {"CRSTypeOfFinance110": "standard grant"}
+
+
+def test_a_label_read_that_drops_the_node_twice_raises_the_retryable_infra_error(
+    monkeypatch,
+) -> None:
+    """A read that leaves a posted place out, and leaves it out of the confirmation too, is a
+    graph failure (`GraphInfraError`, a retryable 503), so `confirm_dcids_present` never turns
+    it into an `invalid_role_ref` refusal."""
+
+    def fake_post(self, path, payload, *, deadline=None):
+        return {"data": {}}
+
+    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(graph_client_module, "get_index", lambda: _FakeCodeIndex({}))
+    client = LiveGraphClient(base="http://fake")
+
+    with pytest.raises(GraphInfraError):
+        client.node_labels_batch(["country/NGA"])

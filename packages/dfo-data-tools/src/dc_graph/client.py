@@ -906,67 +906,16 @@ class GraphClient:
 
     def node_label(self, dcid: str) -> str | None:
         """Return the node's `label_or_self_name`, or `None` for an absent or unnamed node. It
-        shares the optional cache with `node_labels_batch`. A node the graph answered without a
-        name caches as `None`; an unanswered dcid caches nothing.
+        reads through `node_labels_batch` and shares its cache and confirmation read.
         """
-        stamp = self._generation.stamp()
-        return self._cached_single_arc(
-            dcid,
-            arc_property="->name",
-            field="value",
-            cache=self._label_cache,
-            counters=self._label_counters,
-            pick=label_or_self_name,
-            stamp=stamp,
-        )
+        return self.node_labels_batch([dcid]).get(dcid)
 
     def node_type(self, dcid: str) -> str | None:
-        """Return the first `->typeOf` dcid, or `None`. Shares the optional type cache, which
-        holds every type, with `node_types_batch`.
+        """Return the first `->typeOf` dcid, or `None`. It reads through `node_types_batch` and
+        shares its cache, which holds every type, and its confirmation read.
         """
-        stamp = self._generation.stamp()
-        types = self._cached_single_arc(
-            dcid,
-            arc_property="->typeOf",
-            field="dcid",
-            cache=self._type_cache,
-            counters=self._type_counters,
-            pick=_pick_types,
-            stamp=stamp,
-        )
+        types = self.node_types_batch([dcid]).get(dcid)
         return types[0] if types else None
-
-    def _cached_single_arc[T](
-        self,
-        dcid: str,
-        *,
-        arc_property: str,
-        field: str,
-        cache: cachetools.TLRUCache | None,
-        counters: _CacheCounters,
-        pick: Callable[[list[str], str], T | None],
-        stamp: GenerationStamp,
-    ) -> T | None:
-        cache_key = (stamp.key, dcid)
-        if cache is not None:
-            with self._cache_lock:
-                if cache_key in cache:
-                    counters.hits += 1
-                    return cache[cache_key]
-                counters.misses += 1
-        body = self.post(NODE_PATH, {"nodes": [dcid], "property": arc_property})
-        data = body.get("data", {})
-        node_data = data.get(dcid)
-        arcs = (node_data or {}).get("arcs", {}) if node_data is not None else {}
-        result = None
-        if arcs:
-            arc_name = arc_property.removeprefix("->")
-            values = [n.get(field) for n in arcs.get(arc_name, {}).get("nodes", [])]
-            result = pick(values, dcid)
-        if dcid in data and cache is not None:
-            with self._cache_lock:
-                cache[cache_key] = result
-        return result
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
         """Fetch each node's `label_or_self_name` in chunks of at most
@@ -1010,9 +959,15 @@ class GraphClient:
         pick: Callable[[list[str], str], T | None],
     ) -> dict[str, T]:
         """Fetch uncached dcids in chunks and merge hits with results in first-occurrence input
-        order. A dcid the graph answered without a value is omitted from the result, and caches as
-        `None` only when it was the one dcid read; a dcid missing from the response caches
-        nothing. `cache=None` treats every dcid as a miss.
+        order. `cache=None` treats every dcid as a miss.
+
+        A dcid the first read leaves without a value, or leaves out, is read again as a group in
+        the bracketed form `->[arc_name]`. The dev mixer answers a one-node `->name` read with an
+        empty entry for nodes that hold a name (`country/NGA`, `country/UGA`), and answers the
+        bracketed form correctly, so an empty first answer proves nothing. The confirmation's
+        answer is final: a value is kept, an empty entry is an absent node and caches as `None`,
+        and a dcid the confirmation also leaves out raises the read error, since a read that drops
+        a requested node failed and says nothing about the node.
         """
         if not dcids:
             return {}
@@ -1044,23 +999,42 @@ class GraphClient:
             if misses
             else {}
         )
-        fetched: dict[str, T | None] = {}
-        read_alone = len(misses) == 1
-        for dcid in misses:
-            node_data = data.get(dcid)
-            if node_data is None:
-                continue
-            values = [
-                n.get(field)
-                for n in node_data.get("arcs", {}).get(arc_name, {}).get("nodes", [])
-                if n.get(field)
-            ]
-            picked = pick(values, dcid)
-            fetched[dcid] = picked
-            # An empty entry from a multi-dcid chunk may depend on the chunk's composition, so
-            # only a dcid read alone is trusted empty.
-            if cache is not None and (picked is not None or read_alone):
-                with self._cache_lock:
+        fetched = {
+            dcid: _pick_arc_values(data[dcid], arc_name=arc_name, field=field, pick=pick, dcid=dcid)
+            for dcid in misses
+            if dcid in data
+        }
+        suspects = [dcid for dcid in misses if fetched.get(dcid) is None]
+        if suspects:
+            confirmed = self._fetch_arc_chunks(
+                suspects,
+                property_arc=f"->[{arc_name}]",
+                chunk_size=self._single_arc_batch_chunk_size,
+                semaphore=None,
+            )
+            omitted = [dcid for dcid in suspects if dcid not in confirmed]
+            if omitted:
+                logger.warning(
+                    "graph /v2/node left out %d requested dcid(s) reading %s, and again "
+                    "reading ->[%s]: %s",
+                    len(omitted),
+                    arc_property,
+                    arc_name,
+                    omitted[:10],
+                )
+                error = GraphOmittedDcidsError(
+                    f"graph omitted {omitted!r} from /v2/node data reading {arc_property} even "
+                    f"after a re-request of ->[{arc_name}] scoped to the dcids it left empty",
+                    dcids=omitted,
+                )
+                raise self._read_error_cls(str(error)) from error
+            for dcid in suspects:
+                fetched[dcid] = _pick_arc_values(
+                    confirmed[dcid], arc_name=arc_name, field=field, pick=pick, dcid=dcid
+                )
+        if cache is not None:
+            with self._cache_lock:
+                for dcid, picked in fetched.items():
                     cache[(stamp.key, dcid)] = picked
         known = {**fetched, **hits}
         return {dcid: value for dcid in unique_dcids if (value := known.get(dcid)) is not None}
@@ -3153,6 +3127,21 @@ class GraphClient:
             self._earth_countries_cache = None
             self._currency_units_cache = None
             self._blocked_observation_entities = ("", frozenset())
+
+
+def _pick_arc_values[T](
+    node_data: dict,
+    *,
+    arc_name: str,
+    field: str,
+    pick: Callable[[list[str], str], T | None],
+    dcid: str,
+) -> T | None:
+    """`pick` over the non-empty `field` values of `node_data`'s `arc_name` arc nodes, a
+    `/v2/node` entry that `_checked_node_page` has checked."""
+    arcs = node_data.get("arcs", {})
+    values = [n.get(field) for n in arcs.get(arc_name, {}).get("nodes", []) if n.get(field)]
+    return pick(values, dcid)
 
 
 def _pick_types(values: list[str], dcid: str) -> tuple[str, ...] | None:
