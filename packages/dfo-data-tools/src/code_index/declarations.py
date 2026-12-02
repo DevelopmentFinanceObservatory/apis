@@ -393,7 +393,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_IATI,),
         plain_name="transaction type",
-        # A transaction type is IATI's record of the step a flow took; no other table codes it.
+        # A transaction type is IATI's record of the step a flow took, and only IATI codes it.
         table_local=True,
         # The types share the CRS measure partitions, so the partition label would call
         # expenditure "gross disbursements". A bound type names the measure by its short name.
@@ -1496,7 +1496,7 @@ CONCEPTS: tuple[Concept, ...] = (
     ),
     # DAC2a's grants (201) hold its debt forgiveness grants (212), which the CRS files under
     # the debt-relief finance types, so the CRS's ODA grants are narrower. Its loans and other
-    # long-term capital (218) hold rescheduled debt (214) and equity (217); the CRS member
+    # long-term capital (218) hold rescheduled debt (214) and equity (217). The CRS member
     # names loans, debt instruments, mezzanine finance and equity, and leaves rescheduling
     # under debt relief. DAC1 reports grants and loans split into bilateral and multilateral
     # lines with no total, so it states no counterpart of either.
@@ -1533,7 +1533,7 @@ CONCEPTS: tuple[Concept, ...] = (
         absent=("dac1AidType", "dac2bAidType"),
     ),
     # The CRS binds humanitarian aid as the three purposes under 700, which its StatVars
-    # carry; DAC1 holds humanitarian aid only for the West Bank and Gaza Strip.
+    # carry. DAC1 holds humanitarian aid only for the West Bank and Gaza Strip.
     Concept(
         id="humanitarian_aid",
         members=(
@@ -1578,7 +1578,7 @@ CONCEPTS: tuple[Concept, ...] = (
         absent=("dac2aAidType",),
     ),
     # DAC2b's official non-concessional flows (296) hold other official flows, export credits
-    # and private sector instrument flows (260); the CRS and DAC1 members leave out the last.
+    # and private sector instrument flows (260). The CRS and DAC1 members leave out the last.
     Concept(
         id="official_non_concessional_flows",
         members=(

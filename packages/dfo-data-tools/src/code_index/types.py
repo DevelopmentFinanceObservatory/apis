@@ -178,14 +178,15 @@ class CodeSystemDeclaration:
     disbursement partition, and an answer binding expenditure (type 4) is expenditure. The
     answer's measure label is then the code's short name (`CodeRow.short_name`).
 
-    `table_local` says the system's codes are one table's own bookkeeping, which no other
-    table's codes translate: IATI's transaction types. A code of it stays with its table.
+    `table_local` says the system's codes are one table's own bookkeeping that no other
+    table's codes translate, as IATI's transaction types are. A code of it stays with its
+    table.
 
     `nested_within` pairs a code of the system with a code of the same system whose scope
-    holds it where the graph gives no `specializationOf` arc between them: DAC2a's
-    humanitarian aid (216) lies within its official development assistance (206). The
-    containment reader alone reads them (`CodeIndex.code_within`); the code rows' parents,
-    and every traversal of them, follow the graph.
+    holds it where the graph gives no `specializationOf` arc between them, as DAC2a's
+    humanitarian aid (216) lies within its official development assistance (206). Only the
+    containment reader reads them (`CodeIndex.code_within`). The code rows' parents, and
+    every traversal of them, follow the graph.
     """
 
     code_system: str
@@ -491,8 +492,8 @@ class DatasetDeclaration:
     current year while the CRS lags behind. When a part's pass ends with no observations on
     a default shape, its window starts after the last year that shape's family holds at any
     place, and a family of the same five-tuple published only by tables declaring the field
-    and holding that family's measure values holds a year of the window, a second pass resolves the part as a part
-    naming those tables does. Its answer stands when it is definite, applies every value the
+    and holding that family's measure values holds a year of the window, a second pass
+    resolves the part as a part naming those tables does. Its answer stands when it is definite, applies every value the
     question named on a property its shape declares and carries no departure that answers
     another question. It states `dataset_defaulted`, and `measure_not_applied` where its
     measure values differ from the first pass's
@@ -601,13 +602,13 @@ class Quantity:
     `stat_type` and `denominator`, whose `measured_property` is one of
     `measured_properties` and whose `population_type` is one of `population_types` measures
     the quantity when every dataset publishing it is one of `datasets`. Official flows hold
-    `amount` and `grantEquivalent` over the CRS, DAC1, DAC2a, DAC2b and IATI: an answer
+    `amount` and `grantEquivalent` over the CRS, DAC1, DAC2a, DAC2b and IATI. An answer
     from one table states the figure another table holds for the same codes once its codes
     are translated through the `Concept` rows (`CodeIndex.counterpart`).
 
     `caveats` maps a dataset to the machine codes every figure it gives for the quantity
     carries, such as `overlapping_reporters` on IATI. `scopes` maps a dataset to the id of
-    the `Concept` its whole table lies within: DAC2a publishes official development
+    the `Concept` its whole table lies within. DAC2a publishes official development
     assistance alone and DAC2b official non-concessional flows alone, so a figure from either
     covers that concept even where a question binds no flow type. A dataset `scopes` omits
     covers every flow the quantity does.
@@ -689,7 +690,7 @@ class Concept:
 
     A binding of exactly one member's codes reads as the concept, and translates to the
     member whose code systems a target table holds (`CodeIndex.counterpart`). `absent`
-    names the code systems that hold no counterpart: DAC2b publishes no official development
+    names the code systems that hold no counterpart. DAC2b publishes no official development
     assistance, so `oda` lists `dac2bAidType`. A code system neither a member binds nor
     `absent` names is undeclared for the concept. The export gives the codes of the members
     binding one code with relation `exact` each other's labels and synonyms as synonyms

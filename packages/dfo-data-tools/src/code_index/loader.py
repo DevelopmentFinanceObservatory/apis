@@ -303,7 +303,7 @@ def _served_concepts(
     """`concepts` and `declarations` as the index serves them: each concept less the members
     naming a code of a declared system that the index holds no row of, and each declaration
     less the `nested_within` pairs naming a code of its system the index does not hold. Each
-    dropped member or pair is logged at WARNING; a dropped member reads as undeclared for its
+    dropped member or pair is logged at WARNING, and a dropped member reads as undeclared for its
     concept (`CodeIndex.counterpart`). The export refuses both
     (`code_index.export._check_concepts`, `_check_nested_within`), so only a deploy whose
     declarations name a code the served release predates drops any.

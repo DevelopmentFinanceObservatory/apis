@@ -275,8 +275,8 @@ def _same_series(
     (`ResolvedSpec.facet_options`) whose dataset (`CodeIndex.dataset_of`) `named`, the
     minted rows' keys, leaves out, so a member publisher of a minted dataset adds none. Its
     request posts the answer's identity with that provenance pinned (`identity.facets`),
-    carrying `origin`: the origin's own identity on a part that is its own origin, whose
-    Spec can be a same-shape merge's, else the part's. Where `current`, no minted row being
+    carrying `origin`. The identity is the origin's own on a part that is its own origin,
+    whose Spec can be a same-shape merge's, and the part's otherwise. Where `current`, no minted row being
     current, the row on the answer's own provenance is current and posts nothing."""
     spec = part.spec
     shown = spec.resolved.facets.get("provenance")
@@ -325,7 +325,7 @@ def _pinned(identity: BaseIdentity, provenance: str) -> BaseIdentity:
 
 def _entity_groups(spec: Spec) -> dict[EntityRoleKey, EntityGroup] | None:
     """The groups `spec`'s roles were asked for as, posted beside its identity. Its keys
-    are the role keys of the identity's entities; the entry validates them."""
+    are the role keys of the identity's entities, and the entry validates them."""
     return cast("dict[EntityRoleKey, EntityGroup] | None", spec.resolved.entity_groups)
 
 

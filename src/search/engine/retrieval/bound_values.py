@@ -260,7 +260,7 @@ def clear_family_memo() -> None:
 
 
 # Which StatVarRow field, and the IdentityShapeSchema field of the same name, a
-# `kind="shape"` measure axis reads -- the only translation `measure_axis_value` needs
+# `kind="shape"` measure axis reads. It is the only translation `measure_axis_value` needs
 # between a `MeasureAxis.axis` string and the row itself, since a `kind="constraint"` axis
 # is already its own key into `StatVarRow.constraint_properties`.
 MEASURE_AXIS_SHAPE_FIELDS = {

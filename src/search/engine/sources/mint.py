@@ -102,8 +102,8 @@ class SourceOffer:
     `entry` is the dataset_resubmit identity entry that answers it, carrying the origin, and
     `spec_id` the Spec it answers. `origin` is true for the origin's own dataset, whose
     entry posts the origin identity as it is. `measure_label` names the measure the
-    request reads, and `measure_differs` says it is not the origin's: the dataset publishes
-    no figure on the origin's measure and the measure election chose its own. `years` is
+    request reads, and `measure_differs` says it is not the origin's, because the dataset
+    publishes no figure on the origin's measure and the measure election chose its own. `years` is
     the first and last year the coverage snapshot holds within the request's window, and
     `series` the series it holds in the latest of them. `caveats` are machine codes: the
     quantity's for the dataset (`Quantity.caveats`) and `concept_narrower`,
@@ -141,8 +141,8 @@ def mint_sources(
     coverage: CoverageSnapshot,
 ) -> tuple[MintedSource, ...]:
     """One row per dataset of the quantity `origin` answers (`CodeIndex.quantity_of`), in
-    serving order (`DatasetDeclaration.rank`), the origin's own dataset included: an offer
-    (`SourceOffer`) or a greyed row (`GreyedSource`). Empty where the origin's identity pins
+    serving order (`DatasetDeclaration.rank`), the origin's own dataset included, each an
+    offer (`SourceOffer`) or a greyed row (`GreyedSource`). Empty where the origin's identity pins
     a StatVar, reads no dataset or measures no declared quantity.
 
     `variable_text` and `operations` are the part's, which each entry echoes. A dataset
@@ -273,7 +273,7 @@ def _mint(context: _Context, target: str) -> MintedSource:
         index, identity, target=target, measure_axes=measure_axes
     )
     # The roles are read on the rows the codes that translate select, at the target's own
-    # defaults elsewhere, before a code that does not translate greys the row: DAC1 holds
+    # defaults elsewhere, before a code that does not translate greys the row. DAC1 holds
     # a recipient on two aid types alone, so its humanitarian aid greys for the role.
     defaulted = {**_target_defaults(index, held, bound, held.every), **bound}
     if not _roles_published(context, held.role_axes(held.select(index, defaulted) or held.every)):
@@ -339,7 +339,7 @@ class TargetRows:
     mint's set reads (`target_rows`). A row is its position in `rows`, and a row set a
     frozenset of positions.
 
-    `by_code` holds, per code system, the rows holding each code; `holding` the rows
+    `by_code` holds, per code system, the rows holding each code, and `holding` the rows
     holding any code on the system. `by_partition` holds the rows of each measure
     partition, `by_role` the rows declaring a role on each flow axis, and `families` each
     family's properties with its rows."""
@@ -504,7 +504,7 @@ def _translate(
     and otherwise translates to its counterpart (`CodeIndex.counterpart`): `absent` greys
     `no_counterpart` and `undeclared` greys `not_declared`. Two codes landing on one system
     keep the one lying within the other (`CodeIndex.code_within`), as DAC2a's humanitarian
-    aid (216) within its ODA (206); codes neither holds grey `not_declared`."""
+    aid (216) within its ODA (206). Codes neither holds grey `not_declared`."""
     bound: dict[str, frozenset[str]] = {}
     for slot in identity.slots:
         if slot.property in measure_axes or index.is_table_local(slot.property):
@@ -555,10 +555,10 @@ def _scope_caveat(
     within a concept (`Quantity.scopes`) the other's does not, and the codes translated into
     `target`, `bound`, bind none within it (`_binds_within`).
 
-    `concept_narrower` where `target`'s table is the scoped one: DAC2a's figure for an IATI
-    answer binding no flow type counts its ODA alone. `concept_broader` where the origin's
-    is: IATI's figure for a DAC2a answer counts every flow, ODA among them. Both at once, two
-    tables scoped to different concepts, is `concept_overlapping`."""
+    `concept_narrower` where `target`'s table is the scoped one, as DAC2a's figure for an
+    IATI answer binding no flow type counts its ODA alone. `concept_broader` where the
+    origin's is, as IATI's figure for a DAC2a answer counts every flow, ODA among them. Both
+    at once, two tables scoped to different concepts, is `concept_overlapping`."""
     scopes = context.quantity.scopes
     target_scope, home_scope = scopes.get(target), scopes.get(context.home)
     if target_scope == home_scope:
@@ -599,9 +599,9 @@ def _target_defaults(
     rows: frozenset[int],
 ) -> dict[str, frozenset[str]]:
     """The declared default of each code system `held`'s families declare and `bound`
-    leaves open, where `rows`, the elected partition's, hold its code: one declared for an
-    open system, or for a system open while a bound code lies under one of its
-    `when_bound_under` codes. A default declared for words the question names
+    leaves open, where `rows`, the elected partition's, hold its code. The default is one
+    declared for an open system, or for a system open while a bound code lies under one of
+    its `when_bound_under` codes. A default declared for words the question names
     (`when_named`) is not applied, since a row reads no words."""
     systems = held.systems() & index.declarations.keys()
     codes = [code for values in bound.values() for code in values]
@@ -639,7 +639,7 @@ def _parties(
     `target`'s own containing total there (`whole_totals.with_containing_total`). A
     region's total `target` does not publish reads as its members and the residuals the
     total counts beside them that `target` publishes (`region.published_residuals`), where
-    the total sums its members; otherwise the side greys `role_not_published`."""
+    the total sums its members. Otherwise the side greys `role_not_published`."""
     index = context.index
     identity = context.origin.identity
     groups_in = context.origin.entity_groups or {}

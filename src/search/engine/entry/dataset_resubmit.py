@@ -62,8 +62,8 @@ and the part states the continuation and held-back runs those plans serve
 (`composite_answer.settled_composite`). A definite part read as its own
 identity states the `bilateral_reading_unavailable` warning a fresh answer of it states
 (`_with_withheld_reading`). A posted identity, as a posted candidate, is read as a fresh
-search of it would serve it (`resubmit_request.served_posted_identity`): a flow side it leaves open binds its dataset's
-containing total, and an inclusive composite whose providers a fresh search would not offer
+search of it would serve it (`resubmit_request.served_posted_identity`). A flow side it
+leaves open binds its dataset's containing total, and an inclusive composite whose providers a fresh search would not offer
 the inclusive scope answers its bilateral line, its scope reporting the inclusive scope
 dropped as a carried entry. A
 posted one asking for the latest year reads the year its tables elect, as a compiled one does

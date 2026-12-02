@@ -833,7 +833,7 @@ def _build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[s
 
 
 def _synonym_groups(concepts: Sequence[Concept]) -> list[list[tuple[str, str]]]:
-    """Each concept's single-code `exact` members as `(code_system, dcid)` pairs: the codes
+    """Each concept's single-code `exact` members as `(code_system, dcid)` pairs, the codes
     `_apply_concept_groups` gives each other's texts."""
     return [
         [

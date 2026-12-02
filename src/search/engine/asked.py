@@ -70,12 +70,12 @@ def part_asked(
     """What the request of a definite part answering with `spec` asked of its measure and
     window.
 
-    Each measure-axis value the identity holds reads as named when the request named it:
-    on a part a question answers, a value in ``named`` (`RegionResult.named_measure`) or one
-    a slot on the axis bound from the question's words; on a part a dataset_resubmit
-    identity entry posted (``posted``), every value, since the entry binds each, unless the
-    entry carries ``origin``, when a value reads as named where the origin named the same
-    value on the same axis. Every other value reads as elected.
+    Each measure-axis value the identity holds reads as named when the request named it. On
+    a part a question answers, that is a value in ``named`` (`RegionResult.named_measure`)
+    or one a slot on the axis bound from the question's words. On a part a dataset_resubmit
+    identity entry posted (``posted``), every value reads as named, since the entry binds
+    each, unless the entry carries ``origin``, when a value reads as named where the origin
+    named the same value on the same axis. Every other value reads as elected.
 
     The window is the origin's where the entry carries one, since a switch keeps the first
     answer's years. Otherwise a request asking for the latest year reads "latest" whatever
