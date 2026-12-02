@@ -645,7 +645,7 @@ def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
     return normal_hash, key
 
 
-def _recipe_verbs(node: object) -> Iterator[str]:
+def recipe_verbs(node: object) -> Iterator[str]:
     """The verb of every step of the stored recipe tree `node`: each node whose `op_spec`
     names one."""
     if isinstance(node, Mapping):
@@ -653,10 +653,10 @@ def _recipe_verbs(node: object) -> Iterator[str]:
         if isinstance(op_spec, Mapping) and isinstance(verb := op_spec.get("verb"), str):
             yield verb
         for value in node.values():
-            yield from _recipe_verbs(value)
+            yield from recipe_verbs(value)
     elif isinstance(node, list):
         for value in node:
-            yield from _recipe_verbs(value)
+            yield from recipe_verbs(value)
 
 
 def runs_as_recorded(body: Mapping[str, Any]) -> bool:
@@ -664,7 +664,7 @@ def runs_as_recorded(body: Mapping[str, Any]) -> bool:
     now (`current_execution_identity` over the tree's verbs). A recipe recorded under another,
     as a growth computed before the growth's output version moved, names a frame this build
     does not compute."""
-    current = current_execution_identity(verbs=_recipe_verbs(body.get("tree")))
+    current = current_execution_identity(verbs=recipe_verbs(body.get("tree")))
     return body.get("execution_identity") == current.canonical_string()
 
 

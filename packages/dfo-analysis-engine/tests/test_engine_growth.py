@@ -537,7 +537,14 @@ def test_absolute_output_row_keeps_the_input_unit_and_the_relative_one_reads_per
 
 @pytest.mark.parametrize(
     ("unit", "output_unit"),
-    [("Percent", "PercentagePoints"), ("PercentChange", "PercentagePoints"), ("Count", "Count")],
+    [
+        ("Percent", "PercentagePoints"),
+        ("dcid:Percent", "PercentagePoints"),
+        ("SDG_PERCENT", "PercentagePoints"),
+        ("PercentChange", "PercentagePoints"),
+        ("PercentagePoints", "PercentagePoints"),
+        ("Count", "Count"),
+    ],
 )
 def test_an_absolute_change_of_a_per_cent_value_is_in_percentage_points(
     unit: str, output_unit: str

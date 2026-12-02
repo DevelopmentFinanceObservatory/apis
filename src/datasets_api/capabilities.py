@@ -268,7 +268,9 @@ class Capabilities(BaseModel):
             "it as execution_identity, with engine_version adding, as semver build metadata, "
             "each verb of its tree that analysis_verb_output_versions gives a non-zero "
             "version: one identifier per verb, the verb with _ written -, a -, then its "
-            "version, in name order and joined by . (0.9.1+growth-1). That identity's "
+            "version, sorted by verb name and joined by . (0.9.1+growth-1, or "
+            "0.9.1+compare-1.growth-1 for a tree holding a compare and a growth). That "
+            "identity's "
             "pipe-joined canonical string is the execution identity hashed into a derived "
             "frame's replay_key and a toolkit result's content_version"
         )

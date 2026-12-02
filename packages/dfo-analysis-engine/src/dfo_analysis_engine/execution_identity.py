@@ -30,8 +30,9 @@ ENGINE_VERSION = "0.9.1"
 # metadata, one identifier per verb (`current_execution_identity`). `growth` 1: a relative
 # change is stated in per cent under `PercentChange`, and an absolute change of a per-cent
 # value under `PercentagePoints` (`unit_refs`), where 0 stated a fraction with no unit and
-# kept the input's unit.
-VERB_OUTPUT_VERSIONS: Mapping[str, int] = {"growth": 1}
+# kept the input's unit. `compare` 1: a difference of two per-cent values is stated under
+# `PercentagePoints`, where 0 kept the sides' unit.
+VERB_OUTPUT_VERSIONS: Mapping[str, int] = {"compare": 1, "growth": 1}
 
 # The reduction policy's version -- separate from `ENGINE_VERSION` because a
 # reduction policy (e.g. "skip nulls, use fsum") can change independently of
@@ -75,8 +76,9 @@ def current_execution_identity(*, verbs: Iterable[str] = ()) -> ExecutionIdentit
     """The engine's execution identity as of this build, for a frame whose tree holds
     `verbs`. Each of them at a non-zero output version (`VERB_OUTPUT_VERSIONS`) joins
     `engine_version` as one semver build metadata identifier, the verb with `_` written `-`
-    and its version after a `-`, in name order and joined by `.`: `0.9.1+growth-1` for a
-    tree holding a `growth`, and `0.9.1+growth-1.share-of-2` were `share_of` at 2. A tree
+    and its version after a `-`, sorted by verb name and joined by `.`: `0.9.1+growth-1` for
+    a tree holding a `growth`, and `0.9.1+compare-1.growth-1` for one holding a `compare`
+    and a `growth`. A tree
     holding none of them, and the engine itself (no `verbs`), read `ENGINE_VERSION`
     alone."""
     versioned = sorted(

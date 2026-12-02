@@ -69,3 +69,11 @@ def test_a_tree_states_each_versioned_verb_as_one_build_identifier(
     assert re.fullmatch(
         r"\d+\.\d+\.\d+(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?", identity.engine_version
     )
+
+
+def test_the_running_engine_versions_compare_and_growth_in_verb_name_order() -> None:
+    """`compare` 1: a difference of per-cent values is in `PercentagePoints`. `growth` 1: a
+    relative change is in per cent under `PercentChange`."""
+    identity = current_execution_identity(verbs=("growth", "rank", "compare"))
+
+    assert identity.engine_version == f"{ENGINE_VERSION}+compare-1.growth-1"

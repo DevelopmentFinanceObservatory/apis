@@ -135,18 +135,22 @@ def test_paired_members_give_one_row_per_member_and_period_keyed_as_data_names_i
 
 
 @pytest.mark.parametrize(
-    ("run", "unit"),
+    ("run", "input_unit", "unit"),
     [
-        pytest.param(_sum, "Percent", id="sum_of-keeps-the-unit"),
-        pytest.param(_compare, "PercentagePoints", id="compare-in-percentage-points"),
+        pytest.param(_sum, "Percent", "Percent", id="sum_of-keeps-the-unit"),
+        pytest.param(_compare, "Percent", "PercentagePoints", id="compare-in-percentage-points"),
+        pytest.param(_compare, "SDG_PERCENT", "PercentagePoints", id="compare-of-sdg-percent"),
+        pytest.param(_compare, "dcid:Percent", "PercentagePoints", id="compare-of-dcid-percent"),
     ],
 )
 def test_a_paired_difference_of_per_cent_values_is_in_percentage_points(
-    run: Callable[[Frame, Frame], PairedResult], unit: str
+    run: Callable[[Frame, Frame], PairedResult], input_unit: str, unit: str
 ) -> None:
+    """A unit counts as per cent by the kind the unit registry reads it as, whatever its
+    spelling."""
     result = run(
-        _crs(("country/KEN", "2022", 30.0), unit="Percent"),
-        _wdi(("country/KEN", "2022", 20.0), unit="Percent"),
+        _crs(("country/KEN", "2022", 30.0), unit=input_unit),
+        _wdi(("country/KEN", "2022", 20.0), unit=input_unit),
     )
 
     assert result.unit == unit
