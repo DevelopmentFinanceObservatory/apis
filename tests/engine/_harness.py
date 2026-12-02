@@ -22,6 +22,7 @@ import httpx
 from dfo_frame_grammar import Frame
 
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from graph_generation import GenerationStamp
 from materialise import GraphReader, PreviewResult
 from materialise.facets import FacetSelection, probe_facets
 from materialise.graph import Facet as MaterialiseFacet
@@ -912,19 +913,34 @@ def _stale_recording(arcs: Mapping[str, tuple[str, ...]]) -> bool:
     )
 
 
+_MEMBER_ARCS_OVERLAYS = itertools.count()
+
+
 class MemberArcsOverlay:
     """`inner` with the StatVar arcs of `arcs` beneath it, so the mint's member walk reads
     a fixture graph's family through a materialise double built for facets alone. A reverse
     read returns `inner`'s subjects then those `arcs` adds; an arcs read takes each property
     from `inner` where it holds the node and the property, else from `arcs`; every other
-    read is `inner`'s."""
+    read is `inner`'s. It serves a different graph than `inner`, so its generation stamp is
+    `inner`'s with a token of its own, and its source key is its own, which no other reader
+    shares: a cache keyed on `inner`'s would serve `inner`'s reads to the overlay's callers.
+    The stamp still reads `inner`'s, so a recorded request tape sees that read."""
 
     def __init__(self, inner: GraphReader, arcs: Mapping[str, Mapping[str, tuple[str, ...]]]):
         self._inner = inner
         self._arcs = arcs
+        self._id = next(_MEMBER_ARCS_OVERLAYS)
 
     def __getattr__(self, name: str):
         return getattr(self._inner, name)
+
+    def generation_stamp(self) -> GenerationStamp:
+        stamp = self._inner.generation_stamp()
+        token = f"{stamp.token or 'unknown'}+member-arcs-overlay-{self._id}"
+        return replace(stamp, token=token)
+
+    def source_key(self) -> str:
+        return f"member-arcs-overlay-{self._id}"
 
     def node_subjects(
         self,

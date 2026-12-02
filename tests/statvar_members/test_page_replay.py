@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextvars
 import json
+import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -20,6 +21,7 @@ import pytest
 
 from statvar_members.cache import MemberEnumerator
 from statvar_members.enumerate import (
+    CANDIDATE_CAP,
     DEFAULT_MEMBER_CAP,
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,
@@ -183,13 +185,20 @@ _KENYA_SLOTS: dict[str, SlotBinding] = {"gender": ("unbound",), "age": ("unbound
 
 def _case(name: str) -> tuple[MemberArcReader | None, dict[tuple, Any], dict[str, Any], list]:
     """The graph a case records from (`None` when recorded already), its tape, its query and
-    its seed tuples: as recalled, none, and one holding a root past the page."""
+    its seed tuples: as recalled, none, and one holding a root past the page. Under a ceiling,
+    the truncated page sends the walk to the whole-set read (`_read_whole_set`)."""
     if name == "recorded":
         tape, query = _recorded_tape()
         seeds = query.pop("seeds")
         return None, tape, query, [seeds, (), tuple(reversed(seeds))]
-    query = {"five_tuple": _KENYA, "slots": _KENYA_SLOTS, "readings": EMPTY_READINGS}
-    if name == "root-beyond-the-page":
+    query: dict[str, Any] = {
+        "five_tuple": _KENYA,
+        "slots": _KENYA_SLOTS,
+        "readings": EMPTY_READINGS,
+    }
+    if name.startswith("root-beyond-the-page"):
+        if name.endswith("under-a-ceiling"):
+            query["subject_ceiling"] = 10
         graph = _BeyondThePage(
             beyond=frozenset({"LifeExpectancy_Person"}),
             arcs=_KENYA_LIFE_EXPECTANCY_ARCS,
@@ -224,7 +233,10 @@ def _outcome(run: Callable[[], MemberGroup]) -> MemberGroup | tuple[str, str]:
         return type(exc).__name__, str(exc)
 
 
-@pytest.mark.parametrize("case", ["recorded", "root-beyond-the-page", "refusal"])
+@pytest.mark.parametrize(
+    "case",
+    ["recorded", "root-beyond-the-page", "root-beyond-the-page-under-a-ceiling", "refusal"],
+)
 def test_a_walk_over_a_stored_page_returns_the_walk_over_that_read(case: str):
     graph, tape, query, seed_tuples = _case(case)
     walked = []
@@ -236,7 +248,9 @@ def test_a_walk_over_a_stored_page_returns_the_walk_over_that_read(case: str):
             )
         )
         walked.append((group, reads.asked))
-    [(subjects_key, subjects)] = [(k, v) for k, v in tape.items() if k[0] == "subjects"]
+    [(subjects_key, subjects)] = [
+        (k, v) for k, v in tape.items() if k[0] == "subjects" and k[4] == CANDIDATE_CAP
+    ]
     [page_arcs_key] = [
         k for k in tape if k[0] == "arcs" and k[1] == subjects.dcids and k[3] is None
     ]
@@ -264,53 +278,116 @@ def test_a_walk_over_a_stored_page_returns_the_walk_over_that_read(case: str):
         assert replay_reads.asked == {k: n for k, n in expected_reads.items() if n}
 
 
-@pytest.mark.parametrize("concurrent", [False, True], ids=["after-the-store", "before-the-store"])
-def test_a_walk_over_a_page_that_ends_unsettled_drops_the_page(concurrent: bool):
-    """A page stays stored only while the walks over it end in an outcome the cache stores. A
-    seed past the page that takes the family over the member cap refuses, a refusal that can
-    rest on a dropped arc, so the page is dropped and the next query of the family reads the
-    graph again. A walk over the page that refuses while the walk reading it still runs keeps
-    that walk from storing it."""
+_TWO_GENDERS = {
+    **_KENYA_LIFE_EXPECTANCY_ARCS,
+    "LifeExpectancy_Person_0Years_Male": {
+        **_KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_0Years_Male"],
+        "gender": ("Male", "Female"),
+    },
+}
+"""The Kenya arcs with a member whose `gender` arc holds `Male` then `Female`."""
+
+
+def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, ...]]:
+    """The reader, the first query's slots, and the other query's slots and seeds, for an
+    other query over the first's page that ends in `outcome`."""
+    if outcome == "too-large":
+        reader = _BeyondThePage(
+            beyond=frozenset(
+                {
+                    "LifeExpectancy_Person",
+                    "LifeExpectancy_Person_0Years",
+                    "LifeExpectancy_Person_0Years_Male",
+                }
+            ),
+            arcs=_KENYA_LIFE_EXPECTANCY_ARCS,
+        )
+        return reader, _KENYA_SLOTS, _KENYA_SLOTS, ("LifeExpectancy_Person_0Years",)
+    if outcome == "value-order-refusal":
+        reader = _BeyondThePage(beyond=frozenset(), arcs=_TWO_GENDERS)
+        return (
+            reader,
+            {**_KENYA_SLOTS, "gender": ("set", ("Female",))},
+            {**_KENYA_SLOTS, "gender": ("set", ("Male",))},
+            (),
+        )
     reader = _BeyondThePage(
-        beyond=frozenset(
-            {
-                "LifeExpectancy_Person",
-                "LifeExpectancy_Person_0Years",
-                "LifeExpectancy_Person_0Years_Male",
-            }
-        ),
+        beyond=frozenset(),
         arcs=_KENYA_LIFE_EXPECTANCY_ARCS,
+        empty_always=["LifeExpectancy_Person_Male"],
     )
+    return reader, _KENYA_SLOTS, {**_KENYA_SLOTS, "gender": ("set", ("Male",))}, ()
+
+
+@pytest.mark.parametrize("concurrent", [False, True], ids=["after-the-store", "before-the-store"])
+@pytest.mark.parametrize(
+    ("outcome", "dropped"),
+    [
+        ("too-large", None),
+        ("value-order-refusal", "MultiValuedConstraint"),
+        ("undismissed-page-subject", "undismissed"),
+    ],
+)
+def test_a_walk_over_a_page_drops_it_only_for_an_outcome_a_fresh_read_could_change(
+    caplog: pytest.LogCaptureFixture, concurrent: bool, outcome: str, dropped: str | None
+):
+    """A walk over a page that ends unsettled for its own inputs leaves the page stored: a
+    seed past the page that takes the family over the member cap rests on the seed and the
+    cap, which the page key leaves out. An outcome resting on the page's own read drops the
+    page, so the next query of the family reads the graph again: a refusal resting on the
+    order of values the page read listed, under a `set` binding admitting only the first, or
+    a page subject the page read left undismissed. Ending so while the walk reading the page
+    still runs keeps that walk from storing it. Each drop or skipped store logs one line."""
+    caplog.set_level(logging.INFO, logger="statvar_members.cache")
+    reader, first_slots, other_slots, other_seeds = _other_query(outcome)
     enumerator = MemberEnumerator(member_cap=2)
 
-    def walk(*seeds: str) -> MemberGroup:
+    def walk(slots: Mapping[str, SlotBinding], *seeds: str) -> MemberGroup:
         return enumerator.enumerate(
-            graph=reader,
-            stamp_key="rev1",
-            five_tuple=_KENYA,
-            slots=_KENYA_SLOTS,
-            extra_candidates=seeds,
+            graph=reader, stamp_key="rev1", five_tuple=_KENYA, slots=slots, extra_candidates=seeds
         )
 
     groups: list[MemberGroup] = []
     if concurrent:
         reader.release.clear()
         first = threading.Thread(
-            target=contextvars.copy_context().run, args=(lambda: groups.append(walk()),)
+            target=contextvars.copy_context().run,
+            args=(lambda: groups.append(walk(first_slots)),),
         )
         first.start()
         assert reader.entered.wait(timeout=5)
     else:
-        groups.append(walk())
+        groups.append(walk(first_slots))
     try:
-        with pytest.raises(MemberEnumerationTooLarge):
-            walk("LifeExpectancy_Person_0Years")
+        other = _outcome(lambda: walk(other_slots, *other_seeds))
     finally:
         reader.release.set()
         if concurrent:
             first.join(timeout=5)
-    assert len(groups[0].members) == 2
+    assert not groups[0].undismissed_candidates
+    match outcome:
+        case "too-large" | "value-order-refusal":
+            assert isinstance(other, tuple)
+            assert (
+                other[0]
+                == {
+                    "too-large": "MemberEnumerationTooLarge",
+                    "value-order-refusal": "MultiValuedConstraint",
+                }[outcome]
+            )
+        case _:
+            assert isinstance(other, MemberGroup)
+            assert other.undismissed_candidates == ("LifeExpectancy_Person_Male",)
     assert reader.calls["node_subjects"] == 1
-    walk("LifeExpectancy_Person_Female")
+    walk(first_slots, "LifeExpectancy_Person_Female")
 
-    assert reader.calls["node_subjects"] == 2
+    assert reader.calls["node_subjects"] == (1 if dropped is None else 2)
+    pages = [
+        (words[3], words[4])
+        for record in caplog.records
+        if (words := record.getMessage().split())[0] == "statvar_members.page"
+    ]
+    expected = [] if dropped is None else [("action=dropped", f"reason={dropped}")]
+    if dropped is not None and concurrent:
+        expected.append(("action=skipped", "reason=dropped"))
+    assert pages == expected

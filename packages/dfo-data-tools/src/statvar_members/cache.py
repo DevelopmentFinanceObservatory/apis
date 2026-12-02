@@ -31,22 +31,30 @@ undismissed candidates stays uncached.
 Below the group cache sits a cache of walk pages (`_Page`): a walk's reverse read and its
 batch read of that page's arcs, nearly all of a deep family's walk (one 4,000-subject read
 and 80 arc chunks for `Count_Person`). Neither read depends on the query's recall seeds,
-readings or role keys, so a page keys on the stamp key, release id, five-tuple, the
-`value` slot filters, the properties read and the candidate cap (`_page_key`), and serves
-every query of the family whatever it recalled. A miss on the group cache runs the
-unchanged walk over a reader that serves a stored page in place of those two reads
-(`_PageReads`), so seeds, probe budgets, elections and refusals act as they do on a live
-read of the same page. A page is stored only after the walk that read it ended in an
-outcome the group cache stores (`_settles`), and dropped when a later walk over it ends in
-one it would not, so an arc a read dropped stays rereadable. Concurrent misses on one page
-run one read (`_PageFlight`). The others wait, under the same bound as for a group, only until
-that read records its page, then walk over it while the reading walk runs on; when that walk
-ends without recording one, a waiter takes the next read in its place.
-A family the release holds reads the release's in-memory reader, which needs no page.
+readings or role keys, so a page keys on the stamp key, release id, five-tuple, the `value`
+slot filters, the properties read and the candidate cap (`_page_key`), and serves every query of the family whatever it recalled. A miss on the
+group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
+those two reads (`_PageReads`), so seeds, probe budgets, elections and refusals act as they
+do on a live read of the same page. A page is stored only after the walk that read it ended
+in an outcome the group cache stores (`_settles`), and dropped when a later walk over it
+ends in an outcome that rests on the page's own reads and that a fresh read of the page
+could change (`_impugns`), so an arc a read dropped stays rereadable. An outcome that rests
+on the call's own inputs, such as its seeds, readings or role keys, leaves the page as it
+is. Concurrent misses on one page run one read (`_PageFlight`). The others wait, bounded by
+their own `deadline` narrowed by the bound request deadline, only until that read records
+its page, then walk over it while the reading walk runs on; when that walk ends without
+recording one, a waiter takes the next read in its place. A family the release holds reads
+the release's in-memory reader, which needs no page.
 
 Each walk logs one INFO line, `statvar_members.walk`, whose `cache` field names how the
 call was served: `hit` (a stored group), `refusal-hit` (a stored refusal, with its StatVar
-and property), `miss` (a live walk) or `page-hit` (a walk over a stored page).
+and property), `flight` or `refusal-flight` (the group or refusal another call's walk of
+the same key returned while this call waited), `miss` (a live walk), `page-hit` (a walk
+over a stored page that served its page read) or `page-unserved` (a walk that found a
+stored page whose reads it did not ask, and read live). A page the reading walk does not
+store, and a stored page a later walk drops, log one INFO line each,
+`statvar_members.page`, whose `action` is `skipped` or `dropped` and whose `reason` names
+why.
 """
 
 from __future__ import annotations
@@ -58,7 +66,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import cachetools
 
@@ -133,8 +141,8 @@ class _Refusal:
     each admits (`MultiValuedConstraint`) or an `observationProperties` arc naming
     `observationAbout` (`DegenerateObservationProperties`). A read can drop an arc but never
     add one, so a later walk of the same candidates refuses again or, after a dropped arc,
-    settles on a read that hides the fault. `rebuild` raises it afresh, since an exception
-    shared across calls would pin each raiser's frames in its traceback. `stat_var` and
+    settles on a read that hides the fault. `rebuild` builds it afresh for each raise, since an
+    exception shared across calls would pin each raiser's frames in its traceback. `stat_var` and
     `property` name it in the walk's log line."""
 
     stat_var: str
@@ -175,10 +183,9 @@ def _settled_refusal(exc: Exception, *, slots: Mapping[str, SlotBinding]) -> _Re
 def _settles(
     outcome: MemberGroup | BaseException, *, slots: Mapping[str, SlotBinding]
 ) -> bool | None:
-    """Whether a walk's outcome lets its page stand: `True` for one the group cache stores (a
-    group with no undismissed candidate, or a settled refusal), `False` for one resting on a
-    read a later walk could read otherwise, and `None` for a read failure or deadline
-    crossing, which says nothing about the page."""
+    """Whether a walk's outcome lets the reading walk store its page: `True` for one the group
+    cache stores (a group with no undismissed candidate, or a settled refusal), `False` for
+    any other group or refusal, and `None` for a read failure or deadline crossing."""
     match outcome:
         case MemberGroup(undismissed_candidates=undismissed):
             return not undismissed
@@ -187,6 +194,42 @@ def _settles(
         case MemberEnumerationTooLarge() | MemberRoleDisagreement() | NotAStatisticalVariable():
             return False
     return None
+
+
+def _impugns(
+    outcome: MemberGroup | BaseException,
+    *,
+    reads: _PageReads,
+    slots: Mapping[str, SlotBinding],
+) -> bool:
+    """Whether a walk over a stored page ended in an outcome that rests on the page's own
+    reads and that a fresh read of the page could change, so the page is dropped.
+
+    Only a walk the page served (`_PageReads.served`) can impugn it. Of the outcomes the group
+    cache does not store:
+
+    - A group with undismissed candidates impugns the page when one of them is a page subject
+      `reads` does not hold complete: its state rests on the page's batch read, which may have
+      dropped an arc. An undismissed seed is read live under its own probe budget.
+    - An unsettled refusal (`_settled_refusal` is `None`) impugns it: a value order or an
+      unresolved value is the read's own, and a fresh read can differ.
+    - `MemberEnumerationTooLarge`, `MemberRoleDisagreement` and `NotAStatisticalVariable` do
+      not. The first counts members confirmed on arcs a read showed present, and a read
+      cannot add an arc; the second rests on the roles of members whose roles the walk reads
+      again live (`_reverify_antichain`, `_settle_role_absence`); the third on a trusted
+      single-dcid re-read, which goes live. Which members reach these checks turns on the
+      call's seeds, readings and role keys, which the page key leaves out.
+
+    A read failure or deadline crossing says nothing about the page."""
+    if not reads.served:
+        return False
+    match outcome:
+        case MemberGroup(undismissed_candidates=undismissed):
+            page = frozenset(reads.page_subjects)
+            return any(dcid in page and not reads.arcs_complete(dcid) for dcid in undismissed)
+        case MultiValuedConstraint() | DegenerateObservationProperties():
+            return _settled_refusal(outcome, slots=slots) is None
+    return False
 
 
 @dataclass(frozen=True)
@@ -224,6 +267,13 @@ class _PageReads:
         self._subjects: tuple[_SubjectsRequest, SubjectPage] | None = None
         self._subjects_read = False
         self._arcs_read = False
+        self.served = False
+        """Whether `page` served the walk's page read."""
+
+    @property
+    def page_subjects(self) -> tuple[str, ...]:
+        """The subjects of the walk's first reverse read, empty before it."""
+        return () if self._subjects is None else tuple(self._subjects[1].dcids)
 
     def arcs_complete(self, dcid: str) -> bool:
         return isinstance(self._graph, CompleteArcReads) and self._graph.arcs_complete(dcid)
@@ -241,6 +291,7 @@ class _PageReads:
         request = (dcid, property, frozenset((filters or {}).items()), max_results)
         if first and self._page is not None and self._page.subjects_request == request:
             self._subjects = (request, self._page.subjects)
+            self.served = True
             return self._page.subjects
         subjects = _node_subjects(
             self._graph,
@@ -339,8 +390,8 @@ class _Flight:
 class _PageFlight:
     """One page key's read in flight. `released` is set once the reading walk records its
     page (`page`) or ends without one. `dropped` marks a recorded page that a waiter's walk
-    over it ended in an outcome that drops a stored page (`_settles` is `False`), so the
-    reading walk stores it not, as when the waiter's walk ran after the store."""
+    over it ended in an outcome that drops a stored page (`_impugns`); the reading walk then
+    does not store it, as if the waiter's walk had run after the store."""
 
     released: threading.Event = field(default_factory=threading.Event)
     page: _Page | None = None
@@ -441,7 +492,9 @@ class MemberEnumerator:
         bounds the walk's first page and `full_read_deadline`, which defaults to `deadline` and
         stays out of the key, its full read. The later of the two, narrowed by the bound
         request deadline (`bounded_deadline`), bounds any wait for another call's walk of the
-        same key or page. A read or wait past its bound raises `MemberReadDeadline`.
+        same key; `deadline` alone, so narrowed, bounds a wait for another call's read of the
+        same page, since the walk over that page reads it under `deadline`. A read or wait past
+        its bound raises `MemberReadDeadline`.
         `spec_id` names the walk in its log line. A settled refusal (`_Refusal`) is stored
         and raised afresh to later calls; other enumeration errors propagate uncached. A group
         with undismissed candidates is returned uncached, so a call after its walk's flight ends
@@ -464,7 +517,7 @@ class MemberEnumerator:
         label = _five_tuple_label(five_tuple)
         cached = self._cached(key)
         if cached is not None:
-            return _take(cached, spec_id=spec_id, label=label)
+            return _take(cached, spec_id=spec_id, label=label, source="hit")
         window = subject_ceiling if subject_ceiling is not None else CANDIDATE_CAP
         wait_until = _later(deadline, full_read_deadline)
         run = partial(
@@ -484,9 +537,12 @@ class MemberEnumerator:
         with self._flight(
             self._flights, key, five_tuple=five_tuple, window=window, deadline=wait_until
         ) as flight:
-            cached = self._cached(key) or flight.group or flight.refusal
+            cached = self._cached(key)
             if cached is not None:
-                return _take(cached, spec_id=spec_id, label=label)
+                return _take(cached, spec_id=spec_id, label=label, source="hit")
+            shared = flight.group or flight.refusal
+            if shared is not None:
+                return _take(shared, spec_id=spec_id, label=label, source="flight")
             try:
                 if held:
                     group = walk.over(graph, cache="miss")
@@ -496,7 +552,7 @@ class MemberEnumerator:
                         graph,
                         walk,
                         window=window,
-                        deadline=wait_until,
+                        deadline=deadline,
                     )
             except (MultiValuedConstraint, DegenerateObservationProperties) as exc:
                 refusal = _settled_refusal(exc, slots=slots)
@@ -538,8 +594,10 @@ class MemberEnumerator:
     ) -> MemberGroup:
         """Walk over `page_key`'s stored page, or read it under the page's flight (`_PageFlight`),
         storing it when the walk's outcome settles it (`_settles`). A call finding the flight
-        waits until `deadline`, narrowed by the bound request deadline (`bounded_deadline`), for
-        its page, and walks over that page, stored or not, while the reading walk runs on. When
+        waits until `deadline`, the call's first-page deadline narrowed by the bound request
+        deadline (`bounded_deadline`), for its page: a walk over the page checks that bound
+        before its first read, so a page recorded past it would serve no read. The call then
+        walks over that page, stored or not, while the reading walk runs on. When
         that walk ends without recording a page, the call tries again: it walks over a page
         stored since, joins another call's read, or reads the page itself."""
         deadline = bounded_deadline(deadline)
@@ -582,11 +640,9 @@ class MemberEnumerator:
             try:
                 group = walk.over(_PageReads(graph, on_record=flight.record), cache="miss")
             except Exception as exc:
-                if _settles(exc, slots=walk.slots):
-                    self._store_page(page_key, flight)
+                self._store_page(page_key, flight, walk, settles=_settles(exc, slots=walk.slots))
                 raise
-            if _settles(group, slots=walk.slots):
-                self._store_page(page_key, flight)
+            self._store_page(page_key, flight, walk, settles=_settles(group, slots=walk.slots))
             return group
         finally:
             with self._lock:
@@ -597,37 +653,55 @@ class MemberEnumerator:
         self, page_key: _PageKey, page: _Page, graph: MemberArcReader, walk: _Walk
     ) -> MemberGroup:
         """Walk over `page`, dropping it from the page cache when the walk ends in an outcome
-        that rests on a read a later walk could read otherwise."""
+        that impugns the page's own reads (`_impugns`)."""
+        reads = _PageReads(graph, page)
+
+        def cache() -> str:
+            return "page-hit" if reads.served else "page-unserved"
+
         try:
-            group = walk.over(_PageReads(graph, page), cache="page-hit")
+            group = walk.over(reads, cache=cache)
         except Exception as exc:
-            if _settles(exc, slots=walk.slots) is False:
-                self._drop_page(page_key, page)
+            if _impugns(exc, reads=reads, slots=walk.slots):
+                self._drop_page(page_key, page, walk, reason=type(exc).__name__)
             raise
-        if _settles(group, slots=walk.slots) is False:
-            self._drop_page(page_key, page)
+        if _impugns(group, reads=reads, slots=walk.slots):
+            self._drop_page(page_key, page, walk, reason="undismissed")
         return group
 
-    def _store_page(self, page_key: _PageKey, flight: _PageFlight) -> None:
+    def _store_page(
+        self, page_key: _PageKey, flight: _PageFlight, walk: _Walk, *, settles: bool | None
+    ) -> None:
+        """Store the page `flight` recorded when `settles`, logging why it is not stored when
+        the walk recorded one."""
         page = flight.page
         if page is None:
             return
         with self._lock:
-            if (
-                not flight.dropped
-                and _page_weight(page) <= self._pages.maxsize
-                and self._storable(page_key)
-            ):
+            if not settles:
+                reason = "unsettled" if settles is False else "failed"
+            elif flight.dropped:
+                reason = "dropped"
+            elif _page_weight(page) > self._pages.maxsize:
+                reason = "over-cap"
+            elif not self._storable(page_key):
+                reason = "swapped"
+            else:
                 self._pages[page_key] = page
+                return
+        _log_page(walk, action="skipped", reason=reason, page=page)
 
-    def _drop_page(self, page_key: _PageKey, page: _Page) -> None:
-        """Drop `page` if stored, or keep its reading walk from storing it."""
+    def _drop_page(self, page_key: _PageKey, page: _Page, walk: _Walk, *, reason: str) -> None:
+        """Drop `page` if stored, or keep its reading walk from storing it, logging either."""
         with self._lock:
-            if self._pages.get(page_key) is page:
+            dropped = self._pages.get(page_key) is page
+            if dropped:
                 del self._pages[page_key]
             flight = self._page_flights.get(page_key)
             if flight is not None and flight.page is page:
-                flight.dropped = True
+                flight.dropped = dropped = True
+        if dropped:
+            _log_page(walk, action="dropped", reason=reason, page=page)
 
     @contextmanager
     def _flight[K](
@@ -674,32 +748,35 @@ class _Walk:
     spec_id: str | None
     label: str
 
-    def over(self, graph: MemberArcReader, *, cache: str) -> MemberGroup:
-        """Walk `graph`, logging the outcome with `cache`, how the call was served."""
+    def over(self, graph: MemberArcReader, *, cache: str | Callable[[], str]) -> MemberGroup:
+        """Walk `graph`, logging the outcome with `cache`, how the call was served, or with
+        what `cache` returns once the walk ends."""
         started = time.monotonic()
         try:
             group = self.run(graph=graph)
         except Exception as exc:
+            served_as = cache if isinstance(cache, str) else cache()
             refusal = _settled_refusal(exc, slots=self.slots)
             logger.info(
                 "statvar_members.walk spec_id=%s five_tuple=%s cache=%s outcome=%s "
                 "stat_var=%s property=%s elapsed_s=%.2f",
                 self.spec_id,
                 self.label,
-                cache,
+                served_as,
                 type(exc).__name__,
                 refusal.stat_var if refusal else getattr(exc, "stat_var", "-"),
                 refusal.property if refusal else getattr(exc, "property", "-"),
                 time.monotonic() - started,
             )
             raise
+        served_as = cache if isinstance(cache, str) else cache()
         logger.info(
             "statvar_members.walk spec_id=%s five_tuple=%s cache=%s truncated=%s "
             "proven_complete=%s candidates_considered=%d full_read=%s inconsistent=%d "
             "undismissed=%d stubs=%s outcome=%s elapsed_s=%.2f",
             self.spec_id,
             self.label,
-            cache,
+            served_as,
             group.truncated,
             group.proven_complete,
             group.candidates_considered,
@@ -713,27 +790,50 @@ class _Walk:
         return group
 
 
-def _take(entry: MemberGroup | _Refusal, *, spec_id: str | None, label: str) -> MemberGroup:
-    """Return a stored group, or raise a stored refusal afresh, logging the hit."""
+def _take(
+    entry: MemberGroup | _Refusal,
+    *,
+    spec_id: str | None,
+    label: str,
+    source: Literal["hit", "flight"],
+) -> MemberGroup:
+    """Return a group, or raise a refusal afresh, logging how the call took it: `hit` for a
+    stored entry, `flight` for one another call's walk of the same key returned while this
+    call waited, stored or not."""
     if isinstance(entry, _Refusal):
         refusal = entry.rebuild()
         logger.info(
-            "statvar_members.walk spec_id=%s five_tuple=%s cache=refusal-hit outcome=%s "
+            "statvar_members.walk spec_id=%s five_tuple=%s cache=refusal-%s outcome=%s "
             "stat_var=%s property=%s",
             spec_id,
             label,
+            source,
             type(refusal).__name__,
             entry.stat_var,
             entry.property,
         )
         raise refusal
     logger.info(
-        "statvar_members.walk spec_id=%s five_tuple=%s cache=hit outcome=%s",
+        "statvar_members.walk spec_id=%s five_tuple=%s cache=%s outcome=%s",
         spec_id,
         label,
+        source,
         _outcome(entry),
     )
     return entry
+
+
+def _log_page(walk: _Walk, *, action: str, reason: str, page: _Page) -> None:
+    """Log a page the reading walk did not store, or a stored page a later walk dropped."""
+    logger.info(
+        "statvar_members.page spec_id=%s five_tuple=%s action=%s reason=%s subjects=%d weight=%d",
+        walk.spec_id,
+        walk.label,
+        action,
+        reason,
+        len(page.subjects.dcids),
+        _page_weight(page),
+    )
 
 
 def _served_walk(

@@ -520,9 +520,11 @@ def test_two_concurrent_misses_on_one_key_run_one_enumeration():
     assert results[0] is results[1]
 
 
-def test_a_call_waiting_on_an_uncached_walk_takes_its_group():
+def test_a_call_waiting_on_an_uncached_walk_takes_its_group(caplog: pytest.LogCaptureFixture):
     """A group with an undismissed candidate is not stored, yet the call that waited on its
-    walk takes it rather than walking in turn behind the flight lock."""
+    walk takes it rather than walking in turn behind the flight lock, and logs it taken from
+    the flight."""
+    caplog.set_level(logging.INFO, logger="statvar_members.cache")
     reader = _GatedReader(empty_always=["LifeExpectancy_Person_Male"])
     enumerator = MemberEnumerator()
     male = {"gender": ("value", "Male")}
@@ -545,6 +547,7 @@ def test_a_call_waiting_on_an_uncached_walk_takes_its_group():
     assert len(results) == 2
     assert results[0] is results[1]
     assert results[0].undismissed_candidates == ("LifeExpectancy_Person_Male",)
+    assert [walk["cache"] for walk in _logged_walks(caplog)] == ["miss", "flight"]
 
 
 def _concurrently(first: Callable[[], object], second: Callable[[], object], reader) -> list:
@@ -659,16 +662,26 @@ def test_a_call_waiting_on_a_page_read_returns_while_the_reading_walk_runs_on():
 
 
 @pytest.mark.parametrize(
-    ("deadline_in_s", "request_in_s"),
-    [(0.05, None), (8.0, 0.05), (None, 0.05)],
-    ids=["own-deadline", "request-nearer", "request-only"],
+    ("deadline_in_s", "request_in_s", "full_read_in_s", "seeds"),
+    [
+        (0.05, None, None, ()),
+        (8.0, 0.05, None, ()),
+        (None, 0.05, None, ()),
+        (0.05, None, 8.0, ("LifeExpectancy_Person_Male",)),
+    ],
+    ids=["own-deadline", "request-nearer", "request-only", "page-read-past-the-first-page"],
 )
 def test_a_waiting_call_refuses_at_the_nearer_of_its_deadline_and_the_request_s(
-    deadline_in_s: float | None, request_in_s: float | None
+    deadline_in_s: float | None,
+    request_in_s: float | None,
+    full_read_in_s: float | None,
+    seeds: tuple[str, ...],
 ):
     """A call joining a walk in flight stops waiting at its own deadline or the bound request
     deadline (`bounded_deadline`), whichever comes first, so a fail-open budget bounds it
-    whatever deadline it passes."""
+    whatever deadline it passes. A call with other seeds waits on the page read alone, and
+    stops at its first-page deadline however late its full read may run, since its walk over
+    a page recorded past that deadline would refuse at its first read."""
     reader = _GatedReader()
     enumerator = MemberEnumerator()
     first = threading.Thread(
@@ -679,10 +692,17 @@ def test_a_waiting_call_refuses_at_the_nearer_of_its_deadline_and_the_request_s(
 
     started = time.monotonic()
     deadline = None if deadline_in_s is None else started + deadline_in_s
+    full_read_deadline = None if full_read_in_s is None else started + full_read_in_s
     bound = nullcontext() if request_in_s is None else request_deadline(started + request_in_s)
     try:
         with bound, pytest.raises(MemberReadDeadline) as exc_info:
-            _kenya(enumerator, reader, deadline=deadline)
+            _kenya(
+                enumerator,
+                reader,
+                deadline=deadline,
+                full_read_deadline=full_read_deadline,
+                extra_candidates=seeds,
+            )
         waited = time.monotonic() - started
     finally:
         reader.release.set()
@@ -722,10 +742,17 @@ def test_a_call_joining_a_walk_in_a_fail_open_scope_returns_within_its_budget():
 
 def _logged_walks(caplog: pytest.LogCaptureFixture) -> list[dict[str, str]]:
     """The fields of each `statvar_members.walk` line, by name."""
+    return _logged(caplog, "statvar_members.walk")
+
+
+def _logged(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, str]]:
+    """The fields of each INFO line of `statvar_members.cache` that opens with `event`."""
     return [
-        dict(field.split("=", 1) for field in record.getMessage().split()[1:])
+        dict(field.split("=", 1) for field in words[1:])
         for record in caplog.records
-        if record.name == "statvar_members.cache" and record.levelno == logging.INFO
+        if record.name == "statvar_members.cache"
+        and record.levelno == logging.INFO
+        and (words := record.getMessage().split())[0] == event
     ]
 
 
@@ -744,8 +771,12 @@ def test_each_walk_logs_one_info_line_naming_how_the_cache_served_it(
     for _ in range(2):
         with pytest.raises(MultiValuedConstraint):
             _kenya(enumerator, refusing, stamp_key="rev2")
+    _kenya(MemberEnumerator(max_page_weight=1), reader, spec_id="sp_kenya")
 
-    walks = _logged_walks(caplog)
+    assert [
+        (page["action"], page["reason"]) for page in _logged(caplog, "statvar_members.page")
+    ] == [("skipped", "over-cap")]
+    walks = _logged_walks(caplog)[:5]
     assert [walk["cache"] for walk in walks] == ["miss", "hit", "page-hit", "miss", "refusal-hit"]
     assert {
         name: walks[0][name]
