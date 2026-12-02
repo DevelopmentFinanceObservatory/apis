@@ -1651,21 +1651,31 @@ _GROWTH_TREE = step(
 )
 
 
-@pytest.mark.parametrize("outcome", ["roots_unavailable", "different"])
+@pytest.mark.parametrize(
+    ("outcome", "failure"),
+    [
+        ("roots_unavailable", "roots"),
+        ("different", "output-cap"),
+        ("different", "planning"),
+    ],
+)
 def test_a_verification_computing_nothing_states_the_identity_of_its_trees_verbs(
-    monkeypatch: pytest.MonkeyPatch, outcome: str
+    monkeypatch: pytest.MonkeyPatch, outcome: str, failure: str
 ) -> None:
     """A growth's output version is part of the identity a tree holding one runs under
     (`execution_identity.VERB_OUTPUT_VERSIONS`), so a verification whose roots cannot be read,
-    or whose computation is refused, states it as a computed one would."""
+    or whose computation or planning is refused, states it as a computed one would: a named
+    pair's verbs are read from its stored recipe."""
     stores = Stores()
     roots = _ExpiringSource(source(stores))
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
         stored = _stored_pair(client, _GROWTH_TREE)
-        if outcome == "roots_unavailable":
+        if failure == "roots":
             roots.expired = {(AID, AID_V1): "locate"}
-        else:
+        elif failure == "output-cap":
             monkeypatch.setattr(analysis, "PUBLISH_MAX_ROWS", 1)
+        else:
+            monkeypatch.setattr(analysis, "_planned_request", _planning_refused)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
     assert response.status_code == 200, response.text

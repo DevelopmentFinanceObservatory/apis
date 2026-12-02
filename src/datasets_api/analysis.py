@@ -281,6 +281,7 @@ from datasets_api.recipe_store import (
     canonical_tree,
     pins_without_basis,
     recipe_hashes,
+    recipe_verbs,
     run_warnings_breach,
     stored_summed_reporters,
 )
@@ -4015,6 +4016,31 @@ def _tree_verbs(node: object) -> Iterator[str]:
             yield from _tree_verbs(value)
 
 
+def _request_verbs(node: object, recipe_store: RecipeStore) -> Iterator[str]:
+    """The verb of every step of the request tree `node`, as JSON, and of each stored recipe a
+    derived root or a ref member naming an `ops_` pair holds (`recipe_store.recipe_verbs`).
+    A pair holding no recipe adds none."""
+    if isinstance(node, Mapping):
+        if isinstance(verb := node.get("verb"), str):
+            yield verb
+        spec = node.get("spec")
+        spec_id = spec.get("spec_id") if isinstance(spec, Mapping) else node.get("spec_id")
+        content_version = node.get("content_version")
+        if (
+            isinstance(spec_id, str)
+            and spec_id.startswith("ops_")
+            and isinstance(content_version, str)
+        ):
+            record = recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
+            if record is not None:
+                yield from recipe_verbs(record.body.get("tree"))
+        for value in node.values():
+            yield from _request_verbs(value, recipe_store)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _request_verbs(value, recipe_store)
+
+
 def request_key(
     working: Mapping[str, Any],
     resolved: Sequence[ResolvedRoot],
@@ -5037,10 +5063,14 @@ def verify_analysis(
             `render.Frame1PastDecodeBound` and `render.FoldPastCeiling` among them.
         MintBackpressure: A reservation cannot be taken now.
     """
-    # The identity the tree runs under: that of its verbs (`_tree_verbs`), those of the stored
-    # recipes it expands included once it is planned, so a verification computing nothing
-    # states the identity a computed one would.
-    identity = asdict(current_execution_identity(verbs=_tree_verbs(request.tree)))
+    # The identity the tree runs under: that of its verbs, those of the stored recipes its
+    # derived roots name included (`_request_verbs`, then `_tree_verbs` once it is planned), so
+    # a verification computing nothing states the identity a computed one would.
+    identity = asdict(
+        current_execution_identity(
+            verbs=_request_verbs(request.tree.model_dump(mode="json"), stores.recipe_store)
+        )
+    )
     named = (
         FrameRef(spec_id=request.tree.spec_id, content_version=request.tree.content_version)
         if isinstance(request.tree, DerivedRoot)

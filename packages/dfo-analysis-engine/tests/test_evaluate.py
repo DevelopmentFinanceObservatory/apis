@@ -62,14 +62,15 @@ def _root(index: int) -> dict[str, int]:
 
 
 def _expected_ref(arguments: dict[str, Any], input_content_versions: list[str]) -> FrameRef:
-    """The pair the verb called alone mints for `arguments`."""
+    """The pair the verb called alone over roots mints for `arguments`, under the identity of
+    its own verb."""
     spec_id = op_spec_hash_for(OpSpecAdapter.validate_python(arguments))
     return FrameRef(
         spec_id=spec_id,
         content_version=mint_toolkit_content_version(
             op_spec_hash=spec_id,
             input_content_versions=input_content_versions,
-            execution_identity=current_execution_identity(),
+            execution_identity=current_execution_identity(verbs=[arguments["verb"]]),
         ),
     )
 
@@ -1180,6 +1181,44 @@ def test_two_sides_in_different_per_cent_units_refuse_a_compare(
     assert refusal.value.refusal.fix == dict(zip(("left", "right"), units, strict=True))
 
 
+@pytest.mark.parametrize(
+    ("numerator", "unit"),
+    [
+        pytest.param(_ODA_GROWTH, "dcid:USDollar", id="over-a-growth-step"),
+        pytest.param(_root(2), "PercentChange", id="over-a-stored-growth"),
+        pytest.param(_root(2), "PercentagePoints", id="over-stored-percentage-points"),
+    ],
+)
+def test_a_share_of_a_growth_rate_refuses_as_a_quotient_of_one_does(
+    numerator: dict[str, Any], unit: str
+) -> None:
+    """A growth rate or a difference in percentage points is no amount to divide, so a share of
+    it refuses `quotient_of_side_unit_unsupported`, read from the step's marker or, for a
+    stored root that carries none, from its unit."""
+    oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
+    stored = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                "reporter": reporter,
+                "time_period": "2020/2021",
+                "value": value,
+                "unit": unit,
+            }
+            for reporter, value in (("dcid:USA", 50.0), ("dcid:GBR", 10.0))
+        ],
+    )
+    tree = _node("share_of", {"frame_ref": numerator}, numerator_by=["reporter"])
+    roots = {0: RootFrame(ref=_ROOT, frame=oda), 2: RootFrame(ref=_THIRD_ROOT, frame=stored)}
+
+    with pytest.raises(AnalysisRefused) as refusal:
+        evaluate(tree, roots)
+
+    assert refusal.value.code is RefusalCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED
+    assert refusal.value.refusal.fix["reason"] == "dimensionless"
+
+
 def test_two_relative_growths_compare_in_percentage_points() -> None:
     """A growth of a share is a relative growth, in `PercentChange` as the growth it is
     compared with, and the difference of two per-cent values is in `PercentagePoints`."""
@@ -1208,6 +1247,11 @@ def test_two_relative_growths_compare_in_percentage_points() -> None:
             _node("rank", {"frame_ref": _ODA_GROWTH}, rank_by=["reporter"], aggregation="sum"),
             f"{ENGINE_VERSION}+growth-1",
             id="over-growth",
+        ),
+        pytest.param(
+            _node("compare", {"frame_ref": _root(0), "right_frame_ref": _root(0)}),
+            f"{ENGINE_VERSION}+compare-1",
+            id="compare",
         ),
         pytest.param(
             _node(

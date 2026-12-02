@@ -73,6 +73,7 @@ from time import monotonic
 from typing import Any, Literal, assert_never, cast, overload
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import rfc8785
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
@@ -181,6 +182,7 @@ from dfo_analysis_engine.result import VerbResult, observed_shape
 from dfo_analysis_engine.steps import Step
 from dfo_analysis_engine.summary import bounded_summary
 from dfo_analysis_engine.time_grain import TimeGrain, distinct_time_grains, is_interval, time_grain
+from dfo_analysis_engine.unit_refs import computed_per_cent
 
 __all__ = [
     "DEFAULT_COVERAGE_FLOOR",
@@ -1828,12 +1830,29 @@ def _slice_pair(
     )
 
 
+def _refuse_ratio_sides(numerator: Input, denominator: Input) -> None:
+    """Refuse `quotient_of_side_unit_unsupported` for the first side whose values are a ratio
+    already, no amount to divide: one marked `dimensionless` (a share or a relative growth,
+    or a result derived from one), or one whose rows state a unit a verb writes on a change of
+    a value (`unit_refs.computed_per_cent`), as a stored growth read back as a root does. A
+    share of growth rates would otherwise read as a share in `Percent`."""
+    for side, frame in (("numerator", numerator), ("denominator", denominator)):
+        refs = pc.struct_field(frame.frame.table.column(UNIT_COLUMN).combine_chunks(), "ref")
+        if (frame.marker is not None and frame.marker.dimensionless) or any(
+            computed_per_cent(ref) for ref in pc.unique(refs).to_pylist()
+        ):
+            raise AnalysisRefused(
+                Refusal.quotient_of_side_unit_unsupported(side=side, reason="dimensionless")
+            )
+
+
 def _share_of(
     op_spec: ShareOfOpSpec, numerator: Input, denominator: Input, *, overlapping: frozenset[str]
 ) -> _Outcome:
     _require_measured(
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
     )
+    _refuse_ratio_sides(numerator, denominator)
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     result = _run(
@@ -1869,10 +1888,7 @@ def _quotient_of(
 ) -> _Outcome:
     for side, frame in (("numerator", numerator), ("denominator", denominator)):
         _require_measured([(f"the {side} frame_ref", frame)])
-        if frame.marker is not None and frame.marker.dimensionless:
-            raise AnalysisRefused(
-                Refusal.quotient_of_side_unit_unsupported(side=side, reason="dimensionless")
-            )
+    _refuse_ratio_sides(numerator, denominator)
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     result = _run(

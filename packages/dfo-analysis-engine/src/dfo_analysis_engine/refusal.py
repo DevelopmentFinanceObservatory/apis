@@ -123,7 +123,7 @@ from dfo_analysis_engine.place_type import (
     enrichment_role,
     whole_column,
 )
-from dfo_analysis_engine.unit_refs import PERCENT_CHANGE_UNIT, PERCENTAGE_POINTS_UNIT
+from dfo_analysis_engine.unit_refs import computed_per_cent
 from dfo_analysis_engine.units import unit_json, unit_name
 
 __all__ = [
@@ -203,7 +203,6 @@ RETRY_MODE_BY_CODE: Mapping[RefusalCode, RetryMode] = {
 # Caps the candidates a disambiguation payload carries in a refusal's `fix`.
 _DISAMBIGUATION_CANDIDATE_CAP = 10
 
-_COMPUTED_PER_CENT_UNITS = frozenset({PERCENT_CHANGE_UNIT, PERCENTAGE_POINTS_UNIT})
 
 # The longest label a disambiguation candidate carries.
 MAX_LABEL_CHARS = 200
@@ -680,8 +679,8 @@ class Refusal:
         currency, price basis and base year but on different deflation bases,
         no unit binding makes them agree, since each dataset's
         conversion fixes its own basis, so the message asks for both sides in
-        current prices. When either side is in a unit a verb writes for a per-cent
-        value (`unit_refs.PERCENT_CHANGE_UNIT`, `unit_refs.PERCENTAGE_POINTS_UNIT`), no pin
+        current prices. When either side is in a unit a verb writes for a change of a
+        value (`unit_refs.computed_per_cent`), no pin
         makes them agree, so the message asks for two sides of one kind.
         """
         units = (left_unit, right_unit)
@@ -703,11 +702,12 @@ class Refusal:
                 "Call get_data for both sides with scope.facets binding the same unit, "
                 "then retry with the new frame_refs."
             )
-        elif any(isinstance(unit, str) and unit in _COMPUTED_PER_CENT_UNITS for unit in units):
+        elif any(computed_per_cent(unit) for unit in units):
             retry = (
-                "A growth rate (PercentChange), a share (Percent) and a change in percentage "
-                "points (PercentagePoints) measure different things, and no unit pin turns one "
-                "into another. Retry with two sides of the same kind."
+                "A computed change in per cent (PercentChange), a series its source states in "
+                "per cent as a level (Percent) and a difference in percentage points "
+                "(PercentagePoints) measure different things, and no unit pin turns one into "
+                "another. Retry with two sides of the same kind."
             )
         else:
             retry = "Retry with both sides pinned to the same unit."
