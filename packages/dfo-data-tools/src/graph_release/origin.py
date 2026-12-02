@@ -33,6 +33,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from dfo_platform.lru_memo import LruMemo
 from graph_release.dfo import ReleaseGraphReader
 from graph_release.format import LoadedRelease
 from graph_release.platform import PlatformRefusal
@@ -47,6 +48,9 @@ if TYPE_CHECKING:
     from statvar_members.types import FiveTuple
 
 _TYPE_OF: Final[str] = "typeOf"
+# Catalogue builds `ReleaseOrigin.base_families_without_dfo` keeps: the served one and the one
+# replacing it while a republish rolls out, and two more.
+_BASE_WITHOUT_DFO_BUILDS: Final[int] = 4
 
 
 @dataclass(frozen=True, eq=False)
@@ -59,9 +63,11 @@ class ReleaseOrigin:
     arcs: Mapping[str, tuple[UnArc, ...]]
     families: Mapping[FamilyKey, FamilySummary]
     reader: ReleaseGraphReader
-    # `base_families_without_dfo` per catalogue build id, held here so it goes with the release.
-    _base_without_dfo: dict[str, Mapping[FamilyKey, FamilySummary | None]] = field(
-        default_factory=dict, init=False, repr=False
+    # `base_families_without_dfo` of the `_BASE_WITHOUT_DFO_BUILDS` catalogue builds read
+    # last. The view lives as long as the releases that take it over
+    # (`graph_release.service.ViewReuse`), across catalogue republishes.
+    _base_without_dfo: LruMemo[str, Mapping[FamilyKey, FamilySummary | None]] = field(
+        default_factory=lambda: LruMemo(_BASE_WITHOUT_DFO_BUILDS), init=False, repr=False
     )
 
     def base_families_without_dfo(
@@ -73,13 +79,14 @@ class ReleaseOrigin:
     ) -> Mapping[FamilyKey, FamilySummary | None]:
         """Catalogue build `build_id`'s base summaries, `families` over its `base` arc table,
         again for each family a base variable this release holds as DFO belongs to, without
-        those variables (`origin_catalogue.families.base_without`). Computed once per build."""
+        those variables (`origin_catalogue.families.base_without`). Computed once per build while
+        the build is among the last `_BASE_WITHOUT_DFO_BUILDS` read."""
         found = self._base_without_dfo.get(build_id)
         if found is None:
             found = base_without(
                 base, families, dropped=[dcid for dcid in self.arcs if dcid in base]
             )
-            self._base_without_dfo[build_id] = found
+            self._base_without_dfo.put(build_id, found)
         return found
 
     def holds_family(self, five_tuple: FiveTuple, *, catalogue: Catalogue) -> bool:

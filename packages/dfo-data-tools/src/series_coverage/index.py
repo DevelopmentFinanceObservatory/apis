@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import re
+import weakref
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache, cached_property
@@ -28,7 +29,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
-from code_index.shared import dataset_of
+from code_index.query import CodeIndex
+from code_index.shared import get_index
 from dc_sdmx import DEFAULT_PLANNING_LANES, plan_request_chunks
 from dfo_platform.lru_memo import LruMemo
 from dfo_platform.roles import RoleAxis
@@ -855,6 +857,10 @@ class CoverageIndex:
         self._admitted_facet_sets: LruMemo[tuple[bool, frozenset[str]], pa.Array] = LruMemo(
             _ADMITTED_FACET_SETS
         )
+        # `_held_facets` per code index, by `id`, each entry dropped when its index is
+        # collected. A release swap can hand this index to a release with another code index
+        # (`graph_release.service.ViewReuse`), so the mapping is the bound index's.
+        self._held_facets_by_index: dict[int, _HeldFacets] = {}
 
     @property
     def build_year(self) -> int | None:
@@ -909,13 +915,24 @@ class CoverageIndex:
         remap = pc.index_in(dictionary, value_set=self._facet_ids).to_numpy(zero_copy_only=False)
         return remap[codes]
 
-    @cached_property
     def _held_facets(self) -> _HeldFacets:
+        """What the held-back cut reads of each facet of `_facet_ids` under the bound
+        release's code index (`code_index.shared.get_index`), built once per code index.
+        Raises `graph_release.context.ReleaseNotBound` when no release is bound."""
+        index = get_index()
+        key = id(index)
+        found = self._held_facets_by_index.get(key)
+        if found is None:
+            found = self._held_facets_under(index)
+            self._held_facets_by_index[key] = found
+            weakref.finalize(index, self._held_facets_by_index.pop, key, None)
+        return found
+
+    def _held_facets_under(self, index: CodeIndex) -> _HeldFacets:
         """What the held-back cut reads of each facet of `_facet_ids`, from its metadata
-        (`_HeldFacets`). A facet's provenance is its dataset's id in the bound release's code
-        index (`code_index.shared.dataset_of`), as a mint's rows carry it, so every member of
-        a declared dataset is cut at the dataset's earliest member mark. Raises
-        `graph_release.context.ReleaseNotBound` when no release is bound."""
+        (`_HeldFacets`). A facet's provenance is its dataset's id in `index`
+        (`CodeIndex.dataset_of`), as a mint's rows carry it, so every member of a declared
+        dataset is cut at the dataset's earliest member mark."""
         provenances: dict[str, int] = {}
         provenance = np.full(len(self._facet_ids), -1, dtype=np.int64)
         projected = np.zeros(len(self._facet_ids), dtype=bool)
@@ -927,7 +944,7 @@ class CoverageIndex:
             unjudged[code] = False
             projected[code] = is_projection(metadata.provenance_id, metadata.measurement_method)
             if metadata.provenance_id is not None:
-                dataset = dataset_of(metadata.provenance_id)
+                dataset = index.dataset_of(metadata.provenance_id)
                 provenance[code] = provenances.setdefault(dataset, len(provenances))
         return _HeldFacets(
             provenances=tuple(provenances),
@@ -957,7 +974,7 @@ class CoverageIndex:
             CatalogueNotBound: `include` does not name `"partial"`, a judged facet holds a
                 year, and no origin catalogue is bound (`held_back.cut_catalogue`).
         """
-        facets = self._held_facets
+        facets = self._held_facets()
         unjudged = facets.unjudged[codes]
         if unjudged.any():
             for code in np.unique(codes[unjudged]).tolist():

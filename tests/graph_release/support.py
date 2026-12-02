@@ -143,6 +143,7 @@ def build_test_release(
     blobs: Mapping[str, bytes] | None = None,
     import_execution_id: str = TEST_EXECUTION,
     dc_serving_revision: str = TEST_REVISION,
+    read_timestamp: str = "2026-10-19T00:00:00+00:00",
     hold: bool = False,
 ) -> Manifest:
     """Stages `tables` and the serialised `blobs` as parts, publishes them under `root_uri`
@@ -180,7 +181,7 @@ def build_test_release(
             import_execution_id=import_execution_id,
             import_completed_at="2026-10-18T23:50:00+00:00",
             ingested_imports=("TestImport",),
-            read_timestamp="2026-10-19T00:00:00+00:00",
+            read_timestamp=read_timestamp,
             dc_serving_revision=dc_serving_revision,
             builder_code_hash="test-code-hash",
             declarations_hash="test-declarations-hash",

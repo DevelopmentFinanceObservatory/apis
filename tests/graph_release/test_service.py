@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import gc
+import gzip
 import json
 import logging
 import threading
@@ -19,6 +20,7 @@ import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pyarrow as pa
@@ -570,6 +572,7 @@ class TestRefusal:
             "origin",
             f"before_serve:{_prepare_pack.__module__}.{_prepare_pack.__qualname__}",
         }
+        assert swapped["unkeyed_views"] == ["origin"]
         assert isinstance(swapped["build_cpu_seconds"], float)
         assert isinstance(swapped["build_thread_cpu_seconds"], float)
         assert swapped["from_release_id"] == first.release_id
@@ -688,6 +691,10 @@ class TestViews:
         assert {path.name for path in local_dir.iterdir()} == _files(first)
 
 
+_READ_AT = "2026-10-19T00:00:00+00:00"
+"""`build_test_release`'s default read timestamp."""
+
+
 def _same_parts(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
     """Leaves every part as it is; the release differs by its serving revision alone."""
 
@@ -704,6 +711,46 @@ def _nodes_renamed(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None
     nodes = tables["nodes"]
     names = pa.array([f"Renamed {n}" for n in range(nodes.num_rows)])
     tables["nodes"] = nodes.set_column(nodes.schema.get_field_index("name"), "name", names)
+
+
+def _role_axes_changed(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
+    """A `declarations` part declaring one role fewer, which only the coverage view reads."""
+    document = json.loads(blobs["declarations"])
+    del document["role_axes"]["creditor"]
+    blobs["declarations"] = json.dumps(document, sort_keys=True).encode()
+
+
+_MOVED_PROVENANCE = "provenance/WorldBankInternationalDebtStatistics"
+_MOVED_INTO = "dataset/InternationalAidTransparencyInitiative"
+
+
+def _provenance_moved(blobs: dict[str, bytes]) -> None:
+    """A code index part that makes `_MOVED_PROVENANCE`, a plain table the coverage facets
+    name, a member of the declared dataset `_MOVED_INTO`. The coverage view reads no code
+    index part, so its inputs stay unchanged. The provenance's source codes go too, since each
+    names a variable whose row carries the provenance as its dataset, which the parse refuses
+    for a member of another dataset."""
+    document = json.loads(gzip.decompress(blobs["code_index_blocks"]))
+    [dataset] = [held for held in document["datasets"] if held["id"] == _MOVED_INTO]
+    dataset["members"].append(_MOVED_PROVENANCE)
+    document["source_codes"] = [
+        row for row in document["source_codes"] if row["provenance"] != _MOVED_PROVENANCE
+    ]
+    blobs["code_index_blocks"] = gzip.compress(json.dumps(document).encode())
+
+
+def _held_datasets(release: Release) -> dict[str, str]:
+    """The dataset the held-back cut of `release`'s coverage reads for each facet it judges,
+    by facet id, read with `release` bound."""
+    coverage = release.views.coverage
+    with bound_release(release):
+        held = coverage._held_facets()
+    facet_ids = cast("list[str]", coverage._facet_ids.to_pylist())
+    return {
+        facet_ids[code]: held.provenances[at]
+        for code, at in enumerate(held.provenance.tolist())
+        if at >= 0
+    }
 
 
 def _coverage_reads(index: CoverageIndex) -> tuple[object, ...]:
@@ -763,12 +810,15 @@ _NOT_WALKED = (type, types.ModuleType, types.FunctionType, types.BuiltinFunction
 
 class TestViewReuse:
     @pytest.mark.parametrize(
-        ("edit", "reused", "built"),
+        ("edit", "read_timestamp", "reused"),
         [
-            (_same_parts, ["coverage", "entities", "origin"], set()),
-            (_declarations_noted, ["coverage", "entities", "origin"], set()),
-            (_nodes_renamed, ["coverage", "entities"], {"origin"}),
+            (_same_parts, _READ_AT, ["coverage", "entities", "origin"]),
+            (_declarations_noted, _READ_AT, ["coverage", "entities", "origin"]),
+            (_nodes_renamed, _READ_AT, ["coverage", "entities"]),
+            (_role_axes_changed, _READ_AT, ["entities", "origin"]),
+            (_same_parts, "2027-01-04T00:00:00+00:00", ["entities", "origin"]),
         ],
+        ids=["same", "declarations-noted", "nodes-renamed", "role-axes", "read-year"],
     )
     def test_a_swap_takes_each_served_view_whose_inputs_are_unchanged(
         self,
@@ -776,8 +826,8 @@ class TestViewReuse:
         local_dir: Path,
         caplog: pytest.LogCaptureFixture,
         edit: Callable[[dict[str, pa.Table], dict[str, bytes]], None],
+        read_timestamp: str,
         reused: list[str],
-        built: set[str],
     ):
         """A view taken over answers as the view built for the new release does, and the code
         index, whose stamp names the release, is built for every release."""
@@ -787,7 +837,13 @@ class TestViewReuse:
         served = service.snapshot()
         tables, blobs = view_release_parts()
         edit(tables, blobs)
-        second = build_test_release(root, tables=tables, blobs=blobs, dc_serving_revision="second")
+        second = build_test_release(
+            root,
+            tables=tables,
+            blobs=blobs,
+            dc_serving_revision="second",
+            read_timestamp=read_timestamp,
+        )
         caplog.set_level(logging.INFO, logger=service_module.__name__)
 
         swapped = _recheck(service, clock)
@@ -796,9 +852,16 @@ class TestViewReuse:
         assert swapped.views.code_index.stamp.coverage_build == second.release_id
         [line] = _events(caplog, "graph_release_swapped")
         assert line["reused_views"] == reused
+        assert line["unkeyed_views"] == []
         build_ms = line["build_ms_by_view"]
         assert isinstance(build_ms, dict)
-        assert set(build_ms) == {"code_and_measure_index", "population_check", *built}
+        assert set(build_ms) == {
+            "code_and_measure_index",
+            "coverage",
+            "entities",
+            "population_check",
+            "origin",
+        }
         taken = {
             "coverage": swapped.views.coverage is served.views.coverage,
             "entities": swapped.views.entities is served.views.entities,
@@ -809,6 +872,34 @@ class TestViewReuse:
         assert _coverage_reads(swapped.views.coverage) == _coverage_reads(fresh.coverage)
         assert swapped.views.entities == fresh.entities
         assert _origin_reads(swapped.origin) == _origin_reads(release_origin(swapped.loaded))
+
+    def test_a_coverage_view_taken_over_cuts_by_the_bound_release_s_datasets(
+        self, root: str, local_dir: Path
+    ):
+        """The held-back cut reads each facet's dataset in the code index of the release a read
+        binds, so a coverage view taken over by a release whose code index regroups a
+        provenance cuts as a fresh build does, and a read still bound to the replaced release
+        cuts as before."""
+        build_view_release(root)
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        served = service.snapshot()
+        before = _held_datasets(served)
+        tables, blobs = view_release_parts()
+        _provenance_moved(blobs)
+        second = build_test_release(root, tables=tables, blobs=blobs, dc_serving_revision="second")
+
+        swapped = _recheck(service, clock)
+
+        assert swapped.release_id == second.release_id
+        assert swapped.views.coverage is served.views.coverage
+        moved = [facet for facet, dataset in before.items() if dataset == _MOVED_PROVENANCE]
+        assert moved
+        fresh = service_module.build_release_views(swapped.loaded)
+        rebuilt = dataclasses.replace(swapped, views=fresh)
+        assert _held_datasets(swapped) == _held_datasets(rebuilt)
+        assert {_held_datasets(swapped)[facet] for facet in moved} == {_MOVED_INTO}
+        assert _held_datasets(served) == before
 
     def test_a_view_taken_over_holds_nothing_of_the_replaced_release(
         self, root: str, local_dir: Path
