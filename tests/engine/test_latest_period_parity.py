@@ -327,34 +327,28 @@ def _minted_points(result: MaterialisationResult) -> set[tuple[str, str, str, st
     [pytest.param("discovered_pair", id="per-pair"), pytest.param("discovered_bulk", id="bulk")],
 )
 @pytest.mark.parametrize(
-    ("ends", "reads", "year", "headline"),
+    ("ends", "reads", "year", "elected"),
     [
-        pytest.param(
-            {_TOTAL: (2024, 2024, 2023, 2023, 2022)},
-            None,
-            2023,
-            (2023, 4),
-            id="one-variable",
-        ),
+        pytest.param({_TOTAL: (2024, 2024, 2023, 2023, 2022)}, None, 2023, 2023, id="one-variable"),
         pytest.param(
             {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2024, 2023, 2023, 2023, 2023)},
             None,
             2024,
-            (2024, 5),
+            2024,
             id="a-part-electing-an-earlier-year",
         ),
         pytest.param(
             {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2023, 2023, 2023, 2023, 2023)},
             None,
             2023,
-            (2023, 10),
+            2023,
             id="a-family-electing-below-its-newest-member",
         ),
         pytest.param(
             {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2024, 2023, 2023, 2023, 2023)},
             {_TOTAL: (2023, 2023, 2023, 2023, 2023), _PART: (2022, 2022, 2022, 2022, 2022)},
             2023,
-            (2024, 5),
+            2024,
             id="no-member-holding-the-elected-year",
         ),
     ],
@@ -364,7 +358,7 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     ends: dict[str, tuple[int, ...]],
     reads: dict[str, tuple[int, ...]] | None,
     year: int,
-    headline: tuple[int, int],
+    elected: int,
     search_settings,
 ) -> None:
     """A `latest` read serves one period for the whole read: the year the coverage index
@@ -380,8 +374,8 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     four of ten elects 2023 for both, where the total alone, and the newest year any member
     elects, would be 2024. Where SDMX holds the total to 2023 and the part to 2022, no
     member holds the elected 2024, so the read serves the newest period across it, the
-    total's 2023, and the part serves nothing; the headline still states the year coverage
-    elects."""
+    total's 2023, and the part serves nothing; the headline states 2023 and the total's
+    five series, as the mint's rows do."""
     search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
     world = World(
         route=route,
@@ -422,9 +416,13 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     assert {sv.removeprefix("dcid:"): y.served for sv, y in minted.latest_years.items()} == {
         stat_var: year if stat_var in serving else None for stat_var in ends
     }
-    assert {y.elected for y in minted.latest_years.values()} == {headline[0]}
+    assert {y.elected for y in minted.latest_years.values()} == {elected}
     predicted = spec.resolved.headline
-    assert predicted is not None and (predicted.year, predicted.series) == headline
+    assert predicted is not None and (predicted.year, predicted.series) == (year, len(expected))
+    assert predicted.role_counts == {
+        "creditor": len({creditor for _sv, creditor, _debtor, _date in expected}),
+        "debtor": 1,
+    }
 
 
 def _minted_by_stat_var(
@@ -694,6 +692,36 @@ def test_a_bulk_read_falls_back_to_the_newest_period_any_returned_series_holds(
     assert served == {(third, "2022")}
     assert _datasets_served(world) == {(ALAND, "2022")}
     assert answer.recorder.counts()["sdmx.role_series"] == 1
+
+
+def test_a_bulk_fallback_reads_every_bound_place_for_the_newest_period(search_settings) -> None:
+    """The index dates the flow at Aland to 2024 and at Bland to 2023, so it elects 2024 and
+    the bulk read dispatches Aland's pair alone. SDMX holds Aland to 2022 and Bland to 2023.
+    No pair holds 2024, so the read serves the newest period across it, Bland's 2023, which
+    it finds by reading `LATEST` again over every place the answer binds, as a mint of the
+    flow does."""
+    search_settings(obs_preview_max_pairs=1)
+    flow = "TESTFIXTURE/LatestParity/Flow"
+    world = World(
+        route="named_bulk",
+        rows=(
+            Row(flow, "f-ids", ALAND, _TO_2024, sdmx_years=_TO_2022),
+            Row(flow, "f-ids", BLAND, _TO_2023),
+        ),
+        stat_vars={flow: ("latestParityAmount", None)},
+    )
+
+    answer = _latest_answer(world)
+    (spec,) = answer.specs
+    observations = spec.resolved.observations
+    assert observations is not None and observations.omitted is None
+    served = {
+        (next(e.ref for e in s.entities if e.role == "destination"), p.date)
+        for s in observations.series
+        for p in s.points
+    }
+
+    assert served == _minted_by_stat_var(world, (flow,), role="debtor")[flow] == {(BLAND, "2023")}
 
 
 _CREDITORS = tuple(f"country/C{i:02d}" for i in range(5))

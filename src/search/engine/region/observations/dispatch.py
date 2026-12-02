@@ -341,7 +341,10 @@ def _attach_observations(
     (`facets.answer_facets`), so the preview never changes it. With `include_points=False`,
     attach warnings only and omit the projected-conversion warning. Restamp
     `CoverageExact.evidence` as `observed` only when points are included and at least one
-    series was delivered. Failed or empty previews leave coverage unchanged.
+    series was delivered. Failed or empty previews leave coverage unchanged. A `latest`
+    preview that found no row in the year its plan elected, and served the newest period
+    across the read, restates the headline at that period's year and series
+    (`SpecObservations.served_latest`); its `recent_years` stay the coverage index's counts.
     """
     observations, warn = result
     if warn is not None:
@@ -365,6 +368,17 @@ def _attach_observations(
     ships_observations = include_points
     if ships_observations:
         update["observations"] = observations
+    if (served := observations.served_latest) is not None and spec.resolved.headline is not None:
+        # No read held the year the plan elected, so the preview served the newest period
+        # across the read, as a mint of the Spec does, and the headline states that period.
+        update["headline"] = spec.resolved.headline.model_copy(
+            update={
+                "year": served.year,
+                "observations": served.series,
+                "series": served.series,
+                "role_counts": dict(served.role_counts),
+            }
+        )
     if (
         ships_observations
         and observations.series

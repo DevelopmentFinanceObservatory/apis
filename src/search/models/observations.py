@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
+
 from pydantic import (
     ConfigDict,
     Field,
@@ -367,6 +370,18 @@ class ObservationsOmission(StrictModel):
     )
 
 
+@dataclass(frozen=True)
+class ServedLatest:
+    """The year of the one period a `latest` preview served after it fell back, no read
+    holding the year its plan elected, with the series holding it and each graph role's
+    distinct dcids among them, counted over every series the reads returned
+    (`observations.fetch.served_latest`)."""
+
+    year: int
+    series: int
+    role_counts: Mapping[str, int]
+
+
 class SpecObservations(StrictModel):
     """The observation values behind a Spec's coverage.
 
@@ -440,6 +455,23 @@ class SpecObservations(StrictModel):
     # departure in place of the Spec's own (`engine.departures`), so it reaches the wire
     # there alone. Equality compares the wire state (`__eq__`).
     _continued: bool | None = PrivateAttr(default=None)
+    # The period a `latest` preview served when no read held the year its plan elected, and
+    # the series serving it (`ServedLatest`), None otherwise. The answer's headline states it
+    # (`observations.dispatch._attach_observations`), as a mint of the Spec serves that
+    # period; it reaches the wire there alone.
+    _served_latest: ServedLatest | None = PrivateAttr(default=None)
+
+    @property
+    def served_latest(self) -> ServedLatest | None:
+        """The fallback period's counts the preview served, None when it served the elected
+        year or read no `latest` window."""
+        return self._served_latest
+
+    def stating_served_latest(self, served: ServedLatest | None) -> SpecObservations:
+        """A copy whose `served_latest` is `served`."""
+        stated = self.model_copy()
+        stated._served_latest = served
+        return stated
 
     @property
     def continued(self) -> bool | None:

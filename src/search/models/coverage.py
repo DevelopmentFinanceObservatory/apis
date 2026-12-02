@@ -215,7 +215,9 @@ class Headline(StrictModel):
             "the three calendar years ending at the newest year a variable's series hold, "
             "at or before the year the coverage artifact was built, the newest one that at "
             "least half as many series hold as the fullest of the three, and with several "
-            "variables the newest year any of them elects. For a named window it is the "
+            "variables the newest year any of them elects. When the preview finds no row in "
+            "that year and serves the newest period across the read, it is that period's "
+            "year and the counts are its series'. For a named window it is the "
             "latest year any served series has an observation inside the window"
         )
     )

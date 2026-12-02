@@ -127,6 +127,7 @@ from datasets_api.groupby import (
     SUMMED_READ_BY,
     recorded_fold_groups,
     recorded_stat_var_bound,
+    refuse_stored_mixed_latest_sum,
 )
 from datasets_api.ledger import ByteLedger, holding
 from datasets_api.manifest import (
@@ -1953,7 +1954,14 @@ def _narrowed_stored(
     revoked_under: Sequence[str],
 ) -> Manifest:
     """The stored version, its artifacts narrowed to the rendering `options` names, or with no
-    artifacts for `options` `None` (`load_stored`, under `revoked_under`)."""
+    artifacts for `options` `None` (`load_stored`, under `revoked_under`). Every stored read
+    of a rendering, linked or rendered now, passes here, so a `groupby` sum of a stored
+    `latest` frame whose window spans several years refuses before it is served
+    (`groupby.refuse_stored_mixed_latest_sum`).
+
+    Raises:
+        RollupNotSummableError: `options` sums the StatVars of such a frame.
+    """
     keys = (
         resolved_rendering_keys(
             options, site=deps.settings.site, enrichment_digest=deps.code_index.enrichment_digest
@@ -1961,7 +1969,7 @@ def _narrowed_stored(
         if options is not None
         else None
     )
-    return load_stored(
+    manifest = load_stored(
         subject_id=subject_id,
         content_version=content_version,
         deps=deps,
@@ -1969,6 +1977,9 @@ def _narrowed_stored(
         rendering_keys=keys,
         revoked_under=revoked_under,
     )
+    if options is not None:
+        refuse_stored_mixed_latest_sum(options.groupby, manifest.coverage.window)
+    return manifest
 
 
 def _lists_rendering(manifest: Manifest) -> bool:
@@ -2006,6 +2017,14 @@ def _import_replaced(head: SubjectHead) -> bool:
     keyed = _head_import(head)
     bound = bound_release_or_none()
     return keyed is not None and bound is not None and keyed != bound.imported_data
+
+
+def _fingerprint_unreadable(head: SubjectHead) -> bool:
+    """Whether `head` records a dependency fingerprint this build does not decode
+    (`materialise.dependencies.decode_dependencies`), as one of an earlier
+    `DEPENDENCIES_SCHEMA`. Its next mint rebuilds on `schema` (`_fingerprint_changes`), so its
+    version is not served stale meanwhile. A head recording no fingerprint has none to read."""
+    return head.dependencies is not None and decode_dependencies(head.dependencies) is None
 
 
 def _max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:
@@ -2050,13 +2069,14 @@ def stored_head_servable(
     """Whether a stored read serves from `head` at `now` by its head rule alone, before its
     version's revocation is read: a head keyed on no import, or on the one the bound release
     carries, confirmed inside `recheck_interval` or materialised less than
-    `serve_stale_max_age` (`head_serve_stale_max_age_seconds`) ago. No head, a replaced import
-    and a head past that ceiling do not serve.
+    `serve_stale_max_age` (`head_serve_stale_max_age_seconds`) ago. No head, a replaced import,
+    a fingerprint this build does not decode (`_fingerprint_unreadable`) and a head past that
+    ceiling do not serve.
 
     `serve_stored_head`, `stored_head_version` and the stored-head check
     (`stored_heads.dataset_heads`) judge a head by this one rule, so the check answers the
     version a `latest: "stored"` read serves."""
-    if head is None or _import_replaced(head):
+    if head is None or _import_replaced(head) or _fingerprint_unreadable(head):
         return False
     return (
         now - head.confirmed_at < recheck_interval

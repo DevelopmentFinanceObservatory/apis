@@ -761,8 +761,8 @@ def _reshape_groupby_collapse(
     contributed and `kept` is empty.
 
     `applied_window` is the applied window the frame's version stored (`coverage.window`). A
-    `latest` one spanning more than one year, which a group minted before it elected one year
-    for every member stored, refuses the sum first (`groupby.refuse_mixed_latest_sum`)."""
+    stored `latest` frame whose window spans several years refuses the sum first
+    (`groupby.refuse_mixed_latest_sum`)."""
     refuse_provenance_disagreement(provenance_refs=provenance_refs)
     refuse_mixed_latest_sum(applied_window)
     # `refuse_provenance_disagreement` leaves one dataset at most: the one the frame was served

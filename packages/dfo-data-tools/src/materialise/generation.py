@@ -3062,7 +3062,9 @@ def _order_group_by_dcid(
 class _ConvertedMember:
     """One group member's converted rows and records, the `omitted` rows its `latest` read
     counted without (`_omitted_rows`), and its year sums (`_share_totals`), from its chunk's
-    pool worker."""
+    pool worker. A `latest` member read with no family year holds its servable rows
+    unconverted (`deferred`) with the `currencies` their conversion reads, since the period
+    it serves is settled only once every chunk lands (`_GroupRowStreamer._settled`)."""
 
     table: pa.Table
     conversion_record: ConversionRecord | None
@@ -3070,6 +3072,8 @@ class _ConvertedMember:
     series_conversions: dict[SeriesKey, SeriesConversion]
     omitted: tuple[tuple[str, str], ...] = ()
     year_totals: Mapping[tuple[str | None, str], YearTotals] = field(default_factory=dict)
+    deferred: bool = False
+    currencies: EntityCurrencies | None = None
 
 
 class _GroupRowStreamer:
@@ -3219,10 +3223,16 @@ class _GroupRowStreamer:
                 conversion_plan=plan.conversion_plan,
                 ceiling=self._ceiling,
             )
-            with phase("chunk_convert"):
-                table, conversion_record, series_conversions = _convert_by_series(
-                    plan.conversion_plan, table, request=request, currencies=currencies
-                )
+            # With no family year the period is settled across every chunk, and only the
+            # rows at it are converted (`_settled`).
+            deferred = family_year is None and request.window.kind == "latest"
+            conversion_record: ConversionRecord | None = None
+            series_conversions: dict[SeriesKey, SeriesConversion] = {}
+            if not deferred:
+                with phase("chunk_convert"):
+                    table, conversion_record, series_conversions = _convert_by_series(
+                        plan.conversion_plan, table, request=request, currencies=currencies
+                    )
             recipe_id = (
                 plan.conversion_plan.recipe.recipe_id
                 if plan.conversion_plan is not None and plan.conversion_plan.recipe is not None
@@ -3243,8 +3253,36 @@ class _GroupRowStreamer:
                 series_conversions=series_conversions,
                 omitted=omitted,
                 year_totals=year_totals,
+                deferred=deferred,
+                currencies=currencies,
             )
         return outcomes
+
+    def _settled(
+        self, index: int, member: _ConvertedMember, *, period: str | None
+    ) -> _ConvertedMember:
+        """The deferred member at dcid position `index` at the read's one `period`: its rows
+        at that period, converted as the family-year path converts its rows. A member with
+        no row at it converts an empty table, as a member with no row in the family year
+        does."""
+        rows = member.table
+        # A null period, and every period when no member holds one, keeps no row.
+        at_period = pc.equal(rows["TIME_PERIOD"], pa.scalar(period, type=pa.string()))
+        request = self._dcid_requests[index][1]
+        with phase("chunk_convert"):
+            table, record, series_conversions = _convert_by_series(
+                self._dcid_plans[index].conversion_plan,
+                rows.filter(at_period),
+                request=request,
+                currencies=member.currencies,
+            )
+        return replace(
+            member,
+            table=table,
+            conversion_record=record,
+            series_conversions=series_conversions,
+            deferred=False,
+        )
 
     def _close_row_chunk(self, members: list[tuple[MaterialisationRequest, pa.Table]]) -> Frame:
         """One row chunk's own tail, run once as it closes: builds its
@@ -3323,10 +3361,14 @@ class _GroupRowStreamer:
             )
         return table
 
-    def _members_in_order(self) -> Iterator[tuple[int, _ConvertedMember]]:
-        """Dispatches `self._chunks` on the pool `stream_rows` describes and yields each
-        member's converted rows with its dcid position, in dcid order."""
-        chunks = self._chunks
+    def _members_in_order(
+        self, chunks: Sequence[_ShapeChunk] | None = None
+    ) -> Iterator[tuple[int, _ConvertedMember]]:
+        """Dispatches `chunks`, every chunk of the group by default, on the pool
+        `stream_rows` describes and yields each of their members' converted rows with its
+        dcid position, in dcid order."""
+        chunks = self._chunks if chunks is None else chunks
+        positions = sorted(index for chunk in chunks for index in chunk.member_indices)
         pending_members: dict[int, _ConvertedMember] = {}
         cursor = 0
         max_workers = max(1, min(self._member_concurrency, len(chunks)))
@@ -3358,8 +3400,8 @@ class _GroupRowStreamer:
                     completed, _ = wait(in_flight, return_when=FIRST_COMPLETED)
                     failed = collect(completed) or failed
                 pending_members.update(ready.pop(head).result())
-                while cursor < len(self._dcid_requests) and cursor in pending_members:
-                    yield cursor, pending_members.pop(cursor)
+                while cursor < len(positions) and positions[cursor] in pending_members:
+                    yield positions[cursor], pending_members.pop(positions[cursor])
                     cursor += 1
         finally:
             pool.shutdown(wait=True, cancel_futures=True)
@@ -3407,10 +3449,12 @@ class _GroupRowStreamer:
         holds, for a one-batch group, the members above, and up to every
         member of the consumed chunks for a multi-batch group. The third
         part is the one row chunk being assembled. A `latest` group that elected no year,
-        or one whose year no member holds a row of, holds every member's reduced rows, one
-        row per series at most, until the last chunk lands. A group that elected a year
-        holds its members until the first one holding a row of it, and reads every chunk
-        again at `LATEST` when none does.
+        or one whose year no member holds a row of, holds every `latest` member's reduced
+        rows unconverted, one row per series at most, until the last chunk lands, then
+        converts the rows at the period it serves (`_settled`). A group that elected a year
+        holds its members until the first one holding a row of it, and when none does reads
+        the chunks holding `latest` members again at `LATEST`, under a raw-row budget of
+        their own.
 
         `finally: pool.shutdown(wait=True, cancel_futures=True)` blocks for
         every already-submitted chunk's own fetch to finish, past whichever
@@ -3464,8 +3508,12 @@ class _GroupRowStreamer:
                             yield closed
                     waiting = None
         if waiting:
+            # The second pass reads the chunks holding `latest` members alone, under a raw-row
+            # budget of its own, since the first pass's rows are dropped.
             self._family_year = None
-            held = [(index, member) for index, member in self._members_in_order() if latest(index)]
+            self._raw_budget = _RawRowBudget(self._ceiling)
+            chunks = [c for c in self._chunks if any(latest(i) for i in c.member_indices)]
+            held = list(self._members_in_order(chunks))
         if held:
             period = latest_period(
                 period
@@ -3473,10 +3521,7 @@ class _GroupRowStreamer:
                 for period in pc.unique(member.table["TIME_PERIOD"]).to_pylist()
             )
             for index, member in held:
-                rows = member.table
-                # A null period, and every period when no member holds one, keeps no row.
-                at_period = pc.equal(rows["TIME_PERIOD"], pa.scalar(period, type=pa.string()))
-                served = replace(member, table=rows.filter(at_period))
+                served = self._settled(index, member, period=period)
                 if (closed := add(index, served)) is not None:
                     yield closed
         if accumulator:
@@ -3761,8 +3806,8 @@ def _merge_latest_windows(windows: Sequence[AppliedWindow | None]) -> AppliedWin
     Each entry of `windows` is one member's own applied window, computed by
     `_GroupRowStreamer._record_member` from the rows it serves, `None` when it serves none.
     A `latest` group serves one period for the whole read (`_GroupRowStreamer`), so every
-    window names the same year and the merge states that year. A frame minted before the
-    group elected one year can state a span, which a sum across its StatVars refuses
+    window names the same year and the merge states that year. A stored `latest` frame whose
+    window spans several years refuses a sum across its StatVars
     (`datasets_api.groupby.refuse_mixed_latest_sum`).
     """
     start_years: list[int] = []

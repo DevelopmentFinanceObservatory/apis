@@ -171,7 +171,13 @@ from datasets_api.doors.definition import JudgedHead, judge_head, served_spec, s
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.frame_layout import frame_from_frame_layout
-from datasets_api.groupby import adds_stat_vars, recorded_stat_var_bound, selected_contributors
+from datasets_api.groupby import (
+    adds_stat_vars,
+    recorded_stat_var_bound,
+    refuse_mixed_latest_sum,
+    refuse_stored_mixed_latest_sum,
+    selected_contributors,
+)
 from datasets_api.manifest import provenance_refs_of, source_refs_of, stored_output_profile
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
@@ -1230,10 +1236,23 @@ class LiveRootSource:
 
         Raises:
             RootExpired: The rendering the version links lists no file of it.
+            RollupNotSummableError: The root sums the StatVars of a stored `latest` frame
+                whose window spans several years, through a groupby or by naming a derived
+                version that summed them (`groupby.refuse_mixed_latest_sum`).
         """
         named, stored, options = resolution.named, resolution.stored, resolution.options
         spec_id, content_version = named.spec_id, named.content_version
         if not options.keys() - BASE_OPTIONS.keys():
+            window = stored.coverage.window
+            if (
+                window is not None
+                and window.get("kind") == "latest"
+                and window.get("start_year") != window.get("end_year")
+                and self._summed_version(spec_id, content_version)
+            ):
+                # A derived version's coverage is its base's, so a sum of a stored `latest`
+                # frame whose window spans several years states that window.
+                refuse_mixed_latest_sum(window)
             return replace(resolution, served=stored, version=content_version)
         mint = MintOptions.model_validate(options)
         recorded = self._recorded_rendering(
@@ -1632,6 +1651,16 @@ class LiveRootSource:
                     rows = min(rows, cast(int, record.facts.coverage["rows"]))
         return rows
 
+    def _summed_version(self, spec_id: str, content_version: str) -> bool:
+        """Whether `content_version` is a derived version whose frame holds a groupby's summed
+        rows: its record names a base and `frame_summed` is not false."""
+        version = self._deps.snapshot_reader.read_version(spec_id, content_version)
+        return (
+            version is not None
+            and version.base_content_version is not None
+            and version.frame_summed is not False
+        )
+
     def _cut_base(self, spec_id: str, content_version: str) -> str | None:
         """The base version of `content_version` when a party-totals cut minted it (its record
         names a base and `frame_summed` false), else `None`."""
@@ -1955,8 +1984,12 @@ class LiveRootSource:
         enrichment, as the render does (`current.head_rendering`). A request repeated thereby
         reads its stored answer with no render.
 
+        A `groupby` sum of a stored `latest` frame whose window spans several years refuses
+        before any recorded version is read (`groupby.refuse_stored_mixed_latest_sum`).
+
         Raises:
             SnapshotRevoked: `base` found the dataset version revoked.
+            RollupNotSummableError: `options` sums the StatVars of such a frame.
         """
         deps = self._deps
         lister = deps.version_lister
@@ -1965,6 +1998,7 @@ class LiveRootSource:
         )
         if lister is None or (minting.groupby is None and not minting.without_party_totals):
             return None
+        refuse_stored_mixed_latest_sum(minting.groupby, base().coverage.window)
         stamp = rendering_stamp(deps.code_index.stamp.content_hash)
         recorded = next(
             (

@@ -705,3 +705,89 @@ def test_a_latest_group_reads_once_per_chunk_whatever_its_members_end_at():
     assert reads == [(",".join(names[:3]), "2017"), (",".join(names[3:]), "2017")]
     assert result.coverage.rows == 30
     assert {period for _, _, period, _ in _rows(result)} == {"2017"}
+
+
+def test_a_latest_fallback_reads_the_latest_chunks_alone_under_a_budget_of_its_own():
+    """C reads every year of R1 in a chunk of its own: 60 raw rows, four of its bound facet.
+    The index dates A's one series to 2018, so the group elects 2018, which SDMX holds no
+    row of, and the group reads A's chunk again at `LATEST`, serving 2017. C is not read
+    again, and the second read starts a raw-row budget of its own: ceiling 5 allows 100 raw
+    rows, which C's 60 read twice would pass."""
+    bare_c = "LatestWindowMemberC"
+    a_held = {"country/R1": {"2016": "1", "2017": "2"}}
+    reads: list[tuple[str, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        variables, period = params["c[variableMeasured]"], params.get("c[TIME_PERIOD]")
+        reads.append((variables, period))
+        body = _CSV_HEADER
+        if variables == bare_c:
+            body += "".join(
+                _row(
+                    stat_var=bare_c,
+                    recipient="country/R1",
+                    year=str(1960 + i),
+                    value="3",
+                    facet_id="facet1" if i < 4 else "facet2",
+                )
+                for i in range(60)
+            )
+        elif period == "LATEST":
+            body += "".join(
+                _row(stat_var=_BARE_A, recipient=r, year="2017", value="2")
+                for r in params["c[recipient]"].split(",")
+            )
+        return httpx.Response(
+            200, text=body, headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"}
+        )
+
+    coverage = build_coverage_index(
+        [
+            *((_BARE_A, "facet1", "country/DONOR", r, [2016, 2018]) for r in a_held),
+            (bare_c, "facet1", "country/DONOR", "country/R1", list(range(1960, 1964))),
+        ],
+        role_names=dict.fromkeys(
+            (_BARE_A, bare_c), RoleNames(donor="donor", recipient="recipient")
+        ),
+        facet_metadata={
+            "facet1": FacetMetadata(
+                provenance_id="OECD_DAC2A",
+                measurement_method="GrantEquivalent",
+                unit="USD",
+                observation_period="P1Y",
+            )
+        },
+    )
+    recipients = sorted(a_held)
+    graph = FakeGraphReader(
+        facets={(bare, r): [_facet("facet1")] for bare in (_BARE_A, bare_c) for r in recipients}
+    )
+
+    result = materialise_group(
+        [
+            MaterialisationRequest(
+                stat_var=f"dcid:{bare}",
+                role_bindings={"recipient": recipients},
+                declared_roles=("recipient",),
+                facet_bindings=_BOUND_FACETS,
+                window=window,
+            )
+            for bare, window in (
+                (_BARE_A, RequestedWindow(kind="latest")),
+                (bare_c, RequestedWindow(kind="all")),
+            )
+        ],
+        sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler)),
+        graph=graph,
+        parties={},
+        materialiser_build="build-123",
+        capability_version="cap-v1",
+        coverage=coverage,
+        ceiling=5,
+    )
+
+    assert [read for read in reads if read[0] == bare_c] == [(bare_c, None)]
+    served = _rows(result)
+    assert {period for stat_var, _, period, _ in served if stat_var == _STAT_VAR_A} == {"2017"}
+    assert sum(1 for stat_var, *_ in served if stat_var == f"dcid:{bare_c}") == 4

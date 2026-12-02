@@ -81,11 +81,13 @@ from search.engine.retrieval.facet_election import (
     window_of,
 )
 from search.models import HeldKind, TimeWindow, in_window
+from search.models.observations import ServedLatest
 from search.observations import PreviewMode, preview_mode
 from search.scope_window import read_range as _read_range
 from search.scope_window import role_read_years
 from series_coverage.coverage_types import COVERAGE_ROLE_AXES
 from series_coverage.index import served_until
+from series_coverage.schema import ABSENT_ENTITY
 from statvar_members import AbsentReading, antichain_minimal_ids
 
 if TYPE_CHECKING:
@@ -567,6 +569,35 @@ def year_of(date: str | None) -> int | None:
         return int(str(date)[:4])
     except (ValueError, TypeError):
         return None
+
+
+def served_latest(
+    plan: ReadPlan,
+    served: Mapping[tuple[str, tuple[tuple[str, str], ...]], Sequence[tuple[object, ...]]],
+) -> ServedLatest | None:
+    """What a `latest` preview of role-bearing `plan` served when it fell back: the year of
+    the one period its `served` series hold, each keyed by StatVar and role tuple with its
+    points dated first, the series count, and each of the plan's graph roles' distinct
+    dcids among them, as a mint of the Spec serving that period counts its rows. None when
+    the plan elected no year, serves nothing, or serves the year it elected, which its
+    headline states already (`retrieval.coverage.answer_headline`)."""
+    elected = next(iter((plan.elected_years or {}).values()), None)
+    if plan.years != "latest" or plan.roles is None or elected is None or not served:
+        return None
+    years = {year_of(str(point[0])) for points in served.values() for point in points}
+    if len(years) != 1 or (year := years.pop()) is None or year == elected:
+        return None
+    roles = set(plan.roles.role_names.values())
+    by_role: dict[str, set[str]] = {}
+    for _sv, role_tuple in served:
+        for role, dcid in role_tuple:
+            if role in roles and dcid != ABSENT_ENTITY:
+                by_role.setdefault(role, set()).add(dcid)
+    return ServedLatest(
+        year=year,
+        series=len(served),
+        role_counts={role: len(dcids) for role, dcids in by_role.items()},
+    )
 
 
 def _scope_group(

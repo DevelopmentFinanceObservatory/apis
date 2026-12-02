@@ -111,6 +111,7 @@ from search.engine.retrieval.read_plan import (
     current_year,
     plan_window,
     read_in_years,
+    served_latest,
     year_of,
 )
 from search.models import (
@@ -1899,7 +1900,7 @@ def _fetch_pair_observations(
             elected_mode=elected_mode,
             served_years=None if plan.served_years is None else plan.served_years.years,
         )
-    return _assemble_pair_series(
+    observations, warning = _assemble_pair_series(
         outcome,
         requested,
         sv_dcids,
@@ -1910,6 +1911,13 @@ def _fetch_pair_observations(
         facet_filter=facet_filter,
         elected_mode=elected_mode,
     )
+    # A read that fell back serves another year than the one its headline states.
+    fell_back = served_latest(
+        plan, {key: read.points for key, read in outcome.pair_results.items()}
+    )
+    if fell_back is not None:
+        observations = observations.stating_served_latest(fell_back)
+    return observations, warning
 
 
 def _build_observations(

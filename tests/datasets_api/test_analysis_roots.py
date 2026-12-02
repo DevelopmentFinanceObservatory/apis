@@ -1389,6 +1389,81 @@ def test_verify_reads_a_root_rendered_in_memory_under_the_reservation_it_was_ren
     )
 
 
+def _store_latest_window(store: FakeVersionRecordDatasetStore, content_version: str) -> None:
+    """Store `content_version`'s coverage window as a `latest` window from 2021 to 2023, as a
+    group that held each StatVar at its own newest year stored it."""
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT coverage, immutable_body FROM datasets.version_record "
+            "WHERE content_version = %s",
+            (content_version,),
+        )
+        assert row is not None
+        window = {"kind": "latest", "start_year": 2021, "end_year": 2023, "origin": "query"}
+        coverage = {**row["coverage"], "window": window}
+        tx.execute(
+            "UPDATE datasets.version_record SET coverage = %s, immutable_body = %s "
+            "WHERE content_version = %s",
+            (coverage, {**row["immutable_body"], "coverage": coverage}, content_version),
+        )
+
+
+@pytest.mark.parametrize(
+    ("named", "rendering"),
+    [
+        pytest.param("raw", {"columns": [], "groupby": _STAT_VARS_SUM}, id="raw-with-groupby"),
+        pytest.param(
+            "summed", {"columns": [], "groupby": _STAT_VARS_SUM}, id="summed-with-groupby"
+        ),
+        pytest.param("summed", {"columns": []}, id="summed-version-itself"),
+    ],
+)
+def test_a_recorded_sum_of_a_latest_frame_spanning_several_years_is_refused(
+    named: str, rendering: dict
+) -> None:
+    """A dataset version and the summed version a groupby recorded from it both store a
+    `latest` window spanning 2021 to 2023. A root reading the recorded sum, through the
+    groupby or by naming the summed version, refuses `rollup_not_summable` on `stat_var`
+    before the recorded version is served."""
+    store = FakeVersionRecordDatasetStore()
+    client = _client(
+        graph=_graph(),
+        sdmx_transport=_sdmx_transport(),
+        version_store=store,
+        code_index=_hierarchical_code_index(),
+        coverage=_coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+    spec_id, sidecar = _spec_id_and_sidecar()
+    versions = {
+        "raw": _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)["content_version"],
+        "summed": _mint(
+            client, spec_id=spec_id, sidecar=sidecar, options={**_BARE, "groupby": _STAT_VARS_SUM}
+        )["content_version"],
+    }
+    for content_version in versions.values():
+        _store_latest_window(store, content_version)
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {
+            "data": {
+                "spec_id": spec_id,
+                "content_version": versions[named],
+                "rendering": rendering,
+            }
+        },
+    }
+
+    response = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["code"] == "rollup_not_summable"
+    assert body["issues"] == [{"pointer": "/options/groupby", "axis": "stat_var"}]
+
+
 def _summed_stat_vars(client, data: dict, *, latest: bool = False) -> dict:
     """The ref member of a sum over `data`'s StatVars, which must answer."""
     tree = {
@@ -1938,6 +2013,7 @@ _FOLD_FINGERPRINTS = {
     4: "73fa6edacaafceda7a1513eb10d0a173cdbb8f3fb78be7e3e6d285ce409ecdd2",
     5: "47760bdba7d24fb09b74383c8ce024342ef0ff1c497c021ce2757a44f6892f31",
     6: "97a590d26c362c0a54fcc4939f35608ba0d97ce82e2e4bca6240dada344b3e7c",
+    7: "85b16740afaab19f539e4dca4d8b23ace65742071e91d4b9bac764e292382fb2",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

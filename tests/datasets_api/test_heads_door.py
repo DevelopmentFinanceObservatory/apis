@@ -36,6 +36,7 @@ from datasets_api.version_store import LiveHeadStore
 from datasets_api.versions import StoredHeadRead
 from dfo_platform.timings import count
 from graph_release.context import current_release
+from materialise.dependencies import DEPENDENCIES_SCHEMA
 from materialise.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry, recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
@@ -468,19 +469,28 @@ class _RecordedVersions:
 
 
 @pytest.mark.parametrize(
-    ("age", "imported_data", "head_exists"),
+    ("age", "imported_data", "head_exists", "schema"),
     [
-        pytest.param(_FRESH, None, True, id="inside-the-window"),
-        pytest.param(_PAST_WINDOW, None, True, id="past-the-window-inside-the-ceiling"),
-        pytest.param(_PAST_CEILING, None, True, id="past-the-ceiling"),
-        pytest.param(_FRESH, "sha256:replaced-import", True, id="replaced-import"),
-        pytest.param(_FRESH, "bound", True, id="keyed-on-the-bound-import"),
-        pytest.param(_FRESH, None, False, id="no-head"),
+        pytest.param(_FRESH, None, True, None, id="inside-the-window"),
+        pytest.param(_PAST_WINDOW, None, True, None, id="past-the-window-inside-the-ceiling"),
+        pytest.param(_PAST_CEILING, None, True, None, id="past-the-ceiling"),
+        pytest.param(_FRESH, "sha256:replaced-import", True, None, id="replaced-import"),
+        pytest.param(_FRESH, "bound", True, None, id="keyed-on-the-bound-import"),
+        pytest.param(_FRESH, None, False, None, id="no-head"),
+        pytest.param(
+            _PAST_WINDOW,
+            None,
+            True,
+            DEPENDENCIES_SCHEMA - 1,
+            id="past-the-window-fingerprint-of-another-schema",
+        ),
     ],
 )
 def test_the_check_and_stored_head_version_judge_a_head_alike(
-    age: timedelta, imported_data: str | None, head_exists: bool
+    age: timedelta, imported_data: str | None, head_exists: bool, schema: int | None
 ) -> None:
+    """A head whose fingerprint is of a schema this build does not decode serves only once
+    it is rebuilt, as a head keyed on a replaced import does: neither serves stale."""
     store = FakeVersionRecordDatasetStore()
     head_store = LiveHeadStore(store=store, now=lambda: _NOW - age)
     spec_id = _unregistered(7)
@@ -489,6 +499,8 @@ def test_the_check_and_stored_head_version_judge_a_head_alike(
         if imported_data is not None:
             keyed = current_release().imported_data if imported_data == "bound" else imported_data
             record = replace(record, dependencies={**record.dependencies, "imported_data": keyed})
+        if schema is not None:
+            record = replace(record, dependencies={**record.dependencies, "schema": schema})
         head_store.advance_head(
             materialisation=record,
             family=UNKNOWN_FAMILY,
@@ -521,6 +533,8 @@ def test_the_check_and_stored_head_version_judge_a_head_alike(
     )
 
     assert checked == served
+    if schema is not None:
+        assert served is None
     assert stored_head_servable(
         head,
         now=_NOW,
