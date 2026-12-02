@@ -1151,10 +1151,10 @@ class _PartyExclusion:
     the World Bank" leaves out the World Bank's datasets, and the World Bank's donor rows,
     IDA and IBRD, are `parties`. Search excludes no party (C170a), so an answer whose data
     counts one of them on a flow axis (`source_choice.parties_counted`) did not leave out
-    the organisation in that role, and says so in a `query_qualifier_dropped` warning alone:
-    the source was left out, so no `measure_not_applied` departure says the stretch was not
-    applied (`_ExtractionPrep.onto`). `words` are the source's words and `targets` the positions in
-    `unique` of the measures the stretch qualifies."""
+    the organisation in that role, and says so in a `query_qualifier_dropped` warning alone.
+    The source was left out, so no `measure_not_applied` departure says the stretch was not
+    applied (`_ExtractionPrep.onto`). `words` are the source's words and `targets` the
+    positions in `unique` of the measures the stretch qualifies."""
 
     stretch: LeftOut
     words: str

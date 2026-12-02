@@ -974,9 +974,9 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     """ "ODA to Nigeria excluding the World Bank" leaves out the World Bank's datasets, and
     the World Bank's donor rows, IDA and IBRD, stay in DAC2a. An answer counts them where it
     binds one of them, or a whole total whose marker in its dataset covers them, on the axis
-    the dataset publishes them on, and then it warns `query_qualifier_dropped` with the
-    stretch's `measure_not_applied` departure. A donor it binds by name, or no donor, counts
-    neither, and the answer says nothing."""
+    the dataset publishes them on, and then it warns `query_qualifier_dropped`, with no
+    `measure_not_applied` departure. An answer that binds another donor, or no donor, counts
+    neither and says nothing."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
     spec = SimpleNamespace(
         resolved=SimpleNamespace(
