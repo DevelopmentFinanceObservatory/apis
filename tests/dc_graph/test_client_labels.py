@@ -1,10 +1,11 @@
 """Tests `node_labels_batch` caching, input order, and error handling with a fake transport."""
 
 import logging
+import time
 
 import pytest
 
-from dc_graph import NAME_ARC, GraphClient, GraphReadError
+from dc_graph import NAME_ARC, GraphClient, GraphDeadlineExceededError, GraphReadError
 from graph_generation.stamp import UNKNOWN_KEY
 from tests.dc_graph.lone_name_mixer import lone_name_client
 
@@ -141,10 +142,21 @@ def test_node_labels_batch_none_not_cached(monkeypatch) -> None:
     assert call_count[0] == 2, "Absent nodes must not be cached; each call should POST"
 
 
-@pytest.mark.parametrize("read", ["label", "labels_batch", "type", "types_batch"])
-def test_a_node_read_alone_caches_its_empty_answer(read) -> None:
+@pytest.mark.parametrize(
+    ("first", "then"),
+    [
+        ("label", "label"),
+        ("labels_batch", "labels_batch"),
+        ("type", "type"),
+        ("types_batch", "types_batch"),
+        ("labels_batch", "label"),
+        ("types_batch", "type"),
+    ],
+)
+def test_a_node_read_alone_caches_its_empty_answer(first, then) -> None:
     """A `NAME_ARC` or `->typeOf` read naming one dcid answers it whole, so its empty answer
-    caches as `None`: an unnamed, untyped node read alone twice costs one request."""
+    caches as `None`, which the batch and single readers share: an unnamed, untyped node read
+    alone twice costs one request."""
     requests: list[dict] = []
     client = lone_name_client({}, requests)
     readers = {
@@ -154,8 +166,8 @@ def test_a_node_read_alone_caches_its_empty_answer(read) -> None:
         "types_batch": lambda: client.node_types_batch(["nameless/NODE"]).get("nameless/NODE"),
     }
 
-    assert readers[read]() is None
-    assert readers[read]() is None
+    assert readers[first]() is None
+    assert readers[then]() is None
     assert len(requests) == 1
 
 
@@ -336,7 +348,7 @@ def test_a_failed_name_read_returns_the_arcs_uncached_and_warns(caplog) -> None:
     """A name read that fails leaves the `->*` answer without a name, out of the cache, with
     one warning."""
     requests: list[dict] = []
-    client = lone_name_client({"country/JPN": "Japan"}, requests, failing_names=True)
+    client = lone_name_client({"country/JPN": "Japan"}, requests, name_status=400)
 
     with caplog.at_level(logging.WARNING, logger="dc_graph.client"):
         arcs = client.node_arcs("country/JPN")
@@ -348,3 +360,36 @@ def test_a_failed_name_read_returns_the_arcs_uncached_and_warns(caplog) -> None:
     assert [record.levelno for record in caplog.records] == [logging.WARNING]
     client.node_arcs("country/JPN")
     assert [request["property"] for request in requests] == ["->*", NAME_ARC] * 2
+
+
+def test_a_name_read_past_the_deadline_raises_the_deadline_error() -> None:
+    """A deadline that passes during the `->*` read stops the name read after it with the
+    deadline error, which the caller's deadline handling expects."""
+    client = lone_name_client({"country/JPN": "Japan"}, every_delay=0.3)
+
+    with pytest.raises(GraphDeadlineExceededError):
+        client.node_arcs_batch(["country/JPN"], deadline=time.monotonic() + 0.1)
+
+    assert (UNKNOWN_KEY, "country/JPN") not in client._arcs_cache
+
+
+def test_a_rate_limited_name_read_raises_for_the_retry_path() -> None:
+    """A 429 on the name read reaches the caller as the read error with `upstream_status`
+    429, which the node view's `_paced` waits on and sends again."""
+    client = lone_name_client({"country/JPN": "Japan"}, name_status=429)
+
+    with pytest.raises(GraphReadError) as raised:
+        client.node_arcs("country/JPN")
+
+    assert raised.value.upstream_status == 429
+    assert (UNKNOWN_KEY, "country/JPN") not in client._arcs_cache
+
+
+def test_exists_batch_reads_no_name_after_its_label_batch() -> None:
+    """`exists_batch` probes each dcid its label batch left unnamed with a `->*` read; the
+    label batch already found it nameless, so the probe reads no name."""
+    requests: list[dict] = []
+    client = lone_name_client({}, requests, unnamed=("thing/A", "thing/B"))
+
+    assert client.exists_batch(["thing/A", "thing/B"]) == {"thing/A", "thing/B"}
+    assert [request["property"] for request in requests] == [NAME_ARC, "->*", "->*"]

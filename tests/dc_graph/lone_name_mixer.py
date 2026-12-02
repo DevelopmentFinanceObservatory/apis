@@ -9,6 +9,7 @@ them. `lone_name_mixer` serves `names` with that fault.
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Collection, Mapping
 
 import httpx
@@ -29,14 +30,16 @@ def lone_name_mixer(
     requests: list[dict] | None = None,
     *,
     unnamed: Collection[str] = (),
-    failing_names: bool = False,
+    name_status: int | None = None,
+    every_delay: float = 0.0,
 ) -> httpx.MockTransport:
     """`/v2/node` holding each node of `names` with that one name and a `typeOf` arc to
     `Place`, and each of `unnamed` with the `typeOf` arc alone. A `->name` read naming one dcid
     answers it with an empty entry, and a `->*` read naming one dcid answers its `typeOf` arc
     alone; every other read naming `name` or `->*` names it. Every node read answers each
-    requested dcid, so an unknown dcid gets an empty entry. With `failing_names`, a
-    `NAME_ARC` read answers HTTP 400. Each request body is appended to `requests` when given."""
+    requested dcid, so an unknown dcid gets an empty entry. With `name_status`, a `NAME_ARC`
+    read answers that HTTP status; a `->*` read waits `every_delay` seconds before it answers.
+    Each request body is appended to `requests` when given."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
@@ -44,8 +47,10 @@ def lone_name_mixer(
             requests.append(payload)
         nodes = payload["nodes"]
         spec = payload["property"]
-        if failing_names and spec == NAME_ARC:
-            return httpx.Response(400, content=b"bad request")
+        if name_status is not None and spec == NAME_ARC:
+            return httpx.Response(name_status, content=b"refused")
+        if every_delay and spec == "->*":
+            threading.Event().wait(every_delay)
         alone = len(nodes) == 1
         every = spec == "->*"
         named = not (alone and spec in ("->name", "->*")) and (every or "name" in _requested(spec))
@@ -70,14 +75,17 @@ def lone_name_client(
     requests: list[dict] | None = None,
     *,
     unnamed: Collection[str] = (),
-    failing_names: bool = False,
+    name_status: int | None = None,
+    every_delay: float = 0.0,
     **kwargs,
 ) -> GraphClient:
     """A `GraphClient` with label, type and arcs caches and one attempt per read over
     `lone_name_mixer`."""
     return GraphClient(
         base_url="http://fake/core/api",
-        transport=lone_name_mixer(names, requests, unnamed=unnamed, failing_names=failing_names),
+        transport=lone_name_mixer(
+            names, requests, unnamed=unnamed, name_status=name_status, every_delay=every_delay
+        ),
         label_cache_size=100,
         type_cache_size=100,
         arcs_cache_size=100,

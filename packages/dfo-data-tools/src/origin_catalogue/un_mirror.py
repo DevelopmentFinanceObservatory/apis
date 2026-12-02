@@ -43,8 +43,8 @@ Every `/v2/node` read follows `origin_catalogue.node_reads`' rules: a read
 the UN front door refuses is read again in halves, a node a read naming
 several leaves out or answers empty is read again alone, and a page
 repeating a token is requested again. A read those rules cannot answer
-whole is an `un_read_refused`, `un_node_omitted` or `un_enumeration_stalled`
-fault. The count check decides whether the tables are whole, whatever the
+whole is an `un_read_refused`, `un_name_read_refused`, `un_node_omitted` or
+`un_enumeration_stalled` fault. The count check decides whether the tables are whole, whatever the
 pages did.
 
 At most `UN_MIRROR_CONCURRENCY` requests are in flight against the UN
@@ -95,6 +95,7 @@ type UnMirrorFaultKind = Literal[
     "un_enumeration_stalled",
     "un_excluded_series_missing",
     "un_excluded_series_unnamed",
+    "un_name_read_refused",
     "un_node_omitted",
     "un_read_refused",
     "un_tables_inconsistent",
@@ -108,6 +109,7 @@ type UnMirrorFaultKind = Literal[
 _INCOMPLETE_FAULT_KINDS: Final[frozenset[UnMirrorFaultKind]] = frozenset(
     {
         "un_enumeration_stalled",
+        "un_name_read_refused",
         "un_node_omitted",
         "un_read_refused",
         "un_tables_inconsistent",

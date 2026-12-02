@@ -7,11 +7,12 @@ import random
 import re
 import weakref
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 
-from dc_graph import NAME_ARC, GraphReadError
+from dc_graph import NAME_ARC, FrontDoorRefused, GraphReadError
 from origin_catalogue.arc_reads import (
     EMPTY_RESOLVER_INDEX,
     SUBJECT_ROLE_PROPERTY,
@@ -29,7 +30,13 @@ from origin_catalogue.arc_tables import ArcTablesBuilder
 from origin_catalogue.artifact import _encode_arc_tables
 from origin_catalogue.families import family_tables
 from origin_catalogue.graph import _table_arcs, arcs_mirrored
-from origin_catalogue.node_reads import iter_node_arcs, iter_node_labels
+from origin_catalogue.node_reads import (
+    NodeReadFault,
+    NodeRun,
+    iter_node_arcs,
+    iter_node_labels,
+    read_arcs,
+)
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, wire_arcs
 from tests.artifact_publication.support import FakeBigQuery
 from tests.dc_graph.lone_name_mixer import lone_name_client
@@ -325,6 +332,38 @@ def test_a_lone_every_arc_read_keeps_the_name_our_mixer_leaves_out() -> None:
     assert [entry["value"] for entry in alone["country/JPN"]["name"]["nodes"]] == ["Japan"]
     assert [entry["value"] for entry in batched["country/KEN"]["name"]["nodes"]] == ["Kenya"]
     assert [request["property"] for request in requests] == ["->*", NAME_ARC, "->*"]
+
+
+class _NameReadHazard:
+    """Our mixer holding `country/JPN` with a `typeOf` arc that a lone `->*` read leaves
+    nameless, whose `NAME_ARC` read the front door refuses (`refused`) or answers with a
+    continuation."""
+
+    def __init__(self, *, refused: bool) -> None:
+        self.refused = refused
+
+    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
+        node = payload["nodes"][0]
+        if payload["property"] != NAME_ARC:
+            return {"data": {node: {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}}}
+        if self.refused:
+            raise GraphReadError(
+                "graph returned HTTP 403 for '/v2/node'", upstream_status=403
+            ) from FrontDoorRefused(path)
+        return {"data": {node: {}}, "nextToken": "tok1"}
+
+
+@pytest.mark.parametrize("refused", [True, False], ids=["refused", "paged"])
+def test_a_name_read_that_cannot_be_answered_whole_is_a_name_read_fault(refused: bool) -> None:
+    """A catalogue build fails on a node whose name it cannot read, naming the name read and
+    the node; the `->*` read before it answered whole."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        run = NodeRun(graph=_NameReadHazard(refused=refused), pool=pool, deadline=None)
+        with pytest.raises(NodeReadFault) as raised:
+            read_arcs(run, ["country/JPN"])
+
+    assert (raised.value.kind, raised.value.subject) == ("un_name_read_refused", "country/JPN")
+    assert NAME_ARC in raised.value.detail
 
 
 def test_a_node_a_name_read_naming_it_alone_leaves_out_fails_the_read() -> None:

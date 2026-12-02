@@ -202,8 +202,11 @@ class NodeViewReader(Protocol):
         *,
         max_bytes: int | None = None,
         deadline: float | None = None,
+        name_known_absent: bool = False,
     ) -> _Targets:
-        """Every outgoing property's targets (`->*`), `None` for a dcid with no arc."""
+        """Every outgoing property's targets (`->*`), `None` for a dcid with no arc.
+        `name_known_absent` says a name read already found the dcids nameless, so a dcid read
+        alone takes no name read."""
         ...
 
     def node_arc_targets_many(
