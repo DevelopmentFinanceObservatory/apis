@@ -8,6 +8,7 @@ import time
 import httpx
 import pytest
 
+from dc_sdmx import ClaimedSlots, ClaimRefusedError, GetClaim, claiming
 from dc_sdmx.client import SdmxClient, _TotalSlot
 
 _BASE_URL = "https://datacommons.one.org/core/api"
@@ -221,3 +222,52 @@ def test_a_lease_released_twice_keeps_the_slot_another_holder_uses():
 
     send.release()
     assert semaphore.acquire(blocking=False)
+
+
+def _take(slots: ClaimedSlots, claim: GetClaim | None) -> bool:
+    with claiming(claim):
+        return slots.acquire(blocking=False)
+
+
+def test_claimed_slots_keep_a_reserve_for_gets_a_caller_waits_on():
+    """Four slots and a reserve of one. Reads whose callers leave after taking every slot leave
+    one slot for a GET a caller waits on, and none for an ordinary GET or a GET no caller waits
+    on. A read whose callers left starts no further GET."""
+    slots = ClaimedSlots(4, reserve=1)
+    left = [GetClaim(waited=True) for _ in range(4)]
+    assert all(_take(slots, claim) for claim in left)
+    assert not _take(slots, None)
+    assert not _take(slots, GetClaim(waited=True))
+
+    for claim in left:
+        claim.waited = False
+
+    assert not _take(slots, None)
+    assert not _take(slots, GetClaim())
+    assert _take(slots, GetClaim(waited=True))
+    assert not _take(slots, GetClaim(waited=True))
+    with pytest.raises(ClaimRefusedError):
+        _take(slots, left[0])
+
+
+def test_claimed_slots_give_gets_no_caller_waits_on_all_but_the_reserve():
+    slots = ClaimedSlots(4, reserve=1)
+
+    assert all(_take(slots, GetClaim()) for _ in range(3))
+    assert not _take(slots, GetClaim())
+    assert _take(slots, None)
+
+
+def test_a_claimed_slot_released_on_another_thread_frees_its_own_claim():
+    """A slot freed by a send's thread counts against the claim that took it."""
+    slots = ClaimedSlots(2, reserve=1)
+    claim = GetClaim()
+    with claiming(claim):
+        assert slots.acquire(blocking=False)
+        lease = _TotalSlot(slots).lease()
+    freeing = threading.Thread(target=lease.release)
+    freeing.start()
+    freeing.join(timeout=5)
+
+    assert slots.held() == 0
+    assert _take(slots, GetClaim())

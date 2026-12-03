@@ -8,6 +8,14 @@ reloads only when `build_id` changes. The recheck runs on a daemon thread
 started by a request, because background loops starve under
 `cpu_idle=true`. A failed reload, or a build over the memory budget, keeps
 the last good snapshot serving. Each swap runs the `on_swap` callbacks.
+
+The recheck thread collects the replaced build's cycles and refreezes the heap
+(`dfo_platform.heap.refreeze_heap`) after its own swap and the `on_swap`
+callbacks, and runs a refreeze that is due on each tick
+(`dfo_platform.heap.refreeze_if_due`). A swap through `snapshot_current`,
+which a request awaits, marks the refreeze due for the next tick
+(`dfo_platform.heap.mark_refreeze_due`), since the collection holds the GIL for
+a few hundred milliseconds.
 """
 
 from __future__ import annotations
@@ -22,8 +30,13 @@ from dataclasses import dataclass
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_platform.heap import mark_refreeze_due, refreeze_heap, refreeze_if_due
 from dfo_platform.singleton import RefCountedSingleton
-from origin_catalogue.artifact import load_catalogue, read_published_pointer
+from origin_catalogue.artifact import (
+    DEFAULT_MAX_RESIDENT_BYTES,
+    load_catalogue,
+    read_published_pointer,
+)
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.context import current_build_id
 
@@ -31,16 +44,6 @@ logger = logging.getLogger(__name__)
 
 _ARTIFACT_URI_ENV_VAR = "ORIGIN_CATALOGUE_URI"
 DEFAULT_RECHECK_SECONDS = 300.0
-DEFAULT_MAX_RESIDENT_BYTES = 384 * 1024 * 1024
-"""The memory budget for one loaded build, against the size its manifest records for its
-tables, its UN tables and its arc tables together. The dfo-dev apis service runs one process
-in a 4 GiB container. Loading a build adds about 1.52 times its recorded size to the resident
-set (a format-5 build of the dev data records 202 MiB and adds 297 to 317 MiB on macOS), and
-two builds are resident during a swap. The composed app with the Search and graph surfaces
-starts at about 1,170 MiB without the catalogue. A build at the budget then needs
-1,170 + 2 x 1.52 x 384 = about 2,340 MiB, which leaves about 1.7 GiB for the Datasets
-surface, whose start the 1,170 MiB leaves out, and a coverage index reload."""
-
 # Logs the first reload failure and each tenth consecutive failure.
 _FAILURE_LOG_EVERY_N = 10
 
@@ -146,7 +149,7 @@ class CatalogueService:
         """Reads `current.json` and returns a snapshot at least as recent as
         the build it names, waiting for any in-flight reload. Pointer and
         loader errors propagate and leave the served snapshot unchanged."""
-        return self._load_if_moved()
+        return self._load_if_moved(on_request_path=True)
 
     def close(self) -> None:
         """Waits for an in-flight background reload to finish."""
@@ -172,17 +175,21 @@ class CatalogueService:
     def _run_refresh(self, future: concurrent.futures.Future[None]) -> None:
         try:
             try:
-                self._load_if_moved()
+                self._load_if_moved(on_request_path=False)
             except Exception as exc:
                 self._record_reload_failure(exc)
             else:
                 self._consecutive_failures = 0
+            refreeze_if_due()
         finally:
             with self._refresh_lock:
                 self._in_flight = None
             future.set_result(None)
 
-    def _load_if_moved(self) -> Catalogue:
+    def _load_if_moved(self, *, on_request_path: bool) -> Catalogue:
+        """Loads the published build when it moved. On a change of build, runs the swap
+        callbacks, then collects the replaced build's cycles here (`refreeze_heap`), or marks
+        the refreeze due for the next tick when `on_request_path`."""
         with self._load_lock:
             old = self._loaded.snapshot
             published = read_published_pointer(self._artifact_uri)
@@ -191,15 +198,23 @@ class CatalogueService:
                 return old
             loaded = self._loader(self._artifact_uri)
             self._loaded = _Loaded(snapshot=loaded, checked_at=self._clock())
+        old_build_id, old_built_at = old.build_id, old.built_at
+        # The replaced build's cycles are collectable once this frame drops it.
+        del old
         logger.info(
             "origin catalogue: published build changed (%r built %s -> %r built %s)",
-            old.build_id,
-            old.built_at.isoformat(),
+            old_build_id,
+            old_built_at.isoformat(),
             loaded.build_id,
             loaded.built_at.isoformat(),
         )
-        if loaded.build_id != old.build_id:
+        if loaded.build_id != old_build_id:
             self._run_swap_callbacks()
+            # After the callbacks, so the caches they drop are collected rather than frozen.
+            if on_request_path:
+                mark_refreeze_due()
+            else:
+                refreeze_heap()
         return loaded
 
     def _run_swap_callbacks(self) -> None:

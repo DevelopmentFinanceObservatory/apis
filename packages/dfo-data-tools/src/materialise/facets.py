@@ -66,6 +66,7 @@ from materialise.member_folds import (
 from materialise.place_scope import (
     AvailabilityReader,
     DefaultPlaceScope,
+    DefaultPresence,
     read_default_presence,
     scope_of_places,
 )
@@ -1123,6 +1124,7 @@ def probe_facets(
     coverage: CoverageIndex | None = None,
     window: RequestedWindow | None = None,
     deadline: float | None = None,
+    presence: DefaultPresence | None = None,
 ) -> MemberProbe:
     """Probes candidates for the request's bound entities. The pipeline calls this once per
     generation and shares candidates across all three axes.
@@ -1136,7 +1138,9 @@ def probe_facets(
     request with no `role_bindings` and no `bound_entities` is probed at its default place
     scope (`place_scope.read_default_presence`, read through `availability`), and the probe
     returns those places as `places`. A mint passes `settle=True`, so its scope does not depend
-    on how busy the settle pool is; Search passes `settle=False` and answers fast.
+    on how busy the settle pool is; Search passes `settle=False` and answers fast. A caller
+    probing several members reads their scopes in one `presence` first, so the request waits
+    one window for all of them; a scope `presence` holds is taken from it unread.
     Role-bearing StatVars require
     `role_bindings` and `coverage` because `/v2/observation` filters subject entities, and an
     unbound role covers every entity in the index. Missing inputs raise
@@ -1150,13 +1154,18 @@ def probe_facets(
         if not bound_entities:
             if role_bindings:
                 return _NO_SUBJECT_PROBE
-            scope = read_default_presence(
-                graph=graph,
-                availability=availability,
-                stat_vars=[stat_var],
-                deadline=deadline,
-                settle=settle,
-            ).scope(stat_var)
+            if presence is None or stat_var not in presence.scopes:
+                presence = read_default_presence(
+                    graph=graph,
+                    availability=availability,
+                    stat_vars=[stat_var],
+                    # A mint's probe rests on this scope. Search's decision probes it, so a
+                    # read past the per-request cap takes the countries.
+                    consulted=[stat_var] if settle else (),
+                    deadline=deadline,
+                    settle=settle,
+                )
+            scope = presence.scope(stat_var)
             by_entity = (
                 graph.variable_facets_batch(
                     stat_var=stat_var,
@@ -1541,6 +1550,10 @@ def probe_collection_candidates(
                 graph=graph,
                 availability=availability,
                 stat_vars=group_stat_vars,
+                # A mint's probe rests on each member's scope. A probe that does not settle
+                # reads them under the per-request cap, so a held family's hundreds of members
+                # do not each hold a settle thread and GET slot reserved for consulted reads.
+                consulted=group_stat_vars if settle else (),
                 deadline=deadline,
                 settle=settle,
             )

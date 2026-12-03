@@ -5123,7 +5123,6 @@ def test_a_party_closure_reads_no_total_and_no_total_or_residual_below_it():
     index = CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fake.example",
-            exported_at="2026-09-15T00:00:00Z",
             code_counts={},
             statvar_shape_counts={},
             content_hash="",

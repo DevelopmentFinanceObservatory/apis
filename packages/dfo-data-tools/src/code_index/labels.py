@@ -344,7 +344,8 @@ def held_codes(
     label's `codes` match these (`label_for_pairs`)."""
     held: set[tuple[str, str]] = set()
     for prop, refs in values.items():
-        chains = [frozenset(_code_chain(index, ref)) for ref in refs]
+        # Thousands of rows repeat a few codes, so each distinct code's chain is read once.
+        chains = [frozenset(_code_chain(index, ref)) for ref in set(refs)]
         if chains:
             held.update((prop, code) for code in frozenset.intersection(*chains))
     return frozenset(held)

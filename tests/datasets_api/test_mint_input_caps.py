@@ -12,6 +12,7 @@ from datasets_api.capabilities import build_capabilities
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.mint_models import StatVarSetInput
 from datasets_api.schema import build_schema_document
+from graph_release.context import current_release
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 
@@ -84,6 +85,7 @@ class TestPublishedSubjectCeilingMatchesSettings:
             capability_version="dset_test",
             build="test-build",
             code_index_stamp=get_index().stamp,
+            exported_at=current_release().exported_at,
             declarations=get_index().declarations,
             settings=settings,
         ).caps

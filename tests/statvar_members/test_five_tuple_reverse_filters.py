@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from statvar_members.enumerate import five_tuple_arcs_match, five_tuple_reverse_filters
+from statvar_members.enumerate import five_tuple_arcs_match
+from statvar_members.reverse import five_tuple_reverse_filters
 from statvar_members.types import UNRESOLVED_NODE
 
 

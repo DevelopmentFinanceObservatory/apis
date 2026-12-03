@@ -19,7 +19,9 @@ stored release id.
 
 The graph is `DATASETS_GRAPH_BASE_URL` (the graph service's API root, `/core/api` included),
 with `DATASETS_GRAPH_TOKEN` as its optional token, as the apps read them; a `*.run.app` host
-gets a Cloud Run ID token from Application Default Credentials.
+gets a Cloud Run ID token from Application Default Credentials. The declarations are
+`DECLARATIONS` less the datasets `GRAPH_RELEASE_WITHHOLD_DATASETS` withholds, read as the
+builder reads it, so a release built with datasets withheld rebuilds under the same setting.
 
 It prints the rebuilt release id. It exits `GRAPH_UNAVAILABLE_EXIT` (3) when the graph read
 fails, answers no node for a base party, holds an entity population past its ceiling, or
@@ -48,6 +50,7 @@ from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
 from dc_graph import GraphClient, SubjectPage
 from dc_graph.errors import GraphCapExceededError, GraphReadError
+from graph_release import declarations as declarations_module
 from graph_release import dfo as dfo_module
 from graph_release import format as format_module
 from graph_release.declarations import DECLARATIONS, Declarations
@@ -228,6 +231,18 @@ def _graph_client_options() -> _GraphClientOptions:
     )
 
 
+def _running_declarations() -> Declarations:
+    """`DECLARATIONS` less the datasets the builder's setting withholds, resolved as the builder
+    resolves it (`graph_release.declarations.withhold_setting`), so a rebuild under the
+    builder's environment rebuilds what it built. Read where it exists: a tree whose code
+    predates the setting runs this file too and withholds nothing."""
+    withhold = getattr(declarations_module, "withhold_setting", None)
+    env = getattr(declarations_module, "WITHHOLD_DATASETS_ENV", None)
+    if withhold is None or env is None:
+        return DECLARATIONS
+    return withhold(DECLARATIONS, os.environ.get(env, ""))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m graph_release.rebuild")
     parser.add_argument("--source", type=Path, required=True, help="a local release root")
@@ -244,7 +259,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ) as graph:
         try:
             manifest = rebuild_dfo_layer(
-                args.source, args.dest, graph=graph, declarations=DECLARATIONS
+                args.source, args.dest, graph=graph, declarations=_running_declarations()
             )
         except _GRAPH_ERRORS as exc:
             print(

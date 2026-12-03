@@ -402,6 +402,7 @@ markers = [
   # tests/engine/_request_log.py: how the request_log fixture compares a test's graph and
   # SDMX requests with the stored list.
   "unordered_requests: resolves parts concurrently; compare the distinct requests only",
+  "unordered_runs(*names): calls of these names run concurrently; compare each run of them in any order",
   "unrecorded_requests: races a cancellation against its reads; leave its requests unchecked",
   # tests/engine/conftest.py: keeps the related-measures reads on their own threads.
   "related_read_threads: runs related-measures reads on their own threads and wall-clock deadline",

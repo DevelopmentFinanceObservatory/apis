@@ -16,8 +16,9 @@ clock, so machine load cannot change the result. `install` puts three pieces in 
   tick it is submitted at, so the jobs of one pool overlap, and joining a job (`result`,
   `shutdown`) moves the clock to the tick it ends. A pool a module builds at import is
   replaced by an executor that runs its jobs the same way. `install` always replaces the
-  pool that settles a StatVar's default place scope (`materialise.place_scope`), so its
-  availability reads run on the clock, beside the request that waits for them.
+  pools that settle a StatVar's default place scope and check its places
+  (`materialise.place_scope`), so its availability and node reads run on the clock, beside
+  the request that waits for them.
 - `dfo_platform.executor.map_in_threads` as `statvar_members.enumerate` calls it: each item
   runs on the calling thread from the tick the call starts at, so the items overlap, and the
   call returns at the tick the last of them ends. `install` always replaces it.
@@ -185,10 +186,11 @@ class VirtualRequests:
     ) -> None:
         """Patch the public methods of `doubles` but those named in `free`, the
         `ThreadPoolExecutor` name of each module in `pools`, and each `(module, name)` in
-        `executors`, a pool the module built at import. The default place scope's settle pool
-        is replaced in every case."""
+        `executors`, a pool the module built at import. The default place scope's settle and
+        node check pools are replaced in every case."""
         free = frozenset(free)
         monkeypatch.setattr(place_scope, "_pool", self._executor_type()())
+        monkeypatch.setattr(place_scope, "_check_pool", self._executor_type()())
         monkeypatch.setattr(member_enumerate, "map_in_threads", self._map_in_threads)
         for owner in doubles:
             for name, method in list(vars(owner).items()):

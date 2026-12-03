@@ -15,6 +15,7 @@ from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.app import create_app
 from dfo_platform.build import build_commit
 from dfo_platform.trace import TRACE_ID_HEADER
+from graph_release.context import current_release
 from search.engine.capabilities import build_capabilities as build_search_capabilities
 from tests.engine._search_app import with_fake_search_deps
 
@@ -24,6 +25,7 @@ def _datasets_capabilities_payload() -> dict[str, object]:
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
         code_index_stamp=get_index().stamp,
+        exported_at=current_release().exported_at,
         declarations=get_index().declarations,
         settings=DatasetsBuildSettings(),
     ).model_dump(mode="json")

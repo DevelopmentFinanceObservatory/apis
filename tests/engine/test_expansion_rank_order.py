@@ -17,7 +17,7 @@ from search.engine.config import settings
 from search.engine.events import Event, FrameEvent
 from search.engine.interpret import Recall
 from search.engine.interpretation import Interpretation
-from search.engine.region import phase_rank_bind
+from search.engine.region import phase_rank_bind, source_choice
 from search.engine.region.phase_rank_bind import (
     _declined_terminal,
     _phase_prune_and_rank,
@@ -636,6 +636,31 @@ class TestMenuSeatsWholeRoots:
         state.emit = collect
         result = asyncio.run(_phase_prune_and_rank(state))
         return state, result, [event for event in events if isinstance(event, FrameEvent)]
+
+
+@pytest.mark.parametrize(("noise_score", "idle"), [(0.60, True), (0.90, False)])
+def test_an_exclusion_publishing_only_shapes_below_the_floor_removes_nothing(
+    monkeypatch, noise_score, idle
+):
+    """ "ODA" recalls ozone shapes that the World Bank's datasets publish. Below the score
+    floor they rank nothing, so leaving the World Bank out removes nothing and its mention
+    is idle, as for "official development assistance", which recalls none of them. A shape
+    the excluded dataset publishes above the floor keeps the mention applied."""
+    dataset = next(iter(get_index().datasets))
+    scope = part_scope(excluded=[dataset])
+    assert scope is not None
+    monkeypatch.setattr(
+        phase_rank_bind,
+        "_dataset_candidates",
+        lambda found, given: [s for s in found if s.shape_id != "noise"],
+    )
+    monkeypatch.setattr(source_choice, "_may_publish", lambda shape, *_: shape.shape_id == "noise")
+    shapes = [_shape("answer", score=0.90), _shape("noise", score=noise_score)]
+
+    state, _, _ = TestMenuSeatsWholeRoots()._pruned(shapes, scope)
+
+    assert state.scope is not None
+    assert (state.scope.idle == frozenset({0})) is idle
 
 
 def _judged(state) -> list[str]:

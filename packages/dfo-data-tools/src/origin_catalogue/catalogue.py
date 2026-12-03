@@ -44,10 +44,17 @@ view, and so do the DFO members of each family, joined to the build's base summa
 (`families.ReleaseFamilies`), which leave out a base variable the release holds. The build's
 base and schema arcs, and the nodes it holds empty, still answer, and a DFO variable the
 release does not hold is read from the graph.
+
+The build's walk table (`arc_tables.WalkPages` and the `walk` arc table) answers only while
+the bound release comes from the ingestion the build read (`release_walk_current`): a stored
+page lists the DFO variables of that ingestion alone.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -55,8 +62,14 @@ from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import urlsplit
 
 from artifact_publication.jobs import Ingestion
-from graph_release.context import served_origin
-from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables
+from graph_release.context import current_release, served_origin
+from origin_catalogue.arc_tables import (
+    EMPTY_ARC_TABLES,
+    EMPTY_WALK_PAGES,
+    ArcTables,
+    WalkPage,
+    WalkPages,
+)
 from origin_catalogue.families import (
     EMPTY_FAMILY_TABLES,
     FamilyKey,
@@ -72,6 +85,8 @@ from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, UnMirror, UnVaria
 
 if TYPE_CHECKING:
     from origin_catalogue.unit_hold import UnitHold
+
+logger = logging.getLogger(__name__)
 
 STALE_AFTER: Final[timedelta] = timedelta(days=14)
 """Answers carry a staleness warning once the loaded build is older than this."""
@@ -677,6 +692,28 @@ class Catalogue(Protocol):
         from this catalogue's build for every later one (`frozen_arcs.ArcAnswers`)."""
         ...
 
+    def walk_current(self) -> bool:
+        """Whether the build's walk table answers for the bound graph release: the release
+        comes from the ingestion the build read (`release_walk_current`). `walk_arcs` and
+        `walk_page` answer only while it does."""
+        ...
+
+    def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
+        """The `->*` arcs the walk table holds for `dcid`, a subject of a stored walk page no
+        other arc table holds or a denominator one of them names (`ArcTables.walk_arcs`), while
+        the bound graph release comes from the build's ingestion (`release_walk_current`).
+        `None` for any other dcid, and for every dcid while the release comes from another
+        ingestion."""
+        ...
+
+    def walk_page(
+        self, dcid: str, *, property: str, filters: Mapping[str, str] | None = None
+    ) -> WalkPage | None:
+        """The stored first page of the member walk's reverse read naming `dcid`, `property`
+        and exactly `filters` (`WalkPages.page`), while the bound graph release comes from the
+        build's ingestion (`release_walk_current`). `None` otherwise."""
+        ...
+
     def held_family(self, key: FamilyKey) -> FamilySummary | None:
         """The summary of every variable of family `key` the bound graph release holds, then
         the base arc table's and, with the UN origin on, the UN tables'
@@ -735,7 +772,9 @@ class Catalogue(Protocol):
 @dataclass(frozen=True, slots=True, weakref_slot=True)
 class CatalogueSnapshot:
     """One loaded catalogue version. `un` holds the build's UN tables, `arcs`
-    its arc tables and `families` the family summaries of both. `base_families` summarises
+    its arc tables, `families` the family summaries of both and `walk_pages` the first
+    page of the member walk's largest base families (`arc_tables.WalkPages`), whose
+    subjects the `walk` arc table holds. `base_families` summarises
     the `base` arc table alone (`families.summarise_table`), which `held_family` joins to the
     bound graph release's DFO summaries; it is empty, as it is for `EMPTY_ARC_TABLES`, unless
     given with `arcs`.
@@ -750,6 +789,7 @@ class CatalogueSnapshot:
     un: UnTables = EMPTY_UN_TABLES
     arcs: ArcTables = EMPTY_ARC_TABLES
     families: FamilyTables = EMPTY_FAMILY_TABLES
+    walk_pages: WalkPages = EMPTY_WALK_PAGES
     un_system_enabled: bool = True
     scope: frozenset[str] | None = None
     unit_hold: UnitHold | None = None
@@ -885,6 +925,23 @@ class CatalogueSnapshot:
     def arc_answer(self, dcid: str, rows: tuple[UnArc, ...]) -> FrozenArcs:
         return self.arc_answers.answer(dcid, rows)
 
+    def walk_current(self) -> bool:
+        return release_walk_current(self.walk_pages, build_id=self.build_id)
+
+    def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
+        rows = self.arcs.walk_arcs(dcid)
+        if rows is None or not self.walk_current():
+            return None
+        return rows
+
+    def walk_page(
+        self, dcid: str, *, property: str, filters: Mapping[str, str] | None = None
+    ) -> WalkPage | None:
+        page = self.walk_pages.page(dcid, property=property, filters=filters)
+        if page is None or not self.walk_current():
+            return None
+        return page
+
     def held_family(self, key: FamilyKey) -> FamilySummary | None:
         return release_held_family(
             key,
@@ -955,6 +1012,63 @@ def release_held_arcs(arcs: ArcTables, dcid: str) -> tuple[UnArc, ...] | None:
     return None if held and dcid in arcs.dfo else held
 
 
+def release_walk_current(pages: WalkPages, *, build_id: str) -> bool:
+    """Whether the bound graph release's import is the ingestion `pages` were read for, so the
+    build `build_id`'s walk table answers. A stored page lists the DFO variables of its
+    build's ingestion, so a release of another one may hold a DFO member the page lacks, so until
+    the catalogue rebuilds, the walk reads the graph. A build that records no ingestion never
+    answers. Either case logs one WARNING line, `origin_catalogue_walk_stale` followed by a
+    JSON object. A mismatch logs once per catalogue build and release. A build with no
+    ingestion logs once per build, with `catalogue_ingestion` null and no release fields. Raises
+    `graph_release.context.ReleaseNotBound` with no release bound and an ingestion recorded.
+
+    The check covers the DFO import alone. The pages and walk rows were read through our mixer
+    from the public base Data Commons graph, which publishes no revision, so they serve under
+    the same ISO-week base freshness as the `base` arc table: the ISO week in the build identity
+    bounds base staleness to a week."""
+    ours = pages.ingestion
+    if ours is None:
+        if _first_stale((build_id, None)):
+            logger.warning(
+                "origin_catalogue_walk_stale %s",
+                json.dumps({"catalogue_build": build_id, "catalogue_ingestion": None}),
+            )
+        return False
+    release = current_release()
+    theirs = release.manifest.import_execution_id
+    if ours.workflow_execution_id == theirs:
+        return True
+    if _first_stale((build_id, release.release_id)):
+        logger.warning(
+            "origin_catalogue_walk_stale %s",
+            json.dumps(
+                {
+                    "catalogue_build": build_id,
+                    "catalogue_ingestion": ours.workflow_execution_id,
+                    "release": release.release_id,
+                    "release_ingestion": theirs,
+                }
+            ),
+        )
+    return False
+
+
+def _first_stale(pair: tuple[str, str | None]) -> bool:
+    """Whether `pair` is a catalogue build and release, `None` for a build with no ingestion,
+    that `release_walk_current` has not logged yet, marking it logged."""
+    with _walk_stale_lock:
+        if pair in _walk_stale_logged:
+            return False
+        _walk_stale_logged.add(pair)
+        return True
+
+
+_walk_stale_lock = threading.Lock()
+_walk_stale_logged: set[tuple[str, str | None]] = set()
+"""The catalogue build and release pairs `release_walk_current` has logged, release `None` for
+a build with no ingestion."""
+
+
 def release_held_family(
     key: FamilyKey,
     *,
@@ -1008,4 +1122,5 @@ __all__ = [
     "partial_period_of",
     "release_held_arcs",
     "release_held_family",
+    "release_walk_current",
 ]

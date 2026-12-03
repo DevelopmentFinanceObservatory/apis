@@ -15,12 +15,23 @@ gate. A serving process skips that check: `graph_release.format` already checks 
 downloads against the manifest's SHA-256, and the manifest names the part the gate passed.
 
 For a published release, `release_coverage_index` takes the role axes from the `declarations`
-part and the build year from the manifest's `read_timestamp`. `release_code_indexes` stamps the
-document with the release id as its `coverage_build`, since the coverage it joined is the
-release's own, and the read time as its `exported_at`. The part cannot carry either: its bytes
-feed the release id, and a stamp that moved with every build would give an unchanged index a
-new part in every release. Its `content_hash` covers the blocks alone, so it moves only when
-the index does.
+part and the build year from the manifest's `read_timestamp`. `release_code_indexes` reads the
+`code_index_blocks` part alone, so its view holds only what the blocks determine and one index
+serves every release whose blocks are equal. The index's lineage belongs to the release that
+serves it. The release id names the coverage the export joined, and `exported_at` gives the
+manifest's read time in the stamp's format. Its `content_hash` covers the blocks alone, so it
+moves only when the index does.
+
+Each `release_*` view of a published release builds from the `ViewBuild` its `*_view_build`
+gives. That holds the function that builds the view, the arguments it takes, and `ViewBuild.key`,
+which names what those arguments hold (`view_build`). Two releases whose view has one key build that view from
+the same arguments, so the release service hands a release the served release's view when
+their keys match (`graph_release.service.ViewReuse`). What a view reads of the bound release at
+request time stays outside its key, and the view reads it from the release each request binds.
+The coverage index's held-back cut, for one, maps each provenance to its dataset in the bound
+code index (`series_coverage.index.CoverageIndex._held_facets`). The code index's key names
+the `code_index_blocks` part alone, so a swap that leaves the blocks equal keeps the served
+index object and every memo held per index (`code_index.shared.per_index`).
 """
 
 from __future__ import annotations
@@ -28,7 +39,8 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final, cast
 
@@ -55,6 +67,57 @@ _EXPORTED_AT_FORMAT: Final[str] = "%Y-%m-%dT%H:%M:%SZ"
 
 class ViewRefused(Exception):
     """A release whose serving view does not build."""
+
+
+@dataclass(frozen=True, eq=False)
+class ViewBuild[T]:
+    """One view of a published release: `build`, the function that builds it, the `arguments`
+    it takes, and `key`, the digest of what those arguments hold (`view_build`), or `None` when
+    one of them has no digest."""
+
+    build: Callable[..., T]
+    arguments: Mapping[str, object]
+    key: str | None
+
+    def __call__(self) -> T:
+        """The view, built."""
+        return self.build(**self.arguments)
+
+
+def view_build[T](
+    loaded: LoadedRelease, build: Callable[..., T], /, **arguments: object
+) -> ViewBuild[T]:
+    """`build` over `arguments`, keyed on the SHA-256 of what each argument holds.
+
+    An argument that is one of `loaded`'s tables or blobs, the object itself, is named by its
+    part's name and the SHA-256 of each file the manifest lists for it, in manifest order, which
+    is the order the files were joined in. Any other argument is named by its JSON. An argument
+    that is neither, or a part the manifest lists no file of, leaves the build without a key.
+    The key trusts `loaded` to hold the bytes its manifest names, which `open_release` checks.
+    """
+    named: dict[str, object] = {}
+    for name, value in arguments.items():
+        held = _part_hashes(loaded, value)
+        if held is None:
+            try:
+                held = ["value", json.dumps(value, sort_keys=True, separators=(",", ":"))]
+            except (TypeError, ValueError):
+                return ViewBuild(build=build, arguments=arguments, key=None)
+        named[name] = held
+    payload = json.dumps(named, sort_keys=True, separators=(",", ":"))
+    key = f"sha256:{hashlib.sha256(payload.encode('utf-8')).hexdigest()}"
+    return ViewBuild(build=build, arguments=arguments, key=key)
+
+
+def _part_hashes(loaded: LoadedRelease, value: object) -> list[object] | None:
+    """`["part", name, [sha256, ...]]` for the table or blob of `loaded` that `value` is, or
+    `None` for a value that is neither or a part the manifest lists no file of."""
+    parts = (*loaded.tables.items(), *loaded.blobs.items())
+    for name, held in parts:
+        if held is value:
+            hashes = [ref.sha256 for ref in loaded.manifest.parts if ref.name == name]
+            return ["part", name, hashes] if hashes else None
+    return None
 
 
 def coverage_index(
@@ -149,7 +212,7 @@ def declared_role_axes(data: bytes) -> Mapping[str, RoleAxis]:
     return cast("Mapping[str, RoleAxis]", role_axes)
 
 
-def release_coverage_index(loaded: LoadedRelease) -> CoverageIndex:
+def coverage_view_build(loaded: LoadedRelease) -> ViewBuild[CoverageIndex]:
     """`coverage_index` over a published release, with the role axes of its `declarations`
     part and the year of its `read_timestamp` as the build year. Raises `ViewRefused` for a
     release that lacks a part the view reads."""
@@ -158,7 +221,9 @@ def release_coverage_index(loaded: LoadedRelease) -> CoverageIndex:
         declarations = loaded.blobs[DECLARATIONS_PART]
     except KeyError as exc:
         raise ViewRefused(f"the release holds no {exc.args[0]} part") from exc
-    return coverage_index(
+    return view_build(
+        loaded,
+        coverage_index,
         series=series,
         edges=edges,
         facets=facets,
@@ -167,35 +232,57 @@ def release_coverage_index(loaded: LoadedRelease) -> CoverageIndex:
     )
 
 
-def release_code_indexes(loaded: LoadedRelease) -> tuple[CodeIndex, MeasureIndex]:
-    """`code_indexes` of a published release's `code_index_blocks` part, its stamp naming the
-    release id as `coverage_build` and the manifest's `read_timestamp` as `exported_at`. Raises
-    `ViewRefused` for a release that lacks the part."""
+def release_coverage_index(loaded: LoadedRelease) -> CoverageIndex:
+    """`coverage_view_build`'s view, built."""
+    return coverage_view_build(loaded)()
+
+
+def code_indexes_view_build(loaded: LoadedRelease) -> ViewBuild[tuple[CodeIndex, MeasureIndex]]:
+    """`code_indexes` of a published release's `code_index_blocks` part, keyed on that part
+    alone. Raises `ViewRefused` for a release that lacks the part."""
     data = loaded.blobs.get(CODE_INDEX_PART)
     if data is None:
         raise ViewRefused(f"the release holds no {CODE_INDEX_PART} part")
-    document = read_document(data)
-    if isinstance(stamp := document.get("stamp"), dict):
-        document["stamp"] = {
-            **stamp,
-            "coverage_build": loaded.manifest.release_id,
-            "exported_at": _read_at(loaded.manifest).strftime(_EXPORTED_AT_FORMAT),
-        }
-    return code_indexes(document)
+    return view_build(loaded, _part_code_indexes, data=data)
 
 
-def release_entities(loaded: LoadedRelease) -> ReleaseEntities:
+def _part_code_indexes(*, data: bytes) -> tuple[CodeIndex, MeasureIndex]:
+    return code_indexes(read_document(data))
+
+
+def release_exported_at(manifest: Manifest) -> str:
+    """The manifest's `read_timestamp` in UTC as `%Y-%m-%dT%H:%M:%SZ`, the time a release's
+    code index lineage reports it was read."""
+    return _read_at(manifest).strftime(_EXPORTED_AT_FORMAT)
+
+
+def release_code_indexes(loaded: LoadedRelease) -> tuple[CodeIndex, MeasureIndex]:
+    """`code_indexes_view_build`'s view, built."""
+    return code_indexes_view_build(loaded)()
+
+
+def entities_view_build(loaded: LoadedRelease) -> ViewBuild[ReleaseEntities]:
     """The records of a published release's `entities` part, named by the part's SHA-256.
-    Raises `ViewRefused` for a release that lacks the part or whose part does not parse."""
+    Raises `ViewRefused` for a release that lacks the part, and the build raises it for a part
+    that does not parse."""
     data = loaded.blobs.get(ENTITIES_PART)
     refs = [ref for ref in loaded.manifest.parts if ref.name == ENTITIES_PART]
     if data is None or not refs:
         raise ViewRefused(f"the release holds no {ENTITIES_PART} part")
+    return view_build(loaded, _entities, data=data, digest=refs[0].sha256)
+
+
+def _entities(*, data: bytes, digest: str) -> ReleaseEntities:
     try:
         records = parse_entities(data)
     except EntityRefused as exc:
         raise ViewRefused(str(exc)) from exc
-    return ReleaseEntities(records=records, digest=refs[0].sha256)
+    return ReleaseEntities(records=records, digest=digest)
+
+
+def release_entities(loaded: LoadedRelease) -> ReleaseEntities:
+    """`entities_view_build`'s view, built."""
+    return entities_view_build(loaded)()
 
 
 def imported_data_digest(loaded: LoadedRelease) -> str:
@@ -232,14 +319,20 @@ def _read_at(manifest: Manifest) -> datetime:
 __all__ = [
     "CODE_INDEX_PART",
     "DECLARATIONS_PART",
+    "ViewBuild",
     "ViewRefused",
     "code_indexes",
+    "code_indexes_view_build",
     "coverage_index",
+    "coverage_view_build",
     "declared_role_axes",
+    "entities_view_build",
     "imported_data_digest",
     "read_document",
     "release_code_indexes",
     "release_coverage_index",
     "release_entities",
+    "release_exported_at",
     "staged_code_indexes",
+    "view_build",
 ]

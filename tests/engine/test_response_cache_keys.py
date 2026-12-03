@@ -14,6 +14,7 @@ from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.engine.qualifier_match import CodedQualifier, QualifierMatch, recall_text
 from search.engine.response_cache_flow import compute_layer2_signals
 from search.engine.response_cache_keys import (
+    KeyedExclusion,
     layer1_key,
     layer2_key,
     normalise_query,
@@ -138,7 +139,7 @@ def _layer2_key(
     measure_qualifiers: list[tuple[str, ...]] | None = None,
     open_axes: list[frozenset[str]] | None = None,
     stated_scopes: list[dict[str, object] | None] | None = None,
-    exclusions: list[tuple[LeftOut, tuple[int, ...]]] | None = None,
+    exclusions: list[KeyedExclusion] | None = None,
     sources_alone: tuple[str, ...] | None = None,
 ) -> str:
     """`layer2_key` with every raw-text signal defaulting to empty, for a
@@ -711,7 +712,8 @@ def test_what_a_query_leaves_out_changes_layer2_key() -> None:
     it qualifies; a query leaving out nothing keys as one that omits the field."""
 
     def stretch(phrase: str, *things: str, parts: tuple[int, ...] = (0,), shown: str | None = None):
-        return LeftOut(phrase=phrase, things=things, at=0, shown=shown or phrase), parts
+        left_out = LeftOut(phrase=phrase, things=things, at=(0,), shown=shown or phrase)
+        return KeyedExclusion(left_out, parts, quoted=True)
 
     variables = ["ODA", "OOF"]
     keys = {
@@ -728,6 +730,9 @@ def test_what_a_query_leaves_out_changes_layer2_key() -> None:
     }
     assert len(keys) == 7
     assert _layer2_key(exclusions=[]) == _layer2_key()
+    assert _layer2_key(exclusions=[stretch("excluding loans and grants", "loans", "grants")]) == (
+        _layer2_key(exclusions=[stretch("excluding loans and grants", "grants", "loans")])
+    )
 
 
 def test_the_scope_a_query_states_changes_layer2_key() -> None:

@@ -25,11 +25,20 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class CoverageSnapshot:
-    """Index, manifest, and stamp read together from one release's coverage view."""
+    """Index, manifest, and stamp read together from one release's coverage view, with the
+    release's content key (`graph_release.service.Release.content_key`), `None` for a snapshot
+    read from no release."""
 
     index: CoverageIndex
     manifest: CoverageManifest
     stamp: str
+    content_key: str | None = None
+
+    @property
+    def cache_key(self) -> str:
+        """What a cache of values computed from this snapshot keys on: the release's content
+        key, else the stamp."""
+        return self.stamp if self.content_key is None else self.content_key
 
 
 class ServedCoverage(Protocol):
@@ -90,6 +99,7 @@ def _release_snapshot(release: Release) -> CoverageSnapshot:
             ),
         ),
         stamp=release.release_id,
+        content_key=release.content_key,
     )
 
 

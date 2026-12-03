@@ -22,9 +22,8 @@ The extraction's entities and measures decide which hits are sources:
   dataset only where a data word follows it or a source cue precedes it: "Nigeria statistics on
   poverty" asks for poverty in Nigeria, and "Nigeria statistics data on poverty" names the
   source. This holds only beside a measure, which the place might scope. With no measure,
-  as in a catalogue question or a stretch read for what it leaves out, the hit is the
-  source: "what does Statistics Finland publish", "excluding Statistics Canada". Data
-  words written before the place are a name and need no cue: "GDP from Statistics Canada"
+  as in a catalogue question, the hit is the source: "what does Statistics Finland
+  publish". Data words written before the place are a name and need no cue: "GDP from Statistics Canada"
   and "Statistics Canada trade" name the source.
 - A hit whose words are a whole measure is that measure: "adolescent birth rate", also a
   dataset's label. A hit that shares words with a measure without lying inside it or
@@ -61,10 +60,10 @@ covers ("OECD" in "OECD data on education aid") leaves the part's entities
 stand elsewhere as a party stays ("World Bank data on aid from the World Bank").
 
 The scan reads the text with each stretch that asks to leave something out blanked
-(`exclusion_read.admit_exclusions`), so every source it finds there is asked for. A stretch
-is read on its own for the sources it leaves out (`left_out_sources`): each item of its list
-whose left-out words a source covers, so "excluding the CRS, Norway and DAC2a" leaves out the
-CRS and DAC2a, and "without IMF credit", whose "credit" no source covers, leaves out no IMF.
+(`exclusion_read.admit_exclusions`), so every source it finds there is asked for. The
+sources a stretch leaves out are the items the exclusion read returned for it that the
+dictionary resolves (`LeftOut.sources`): "excluding the CRS, Norway and DAC2a" leaves out
+the CRS and DAC2a, and "without IMF credit", whose one item is IMF credit, leaves out no IMF.
 
 An occurrence of an entity's words inside an occurrence of a longer entity's words belongs
 to the longer entity: in "World Bank data on World Bank IDA disbursements" the entity
@@ -116,7 +115,7 @@ _INCLUSION_CUES: tuple[tuple[str, ...], ...] = (("including",), ("include",), ("
 """The word runs that, just before a source, ask for it."""
 
 _COORDINATORS = frozenset({"and", "or", "nor"})
-"""Words that end one item of a stretch's list and start the next."""
+"""Words that join the measures of one clause."""
 
 _ARTICLES = frozenset({"the", "a", "an", "le", "la", "el"})
 
@@ -223,6 +222,32 @@ def _written_in_capitals(word: str) -> bool:
     return len(letters) >= 2 and all(char.isupper() for char in letters)
 
 
+def written_as_source(words: str) -> bool:
+    """Whether `words`, a query's words for a source, are written as the scan matches its
+    key: a name of one word of at most five characters, after any leading "the", only in
+    capitals ("CRS", "UN"), so the French article "un" names no source."""
+    names = _words(words)
+    if len(names) > 1 and names[0].folded == "the":
+        names = names[1:]
+    if len(names) == 1 and len(names[0].folded) <= _ABBREVIATION_MAX_CHARS:
+        return _written_in_capitals(names[0].text)
+    return True
+
+
+_ENGLISH_LEADS = frozenset({"the", "a", "an", "from"})
+
+
+def english_source_name(name: str) -> str:
+    """`name`, a source's English name, less the English articles and "from" before it and
+    the data words after it (`_DATA_WORDS`): "the World Bank data" is "World Bank"."""
+    words = _words(name)
+    while words and words[0].folded in _ENGLISH_LEADS:
+        words = words[1:]
+    while words and words[-1].folded in _DATA_WORDS:
+        words = words[:-1]
+    return name[words[0].start : words[-1].end] if words else ""
+
+
 def _key_matches(key: tuple[str, ...], words: Sequence[_Word]) -> bool:
     if tuple(word.folded for word in words) != key:
         return False
@@ -314,6 +339,13 @@ def _key_runs(
         runs.append((cursor, key))
         cursor += len(key)
     return runs
+
+
+def refs_named(dictionary: SourceDictionary, words: str) -> frozenset[str]:
+    """The references `words` resolve to in `dictionary`, a collection's members for one."""
+    named = match_source_words(dictionary, words)
+    members = named.members if isinstance(named, SourceCollection) else named
+    return frozenset(reference.ref for reference in members)
 
 
 def find_source_hits(
@@ -648,63 +680,23 @@ class SourceScan:
     mentions apply, and every hit it read (`hits`), in query order. A span is taken when it
     occurs in the query and a source covers every occurrence of it that lies inside no longer
     entity span's. `stretch_targets` runs parallel to the stretches: the positions of the
-    measures each qualifies, read from the clause its blank lies in (`_stretch_attach`),
-    every measure for a stretch with no blank. `hit_mentions` runs parallel to `hits`: for
+    measures each qualifies, read from the clause each of its blanks lies in
+    (`_stretch_attach`), every measure for a stretch with no blank. `dropped_sources` holds
+    each source a stretch leaves out that a measure's full mentions could not hold, as a
+    stretch of the words the query writes for it (`ExcludedSource.span`), with the
+    positions of the measures that dropped it, so the answer discloses that source and not
+    the stretch's other sources, which apply. `hit_mentions` runs parallel to `hits`: for
     each measure a hit's mention qualifies, by its position, the position of that mention in
     the measure's `per_measure`, which hits of one wording and polarity share. A measure
     whose mentions were full when the hit came holds none of it."""
 
     per_measure: list[tuple[SourceMention, ...]]
     source_entities: frozenset[str]
-    source_stretches: frozenset[str] = frozenset()
+    source_stretches: frozenset[LeftOut] = frozenset()
     stretch_targets: tuple[tuple[int, ...], ...] = ()
+    dropped_sources: tuple[tuple[LeftOut, tuple[int, ...]], ...] = ()
     hits: tuple[SourceHit, ...] = ()
     hit_mentions: tuple[Mapping[int, int], ...] = ()
-
-
-def left_out_sources(
-    stretch: LeftOut, *, dictionary: SourceDictionary, index: CodeIndex
-) -> tuple[list[SourceHit], bool]:
-    """The sources `stretch` leaves out, and whether it leaves out nothing else.
-
-    The stretch's own words (`LeftOut.shown`) split into the items of its list, at commas and at "and", "or" and
-    "nor". An item leaves out a source when each of its left-out words (`LeftOut.things`),
-    less the words a phrase may carry beside a source's own (`_SOURCE_PHRASE_WORDS`: articles,
-    "from", data words such as "data", "figures" and "database"), lies in a source the item
-    names: "excluding the CRS database" leaves out the CRS. A stretch the query does not
-    write (`LeftOut.at` `None`) leaves out none."""
-    if stretch.at is None:
-        return [], False
-    named = find_source_hits(
-        stretch.shown, dictionary=dictionary, entity_spans=(), measures=(), index=index
-    )
-    asked = {word for thing in stretch.things for word in _folded(thing)} - _SOURCE_PHRASE_WORDS
-    if not asked:
-        return [], False
-    items: list[list[_Word]] = [[]]
-    previous_end = 0
-    for word in _words(stretch.shown):
-        if word.folded in _COORDINATORS:
-            items.append([])
-        else:
-            if "," in stretch.shown[previous_end : word.start]:
-                items.append([])
-            items[-1].append(word)
-        previous_end = word.end
-    hits: list[SourceHit] = []
-    whole = bool(named)
-    for item in items:
-        held = [hit for hit in named if any(hit.start <= w.start < hit.end for w in item)]
-        rest = [
-            word
-            for word in item
-            if word.folded in asked and not any(h.start <= word.start < h.end for h in held)
-        ]
-        if rest:
-            whole = False
-        else:
-            hits.extend(held)
-    return hits, whole
 
 
 def scan_sources(
@@ -719,13 +711,22 @@ def scan_sources(
     parties: AbstractSet[str] = frozenset(),
 ) -> SourceScan:
     """The sources `find_source_hits` finds in `query`, the text with each of the `left_out`
-    stretches blanked, and those each stretch leaves out (`left_out_sources`), attached to the
-    measures they qualify, and the entity spans they cover. A stretch and its sources attach
-    to the measures of the clause its blank lies in (`_stretch_attach`). A measure keeps one
-    mention per wording and polarity, at most `_PARSED_MAX_PART_SOURCES`, and an entity span
-    leaves the entities only when every occurrence of it that lies inside no longer entity
-    span's lies under a source. `parties` are organisation words read as parties
-    (`find_source_hits`)."""
+    stretches blanked, and those each stretch leaves out (`LeftOut.sources`), attached to the
+    measures they qualify, and the entity spans they cover. Each blank of a stretch attaches
+    it and its sources to the measures of the clause it lies in (`_stretch_attach`), so a
+    stretch written after two measures qualifies both. A stretch with no blank, one the query
+    does not write as read, leaves each source out of the measures of the clause where the
+    query first writes the source's words, else of every measure, and when it leaves out
+    sources alone they apply it as for a blanked one, so it is not disclosed. A measure keeps one mention per
+    wording and polarity, at most `_PARSED_MAX_PART_SOURCES`, and an entity span leaves the
+    entities only when every occurrence of it that lies inside no longer entity span's lies
+    under a source. A stretch that leaves out sources alone is applied by them
+    (`SourceScan.source_stretches`), and a source a full measure dropped from it is
+    disclosed on its own (`SourceScan.dropped_sources`); a stretch leaving out more is
+    disclosed whole. A source whose every reference a stretch leaves out of a measure is
+    never included for that measure, wherever else the query writes it: "World Bank data on
+    debt to Kenya excluding IDS" keeps the World Bank and leaves IDS out. `parties` are
+    organisation words read as parties (`find_source_hits`)."""
     hits = find_source_hits(
         query,
         dictionary=dictionary,
@@ -735,27 +736,72 @@ def scan_sources(
         codes=codes,
         parties=parties,
     )
-    source_stretches: set[str] = set()
+    owners: dict[int, int] = {}
+    # The words the query writes for each excluded source's hit, which a disclosure quotes.
+    written: dict[int, str] = {}
+    # The references each measure's stretches leave out, which no hit of the scan includes.
+    left_out_refs: list[set[str]] = [set() for _ in measures]
     stretch_targets: list[tuple[int, ...]] = []
-    for stretch in left_out:
-        if (at := stretch.at) is None:
-            stretch_targets.append(tuple(range(len(measures))))
+    query_words = _words(query)
+    for position, stretch in enumerate(left_out):
+        if not stretch.at:
+            # Unblanked: each source leaves out where the query writes it.
+            every = tuple(range(len(measures)))
+            unplaced: set[int] = set()
+            for source in stretch.sources:
+                spans = _occurrences(source.span, query_words)
+                at = spans[0][0] if spans else None
+                attached_to = (
+                    every
+                    if at is None
+                    else _stretch_attach(_folded(source.span), at, query, measures)
+                )
+                unplaced.update(attached_to)
+                owners[len(hits)] = position
+                written[len(hits)] = source.span
+                hits.append(SourceHit(at or 0, (at or 0) + 1, source.text, "exclude", attached_to))
+                for target in attached_to:
+                    left_out_refs[target].update(source.refs)
+            stretch_targets.append(tuple(sorted(unplaced)) if unplaced else every)
             continue
-        targets = _stretch_attach(_folded(stretch.shown), at, query, measures)
-        stretch_targets.append(targets)
-        found, whole = left_out_sources(stretch, dictionary=dictionary, index=index)
-        hits += [
-            replace(hit, start=at, end=at + 1, polarity="exclude", targets=targets, contested=False)
-            for hit in found
-        ]
-        if whole:
-            source_stretches.add(stretch.phrase)
-    hits.sort(key=lambda hit: hit.start)
+        targets: set[int] = set()
+        for at in stretch.at:
+            attached_to = _stretch_attach(_folded(stretch.shown), at, query, measures)
+            targets.update(attached_to)
+            for source in stretch.sources:
+                owners[len(hits)] = position
+                written[len(hits)] = source.span
+                hits.append(SourceHit(at, at + 1, source.text, "exclude", attached_to))
+                for target in attached_to:
+                    left_out_refs[target].update(source.refs)
+        stretch_targets.append(tuple(sorted(targets)))
+    order = sorted(range(len(hits)), key=lambda i: hits[i].start)
     attached: list[dict[tuple[str, str], SourceMention]] = [{} for _ in measures]
     read: list[SourceHit] = []
+    # The spans of the includes the exclusions dropped whole, which no measure reads.
+    covered: list[SourceHit] = []
     hit_mentions: list[dict[int, int]] = []
-    for hit in hits:
+    # Each source of a stretch that a measure's mentions could not hold, by the stretch it
+    # came from and the words the query writes for it, with the measures that dropped it.
+    dropped: dict[tuple[int, str], set[int]] = {}
+    for i in order:
+        hit = hits[i]
+        if hit.polarity == "include" and any(left_out_refs):
+            # A source whose every reference a stretch leaves out of a measure is never
+            # included for it; a collection with one member left out stays, narrowed by it.
+            refs = refs_named(dictionary, hit.text)
+            kept = tuple(
+                target for target in hit.targets if not (refs and refs <= left_out_refs[target])
+            )
+            if not kept:
+                # Its words still name a source, so they cover the entity spans they lie on.
+                covered.append(hit)
+                continue
+            hit = replace(hit, targets=kept)
+        disclosed = i in owners and left_out[owners[i]].sources_alone
         if len(hit.text) > _PARSED_MAX_SOURCE_MENTION_CHARS:
+            if disclosed:
+                dropped.setdefault((owners[i], written[i]), set()).update(hit.targets)
             continue
         read.append(hit)
         key = (normalise_source_text(hit.text), hit.polarity)
@@ -766,11 +812,27 @@ def scan_sources(
                 bucket[key] = SourceMention(text=hit.text, polarity=hit.polarity)
             if key in bucket:
                 mentions[position] = list(bucket).index(key)
+            elif disclosed:
+                dropped.setdefault((owners[i], written[i]), set()).add(position)
         hit_mentions.append(mentions)
     return SourceScan(
         per_measure=[tuple(bucket.values()) for bucket in attached],
-        source_entities=covered_entities(query, entity_spans=entity_spans, hits=read),
-        source_stretches=frozenset(source_stretches),
+        source_entities=covered_entities(query, entity_spans=entity_spans, hits=(*read, *covered)),
+        source_stretches=frozenset(stretch for stretch in left_out if stretch.sources_alone),
+        dropped_sources=tuple(
+            (
+                replace(
+                    left_out[owner],
+                    phrase=words,
+                    things=(words,),
+                    shown=words,
+                    sources=(),
+                    sources_alone=False,
+                ),
+                tuple(sorted(measures_dropping)),
+            )
+            for (owner, words), measures_dropping in dropped.items()
+        ),
         stretch_targets=tuple(stretch_targets),
         hits=tuple(read),
         hit_mentions=tuple(hit_mentions),
