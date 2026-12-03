@@ -32,7 +32,8 @@ with healthcare expenditure per person raises it.
 The same rule tells, at election, whether the words name the measure a text naming sources
 alone elected (`words_name_elected_measure`), on what the shape draft states before any
 member is read (`admissibility.draft_evidence`), where a declared name some member holds
-reads ``some``, and on each reading a candidates part offers (`words_name_offered_reading`).
+reads ``some``, and on each reading a part answers with or offers
+(`words_name_offered_reading`).
 
 An answer the engine substituted, its elected measure holding no data, raises it without
 the test (`substituted_measure_fact`, `materialise_step.family_total_absent_departure`). A
@@ -111,10 +112,13 @@ def words_name_elected_measure(
 
 
 def words_name_offered_reading(variable_text: str, spec: Spec) -> bool:
-    """Whether the request's words for the variable name the measure of a reading a
-    candidates part offers, by `words_name_elected_measure` on the reading's shape: its
+    """Whether the request's words for the variable name the measure of a reading a part
+    answers with or offers, by `words_name_elected_measure` on the reading's shape: its
     five-tuple, its label as the noun, and the codes it binds on its what and how slots
-    (`reading_inputs`). The rule reads no member names, as on a shape draft."""
+    (`reading_inputs`). The rule reads no member names, as on a shape draft. A Spec's
+    evidence differs from a draft's (`admissibility.draft_evidence`) in two ways: it carries
+    no family summary values, only the values its served members declare, and no
+    denominator pairs, only the denominator's name."""
     evidence, bound_codes, _series = reading_inputs(spec, measure_noun=spec.resolved.shape.label)
     return words_name_elected_measure(
         variable_text, evidence=replace(evidence, member_names=()), bound_codes=bound_codes

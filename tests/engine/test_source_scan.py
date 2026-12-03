@@ -759,13 +759,17 @@ async def _elected_region(
     part's `frame` and `step(shape)` events, and the bind its `shape` and `step(bind)`
     events. "elected-unheld" elects person count and installing it refuses the part
     `qualifier_not_bound`, as a code no table of the part's scope holds refuses
-    (`phase_election._install_vetted`). Any other part goes on to the mint, which refuses
-    the family (`FamilyNotResolvableError`), with a "-definite" suffix answers, or with a
-    "-candidates" suffix offers two readings: person count and adolescent birth rate after
-    "elected-replay", person count and household count otherwise. The result records
-    whether the words name a measure it rests on, as the pass's does
-    (`pipeline._with_pass_facts`). On a text naming more than sources (`sources_alone`
-    unset) it records nothing."""
+    (`phase_election._install_vetted`). "elected-named-relabelled" then labels the elected
+    shape "Fertility", as the aggregate class of a ratio family may relabel it before a
+    refusal (`phase_shared.on_ratio_class`). Any other part goes on to the mint, which
+    refuses the family (`FamilyNotResolvableError`), with a "-definite" suffix answers on
+    the shape that stands, with "-standin-definite" answers on a stand-in it never adopts,
+    as candidate collapse serves a lone structural stand-in (adolescent birth rate after
+    person count, person count after adolescent birth rate), or with a "-candidates" suffix
+    offers two readings: person count and adolescent birth rate after "elected-replay",
+    person count and household count otherwise. The result records whether the words name
+    a measure it rests on, as the pass's does (`pipeline._with_pass_facts`). On a text
+    naming more than sources (`sources_alone` unset) it records nothing."""
     if recall.startswith("elected-named"):
         menu, elected = (_ADOLESCENT_BIRTH_RATE,), _ADOLESCENT_BIRTH_RATE
     elif recall.startswith("elected-publisher"):
@@ -810,6 +814,11 @@ async def _elected_region(
         assert not words_name(state) and words_name(replay)
         if recall.startswith("elected-replay-adopted"):
             state.adopt(replay)
+    if recall == "elected-named-relabelled":
+        words_name = phase_election._words_name_the_election
+        assert words_name(state)
+        state.shape_draft = dataclasses.replace(state.shape_draft, label="Fertility")
+        assert not words_name(state)
     if recall.endswith("-candidates"):
         offered = (
             (_PERSON_COUNT, _ADOLESCENT_BIRTH_RATE)
@@ -818,15 +827,19 @@ async def _elected_region(
         )
         first, *others = (_offered_spec(shape, variable) for shape in offered)
         region = _region(first, variable, status="candidates", extra_specs=tuple(others))
+    elif recall.endswith("-standin-definite"):
+        stand_in = _ADOLESCENT_BIRTH_RATE if elected is _PERSON_COUNT else _PERSON_COUNT
+        assert state.shape_draft.shape_id != stand_in.shape_id
+        region = _region(_offered_spec(stand_in, variable), variable)
     elif recall.endswith("-definite"):
-        region = _region(conjoin_spec(_PERSON_SHAPE, _slug(variable)), variable)
+        region = _region(_offered_spec(state.shape_draft, variable), variable)
     else:
         region = _election_refusal(state, FamilyNotResolvableError("a member at fault"))
     return _with_pass_facts(region, state)
 
 
 def _offered_spec(shape: ShapeDraft, variable: str) -> Spec:
-    """The reading a candidates part offers on `shape`: its five-tuple and label."""
+    """The reading a part answers with or offers on `shape`: its five-tuple and label."""
     offered = shape_five_tuple(shape.pop_type_dcid, shape.meas_prop_dcid).model_copy(
         update={"shape_id": shape.shape_id, "label": shape.label}
     )
@@ -1172,12 +1185,43 @@ _HELD = {
             ]
         ],
     ),
-    "candidates-none-named": (
-        "Kenya census",
-        ["census"],
-        ["elected-closest-candidates"],
+    "named-election-candidates-none-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-candidates"],
         ("catalogue", None),
         [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "standin-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-closest-standin-definite"],
+        ("resolution", ["definite"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "named-election-standin-unnamed": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-standin-definite"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "named-election-relabelled-refused": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-relabelled"],
+        ("resolution", ["no_data"]),
+        [["step(recall)", "FrameEvent", "step(shape)", "ShapeEvent", "step(bind)"]],
     ),
     "measure-named": (
         "adolescent birth rate data",
@@ -1262,10 +1306,13 @@ def test_a_text_naming_sources_alone_holds_each_leg_frame_and_shape_until_its_wo
     adopts it. A leg whose words do not name its measure releases neither and goes on
     answering: a catalogue answer sends its held `step` events alone, and drops the rest,
     and a resolution another part keeps sends them all once the legs end, with the part's
-    own closest-measure answer. A candidates part rests on every reading it offers, so one
-    reading the words name keeps both, though the part first elected a measure they do not
-    name, and a part offering none they name converts. Each leg's events arrive in the order
-    it sent them."""
+    own closest-measure answer. A part that answers rests on its readings: a candidates part
+    on every reading it offers, so one reading the words name keeps both, though the part
+    first elected a measure they do not name, and a part offering none they name converts,
+    though it first elected one they name; a definite answer on a stand-in the part never
+    adopted rests on the stand-in, whatever it elected. A refusal rests on the election as
+    it settled, whatever later relabels the shape. Each leg's events arrive in the order it
+    sent them."""
 
     async def _leg(variable, *, variable_index, emit, **kwargs):
         async def step(name):

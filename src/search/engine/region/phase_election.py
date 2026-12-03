@@ -181,14 +181,16 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     shape settles on it, as every alternate does, so no install reaches what a settling
     reads.
 
-    On a text that names sources alone (`ResolveState.sources_alone`), the part goes on
-    answering whether or not its words name the shape it elects, and its final result
-    records whether they name the measure it rests on (`elected_measure_unnamed`).
+    On a text that names sources alone (`ResolveState.sources_alone`), the election records
+    whether the request's words for the part's tables name the settled shape, once it is
+    installed and whether or not the install refuses the part
+    (`ResolveState.settled_measure_unnamed`), and the part goes on answering either way.
     "Kenya census" names no population count, which the binder elected as the closest
     measure it holds, and the entry door decides whether the request answers as the Kenya
     Census catalogue or the part's own answer stands (`raw_text._answers_as_catalogue`).
-    The leg's held `frame` and `shape` events wait for that final result
-    (`fanout._stream_one_variable`).
+    The leg's held `frame` and `shape` events wait for the part's final result
+    (`fanout._stream_one_variable`), which records whether the words name a measure it
+    rests on (`elected_measure_unnamed`).
     """
     state.pre_election = snapshot = state.fork()
     await read_held_families(state.capped_shapes)
@@ -196,26 +198,33 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     settled = settle_shape(
         snapshot, state.shape_draft, state.bind_result.bindings, _place_binder(snapshot)
     )
-    return _install(state, settled)
+    refused = _install(state, settled)
+    state.settled_measure_unnamed = (
+        state.sources_alone is not None and not _words_name_the_election(state)
+    )
+    return refused
 
 
 def elected_measure_unnamed(state: ResolveState, result: RegionResult) -> bool:
     """Whether `result`, the final result of the pass `state` ran on a text naming sources
     alone (`ResolveState.sources_alone`), rests only on measures the request's words for
-    the part's tables do not name. A candidates part rests on each reading it offers, so it
-    keeps its candidates where the words name any of them
-    (`closest_match.words_name_offered_reading`); any other part on the shape that stands
-    once the pass ends, after any stand-in it adopted (`_words_name_the_election`),
-    whether it answers or refuses. A pass that refused before its election
-    (`ResolveState.pre_election` unset) elected nothing. Read once, from the result the
-    pass returns (`pipeline._with_pass_facts`), so no later install, replay or collapse
-    leaves an earlier election's reading."""
+    the part's tables do not name.
+
+    A result that carries specs rests on them: a definite answer on its one reading,
+    whether or not the pass adopted the stand-in it answers on, and a candidates part on
+    each reading it offers, so it keeps its candidates where the words name any of them
+    (`closest_match.words_name_offered_reading`). A result with no specs, a refusal,
+    rests on the election the pass settled, or the stand-in copy it adopted
+    (`ResolveState.settled_measure_unnamed`), and no later rewrite of the shape draft
+    changes that. A pass that refused before its election (`ResolveState.pre_election`
+    unset) elected nothing. Read once, from the result the pass returns
+    (`pipeline._with_pass_facts`)."""
     words = state.sources_alone
     if words is None or state.pre_election is None:
         return False
-    if result.status == "candidates":
+    if result.specs:
         return not any(words_name_offered_reading(words, spec) for spec in result.specs)
-    return not _words_name_the_election(state)
+    return state.settled_measure_unnamed
 
 
 def _words_name_the_election(state: ResolveState) -> bool:

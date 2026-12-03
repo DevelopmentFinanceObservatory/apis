@@ -1673,8 +1673,8 @@ async def _run_phases(state: ResolveState) -> RegionResult:
 def _with_pass_facts(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, the pass's terminal result, carrying whether it rests only on measures the
     request's words for the part's tables do not name
-    (`phase_election.elected_measure_unnamed`), read from `result` itself whatever exit
-    produced it. The entry door reads it to answer a text naming sources alone as a
+    (`phase_election.elected_measure_unnamed`), whatever exit produced it: from its specs,
+    or for a refusal from the election the pass settled. The entry door reads it to answer a text naming sources alone as a
     catalogue question, whatever the part's outcome (`raw_text._answers_as_catalogue`)."""
     return dataclasses.replace(
         result, elected_measure_unnamed=elected_measure_unnamed(state, result)

@@ -1083,6 +1083,13 @@ class ResolveState:
     # these words name a measure it rests on (`phase_election.elected_measure_unnamed`). None
     # on any other text.
     sources_alone: str | None = None
+    # Whether `sources_alone` names none of the measure the election settled, read once its
+    # shape is installed, whether or not the install refuses the part
+    # (`phase_election._phase_settle`). A copy settled on a stand-in records its own, which
+    # the part takes when it adopts the copy. A result with no specs rests on it
+    # (`phase_election.elected_measure_unnamed`), so a later rewrite of `shape_draft` (a
+    # ratio's aggregate class, a promoted label) leaves it as settled.
+    settled_measure_unnamed: bool = False
     include_option_coverage: bool
     stream_slot_options: bool
     include_observations: bool

@@ -1214,6 +1214,7 @@ _COPIED_FIELDS = frozenset(
         "open_axes",
         "query_text",
         "sources_alone",
+        "settled_measure_unnamed",
         "unclaimed",
         "qualifiers",
         "pac",

@@ -222,9 +222,9 @@ class RegionResult:
     # Whether the part, on a text naming sources alone (`ResolveState.sources_alone`), rests
     # only on measures the request's words for its tables do not name
     # (`phase_election.elected_measure_unnamed`), whatever its outcome: "Kenya census"
-    # elects the population count as the closest measure the data hold. A candidates part
-    # rests on every reading it offers, so one reading the words name clears it; any other
-    # part rests on the shape that stands once its pass ends. The entry door reads it with
+    # elects the population count as the closest measure the data hold. A result with specs
+    # rests on them, so one reading the words name clears it; a refusal rests on the
+    # election its pass settled or the stand-in it adopted. The entry door reads it with
     # `no_measure_matched` to answer such a text as a catalogue question
     # (`raw_text._answers_as_catalogue`). Set by `pipeline._run_phases` from the result the
     # pass returns (`_with_pass_facts`); a UN pass that did not finish clears it, as it
