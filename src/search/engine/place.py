@@ -125,7 +125,7 @@ class ConsultedPresence:
         graph: EngineGraphClient,
         sdmx: EngineSdmxClient,
         stat_vars: Iterable[str],
-        consulted: Iterable[str] = (),
+        consulted: Iterable[str] | None = None,
         deadline: float | None,
     ) -> ConsultedPresence:
         """This presence topped up with the scopes of `consulted` and `stat_vars` it lacks
@@ -194,7 +194,7 @@ def read_default_presence(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: Iterable[str],
-    consulted: Iterable[str] = (),
+    consulted: Iterable[str] | None = None,
     known: ConsultedPresence | None = None,
     deadline: float | None = None,
 ) -> ConsultedPresence:
@@ -202,16 +202,18 @@ def read_default_presence(
     `consulted` and `stat_vars` over Search's graph client, under the request's `deadline`.
     `sdmx` reads our variables' availability; `graph` reads the UN deployment's.
 
-    `consulted` names the StatVars whose scopes the caller's answer takes, such as the members
-    an elected shape serves, and `stat_vars` those it probes. The read waits for every
-    consulted StatVar's read and for probe reads up to the request's cap, so a top-up that
+    `consulted` names the StatVars whose scopes the caller's answer takes, such as the members an
+    elected shape serves, and `stat_vars` those it probes. With `consulted` `None` every StatVar of
+    `stat_vars` is consulted; Search's call sites each pass an explicit list. The read waits for
+    every consulted StatVar's read and for probe reads up to the request's cap, so a top-up that
     brings a served member waits for it however many probes earlier reads spent.
 
     An availability error the countries fallback does not cover
-    (`place_scope.PlaceScopeReadError`), and a listing of Earth that names no country, raise
-    `GraphReadFailure` with the upstream status, so Search refuses either as a retryable
-    infrastructure failure. The read may be one the datasets door's
-    reader started, so the error carries no SDMX client's type. A read the deadline
+    (`place_scope.PlaceScopeReadError`) on a consulted StatVar, and a listing of Earth that
+    names no country, raise `GraphReadFailure` with the upstream status, so Search refuses
+    either as a retryable infrastructure failure; a probe whose read fails is left unsettled.
+    The read may be one the datasets door's reader started, so the error carries no SDMX
+    client's type. A read the deadline
     ends raises `place_scope.PlaceScopeDeadlineError`, a `TimeoutError`, which Search refuses
     as a timeout. A `known` read is topped up with what it lacks (`ConsultedPresence.read_more`)."""
     if known is not None:
@@ -235,7 +237,7 @@ def _read_presence(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: Iterable[str],
-    consulted: Iterable[str],
+    consulted: Iterable[str] | None,
     known: DefaultPresence | None,
     deadline: float | None,
 ) -> DefaultPresence:

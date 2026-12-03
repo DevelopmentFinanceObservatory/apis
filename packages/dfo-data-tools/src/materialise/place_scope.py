@@ -45,27 +45,30 @@ The rule, per StatVar:
    reading waits for that read, so concurrent requests and a batch of variables read each place
    once. Availability lists data keys the graph holds no node for: on dev
    `LifeExpectancy_Person_Female` lists `country/SouthAfrica` beside `country/ZAF`.
-4. Every other StatVar takes its countries with data, from one `entities_with_data_by_variable`
-   read over Earth's countries and Earth for all of them, else Earth when only Earth holds data,
-   else nothing. That scope is memoised when availability's answer was definite. A StatVar whose
-   read is still running after `EVERY_PLACE_SECONDS`, whose read ended in a gateway status or at
-   either time bound, whose node check ran past its window or failed on the server, or that is
-   probed past `MAX_COLD_READS_PER_REQUEST`, takes its countries for that request only and is listed
-   in `DefaultPresence.unsettled`. A call waits `EVERY_PLACE_SECONDS` however busy the settle pool
-   is, for every StatVar it consults and for the StatVars it probes up to the request's cap, in
-   the order given. A probe read past the cap is queued in the call's lane to settle while fewer than
-   `MAX_QUEUED_SETTLES` reads no call waits for are queued, and is dropped past that. When a call's
-   wait ends, its queued reads that no other call waits for are dropped past that bound too, last
-   queued first, ending unsettled and unmemoised. A later reader of the presence asks whether the
-   memo has since settled an unsettled StatVar at the scope the request took
-   (`DefaultPresence.current_scope`).
+4. Every other StatVar takes its countries with data, from one `entities_with_data_by_variable` read
+   over Earth's countries and Earth for all of them, else Earth when only Earth holds data, else
+   nothing. That scope is memoised when availability's answer was definite. A StatVar whose read is
+   still running after `EVERY_PLACE_SECONDS`, whose read ended in a gateway status or at either time
+   bound, whose node check ran past its window or failed on the server, or that is probed past
+   `MAX_COLD_READS_PER_REQUEST`, takes its countries for that request only and is listed in
+   `DefaultPresence.unsettled`. A call waits `EVERY_PLACE_SECONDS` however busy the settle pool is,
+   for every StatVar it consults and for the StatVars it probes up to the request's cap, in the
+   order given. A call that names no consulted StatVars consults every StatVar it reads; only a call
+   that names them, even none, probes the rest. A probe read past the cap is queued in the call's
+   lane to settle while fewer than `MAX_QUEUED_SETTLES` reads no call waits for are queued, and is
+   dropped past that. When a call's wait ends, its queued reads that no other call waits for are
+   dropped past that bound too, last queued first, ending unsettled and unmemoised. A later reader
+   of the presence asks whether the memo has since settled an unsettled StatVar at the scope the
+   request took (`DefaultPresence.current_scope`).
 5. The request's deadline bounds every wait and graph read. A wait or read it ends raises
    `PlaceScopeDeadlineError`, which both doors answer 504 `timeout`.
-6. Any other failed availability read raises `PlaceScopeReadError`, a `GraphReadError` carrying
-   the response's `upstream_status`, whichever door's reader made the read. Reads are
-   single-flight across doors whose readers name the same backends, so a request can wait on a
-   read another door's reader started, and both doors refuse the error as a retryable upstream
-   failure.
+6. Any other failed availability read of a StatVar a call consults, or of any StatVar a settling
+   call reads, raises `PlaceScopeReadError`, a `GraphReadError` carrying the response's
+   `upstream_status`, whichever door's reader made the read. Reads are single-flight across
+   doors whose readers name the same backends, so a request can wait on a read another door's
+   reader started, and both doors refuse the error as a retryable upstream failure. A
+   non-settling call's probe whose read fails takes its countries for that request only and is
+   listed in `DefaultPresence.unsettled`, so one probe cannot fail the request.
 
 Each countries fallback an availability read or node check takes, and each read that ends in
 an error, logs one warning naming its StatVars and the cause.
@@ -537,7 +540,7 @@ def read_default_presence(
     graph: PresenceReader,
     availability: AvailabilityReader,
     stat_vars: Iterable[str],
-    consulted: Iterable[str] = (),
+    consulted: Iterable[str] | None = None,
     known: DefaultPresence | None = None,
     deadline: float | None = None,
     settle: bool = False,
@@ -545,11 +548,13 @@ def read_default_presence(
     """The default scopes of `consulted` and `stat_vars` by the module's rule, added to
     `known`.
 
-    `consulted` names the StatVars whose scopes decide the caller's answer, and `stat_vars`
-    the StatVars it probes. The presence covers both, and a StatVar in both is consulted. The
-    call waits `EVERY_PLACE_SECONDS` for every consulted StatVar's read, outside
-    `MAX_COLD_READS_PER_REQUEST`, and for probe reads up to the cap, in the order given.
-    Consulted reads lead the call's lane.
+    `consulted` names the StatVars whose scopes decide the caller's answer, and the rest of
+    `stat_vars` are the StatVars it probes. The presence covers both, and a StatVar in both is
+    consulted. With `consulted` `None`, every StatVar of `stat_vars` is consulted, so a caller
+    that reads the scope of each StatVar it passes needs no split; only a caller that passes
+    `consulted`, even empty, probes the rest. The call waits `EVERY_PLACE_SECONDS` for every
+    consulted StatVar's read, outside `MAX_COLD_READS_PER_REQUEST`, and for probe reads up to
+    the cap, in the order given. Consulted reads lead the call's lane.
 
     `availability` reads our mixer's `/availability`. A UN variable reads the one
     `graph.un_availability()` returns, and a graph that reaches none raises
@@ -560,7 +565,8 @@ def read_default_presence(
     StatVar falls back. A listing naming none raises `DefaultScopeUnknownError`. `deadline`,
     the request's, bounds every wait and graph read, and one it ends raises
     `PlaceScopeDeadlineError`. A failed availability read the countries fallback does not cover
-    raises `PlaceScopeReadError`. Any other error propagates. With `settle`, it waits for every
+    raises `PlaceScopeReadError` for a consulted StatVar, or any StatVar with `settle`, and
+    leaves a probe unsettled. Any other error propagates. With `settle`, it waits for every
     StatVar's read to end, past `EVERY_PLACE_SECONDS` and the per-request cap.
 
     Every read lifts the bound catalogue's unit hold (`origin_catalogue.unit_lifted_reads`),
@@ -584,13 +590,14 @@ def _read_default_presence(
     graph: PresenceReader,
     availability: AvailabilityReader,
     stat_vars: Iterable[str],
-    consulted: Iterable[str],
+    consulted: Iterable[str] | None,
     known: DefaultPresence | None,
     deadline: float | None,
     settle: bool,
 ) -> DefaultPresence:
     """`read_default_presence`'s read, under the catalogue it binds."""
-    deciding = dict.fromkeys(consulted)
+    stat_vars = list(stat_vars)
+    deciding = dict.fromkeys(stat_vars if consulted is None else consulted)
     # A consulted StatVar the request holds as a countries fallback is read again.
     missing = [
         sv
@@ -663,7 +670,12 @@ def _read_default_presence(
     window = SETTLE_DEADLINE_SECONDS if settle else EVERY_PLACE_SECONDS
     try:
         _dispatch()
-        outcomes |= _await(waiting, window=window, deadline=deadline)
+        outcomes |= _await(
+            waiting,
+            window=window,
+            deadline=deadline,
+            probes=() if settle else frozenset(waiting).difference(deciding),
+        )
     finally:
         _leave({keys[sv]: flight for sv, flight in waiting.items()})
     listed = {sv: out.places for sv, out in outcomes.items() if isinstance(out, _Listed)}
@@ -996,11 +1008,17 @@ def _fallback(stat_var: str, outcome: _Fallback, cause: str) -> _Fallback:
 
 
 def _await(
-    waiting: Mapping[str, Future[_Outcome]], *, window: float, deadline: float | None
+    waiting: Mapping[str, Future[_Outcome]],
+    *,
+    window: float,
+    deadline: float | None,
+    probes: Collection[str],
 ) -> dict[str, _Outcome]:
     """The outcome of each read in `waiting` that ends within `window` seconds, else
     `TRANSIENT`. A wait the request's `deadline` ends first raises `PlaceScopeDeadlineError`
-    for the reads still running. A read's own error propagates."""
+    for the reads still running. A read's own error propagates, except a failed read
+    (`PlaceScopeReadError`) of a StatVar in `probes`, which answers `TRANSIENT`; `_settle`
+    has logged it."""
     if not waiting:
         return {}
     cut_by_deadline = False
@@ -1012,7 +1030,11 @@ def _await(
     if running and cut_by_deadline:
         raise PlaceScopeDeadlineError([sv for sv, flight in waiting.items() if flight in running])
     return {
-        sv: flight.result() if flight in done and not flight.cancelled() else _Fallback.TRANSIENT
+        sv: _Fallback.TRANSIENT
+        if flight not in done
+        or flight.cancelled()
+        or (sv in probes and isinstance(flight.exception(), PlaceScopeReadError))
+        else flight.result()
         for sv, flight in waiting.items()
     }
 

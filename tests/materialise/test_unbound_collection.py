@@ -388,15 +388,10 @@ def _wide_mint(graph: FakeGraphReader) -> tuple[str, dict[str, int]]:
 
 
 def test_a_cold_mint_past_the_cold_read_cap_mints_what_a_warm_re_mint_mints(monkeypatch):
-    # Twenty cold StatVars past a cap of four reads a request waits for. Search, which does
-    # not settle, takes the countries fallback for the sixteen past the cap; the mint waits
-    # for every read.
+    # Twenty cold StatVars past a cap of four probe reads. The mint settles every read
+    # whatever the cap.
     monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 4)
     requests = [_subject_only(bare) for bare in _WIDE]
-    searched = probe_collection_candidates(
-        requests, settle=False, graph=_wide_graph(), availability=ScopeAvailability(data=_WIDE_DATA)
-    )
-    assert sum(not member.every_place for member in searched) == 16
 
     graph = _wide_graph()
     cold = _wide_mint(graph)

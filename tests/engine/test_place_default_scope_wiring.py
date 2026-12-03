@@ -107,12 +107,15 @@ class _Graph:
         return {sv: list(entity_dcids) for sv in variable_dcids}
 
 
-def _read(graph: _Graph, sdmx: _Availability, stat_vars: Sequence[str]):
+def _read(
+    graph: _Graph, sdmx: _Availability, stat_vars: Sequence[str], consulted: Sequence[str] = ()
+):
     # The doubles implement only the reads the default scope takes, not Search's full clients.
     return read_default_presence(
         graph=graph,  # ty: ignore[invalid-argument-type]
         sdmx=sdmx,  # ty: ignore[invalid-argument-type]
         stat_vars=stat_vars,
+        consulted=consulted,
     )
 
 
@@ -211,7 +214,7 @@ def test_an_availability_read_failure_refuses_as_a_retryable_infra_failure(
     sdmx = _Availability(error=error)
 
     with pytest.raises(GraphReadFailure) as exc_info:
-        _read(_Graph(un=sdmx), sdmx, [variable])
+        _read(_Graph(un=sdmx), sdmx, [], consulted=[variable])
 
     assert exc_info.value.upstream_status == status
     problem = classify_search_exception(exc_info.value)
@@ -230,6 +233,7 @@ def test_a_read_search_started_fails_a_datasets_joiner_as_a_retryable_upstream_e
             graph=_Graph(),
             availability=_Availability(error=error),
             stat_vars=[_SV],
+            settle=True,
         )
 
     assert exc_info.value.upstream_status == status
