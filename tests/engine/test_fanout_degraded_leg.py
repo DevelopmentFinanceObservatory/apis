@@ -188,15 +188,23 @@ def test_a_decision_consulting_an_unsettled_scope_is_a_lost_read(
     assert lost.degraded is degraded
 
 
-def test_a_later_read_that_settled_a_stat_var_leaves_the_answer_cacheable() -> None:
+@pytest.mark.parametrize("settled_first", [True, False], ids=["settled-merges", "settled-merged"])
+def test_a_read_that_settled_a_stat_var_leaves_the_answer_cacheable(settled_first: bool) -> None:
+    """A settled scope wins over an unsettled one for the same StatVar, whichever presence
+    holds it."""
     scope = DefaultPlaceScope(places=("country/KEN",), every_place=False)
-    settled = DefaultPresence(countries=("country/KEN",), scopes={_SERVED: scope})
-    later = DefaultPresence(
-        countries=("country/KEN",), scopes={_SERVED: scope}, unsettled=frozenset({_SERVED})
+    settled = ConsultedPresence(
+        DefaultPresence(countries=("country/KEN",), scopes={_SERVED: scope})
     )
+    unsettled = ConsultedPresence(
+        DefaultPresence(
+            countries=("country/KEN",), scopes={_SERVED: scope}, unsettled=frozenset({_SERVED})
+        )
+    )
+    merged = settled.merged(unsettled) if settled_first else unsettled.merged(settled)
 
     with recording_degraded_reads() as lost:
-        ConsultedPresence(settled).merged(ConsultedPresence(later)).consulted_scope(_SERVED)
+        merged.consulted_scope(_SERVED)
 
     assert lost.degraded is False
 

@@ -157,9 +157,10 @@ and is not memoised, and a queued read whose bound has passed ends without a req
 holds a settle thread, or delays process exit, longer than this after its submission."""
 
 PLACE_CHECK_SECONDS: Final = 4.0
-"""How long the batched node read that confirms listed places may run before every StatVar it
-covers takes its countries for the request. On dev it reads GDP's 1,996 places in 0.52 to
-0.66 s and 2,648 places in 0.99 to 1.2 s; about one read in 20 runs past 1.9 s."""
+"""The window a call's node check runs in: its consulted batch and its probe batch (`_check_lists`)
+each confirm their lists' places within it, and a batch past it gives the StatVars whose lists it
+checks their countries for the request. On dev it reads GDP's 1,996 places in 0.52 to 0.66 s and
+2,648 places in 0.99 to 1.2 s; about one read in 20 runs past 1.9 s."""
 
 AVAILABILITY_WORKERS: Final = 16
 """The settle pool's threads, so the most availability reads running at once in the process.
@@ -388,20 +389,28 @@ class DefaultPresence:
         return union_of_scopes(self.scope(stat_var) for stat_var in dict.fromkeys(stat_vars))
 
     def merged(self, other: DefaultPresence) -> DefaultPresence:
-        """This presence with the StatVars `other` covers and this one does not. Both lists
-        name Earth's countries, so this one's stands unless it is empty. `cold_read` is the
-        union of both sets of StatVars, so a cold read that `other` inherited from this
-        presence through `known` counts once."""
+        """This presence with the StatVars `other` covers and this one does not, and with
+        `other`'s settled scope for a StatVar this one holds unsettled. Both lists name
+        Earth's countries, so this one's stands unless it is empty. `cold_read` is the union of
+        both sets of StatVars, so a cold read that `other` inherited from this presence through
+        `known` counts once."""
+        theirs = frozenset(
+            sv
+            for sv in other.scopes
+            if sv not in self.scopes or (sv in self.unsettled and sv not in other.unsettled)
+        )
+        source = {**dict.fromkeys(self.scopes, self), **dict.fromkeys(theirs, other)}
         return DefaultPresence(
             countries=self.countries or other.countries,
-            scopes={**other.scopes, **self.scopes},
-            unsettled=self.unsettled | other.unsettled.difference(self.scopes),
+            scopes={sv: side.scopes[sv] for sv, side in source.items()},
+            unsettled=frozenset(sv for sv, side in source.items() if sv in side.unsettled),
             cold_read=self.cold_read | other.cold_read,
             unsettled_keys={
-                **{sv: k for sv, k in other.unsettled_keys.items() if sv not in self.scopes},
-                **self.unsettled_keys,
+                sv: side.unsettled_keys[sv]
+                for sv, side in source.items()
+                if sv in side.unsettled_keys
             },
-            probed=self.probed | other.probed.difference(self.scopes),
+            probed=frozenset(sv for sv, side in source.items() if sv in side.probed),
         )
 
 
@@ -477,8 +486,9 @@ _lanes: deque[deque[_Read]] = deque()
 Guarded by `_lock`."""
 _pool = ThreadPoolExecutor(max_workers=AVAILABILITY_WORKERS, thread_name_prefix="place-scope")
 _check_pool = ThreadPoolExecutor(max_workers=AVAILABILITY_WORKERS, thread_name_prefix="place-check")
-"""Runs a call's probe node check beside its consulted one (`_check_lists`). A probe check
-queued past its window finds it spent and fails alone."""
+"""Runs a call's probe node check beside its consulted one (`_check_lists`), at most
+`AVAILABILITY_WORKERS` at once. A probe check that starts after its call's window has ended
+fails before it reads, and the call stops waiting for one at the window's end."""
 
 
 class _ChecksKey(NamedTuple):
@@ -493,10 +503,12 @@ class _ChecksKey(NamedTuple):
 class _PlaceChecks:
     """One source's place answers: `held` maps each checked place to whether the graph holds a
     node for it, and `reading` each place a check is reading to the future of that read, which
-    resolves to the held places among the places it reads."""
+    resolves to the held places among the places it reads. `consulted` holds the reads a
+    consulted batch owns."""
 
     held: dict[str, bool] = field(default_factory=dict)
     reading: dict[str, Future[frozenset[str]]] = field(default_factory=dict)
+    consulted: set[Future[frozenset[str]]] = field(default_factory=set)
 
 
 _checks: TLRUCache[_ChecksKey, _PlaceChecks] = TLRUCache(
@@ -579,10 +591,11 @@ def _read_default_presence(
 ) -> DefaultPresence:
     """`read_default_presence`'s read, under the catalogue it binds."""
     deciding = dict.fromkeys(consulted)
+    # A consulted StatVar the request holds as a countries fallback is read again.
     missing = [
         sv
         for sv in dict.fromkeys([*deciding, *stat_vars])
-        if known is None or sv not in known.scopes
+        if known is None or sv not in known.scopes or (sv in deciding and sv in known.unsettled)
     ]
     if not missing:
         return known if known is not None else DefaultPresence(countries=(), scopes={})
@@ -681,17 +694,18 @@ def _read_default_presence(
                 _memoise(keys[sv], scope)
 
     unsettled = frozenset(sv for sv in fallback if outcomes[sv] is _Fallback.TRANSIENT)
+    read = frozenset(missing)
+    earlier = known if known is not None else DefaultPresence(countries=(), scopes={})
     return DefaultPresence(
         countries=countries,
-        scopes={**(known.scopes if known is not None else {}), **settled},
-        unsettled=(known.unsettled if known is not None else frozenset()) | unsettled,
+        scopes={**earlier.scopes, **settled},
+        unsettled=(earlier.unsettled - read) | unsettled,
         cold_read=frozenset(cold_read),
         unsettled_keys={
-            **(known.unsettled_keys if known is not None else {}),
+            **{sv: key for sv, key in earlier.unsettled_keys.items() if sv not in read},
             **{sv: keys[sv] for sv in unsettled},
         },
-        probed=(known.probed if known is not None else frozenset())
-        | frozenset(sv for sv in missing if sv not in deciding),
+        probed=(earlier.probed - read) | frozenset(sv for sv in missing if sv not in deciding),
     )
 
 
@@ -1016,14 +1030,18 @@ def _check_lists(
     StatVars in `consulted` are checked in one batch, and the places only the rest list in
     another, on `_check_pool`, at once and under one `PLACE_CHECK_SECONDS` window. A probe
     takes a place both batches list from the consulted batch, so the consulted batch never
-    waits on the probe batch, and a probe batch that fails or runs past its window leaves the
-    consulted lists checked. A probe list holding a place of a failed consulted batch fails
-    too. A request deadline either batch meets raises `PlaceScopeDeadlineError`."""
+    waits on the probe batch. The call waits for the probe batch until the window ends, then
+    cancels it. A probe batch that fails in any way or runs past the window leaves its lists
+    unchecked, logs one warning, and leaves the consulted lists as their batch checked them.
+    A probe list holding a place of a failed consulted batch fails too. A request deadline the
+    consulted batch meets raises `PlaceScopeDeadlineError`."""
     deciding = {sv: places for sv, places in listed.items() if sv in consulted}
     probes = {sv: places for sv, places in listed.items() if sv not in consulted}
     window = time.monotonic() + PLACE_CHECK_SECONDS
     if not deciding or not probes:
-        known = _graph_places(listed, graph=graph, key=key, deadline=deadline, window=window)
+        known = _graph_places(
+            listed, graph=graph, key=key, deadline=deadline, window=window, consulted=bool(deciding)
+        )
         return dict.fromkeys(listed, known)
     consulted_places = frozenset(place for places in deciding.values() for place in places)
     probe_only = {
@@ -1032,14 +1050,19 @@ def _check_lists(
     }
 
     def check_probes() -> frozenset[str] | None:
-        return _graph_places(probe_only, graph=graph, key=key, deadline=deadline, window=window)
+        return _graph_places(
+            probe_only, graph=graph, key=key, deadline=deadline, window=window, consulted=False
+        )
 
     context = contextvars.copy_context()
     probe_check = _check_pool.submit(lambda: context.run(check_probes))
-    consulted_known = _graph_places(
-        deciding, graph=graph, key=key, deadline=deadline, window=window
-    )
-    probe_known = probe_check.result()
+    try:
+        consulted_known = _graph_places(
+            deciding, graph=graph, key=key, deadline=deadline, window=window, consulted=True
+        )
+        probe_known = _probe_outcome(probe_check, probe_only, window=window)
+    finally:
+        probe_check.cancel()
     checked: dict[str, frozenset[str] | None] = dict.fromkeys(deciding, consulted_known)
     for sv, places in probes.items():
         if probe_known is None or (
@@ -1051,6 +1074,28 @@ def _check_lists(
     return checked
 
 
+def _probe_outcome(
+    probe_check: Future[frozenset[str] | None],
+    probe_only: Mapping[str, Sequence[str]],
+    *,
+    window: float,
+) -> frozenset[str] | None:
+    """`probe_check`'s held places, waited on until `window` ends. A check still running then,
+    or one that raised any error, gives `None` and logs one warning naming the StatVars of
+    `probe_only`; a check that gave `None` has logged its own."""
+    try:
+        return probe_check.result(timeout=max(0.0, window - time.monotonic()))
+    except Exception as exc:
+        cause = (
+            exc
+            if probe_check.done()
+            else GraphDeadlineExceededError("the probe node check ran past its window")
+        )
+        places = len({place for places in probe_only.values() for place in places})
+        _check_fallback(probe_only, places=places, cause=cause)
+        return None
+
+
 def _graph_places(
     listed: Mapping[str, Sequence[str]],
     *,
@@ -1058,6 +1103,7 @@ def _graph_places(
     key: _ChecksKey,
     deadline: float | None,
     window: float,
+    consulted: bool,
 ) -> frozenset[str] | None:
     """The places of `listed` the graph holds a node for: the answers memoised under `key`, the
     reads of the places another check is reading, and one batched `typeOf` read of the rest, waited
@@ -1066,20 +1112,28 @@ def _graph_places(
     claims and reads them once under its own bound (`_check_places`). `None` when a read this check
     reads or waits on runs past that window or fails with an HTTP status of 500 or more, which logs
     a warning naming the StatVars of `listed`. A wait or read the request's deadline ends raises
-    `PlaceScopeDeadlineError`. Any other error propagates."""
+    `PlaceScopeDeadlineError`. Any other error propagates. A check that starts after `window`
+    has ended reads nothing and gives `None`. `consulted` marks the check as a consulted
+    batch's, which reads itself a place a probe batch is reading (`_claim_places`)."""
     distinct = list(dict.fromkeys(place for places in listed.values() for place in places))
     if not distinct:
         return frozenset()
     if _past(deadline):
         raise PlaceScopeDeadlineError(list(listed))
+    if _past(window):
+        cause = GraphDeadlineExceededError("the node check's window ended before it started")
+        _check_fallback(listed, places=len(distinct), cause=cause)
+        return None
     bound = window if deadline is None else min(window, deadline)
     try:
-        held, expired = _check_places(key, distinct, graph=graph, bound=bound)
+        held, expired = _check_places(key, distinct, graph=graph, bound=bound, consulted=consulted)
         if expired:
             # Another check's deadline ended the read of `expired`; this check's bound may not.
             if _past(bound):
                 raise expired[0]
-            again, expired_again = _check_places(key, expired[1], graph=graph, bound=bound)
+            again, expired_again = _check_places(
+                key, expired[1], graph=graph, bound=bound, consulted=consulted
+            )
             if expired_again:
                 raise expired_again[0]
             held |= again
@@ -1100,14 +1154,19 @@ type _Expired = tuple[GraphDeadlineExceededError, list[str]]
 
 
 def _check_places(
-    key: _ChecksKey, places: Sequence[str], *, graph: PresenceReader, bound: float
+    key: _ChecksKey,
+    places: Sequence[str],
+    *,
+    graph: PresenceReader,
+    bound: float,
+    consulted: bool,
 ) -> tuple[set[str], _Expired | None]:
     """The held places among `places`, from the answers memoised under `key`, the reads
     another check has in flight, waited on until `bound`, and one read of the rest bounded by
     `bound`, and the places whose waited read its owner's deadline ended with that error. A
     wait `bound` ends raises `GraphDeadlineExceededError`, and any other failed read its
     error."""
-    held, waiting, unread = _claim_places(key, places)
+    held, waiting, unread = _claim_places(key, places, consulted=consulted)
     if unread is not None:
         held |= _read_places(key, unread, graph=graph, deadline=bound)
     if not waiting:
@@ -1132,11 +1191,13 @@ type _Unread = tuple[list[str], Future[frozenset[str]]]
 
 
 def _claim_places(
-    key: _ChecksKey, places: Sequence[str]
+    key: _ChecksKey, places: Sequence[str], *, consulted: bool
 ) -> tuple[set[str], dict[Future[frozenset[str]], list[str]], _Unread | None]:
     """The held places among `places` an earlier check answered, each read another check has
     in flight with the places of `places` it reads, and the places no check answers with the
-    future this caller's read resolves, registered as their read."""
+    future this caller's read resolves, registered as their read. A `consulted` caller waits
+    only on reads a consulted batch owns: it claims a place a probe batch is reading and reads
+    it itself, so a slow or failing probe read cannot unsettle it."""
     held: set[str] = set()
     waiting: dict[Future[frozenset[str]], list[str]] = {}
     unread: list[str] = []
@@ -1149,7 +1210,9 @@ def _claim_places(
             if answer is not None:
                 if answer:
                     held.add(place)
-            elif (read := checks.reading.get(place)) is not None:
+            elif (read := checks.reading.get(place)) is not None and (
+                not consulted or read in checks.consulted
+            ):
                 waiting.setdefault(read, []).append(place)
             else:
                 unread.append(place)
@@ -1158,6 +1221,8 @@ def _claim_places(
         own: Future[frozenset[str]] = Future()
         own.set_running_or_notify_cancel()
         checks.reading.update(dict.fromkeys(unread, own))
+        if consulted:
+            checks.consulted.add(own)
     return held, waiting, (unread, own)
 
 
@@ -1198,6 +1263,7 @@ def _settle_places(
         for place in places:
             if checks.reading.get(place) is own:
                 del checks.reading[place]
+        checks.consulted.discard(own)
         if len(checks.held) + len(answers) > CHECKED_MAX_PLACES:
             checks.held.clear()
         checks.held.update(answers)

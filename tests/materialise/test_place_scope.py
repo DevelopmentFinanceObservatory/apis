@@ -655,15 +655,120 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
     assert graph.kinds() == ["nodes", "countries", "presence", "nodes"]
 
 
-def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled():
-    """`C` is consulted and lists Kenya; `P` is probed and lists Africa, whose node read fails
-    on the server. Kenya is checked in its own batch first, so only `P` falls back."""
+class _HeldExecutor(Executor):
+    """Queues each job and runs none, as a pool with every thread busy does."""
+
+    def __init__(self) -> None:
+        self.jobs: list[Future[object]] = []
+
+    def submit(self, fn, /, *args, **kwargs):
+        future: Future[object] = Future()
+        self.jobs.append(future)
+        return future
+
+
+def test_a_probe_check_queued_past_its_window_fails_alone(monkeypatch):
+    """The probe check never gets a thread. The call stops waiting for it when the window
+    ends and cancels it: `C`, consulted, settles on its own batch, and `P` falls back."""
+    monkeypatch.setattr(place_scope, "PLACE_CHECK_SECONDS", 0.2)
+    held = _HeldExecutor()
+    monkeypatch.setattr(place_scope, "_check_pool", held)
+    availability = _Availability(data=[("C", _KEN), ("P", _AFRICA)])
+    graph = _Graph(admitted=[("P", _KEN)])
+    answer: list[DefaultPresence] = []
+
+    def call() -> None:
+        answer.append(
+            read_default_presence(
+                graph=graph, availability=availability, stat_vars=["P"], consulted=["C"]
+            )
+        )
+
+    caller = threading.Thread(target=call)
+    caller.start()
+    caller.join(timeout=5)
+
+    assert not caller.is_alive()
+    (presence,) = answer
+    assert presence.scope("C") == DefaultPlaceScope(places=(_KEN,), every_place=True)
+    assert presence.unsettled == {"P"}
+    assert [places for kind, places in graph.reads if kind == "nodes"] == [(_KEN,)]
+    assert [job.cancelled() for job in held.jobs] == [True]
+
+
+def test_a_node_check_starting_past_its_window_reads_nothing():
+    graph = _Graph()
+    key = place_scope._ChecksKey(graph.generation_stamp().key, graph.source_key())
+
+    known = place_scope._graph_places(
+        {"P": [_AFRICA]},
+        graph=graph,
+        key=key,
+        deadline=None,
+        window=time.monotonic() - 1,
+        consulted=False,
+    )
+
+    assert known is None
+    assert graph.reads == []
+
+
+def test_a_consulted_check_reads_a_place_another_calls_probe_check_is_reading(monkeypatch):
+    """Another call's probe check holds Kenya's node read and never ends. A consulted check
+    of Kenya reads it itself, and `C` settles."""
+    monkeypatch.setattr(place_scope, "PLACE_CHECK_SECONDS", 0.5)
+    availability = _Availability(data=[("C", _KEN)])
+    graph = _Graph()
+    key = place_scope._ChecksKey(graph.generation_stamp().key, graph.source_key())
+    _held, _waiting, unread = place_scope._claim_places(key, [_KEN], consulted=False)
+    assert unread is not None
+
+    presence = read_default_presence(
+        graph=graph, availability=availability, stat_vars=[], consulted=["C"]
+    )
+
+    assert presence.scope("C") == DefaultPlaceScope(places=(_KEN,), every_place=True)
+    assert presence.unsettled == frozenset()
+    assert [places for kind, places in graph.reads if kind == "nodes"] == [(_KEN,)]
+    unread[1].set_result(frozenset())
+
+
+def test_a_probe_left_unsettled_is_read_again_when_a_later_call_consults_it(monkeypatch):
+    """`D`'s read outlasts the first call's window, so `D` is a countries fallback there. A
+    later call that consults `D` reads it again, from the memo its read settled, and holds
+    it settled."""
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    release = threading.Event()
+    availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
+    graph = _Graph(admitted=_ADMITTED)
+    first = read_default_presence(graph=graph, availability=availability, stat_vars=["D"])
+    release.set()
+    _drain()
+
+    later = read_default_presence(
+        graph=graph, availability=availability, stat_vars=[], consulted=["D"], known=first
+    )
+
+    assert first.unsettled == {"D"}
+    assert later.scope("D") == DefaultPlaceScope(places=(_AFRICA,), every_place=True)
+    assert later.unsettled == frozenset()
+    assert availability.read_stat_vars() == ["D"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [GraphReadError("down", upstream_status=503), GraphReadError("bad", upstream_status=400)],
+    ids=["server-error", "client-error"],
+)
+def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled(error):
+    """`C` is consulted and lists Kenya; `P` is probed and lists Africa, whose node read fails.
+    Kenya is checked in its own batch, so only `P` falls back, whatever the probe's error."""
 
     class _FailingAfrica(_Graph):
         def node_arcs_many(self, dcids, *, properties, deadline=None):
             result = super().node_arcs_many(dcids, properties=properties, deadline=deadline)
             if _AFRICA in dcids:
-                raise GraphReadError("down", upstream_status=503)
+                raise error
             return result
 
     availability = _Availability(data=[("C", _KEN), ("P", _AFRICA)])

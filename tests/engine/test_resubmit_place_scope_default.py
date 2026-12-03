@@ -291,7 +291,7 @@ def _scope_members(region) -> list[str]:
 
 
 # The served total's places and the probed part's are checked at once.
-@pytest.mark.unordered_requests
+@pytest.mark.unordered_runs("FakeGraph.node_arcs_many")
 def test_a_resubmitted_total_and_its_part_are_scoped_over_the_total_their_mint_serves():
     """The posted total and its female part share the identity, and `gender` reads
     `aggregate`, so the mint serves the total alone. The part's data in the second country
@@ -321,7 +321,7 @@ def test_a_resubmitted_total_and_its_part_are_scoped_over_the_total_their_mint_s
 
 
 # The served total's places and the probed part's are checked at once.
-@pytest.mark.unordered_requests
+@pytest.mark.unordered_runs("FakeGraph.node_arcs_many")
 def test_a_resubmit_leaving_the_part_open_answers_the_total_its_mint_serves():
     """The resubmit leaves `gender` unbound. The mint's walk finds the female part and the
     total beside it and serves the total, so the answer lists the total under the posted
