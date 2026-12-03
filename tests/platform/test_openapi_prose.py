@@ -25,6 +25,7 @@ from dfo_platform.app import create_app
 # every operation, parameter and schema field it publishes carries its prose.
 PROSE_ENFORCED: tuple[str, ...] = (
     "codes",
+    "datasets",
     "graph",
     "presentation/components",
     "presentation/shares",
