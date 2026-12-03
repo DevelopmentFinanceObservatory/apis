@@ -1033,7 +1033,15 @@ def _read_and_assemble(
         estimated=served.estimated,
         served_years=None if plan.served_years is None else plan.served_years.years,
     )
-    if (counted := served_latest(plan, kept)) is not None:
+    # The read covers the pairs it dispatched. A widened or fallen-back read, which only a
+    # `ranked` read makes, read every member again over the plan's whole bound roles, so it
+    # covers every series. A `fixed` read dispatches part of the population, and the pairs
+    # it did not dispatch keep the coverage index's dating. Otherwise the kept pairs are
+    # dispatched ones, so equal counts mean the read served every pair it dispatched.
+    everything = bool(fell_back or widened)
+    read_pairs = None if everything else dispatched_pairs
+    as_planned = not everything and len(kept) == len(dispatched_pairs)
+    if (counted := served_latest(plan, kept, read=read_pairs, as_planned=as_planned)) is not None:
         # What the read served, which restates the headline where the plan's no longer
         # describes it (`fetch._restated_headline`).
         observations = observations.stating_served_latest(counted)

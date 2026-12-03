@@ -222,6 +222,8 @@ from series_coverage.index import CoverageIndex, Estimate
 from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     # The deps name the ledger the build reserves on; nothing here calls into it.
     from datasets_api.ledger import ByteLedger
 
@@ -555,7 +557,7 @@ class BuiltVersion:
     default_scope: tuple[str, ...]
     probe_empty: bool
     latest_years: Mapping[str, LatestYear]
-    latest_served: Mapping[str, frozenset[tuple[tuple[str, str], ...]]]
+    latest_served: Mapping[str, pa.Table]
     read_series: Mapping[str, ReadSeries]
     year_totals: Mapping[tuple[str | None, str], YearTotals]
     held_runs: tuple[HeldRun, ...]

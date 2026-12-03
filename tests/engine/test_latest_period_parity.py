@@ -32,12 +32,14 @@ from materialise import (
     materialise_preview,
 )
 from materialise.facets import FacetBinding, UnitRequest
+from materialise.graph import GraphReadError
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
 from search.engine.concurrency import scoped_concurrency
 from search.engine.events import ObservationsEvent
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations import bulk_role_series as bulk_role_series_module
+from search.engine.region.observations import fetch as fetch_module
 from search.engine.region.observations.fetch import _at_latest_periods, _SeriesRead
 from search.engine.region.state import EngineOptions
 from search.models import TimeWindow, Warning
@@ -604,6 +606,83 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
         )
         by_surface["datasets-group"] = _datasets_missing(paired, _mint(paired))
     assert by_surface == dict.fromkeys(by_surface, stated)
+
+
+_FLOW = "TESTFIXTURE/LatestParity/Flow"
+
+
+@pytest.mark.parametrize(
+    ("route", "settings", "rows", "failing", "counted", "role_counts", "missing"),
+    [
+        pytest.param(
+            "discovered_bulk",
+            {"obs_preview_max_pairs": 1, "role_bulk_rank_max_rows": 0, "role_bulk_series_max": 1},
+            _creditor_rows(_TOTAL, (2023, 2023, 2023, 2023, 2022)),
+            None,
+            (2023, 4),
+            {"creditor": 4, "debtor": 1},
+            (1, 2022, 2022),
+            id="fixed-bulk-below-the-population",
+        ),
+        pytest.param(
+            "discovered_pair",
+            {"obs_preview_max_pairs": 120},
+            (
+                Row(_FLOW, "f-ids", ALAND, _TO_2023),
+                Row(_FLOW, "f-ids", ALAND, _TO_2023, creditor=_ALTCRED),
+                Row(_FLOW, "f-ids", BLAND, _TO_2023),
+            ),
+            ALAND,
+            (2023, 3),
+            {"creditor": 2, "debtor": 2},
+            None,
+            id="a-failed-dispatch",
+        ),
+    ],
+)
+def test_a_series_the_read_did_not_read_keeps_the_index_dating(
+    route: str,
+    settings: dict[str, int],
+    rows: tuple[Row, ...],
+    failing: str | None,
+    counted: tuple[int, int],
+    role_counts: dict[str, int],
+    missing: tuple[int, int, int] | None,
+    search_settings,
+    monkeypatch,
+) -> None:
+    """A `latest` headline counts a series the read did not read by the coverage index's
+    dating at the year, and states as missing only the series the read read without a value
+    there. A `fixed` bulk preview reads one of five creditors' series, four of which the
+    index dates in 2023 and one in 2022, and states the four and the one as a mint does. A
+    per-pair preview whose read at Aland fails upstream states Aland's two series in 2023
+    as the index dates them, beside Bland's one it served."""
+    search_settings(**settings)
+    world = World(
+        route=route, rows=rows, stat_vars={rows[0].stat_var: ("latestParityAmount", None)}
+    )
+    original = fetch_module._preview_one
+
+    def failing_at(dispatch, **kwargs):
+        if failing is not None and ("debtor", failing) in dispatch.bound:
+            raise GraphReadError("an injected upstream failure")
+        return original(dispatch, **kwargs)
+
+    monkeypatch.setattr(fetch_module, "_preview_one", failing_at)
+    with world_module.door_loop():
+        answer = world.first(
+            sorted({row.place for row in rows}), DATES["latest"], preview=True, unit_text=None
+        )
+    (spec,) = answer.specs
+    headline = spec.resolved.headline
+
+    assert headline is not None
+    assert (headline.year, headline.series) == counted
+    assert headline.role_counts == role_counts
+    stated = headline.missing_year
+    assert (
+        None if stated is None else (stated.series, stated.start_year, stated.end_year)
+    ) == missing
 
 
 @pytest.mark.parametrize(

@@ -64,7 +64,7 @@ from series_coverage.coverage_types import COVERAGE_ROLE_AXES, SeriesSelection
 
 if TYPE_CHECKING:
     from search.engine.extract import DateRequest
-    from series_coverage.index import BoundRoles, CoverageIndex
+    from series_coverage.index import BoundRoles, CoverageIndex, LatestRead
     from series_coverage.index import Role as CoverageRole
 
 # Shared label for served-variable coverage.
@@ -410,14 +410,15 @@ def latest_missing_year(
     coverage_index: CoverageIndex,
     *,
     year: int,
-    held: Collection[tuple[str, str, str]] | None = None,
+    latest_read: LatestRead | None = None,
 ) -> MissingYear | None:
     """The `missing_year` of a `latest` read of role-bearing `plan` serving `year`: the
     series it reads before any reduction (`held_rows`), less those a conversion leaves out,
-    that the served cross-section, `held`, leaves out, each at its newest indexed year
-    before `year` (`series_coverage.index.missing_year`). `held` keys each series by
-    `(variable, recipient, donor)`; None, before the read, holds the series the index dates
-    in `year`. None when no series is left out."""
+    that the cross-section the read observed, `latest_read`, leaves out, each at its newest
+    indexed year before `year` (`series_coverage.index.missing_year`). `latest_read` keys
+    each series by `(variable, recipient, donor)`; None, before the read, holds the series
+    the index dates in `year`, as a series the read did not read holds. None when no series
+    is left out."""
     assert plan.roles is not None
     found = coverage_index.missing_at(
         selection=SeriesSelection(
@@ -426,7 +427,7 @@ def latest_missing_year(
             served=held_rows(plan),
             excluded=coverage_exclusions(plan),
         ),
-        held=held,
+        latest_read=latest_read,
         year=year,
     )
     if found is None:
@@ -460,14 +461,14 @@ def headline_from_coverage_index(
     first_year: int | None = None,
     last_year: int | None = None,
     elected: Mapping[str, int] | None = None,
-    held: Collection[tuple[str, str, str]] | None = None,
+    latest_read: LatestRead | None = None,
 ) -> Headline | None:
     """Build the exact latest-year headline for `variables` under `bound`, counting only the
     `served` rows inside `[first_year, last_year]` less the `excluded` `(variable, role,
     dcid)` rows, so the headline names the year the preview's points reach. A `latest`
     read passes the year each variable `elected` (`CoverageIndex.headline`), and once it has
-    read, the series its cross-section `held`, each `(variable, recipient, donor)`, which
-    the year's counts leave the others out of. It states no `missing_year`, which counts
+    read, what it observed, `latest_read`, each series a `(variable, recipient, donor)`: the
+    year's counts leave out the series it read and did not serve. It states no `missing_year`, which counts
     the series a read holds before any reduction (`latest_missing_year`).
 
     Return `None` when no candidate survives. Map coverage labels such as
@@ -491,7 +492,7 @@ def headline_from_coverage_index(
         last_year=last_year,
         elected=elected,
         include=named_window.opt_in if named_window is not None else frozenset(),
-        held=held,
+        latest_read=latest_read,
     )
     if result is None:
         return None

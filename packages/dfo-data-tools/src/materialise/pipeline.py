@@ -65,6 +65,8 @@ from origin_catalogue import note_un_unserved
 from statvar_members import MemberFamily
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     # Keep the optional coverage index lazy because it imports NumPy, absent from pure installs.
     from series_coverage.index import CoverageIndex
 
@@ -179,9 +181,9 @@ class MaterialisationResult:
     window (`window.ReadSeries`): the facets it dispatched and the rows a conversion left
     out. No dependency fingerprint holds it outside a `latest` window's `latest_years`.
     `latest_served` maps the `stat_var` of each request of a `latest` read to the series its
-    served cross-section holds, each its `(role, dcid)` pairs, after every filter deciding
-    what is served; a request serving nothing maps to no series. It is empty for every other
-    window.
+    served cross-section holds after every filter deciding what is served, one row each of
+    the request's declared role columns it serves; a request serving nothing maps to no
+    rows. It is empty for every other window.
     `countries_fallback` is true when a request binding no place was served the countries
     with data in place of every place (`place_scope.DefaultPlaceScope`) and rows were served.
     `unserved_members` are the `stat_var`s of a group's requests that hold no facet of the
@@ -217,9 +219,7 @@ class MaterialisationResult:
     probe_empty: bool = False
     latest_years: Mapping[str, LatestYear] = field(default_factory=dict)
     read_series: Mapping[str, ReadSeries] = field(default_factory=dict)
-    latest_served: Mapping[str, frozenset[tuple[tuple[str, str], ...]]] = field(
-        default_factory=dict
-    )
+    latest_served: Mapping[str, pa.Table] = field(default_factory=dict)
     countries_fallback: bool = False
     unserved_members: tuple[str, ...] = ()
     year_totals: Mapping[tuple[str | None, str], YearTotals] = field(default_factory=dict)

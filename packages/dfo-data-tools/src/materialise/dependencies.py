@@ -83,9 +83,12 @@ compares as changed (`dependency_changes`). A deploy that changes what the mater
 for unchanged inputs bumps it, since no member moves for a code change and a head keyed on an
 import otherwise serves the old frame until the next import or its maximum age. A `latest` read
 of several StatVars that serves one year for the read, where each member once served its own,
-leaves it unbumped: a head whose members served several years rebuilds on its recorded years
-(`refreshed_dependencies`, `datasets_api.current._serves_mixed_latest_years`), and any other
-head holds the frame the materialiser writes now."""
+leaves it unbumped: a head whose members served several periods rebuilds on its recorded
+periods (`serves_several_latest_periods`, `datasets_api.current._serves_mixed_latest_years`),
+and any other head holds the frame the materialiser writes now. A head of several members
+recorded before members recorded their period, whose members elected no year, as a
+sub-annual group's do, rebuilds once on the same check, since its record cannot tell two
+periods of one year apart."""
 
 # The JSON list fields of `Dependencies.as_json`, each with its entry's key and value names.
 _PAIR_FIELDS: tuple[tuple[str, str, str], ...] = (
@@ -124,7 +127,8 @@ class Dependencies:
         "recipes", "held_back", "window"}`, with a JSON object per pair and `window` as
         `{"start_year", "end_year"}` or null. A `latest` run adds `latest_years`, one
         `{"stat_var", "elected", "served", "facet_ids", "omitted"}` per member, `omitted` a
-        list of `{"role", "entity"}`. A run keyed on an import adds `imported_data`, a composite run `composites`, one
+        list of `{"role", "entity"}`, with `served_period` beside `served` for a member
+        that served a period. A run keyed on an import adds `imported_data`, a composite run `composites`, one
         `{"provenance", "digest"}` per composite, and a run of a declared dataset
         `revisions`, one `{"ref", "revision"}` per dataset, and `member_sets`, one
         `{"ref", "digest"}` per dataset."""
@@ -147,6 +151,11 @@ class Dependencies:
                         {"role": role, "entity": entity} for role, entity in latest.omitted
                     ],
                 }
+                | (
+                    {"served_period": latest.served_period}
+                    if latest.served_period is not None
+                    else {}
+                )
                 for stat_var, latest in self.latest_years
             ]
         if self.imported_data is not None:
@@ -338,19 +347,34 @@ def _is_text_list(values: object) -> bool:
     return isinstance(values, list) and all(isinstance(value, str) for value in values)
 
 
-def served_latest_years(encoded: Mapping[str, object]) -> frozenset[int]:
-    """The years the `latest_years` of a stored fingerprint `encoded`, of any schema, record
-    its members served, each a member's `served` that is a year. A fingerprint recording
-    no `latest_years`, or malformed ones, records none."""
+def serves_several_latest_periods(encoded: Mapping[str, object]) -> bool:
+    """Whether the `latest_years` of a stored fingerprint `encoded`, of any schema, record its
+    members serving several periods: members served different years or, where recorded,
+    different periods (`LatestYear.served_period`). A record of several members made before
+    members recorded a period, whose served members elected no year, counts as several,
+    since its years cannot tell two periods of one year apart, as a sub-annual group's
+    members serve them; its rebuild records the periods. A fingerprint recording no
+    `latest_years`, or malformed ones, records none."""
     entries = encoded.get("latest_years")
     if not isinstance(entries, list):
-        return frozenset()
-    return frozenset(
-        served
+        return False
+    served: list[tuple[object, object, object]] = [
+        (member.get("served"), member.get("served_period"), member.get("elected"))
         for entry in entries
         if isinstance(entry, Mapping)
-        and isinstance(served := cast("Mapping[str, object]", entry).get("served"), int)
-        and not isinstance(served, bool)
+        and isinstance((member := cast("Mapping[str, object]", entry)).get("served"), int)
+        and not isinstance(member.get("served"), bool)
+    ]
+    if len({year for year, _period, _elected in served}) > 1:
+        return True
+    periods = {period for _year, period, _elected in served if period is not None}
+    if len(periods) > 1:
+        return True
+    return (
+        len(entries) > 1
+        and len(served) > 1
+        and not periods
+        and all(elected is None for _year, _period, elected in served)
     )
 
 
@@ -370,7 +394,10 @@ def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] 
             member.get("served"),
         )
         facet_ids, omitted = member.get("facet_ids"), member.get("omitted")
+        served_period = member.get("served_period")
         if not (isinstance(stat_var, str) and _is_year(elected) and _is_year(served)):
+            return None
+        if served_period is not None and not isinstance(served_period, str):
             return None
         if not (_is_text_list(facet_ids) and isinstance(omitted, list)):
             return None
@@ -387,6 +414,7 @@ def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] 
             served=cast("int | None", served),
             facet_ids=tuple(cast("list[str]", facet_ids)),
             omitted=tuple(rows),
+            served_period=served_period,
         )
     return tuple(sorted(years.items()))
 
@@ -532,7 +560,7 @@ def refreshed_dependencies(
         if family and mixed and latest.served not in (None, elected_now):
             # A member stored at a year other than the family's beside members stored at
             # another is recorded as serving nothing, so the head rebuilds.
-            return replace(latest, elected=elected_now, served=None)
+            return replace(latest, elected=elected_now, served=None, served_period=None)
         return replace(latest, elected=elected_now)
 
     return Dependencies(

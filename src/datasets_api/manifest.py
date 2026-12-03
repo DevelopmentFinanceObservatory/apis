@@ -46,6 +46,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Protocol, cast
 
+import pyarrow as pa
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
@@ -127,8 +128,8 @@ from materialise.trace import ManifestTrace
 from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
 from origin_catalogue import Catalogue, CatalogueNotBound, current_catalogue
 from series_coverage.coverage_types import MissingYear, SeriesSelection, YearCount
-from series_coverage.index import CoverageIndex, Role
-from series_coverage.schema import ABSENT_ENTITY
+from series_coverage.index import CoverageIndex, LatestRead, Role, series_keys
+from series_coverage.schema import ABSENT_ENTITY, DONOR_COLUMN, RECIPIENT_COLUMN, VARIABLE_COLUMN
 from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
@@ -185,7 +186,7 @@ class MintFacts(Protocol):
     def latest_years(self) -> Mapping[str, LatestYear]: ...
 
     @property
-    def latest_served(self) -> Mapping[str, frozenset[tuple[tuple[str, str], ...]]]: ...
+    def latest_served(self) -> Mapping[str, pa.Table]: ...
 
     @property
     def read_series(self) -> Mapping[str, ReadSeries]: ...
@@ -772,6 +773,33 @@ def with_held_back(
     return refreshed
 
 
+def _served_keys(
+    latest_served: Mapping[str, pa.Table], *, recipient: str | None, donor: str | None
+) -> pa.Table:
+    """The series key table (`series_coverage.index.series_keys`) of each StatVar's served
+    role rows in `latest_served`, whose `recipient` and `donor` columns are the coverage
+    index's recipient and donor roles, `ABSENT_ENTITY` for one a row does not carry."""
+
+    def column(table: pa.Table, name: str | None) -> pa.Array:
+        if name is not None and name in table.column_names:
+            return table[name].combine_chunks().cast(pa.string())
+        return pa.nulls(table.num_rows, pa.string()).fill_null(ABSENT_ENTITY)
+
+    tables = [
+        pa.table(
+            {
+                VARIABLE_COLUMN: pa.nulls(served.num_rows, pa.string()).fill_null(
+                    bare_stat_var_ref(stat_var)
+                ),
+                RECIPIENT_COLUMN: column(served, recipient),
+                DONOR_COLUMN: column(served, donor),
+            }
+        )
+        for stat_var, served in latest_served.items()
+    ]
+    return pa.concat_tables(tables) if tables else series_keys(())
+
+
 def year_members(
     result: MintFacts,
     *,
@@ -859,15 +887,12 @@ def year_members(
         if role in coverage_role
     ]
     selection = SeriesSelection(variables=variables, bound=bound, served=served, excluded=excluded)
-    held = [
-        (
-            bare_stat_var_ref(stat_var),
-            by_label.get(labels["recipient"] or "", ABSENT_ENTITY),
-            by_label.get(labels["donor"] or "", ABSENT_ENTITY),
+    # A mint reads every series it selects, so a series it did not serve is absent.
+    latest_read = LatestRead(
+        served=_served_keys(
+            result.latest_served, recipient=labels["recipient"], donor=labels["donor"]
         )
-        for stat_var, series in result.latest_served.items()
-        for by_label in map(dict, series)
-    ]
+    )
     elected: dict[str, int] = {}
     if latest:
         for variable, request in zip(variables, requests, strict=True):
@@ -878,7 +903,9 @@ def year_members(
                 # The read served another year than it elected, or elected none, so no
                 # headline of an elected year counts it; the series it left out still hold.
                 missing = _missing_year(
-                    index.missing_at(selection=selection, held=held, year=year, include=include)
+                    index.missing_at(
+                        selection=selection, latest_read=latest_read, year=year, include=include
+                    )
                 )
                 return {"missing_year": missing} if missing is not None else {}
             elected[variable] = recorded.elected
@@ -901,7 +928,7 @@ def year_members(
         excluded=excluded,
         include=include,
     )
-    headline = counted(elected=elected, held=held if latest else None)
+    headline = counted(elected=elected, latest_read=latest_read if latest else None)
     recent = headline.recent_years if headline is not None else ()
     held = next((entry for entry in recent if entry.year == year), None)
     if held is None:

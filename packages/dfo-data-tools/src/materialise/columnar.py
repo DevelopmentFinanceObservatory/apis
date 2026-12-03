@@ -697,6 +697,18 @@ def served_year_bounds(table: pa.Table) -> tuple[int, int] | None:
     return minimum, maximum
 
 
+def newest_period(table: pa.Table) -> str | None:
+    """The newest `TIME_PERIOD` `table` holds, as its source states it (`2024`, `2024-06`),
+    None for a table with none. A read serves periods of one grain, which order as text."""
+    if table.num_rows == 0:
+        return None
+    column = table[_TIME_PERIOD_COLUMN]
+    if pa.types.is_dictionary(column.type):
+        column = column.cast(column.type.value_type)
+    newest = pc.max(column).as_py()
+    return None if newest is None else str(newest)
+
+
 def dispatched_rows(
     batch: pa.RecordBatch, *, facet_ids: Sequence[str], admission: RowAdmission
 ) -> pa.RecordBatch:

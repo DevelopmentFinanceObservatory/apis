@@ -122,7 +122,9 @@ class LatestYear:
     index elected for it (`materialise.generation.elected_latest_year`), None for a StatVar
     that elects none: one outside the index, one with a facet finer than a year, one
     holding only years after the index's build year. `served` is the year of the rows the
-    read kept, None when it kept none. `facet_ids` and `omitted` are what the election
+    read kept, None when it kept none, and `served_period` their newest period as the source
+    states it (`2024-06`), None when it kept none and in a record made before reads
+    recorded it. `facet_ids` and `omitted` are what the election
     counted: the series of the facets the read dispatched, less the `(graph role, entity)`
     rows a conversion left out. The same request, facets and omissions elect the same year
     from the same index."""
@@ -131,6 +133,7 @@ class LatestYear:
     served: int | None
     facet_ids: tuple[str, ...] = ()
     omitted: tuple[tuple[str, str], ...] = ()
+    served_period: str | None = None
 
     @property
     def fell_back(self) -> bool:

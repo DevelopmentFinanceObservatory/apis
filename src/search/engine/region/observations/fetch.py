@@ -148,6 +148,7 @@ from search.observations import (
     preview_mode,
     shared_reporter,
 )
+from series_coverage.index import LatestRead, series_keys
 from series_coverage.schema import ABSENT_ENTITY
 
 if TYPE_CHECKING:
@@ -1219,6 +1220,9 @@ class _PairFetchOutcome:
     # Planned series a `latest` read returned no point for at their StatVar's latest period
     # (`_at_latest_periods`): coverage and SDMX disagree, so they are not served.
     short_of_latest_pairs: int = 0
+    # The series of every dispatch that read and succeeded, served or not. A series outside
+    # it was not read: its dispatch failed, timed out, was refused or mismatched its plan.
+    read_series: frozenset[_SeriesKey] = frozenset()
 
 
 def _collect_pair_results(
@@ -1277,6 +1281,7 @@ def _collect_pair_results(
     conversion_rejected_cause: str | None = None
     unfiltered_empty_pairs = 0
     plan_mismatched_pairs = 0
+    read_series: set[_SeriesKey] = set()
     prepared_reads: list[tuple[_Dispatch, PreparedPreview]] = []
 
     futures = [
@@ -1388,6 +1393,7 @@ def _collect_pair_results(
                 plan_mismatched_pairs,
             )
             continue
+        read_series.update((s.stat_var, s.role_tuple) for s in dispatch.series)
         pair_results.update(
             (key, read)
             for key, read in _split_series(dispatch, result).items()
@@ -1437,6 +1443,7 @@ def _collect_pair_results(
             if not _dispatched_facet_ids(result) <= dispatch.group_ids:
                 plan_mismatched_pairs += count
                 continue
+            read_series.update((s.stat_var, s.role_tuple) for s in dispatch.series)
             pair_results.update(
                 (key, read)
                 for key, read in _split_series(dispatch, result).items()
@@ -1453,6 +1460,7 @@ def _collect_pair_results(
         conversion_rejected_cause=conversion_rejected_cause,
         unfiltered_empty_pairs=unfiltered_empty_pairs,
         plan_mismatched_pairs=plan_mismatched_pairs,
+        read_series=frozenset(read_series),
     )
 
 
@@ -1867,9 +1875,9 @@ def _fetch_pair_observations(
     if not isinstance(pool_result, _PairFetchOutcome):
         return pool_result
     pair_results, short_of_latest = pool_result.pair_results, ()
+    expected = {(s.stat_var, s.role_tuple) for s in plan.served if s.stat_var in members}
     if plan.years == "latest":
         pair_results, short_of_latest = _at_latest_periods(pair_results)
-        expected = {(s.stat_var, s.role_tuple) for s in plan.served if s.stat_var in members}
         # Held series that coverage already knew were older are intentionally
         # fetched to find the actual winner, but are not partial failures.
         short_of_latest = tuple(key for key in short_of_latest if key in expected)
@@ -1924,8 +1932,15 @@ def _fetch_pair_observations(
         facet_filter=facet_filter,
         elected_mode=elected_mode,
     )
-    # A read that fell back serves another year than the one its headline states.
-    counted = served_latest(plan, {key: read.points for key, read in outcome.pair_results.items()})
+    # A read that fell back, or found a series it read absent from the year, serves other
+    # series than the ones its headline states.
+    read_series = outcome.read_series
+    counted = served_latest(
+        plan,
+        {key: read.points for key, read in outcome.pair_results.items()},
+        read=read_series,
+        as_planned=outcome.pair_results.keys() == expected & read_series,
+    )
     if counted is not None:
         observations = observations.stating_served_latest(counted)
     return observations, warning
@@ -1985,13 +2000,14 @@ def _restated_headline(
 ) -> Headline | None:
     """The headline of a `latest` read of `plan` restated for what it served, `served`, or
     None where the headline its plan counted (`retrieval.coverage.answer_headline`) already
-    describes it. Its `missing_year` counts the series the plan reads against the
-    cross-section the read served (`ServedLatest.held`), dated by the index
-    (`retrieval.coverage.latest_missing_year`), as a mint of the Spec states it.
+    describes it. Its `missing_year` counts the series the plan reads against what the read
+    observed (`ServedLatest.served`, `ServedLatest.read`), dated by the index
+    (`retrieval.coverage.latest_missing_year`), as a mint of the Spec states it. A series
+    the read did not read keeps the index's dating.
 
     A read serving its plan's year states the coverage index's headline of that year
-    (`retrieval.coverage.headline_from_coverage_index`) without the series it did not
-    serve there, which the year's counts leave out.
+    (`retrieval.coverage.headline_from_coverage_index`) without the series it read and did
+    not serve there, which the year's counts leave out.
 
     A read that served another year, the newest period across the read in place of the
     year its plan elected, states that year and its served series and role counts, as a
@@ -2008,7 +2024,10 @@ def _restated_headline(
             by_role.get("donor", ABSENT_ENTITY),
         )
 
-    held = [key(*series) for series in served.held]
+    latest_read = LatestRead(
+        served=series_keys(key(*series) for series in served.served),
+        read=None if served.read is None else series_keys(key(*series) for series in served.read),
+    )
     counted_by = partial(
         headline_from_coverage_index,
         coverage_index,
@@ -2019,10 +2038,12 @@ def _restated_headline(
         excluded=coverage_exclusions(plan),
     )
     planned = answer_headline(plan, coverage_index, date_request=None)
-    missing = latest_missing_year(plan, coverage_index, year=served.year, held=held)
+    missing = latest_missing_year(plan, coverage_index, year=served.year, latest_read=latest_read)
     if planned is not None and planned.year == served.year:
         elected = latest_election(plan, plan.years)
-        restated = counted_by(served=counted_rows(plan, elected), elected=elected, held=held)
+        restated = counted_by(
+            served=counted_rows(plan, elected), elected=elected, latest_read=latest_read
+        )
         if restated is not None:
             restated = restated.model_copy(update={"missing_year": missing})
             return None if restated == planned else restated

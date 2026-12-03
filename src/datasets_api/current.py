@@ -242,7 +242,7 @@ from materialise.dependencies import (
     dependency_changes,
     refreshed_dependencies,
     run_imported_data,
-    served_latest_years,
+    serves_several_latest_periods,
 )
 from materialise.errors import (
     DefaultFacetUndefinedError,
@@ -2041,14 +2041,15 @@ def _import_replaced(head: SubjectHead) -> bool:
 
 
 def _serves_mixed_latest_years(head: SubjectHead) -> bool:
-    """Whether `head`'s version serves its `latest` members at different years: its
-    fingerprint records them served at more than one year (`served_latest_years`, read
+    """Whether `head`'s version serves its `latest` members at different periods: its
+    fingerprint records them served at more than one (`serves_several_latest_periods`, read
     whatever the fingerprint's schema), or, with no fingerprint, its version record stores a
     `latest` window spanning several years (`SubjectHead.mixed_latest_window`). Such a
-    version was minted before a `latest` read served one year, and its next mint rebuilds."""
+    version was minted before a `latest` read served one period, and its next mint
+    rebuilds."""
     if head.dependencies is None:
         return head.mixed_latest_window
-    return len(served_latest_years(head.dependencies)) > 1
+    return serves_several_latest_periods(head.dependencies)
 
 
 def _max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:

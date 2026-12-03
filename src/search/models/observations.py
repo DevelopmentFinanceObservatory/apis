@@ -374,15 +374,17 @@ class ObservationsOmission(StrictModel):
 @dataclass(frozen=True)
 class ServedLatest:
     """The year of the one period a `latest` preview served, with the series holding it and
-    each graph role's distinct dcids among them (`read_plan.served_latest`). `held` keys
-    every series the preview served by StatVar and role tuple: the served cross-section the
-    headline's `missing_year` counts the index's series against
-    (`series_coverage.index.missing_year`)."""
+    each graph role's distinct dcids among them (`read_plan.served_latest`). `served` keys
+    every series the preview served by StatVar and role tuple, and `read` every series it
+    read and succeeded on, None for every series its plan selects. The headline's
+    `missing_year` counts the index's series against them
+    (`series_coverage.index.LatestRead`): a series outside `read` keeps the index's dating."""
 
     year: int
     series: int
     role_counts: Mapping[str, int]
-    held: frozenset[tuple[str, tuple[tuple[str, str], ...]]] = frozenset()
+    served: frozenset[tuple[str, tuple[tuple[str, str], ...]]] = frozenset()
+    read: frozenset[tuple[str, tuple[tuple[str, str], ...]]] | None = None
 
 
 class SpecObservations(StrictModel):

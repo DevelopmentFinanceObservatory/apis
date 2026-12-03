@@ -32,6 +32,7 @@ from materialise.dependencies import (
     members_digest,
     refreshed_dependencies,
     run_imported_data,
+    serves_several_latest_periods,
 )
 from materialise.facets import (
     FacetBinding,
@@ -237,6 +238,43 @@ def test_a_stored_latest_head_rebuilds_only_when_its_members_served_several_year
     )
 
     assert ("latest_years" in dependency_changes(stored.as_json(), current)) is changed
+
+
+def _entry(elected: int | None, served: int | None, period: str | None = None) -> dict[str, Any]:
+    """One stored `latest_years` entry, recording `served_period` when `period` is set."""
+    entry: dict[str, Any] = {"stat_var": "dcid:M", "elected": elected, "served": served}
+    return entry | ({"served_period": period} if period is not None else {})
+
+
+@pytest.mark.parametrize(
+    ("entries", "several"),
+    [
+        pytest.param([_entry(2024, 2024), _entry(2024, 2023)], True, id="two-years"),
+        pytest.param([_entry(2024, 2024), _entry(2024, 2024)], False, id="one-elected-year"),
+        pytest.param([_entry(2024, 2024), _entry(2024, None)], False, id="a-member-serving-none"),
+        pytest.param(
+            [_entry(None, 2024, "2024-06"), _entry(None, 2024, "2024-03")],
+            True,
+            id="two-periods-of-one-year",
+        ),
+        pytest.param(
+            [_entry(None, 2024, "2024-06"), _entry(None, 2024, "2024-06")],
+            False,
+            id="one-period",
+        ),
+        pytest.param(
+            [_entry(None, 2024), _entry(None, 2024)], True, id="year-only-with-no-elected-year"
+        ),
+        pytest.param([_entry(None, 2024)], False, id="one-member-year-only"),
+        pytest.param([_entry(2024, 2024), _entry(2024, 2024)], False, id="year-only-elected"),
+    ],
+)
+def test_a_stored_latest_head_serves_several_periods(entries, several):
+    """A multi-member `latest` head serves several periods when its members recorded
+    different served years or periods, and, recorded before members recorded a period, when
+    its members elected no year, as a sub-annual group does: such a head rebuilds once and
+    records each member's period. A head electing a year and a single StatVar do not."""
+    assert serves_several_latest_periods({"latest_years": entries}) is several
 
 
 def test_a_refreshed_fingerprint_reads_every_stored_ref_in_one_call():

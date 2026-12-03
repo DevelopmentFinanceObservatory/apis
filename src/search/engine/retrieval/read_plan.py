@@ -573,19 +573,32 @@ def year_of(date: str | None) -> int | None:
 def served_latest(
     plan: ReadPlan,
     served: Mapping[tuple[str, tuple[tuple[str, str], ...]], Sequence[tuple[object, ...]]],
+    *,
+    read: Collection[tuple[str, tuple[tuple[str, str], ...]]] | None,
+    as_planned: bool,
 ) -> ServedLatest | None:
     """What a `latest` preview of role-bearing `plan` served: the year of the one period its
     `served` series hold, each keyed by StatVar and role tuple with its points dated first,
     the series count, each of the plan's graph roles' distinct dcids among them, as a mint
-    of the Spec serving that period counts its rows, and the served series themselves
-    (`ServedLatest.held`). The answer restates its headline from it where the headline its
-    plan counted (`retrieval.coverage.answer_headline`) no longer describes the read
-    (`observations.fetch._restated_headline`). None for another window, and when the
-    preview serves nothing or more than one year."""
+    of the Spec serving that period counts its rows, the served series themselves
+    (`ServedLatest.served`) and `read`, every series the preview read and succeeded on,
+    None for every series of the plan (`ServedLatest.read`). A series outside `read`, one
+    the preview did not dispatch or whose dispatch failed, keeps the coverage index's
+    dating.
+
+    The answer restates its headline from it where the headline its plan counted
+    (`retrieval.coverage.answer_headline`) no longer describes the read
+    (`observations.fetch._restated_headline`). None for another window, when the preview
+    serves nothing or more than one year, and when the preview found what the plan counted:
+    it served the year every member elected and, `as_planned`, served exactly the series of
+    `read` the plan dates in that year, so the planned headline stands."""
     if plan.years != "latest" or plan.roles is None or not served:
         return None
     years = {year_of(str(point[0])) for points in served.values() for point in points}
     if len(years) != 1 or (year := years.pop()) is None:
+        return None
+    elected = plan.elected_years or {}
+    if as_planned and all(elected.get(sv) == year for sv in plan.members):
         return None
     roles = set(plan.roles.role_names.values())
     by_role: dict[str, set[str]] = {}
@@ -597,7 +610,8 @@ def served_latest(
         year=year,
         series=len(served),
         role_counts={role: len(dcids) for role, dcids in by_role.items()},
-        held=frozenset(served),
+        served=frozenset(served),
+        read=None if read is None else frozenset(read),
     )
 
 

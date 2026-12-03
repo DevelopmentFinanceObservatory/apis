@@ -427,15 +427,15 @@ def _read_series(
     )
 
 
-def _served_series(table: pa.Table, roles: Sequence[str]) -> frozenset[tuple[tuple[str, str], ...]]:
+def _served_series(table: pa.Table, roles: Sequence[str]) -> pa.Table:
     """The series `table`, the rows a `latest` read of one StatVar serves after every
-    filter deciding what it serves, holds: each its `(role, dcid)` pairs on `roles`."""
+    filter deciding what it serves, holds: its distinct rows on the columns of `roles` it
+    carries, found in Arrow and decoding no dcid."""
     present = [role for role in roles if role in table.column_names]
-    columns = [table[role].to_pylist() for role in present]
-    return frozenset(
-        tuple((role, str(column[row])) for role, column in zip(present, columns, strict=True))
-        for row in range(table.num_rows)
-    )
+    keys = table.select(present)
+    if not present or keys.num_rows == 0:
+        return keys.slice(0, min(keys.num_rows, 1))
+    return keys.group_by(present, use_threads=False).aggregate([])
 
 
 def _latest_years(
@@ -444,10 +444,11 @@ def _latest_years(
     elected: int | None,
     applied_window: AppliedWindow | None,
     read: ReadSeries,
+    served_period: str | None = None,
 ) -> dict[str, LatestYear]:
     """`request`'s entry of a result's `latest_years`: the year it elected over the series
-    it `read`, and the year its rows hold (`applied_window`). Empty for a window other than
-    `latest`."""
+    it `read`, and the year its rows hold (`applied_window`) and their newest period,
+    `served_period`. Empty for a window other than `latest`."""
     if request.window.kind != "latest":
         return {}
     return {
@@ -456,6 +457,7 @@ def _latest_years(
             served=applied_window.end_year if applied_window is not None else None,
             facet_ids=read.facet_ids,
             omitted=read.omitted,
+            served_period=served_period,
         )
     }
 
@@ -482,7 +484,8 @@ class _MemberOutcome:
     and projected years the member's sources hold past its served actual years, whatever its
     window (`held_runs.read_runs`). `latest_served` holds, under a `latest` window, the
     series the member's served rows hold (`_served_series`), the cross-section its
-    `missing_year` is counted against (`series_coverage.index.missing_year`).
+    `missing_year` is counted against (`series_coverage.index.missing_year`), and
+    `served_period` their newest period (`columnar.newest_period`).
     """
 
     frame: Frame
@@ -502,9 +505,8 @@ class _MemberOutcome:
     read_series: Mapping[str, ReadSeries] = field(default_factory=dict)
     year_totals: Mapping[tuple[str | None, str], YearTotals] = field(default_factory=dict)
     held_runs: tuple[HeldRun, ...] = ()
-    latest_served: Mapping[str, frozenset[tuple[tuple[str, str], ...]]] = field(
-        default_factory=dict
-    )
+    latest_served: Mapping[str, pa.Table] = field(default_factory=dict)
+    served_period: str | None = None
 
 
 @dataclass(frozen=True)
@@ -532,8 +534,8 @@ class _GroupOutcome:
     `held_runs` every member's `_MemberOutcome.held_runs`, merged per kind and source.
     `member_provenances` maps each member's `stat_var` to the provenances of its probe's
     candidates, which an absent member's zero reads (`absent_zero_members`). A `latest`
-    group states each member's served series in `latest_served`, each its `(role, dcid)`
-    pairs (`_served_series`), for the coverage index to count the rest against
+    group states each member's served series in `latest_served`, one row of its role
+    columns each (`_served_series`), for the coverage index to count the rest against
     (`series_coverage.index.missing_year`).
     """
 
@@ -562,9 +564,7 @@ class _GroupOutcome:
     year_totals: Mapping[tuple[str | None, str], YearTotals] = field(default_factory=dict)
     held_runs: tuple[HeldRun, ...] = ()
     member_provenances: Mapping[str, frozenset[str | None]] = field(default_factory=dict)
-    latest_served: Mapping[str, frozenset[tuple[tuple[str, str], ...]]] = field(
-        default_factory=dict
-    )
+    latest_served: Mapping[str, pa.Table] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1924,7 +1924,11 @@ def _generate_member(
         candidate_provenances=frozenset(c.provenance_id for c in probe.candidates),
         coverage_gaps=coverage_gaps,
         latest_years=_latest_years(
-            request, elected=year, applied_window=outcome.applied_window, read=read
+            request,
+            elected=year,
+            applied_window=outcome.applied_window,
+            read=read,
+            served_period=outcome.served_period,
         ),
         read_series={request.stat_var: read},
         held_runs=read_runs([(probe.candidates, frozenset(dispatch_ids))]),
@@ -2055,6 +2059,7 @@ def _finish_member_table(
         latest_served={request.stat_var: _served_series(table, request.declared_roles)}
         if request.window.kind == "latest"
         else {},
+        served_period=columnar.newest_period(table) if request.window.kind == "latest" else None,
     )
 
 
@@ -3172,7 +3177,7 @@ class _GroupRowStreamer:
         self.latest_windows: list[AppliedWindow | None] = []
         self.latest_years: dict[str, LatestYear] = {}
         # `_GroupOutcome.latest_served`.
-        self.latest_served: dict[str, frozenset[tuple[tuple[str, str], ...]]] = {}
+        self.latest_served: dict[str, pa.Table] = {}
         self.read_series: dict[str, ReadSeries] = {}
         self.frame_columns: list[tuple[str, ...]] = []
         self.grains: dict[str, str] = {}
@@ -3395,7 +3400,11 @@ class _GroupRowStreamer:
             self.latest_windows.append(applied_window)
             self.latest_years.update(
                 _latest_years(
-                    request, elected=self._elected_year, applied_window=applied_window, read=read
+                    request,
+                    elected=self._elected_year,
+                    applied_window=applied_window,
+                    read=read,
+                    served_period=columnar.newest_period(table),
                 )
             )
         return table

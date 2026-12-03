@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import httpx
+import pyarrow as pa
 import pytest
 
 from artifact_store import LiveArtifactInventory
@@ -404,6 +405,7 @@ def test_a_latest_head_holds_while_the_index_elects_the_year_it_recorded(version
             "served": 2024,
             "facet_ids": ["usd"],
             "omitted": [],
+            "served_period": "2024",
         }
     ]
 
@@ -841,8 +843,11 @@ def _counted(
         read_series={request.stat_var: ReadSeries(facet_ids=("usd",))},
         latest_years={request.stat_var: LatestYear(elected=None, served=year)},
         latest_served={
-            request.stat_var: frozenset(
-                ((_PROVIDER, donor), (_RECIPIENT, _MWI)) for donor in served
+            request.stat_var: pa.table(
+                {
+                    _PROVIDER: pa.array(list(served), type=pa.string()),
+                    _RECIPIENT: pa.array([_MWI] * len(served), type=pa.string()),
+                }
             )
         },
     )

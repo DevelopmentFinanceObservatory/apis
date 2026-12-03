@@ -1069,6 +1069,7 @@ def test_destination_currency_latest_elects_its_year_without_the_omitted_recipie
                 served=2022,
                 facet_ids=("f1",),
                 omitted=(("financingRecipient", "africaRegion"),),
+                served_period="2022",
             )
         }
         # The recorded facets and omissions elect the same year again from the same index.
