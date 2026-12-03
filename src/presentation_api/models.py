@@ -296,10 +296,7 @@ class ChangedFieldModel(BaseModel):
 
 
 class WriteReplyResponse(BaseModel):
-    """`PATCH /api/presentation/components/{component_id}`'s 200 body. A
-    create reply carries this same shape plus `affordance`
-    (`CreateReplyResponse` below). A revise reply carries no `affordance`
-    key."""
+    """A card revision a write minted, or the current one when the write changed nothing."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -330,9 +327,7 @@ class WriteReplyResponse(BaseModel):
 
 
 class CreateReplyResponse(WriteReplyResponse):
-    """`POST /api/presentation/components`'s 201 body. It carries
-    `WriteReplyResponse`'s fields plus this door's own `affordance` line
-    naming the freshly minted component's revise and read routes."""
+    """A new card's first revision, with the tokens that grant writing to it."""
 
     component_id: str = Field(description="the newly minted component's own id")
     revision: int = Field(description="the first revision a create mints, always 1")
@@ -366,7 +361,7 @@ class CreateReplyResponse(WriteReplyResponse):
 
 
 class ComponentReadResponse(BaseModel):
-    """`GET /api/presentation/components/{component_id}`'s 200 body."""
+    """A card revision as stored: its intent, resolved payload and fact summary."""
 
     model_config = ConfigDict(extra="forbid")
 

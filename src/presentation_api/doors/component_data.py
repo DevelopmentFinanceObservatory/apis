@@ -19,7 +19,7 @@ public site origin, `DFO_PUBLIC_SITE_URL`, which the door reads in its lifespan.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import APIRouter, Path, Query
 from fastapi.responses import Response
@@ -46,6 +46,8 @@ COMPONENT_DATA_MEDIA_TYPES = (
     "application/vnd.apache.parquet",
 )
 _CACHE_CONTROL = "private, max-age=3600"
+COMPONENT_ID_DESCRIPTION = "the card's `cmp_` id, as its create returned it"
+REVISION_DESCRIPTION = "the card revision, counted from 1"
 
 
 def classify_component_data_exception(exc: BaseException) -> ProblemSpec | None:
@@ -95,6 +97,26 @@ def add_component_data_route(
     @router.get(
         COMPONENT_DATA_PATH,
         response_class=Response,
+        summary="Download a card's data",
+        description=(
+            "Return the rows behind every value a card revision shows, as a CSV, Excel or "
+            "Parquet file. By default the file comes in a zip with the codes, a data package "
+            "descriptor, the citation, and the sources; `bundle=false` returns the bare "
+            "file. The rows are those of the frame the revision was stored on.\n\n"
+            "Use `GET /api/presentation/components/{component_id}` for the card itself. A "
+            "share's slot has its own data route, `GET "
+            "/api/presentation/shares/{share_id}/slots/{slot}/data`.\n\n"
+            "The reply is cacheable by the caller for one hour. The all-members file a zip can "
+            "hold has at most 250,000 rows.\n\n"
+            "Errors to handle:\n\n"
+            "- An unknown card or revision answers `404` with code `not_found`, as does a card "
+            "that shows no data, such as a note.\n"
+            "- A frame DFO no longer holds answers `404` with code `frame_unavailable`.\n"
+            "- An Excel file cannot hold some control characters, and a card whose values "
+            "carry one answers `400` with code `request_invalid`; ask for CSV or Parquet "
+            "instead."
+        ),
+        response_description="The card's data file, zipped unless `bundle=false`.",
         responses={
             200: {
                 "description": "The rows behind every value the revision shows. "
@@ -112,10 +134,18 @@ def add_component_data_route(
         },
     )
     async def read_component_data(
-        component_id: str,
-        revision: int = Path(ge=1),
-        format_: Literal["csv", "xlsx", "parquet"] = Query("csv", alias="format"),
-        bundle: bool = Query(True),
+        component_id: Annotated[str, Path(description=COMPONENT_ID_DESCRIPTION)],
+        revision: int = Path(ge=1, description=REVISION_DESCRIPTION),
+        format_: Literal["csv", "xlsx", "parquet"] = Query(
+            "csv",
+            alias="format",
+            description="the file format: `csv`, `xlsx` or `parquet`. `csv` when left out",
+        ),
+        bundle: bool = Query(
+            True,
+            description="true to wrap the file in a zip with the codes, data package "
+            "descriptor, citation and sources, false for the bare file. True when left out",
+        ),
     ) -> Response:
         require_component_id(component_id)
 

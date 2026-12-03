@@ -67,18 +67,30 @@ type _ContentVersion = Annotated[str, StringConstraints(min_length=1)]
 
 
 class _ExportFrame(BaseModel):
+    """The frame a slot shows, named by its dataset and version."""
+
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str = Field(pattern=r"^(spec|ops)_[A-Za-z0-9]+$")
-    content_version: _ContentVersion
+    spec_id: str = Field(
+        pattern=r"^(spec|ops)_[A-Za-z0-9]+$",
+        description="the `spec_` id of the dataset, or the `ops_` id of a derived one",
+    )
+    content_version: _ContentVersion = Field(description="the frame's content version")
 
 
 class _ExportSlot(BaseModel):
+    """One slot of an exported share."""
+
     model_config = ConfigDict(extra="forbid")
 
-    component_id: str = Field(pattern=r"^cmp_[A-Za-z0-9_-]{1,64}$")
-    revision: int = Field(ge=1, strict=True)
-    frame: _ExportFrame | None
+    component_id: str = Field(
+        pattern=r"^cmp_[A-Za-z0-9_-]{1,64}$", description="the `cmp_` id of the card the slot shows"
+    )
+    revision: int = Field(ge=1, strict=True, description="the card revision the slot shows")
+    frame: _ExportFrame | None = Field(
+        description="the frame the slot shows. Null for a live card the website stored with no "
+        "frame of its own, which draws the frame its card revision is stored on"
+    )
 
 
 class ShareImport(BaseModel):
@@ -87,13 +99,30 @@ class ShareImport(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["card", "canvas", "search", "conversation"]
-    mode: Literal["live", "snapshot"]
-    owner: str | None
-    created_at: AwareDatetime
-    title: str | None
-    slots: list[_ExportSlot]
-    payload: JsonValue
+    kind: Literal["card", "canvas", "search", "conversation"] = Field(
+        description="what the share publishes: `card`, `canvas`, `search` or `conversation`. A "
+        "`card` share with several slots is stored as a `canvas` share. A `search` share has "
+        "no slots"
+    )
+    mode: Literal["live", "snapshot"] = Field(
+        description="`live` for a share that follows new data, `snapshot` for one that keeps "
+        "its versions. A `conversation` share is a snapshot"
+    )
+    owner: str | None = Field(
+        description="the website's identifier for the signed-in user who made the share, "
+        "stored with it. Null for a guest's share"
+    )
+    created_at: AwareDatetime = Field(
+        description="when the website made the share, as an ISO 8601 timestamp with a time zone"
+    )
+    title: str | None = Field(description="the share's title, null when it has none")
+    slots: list[_ExportSlot] = Field(
+        description="the share's slots in display order. The export's slot 0 is slot 1 here"
+    )
+    payload: JsonValue = Field(
+        description="the website's JSON for the share, stored as given. At most 10 MiB as "
+        "compact UTF-8, and free of NaN and Infinity"
+    )
     write_token_sha256: str | None = Field(
         pattern=r"^[0-9a-f]{64}$",
         description="the lowercase hex SHA-256 of the share's shw_ write token, null for a "

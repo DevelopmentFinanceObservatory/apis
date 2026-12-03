@@ -644,7 +644,27 @@ SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
 
 SharesDepsDep = Annotated[SharesDeps, Depends(SHARES_DEPS_SLOT)]
 
-WriteTokenHeader = Annotated[str | None, Header(alias=WRITE_TOKEN_HEADER)]
+WriteTokenHeader = Annotated[
+    str | None,
+    Header(
+        alias=WRITE_TOKEN_HEADER,
+        description="the share's write token, the `write_token` its create returned, which "
+        "grants changing and taking down the share",
+    ),
+]
+ShareIdPath = Annotated[
+    str, Path(description="the share's id, 8 letters and digits, as its create returned it")
+]
+SlotPath = Annotated[
+    int, Path(ge=1, description="the slot's number, from 1, in the order of the share's cards")
+]
+IfNoneMatchHeader = Annotated[
+    str | None,
+    Header(
+        description="an ETag from an earlier reply of this route. The route answers 304 with "
+        "no body while the ETag still names what it would send"
+    ),
+]
 
 
 def authorise_share_write(share: ShareRecord, *, presented: str | None) -> None:
@@ -887,7 +907,7 @@ async def create_share(body: CreateShareBody, request: Request, deps: SharesDeps
 
 
 async def replace_share(
-    share_id: str,
+    share_id: ShareIdPath,
     body: ShareCardsBody,
     request: Request,
     deps: SharesDepsDep,
@@ -935,7 +955,7 @@ def _holds_token(share_id: str, *, presented: str | None, deps: SharesDeps) -> b
 
 
 async def delete_share(
-    share_id: str, deps: SharesDepsDep, write_token: WriteTokenHeader = None
+    share_id: ShareIdPath, deps: SharesDepsDep, write_token: WriteTokenHeader = None
 ) -> Response:
     require_share_id(share_id)
 
@@ -955,7 +975,7 @@ async def delete_share(
     return await _run(deps, job)
 
 
-async def read_share(share_id: str, deps: SharesDepsDep) -> Response:
+async def read_share(share_id: ShareIdPath, deps: SharesDepsDep) -> Response:
     require_share_id(share_id)
 
     def job() -> Response:
@@ -966,7 +986,10 @@ async def read_share(share_id: str, deps: SharesDepsDep) -> Response:
 
 
 async def post_share_snapshot(
-    share_id: str, request: Request, deps: SharesDepsDep, write_token: WriteTokenHeader = None
+    share_id: ShareIdPath,
+    request: Request,
+    deps: SharesDepsDep,
+    write_token: WriteTokenHeader = None,
 ) -> Response:
     require_share_id(share_id)
 
@@ -996,7 +1019,9 @@ async def post_share_snapshot(
     return await _run(deps, job)
 
 
-async def put_share_import(share_id: str, body: ShareImport, deps: SharesDepsDep) -> Response:
+async def put_share_import(
+    share_id: ShareIdPath, body: ShareImport, deps: SharesDepsDep
+) -> Response:
     require_share_id(share_id)
 
     def job() -> Response:
@@ -1017,21 +1042,22 @@ async def put_share_import(share_id: str, body: ShareImport, deps: SharesDepsDep
 
 
 async def read_share_history(
-    share_id: str,
+    share_id: ShareIdPath,
     deps: SharesDepsDep,
     limit: Annotated[
         int,
         Query(
             ge=1,
             le=HISTORY_PAGE_MAX,
-            description=f"the most entries the page holds, 1 to {HISTORY_PAGE_MAX}",
+            description=f"the most entries the page holds, 1 to {HISTORY_PAGE_MAX}; "
+            f"{HISTORY_PAGE_DEFAULT} when left out",
         ),
     ] = HISTORY_PAGE_DEFAULT,
     before: Annotated[
         str | None,
         Query(
             description="the `next` cursor of the previous page; the page continues after "
-            "that page's last entry"
+            "that page's last entry. The newest entries when left out"
         ),
     ] = None,
 ) -> Response:
@@ -1066,16 +1092,23 @@ async def read_share_sample(
         Query(
             ge=1,
             le=SHARE_SAMPLE_MAX,
-            description=f"the most shares the sample draws, 1 to {SHARE_SAMPLE_MAX}",
+            description=f"the most shares the sample draws, 1 to {SHARE_SAMPLE_MAX}; "
+            f"{SHARE_SAMPLE_DEFAULT} when left out",
         ),
     ] = SHARE_SAMPLE_DEFAULT,
     created_after: Annotated[
         AwareDatetime | None,
-        Query(description="draw only shares made at or after this ISO 8601 timestamp"),
+        Query(
+            description="draw only shares made at or after this ISO 8601 timestamp, with a "
+            "time zone. No lower bound when left out"
+        ),
     ] = None,
     created_before: Annotated[
         AwareDatetime | None,
-        Query(description="draw only shares made before this ISO 8601 timestamp"),
+        Query(
+            description="draw only shares made before this ISO 8601 timestamp, with a time "
+            "zone. No upper bound when left out"
+        ),
     ] = None,
 ) -> Response:
     def job() -> Response:
@@ -1230,26 +1263,36 @@ def _slot_response(
     return Response(content=data.body, media_type=data.media_type, headers=headers)
 
 
-type _FrameQuery = Annotated[
+type _SpecIdQuery = Annotated[
     str | None,
     Query(
-        description="with spec_id and content_version both set, serve the slot on that frame, "
-        "one the share's history lists for the slot's card, as the history's frame states it"
+        description="the `spec_id` of a frame the share's history lists for the slot's card. "
+        "Sent with `content_version`, it serves the slot on that frame. Left out, the slot's "
+        "own frame is served"
+    ),
+]
+type _ContentVersionQuery = Annotated[
+    str | None,
+    Query(
+        description="the `content_version` of a frame the share's history lists for the "
+        "slot's card, sent with `spec_id`. Left out, the slot's own frame is served"
     ),
 ]
 type _CardIdQuery = Annotated[
     str | None,
     Query(
-        description="with revision, spec_id and content_version, serve the frame only while "
-        "the slot holds this card, as the slot's card read states its component_id"
+        description="the card's `cmp_` id, as the slot's card read states it. Sent with "
+        "`revision`, `spec_id` and `content_version`, it serves the frame only while the slot "
+        "holds this card"
     ),
 ]
 type _RevisionQuery = Annotated[
     int | None,
     Query(
         ge=1,
-        description="with component_id, spec_id and content_version, serve the frame only "
-        "while the slot holds this card revision, as the slot's card read states its revision",
+        description="the card revision, as the slot's card read states it. Sent with "
+        "`component_id`, `spec_id` and `content_version`, it serves the frame only while the "
+        "slot holds this card revision",
     ),
 ]
 
@@ -1307,16 +1350,30 @@ def _named_state(named: NamedFrame) -> _SlotState:
 
 
 async def read_share_slot_data(
-    share_id: str,
+    share_id: ShareIdPath,
     deps: SharesDepsDep,
-    slot: Annotated[int, Path(ge=1)],
-    format_: Annotated[SlotFormat, Query(alias="format")] = "json",
-    bundle: Annotated[bool, Query()] = False,
-    spec_id: _FrameQuery = None,
-    content_version: _FrameQuery = None,
+    slot: SlotPath,
+    format_: Annotated[
+        SlotFormat,
+        Query(
+            alias="format",
+            description="`json` for the rows in the reply body, or `csv`, `xlsx` or `parquet` "
+            "for the card's data file. `json` when left out",
+        ),
+    ] = "json",
+    bundle: Annotated[
+        bool,
+        Query(
+            description="true to wrap the data file in a zip with the codes, data package "
+            "descriptor, citation and sources. It needs a `format` of `csv`, `xlsx` or "
+            "`parquet`. False when left out"
+        ),
+    ] = False,
+    spec_id: _SpecIdQuery = None,
+    content_version: _ContentVersionQuery = None,
     component_id: _CardIdQuery = None,
     revision: _RevisionQuery = None,
-    if_none_match: Annotated[str | None, Header()] = None,
+    if_none_match: IfNoneMatchHeader = None,
 ) -> Response:
     require_share_id(share_id)
     named = _named_read(spec_id, content_version, component_id, revision)
@@ -1377,14 +1434,14 @@ async def read_share_slot_data(
 
 
 async def read_share_slot_card(
-    share_id: str,
+    share_id: ShareIdPath,
     deps: SharesDepsDep,
-    slot: Annotated[int, Path(ge=1)],
-    spec_id: _FrameQuery = None,
-    content_version: _FrameQuery = None,
+    slot: SlotPath,
+    spec_id: _SpecIdQuery = None,
+    content_version: _ContentVersionQuery = None,
     component_id: _CardIdQuery = None,
     revision: _RevisionQuery = None,
-    if_none_match: Annotated[str | None, Header()] = None,
+    if_none_match: IfNoneMatchHeader = None,
 ) -> Response:
     require_share_id(share_id)
     named = _named_read(spec_id, content_version, component_id, revision)
@@ -1649,31 +1706,81 @@ def build_shares_door(
         methods=["POST"],
         status_code=201,
         response_model=SharedResponse,
-        description="Publish cards as a share: one slot per card, a live link (latest=true) "
-        "that follows new data or a snapshot (latest=false) that keeps the versions its cards "
-        "draw now. Every card's frame is pinned. Spends one unit of the caller's daily share "
-        "allowance, and one unit of its daily pin allowance and of the shared pin budgets for "
-        "each new pinned copy. The reply's write_token grants replacing and deleting the share.",
+        summary="Publish a share",
+        description=(
+            "Publish cards as a share under one `/s/<id>` address and return the share's id, "
+            "its page and embed URLs, one data URL per slot, and the `write_token` that grants "
+            "changing or deleting it. Each card takes a slot, numbered from 1. A live share "
+            "(`latest=true`) follows new data, and a snapshot (`latest=false`) keeps the "
+            "versions its cards draw now. Every card's frame is pinned, so it stays fetchable "
+            "for the share's life.\n\n"
+            "Use `PUT /api/presentation/shares/{share_id}` to change a live share's cards, and "
+            "`POST /api/presentation/shares/{share_id}/snapshot` to freeze one.\n\n"
+            "A `card` share takes one card, a `canvas` or `conversation` share 0 to 24, and a "
+            "`search` share none. A `conversation` share is a snapshot. Left out, `kind` is "
+            "`card` for one card and `canvas` for several. A live share holds at most 20 data "
+            "cards, those that draw a frame. The `payload` is at most 10 MiB as compact UTF-8. "
+            "Each create spends one unit of the caller's daily share allowance, and each new "
+            "pinned frame one unit of its daily pin allowance and of the shared pin budgets. A "
+            "retry under the same `write_token` and body returns the first share and spends "
+            "nothing.\n\n"
+            "Errors to handle:\n\n"
+            "- A card count the kind does not take, more than 20 data cards on a live share, a "
+            "malformed id, or a `payload` holding NaN or Infinity answers `400` with code "
+            "`request_invalid`.\n"
+            "- A card or revision that does not exist answers `404` with code `not_found`.\n"
+            "- A `payload` over the limit answers `413` with code `payload_too_large`.\n"
+            "- A spent allowance answers `429` with code `allowance_exhausted` and a "
+            "`Retry-After` header.\n"
+            "- A pin budget that is spent or busy answers `503` with code "
+            "`service_unavailable`, and retrying later can succeed."
+        ),
+        response_description="The new share's id, URLs and write token.",
     )
     router.add_api_route(
         SHARE_PATH,
         read_share,
         methods=["GET"],
         response_model=ShareReadResponse,
-        description="Read a share: its kind, mode, title, latest revision, slots and the "
-        "website's payload. Any origin may read it. It omits the write token.",
+        summary="Read a share",
+        description=(
+            "Return a share: its kind, mode, title, latest revision, slots and the website's "
+            "`payload`. The write token is not part of the reply. Any origin may read it.\n\n"
+            "Use `GET /api/presentation/shares/{share_id}/slots/{slot}` for the card a slot "
+            "shows, and `GET /api/presentation/shares/{share_id}/history` for what a slot has "
+            "served.\n\n"
+            "An unknown or deleted share answers `404` with code `not_found`."
+        ),
+        response_description="The share's kind, mode, slots and payload.",
     )
     router.add_api_route(
         SHARE_PATH,
         replace_share,
         methods=["PUT"],
         response_model=ShareWriteResponse,
-        description="Give a live share new cards under the same URLs, as its next revision. "
-        "Slot n shows the nth card, and slots past the last card stay empty. Needs the share's "
-        "write token in x-dfo-write-token. Several cards make a card share a canvas share. A "
-        "snapshot refuses share_not_replaceable. Each new "
-        "pinned copy spends one unit of the caller's daily pin allowance and of the shared pin "
-        "budgets.",
+        summary="Replace a share's cards",
+        description=(
+            "Give a live share new cards under the same URLs, as its next revision. Slot n "
+            "shows the nth card, and slots past the last card stay empty. Several cards turn a "
+            "`card` share into a `canvas` share for good. Needs the share's write token in "
+            "`x-dfo-write-token`.\n\n"
+            "Use `POST /api/presentation/shares/{share_id}/snapshot` to freeze a share, and "
+            "`POST /api/presentation/shares` to publish a new one. A replace takes the card "
+            "count the share's kind takes, as a create does: 1 for a `card` share, 0 to 24 for "
+            "a `canvas` share. It leaves the `payload` as it is, and a live share holds at "
+            "most 20 data cards. Each new pinned frame spends one unit of the caller's daily "
+            "pin allowance and of the shared pin budgets.\n\n"
+            "Errors to handle:\n\n"
+            "- A missing write token answers `403` with code `write_token_required`, and a "
+            "wrong one `403` with `write_token_invalid`.\n"
+            "- An unknown share answers `404` with code `not_found`, and so does a card or "
+            "revision that does not exist.\n"
+            "- A snapshot answers `409` with code `share_not_replaceable`.\n"
+            "- A card count the kind does not take answers `400` with code `request_invalid`.\n"
+            "- A spent pin allowance answers `429` with code `allowance_exhausted` and a "
+            "`Retry-After` header."
+        ),
+        response_description="The share's id and URLs.",
     )
     router.add_api_route(
         SHARE_PATH,
@@ -1681,17 +1788,39 @@ def build_shares_door(
         methods=["DELETE"],
         status_code=204,
         response_class=Response,
-        description="Take a share down. Needs the share's write token in x-dfo-write-token.",
+        summary="Delete a share",
+        description=(
+            "Take a share down, so its page, embed and data URLs answer `404`. Needs the "
+            "share's write token in `x-dfo-write-token`. Deleting a share that is already down "
+            "with its token answers `204` again.\n\n"
+            "Errors to handle:\n\n"
+            "- A missing write token answers `403` with code `write_token_required`, and a "
+            "wrong one `403` with `write_token_invalid`.\n"
+            "- A share that never existed answers `404` with code `not_found`."
+        ),
+        response_description="The share is down. The reply has no body.",
     )
     router.add_api_route(
         SHARE_SNAPSHOT_PATH,
         post_share_snapshot,
         methods=["POST"],
         response_model=ShareWriteResponse,
-        description="Turn a live share into a snapshot under the same URLs. Each slot keeps "
-        "the frame it serves now, pinned. Needs the share's write token in x-dfo-write-token. "
-        "A snapshot answers as it is. No route turns a snapshot live. Each new pinned copy "
-        "spends one unit of the caller's daily pin allowance and of the shared pin budgets.",
+        summary="Turn a share into a snapshot",
+        description=(
+            "Turn a live share into a snapshot under the same URLs. Each slot keeps the frame "
+            "it serves now, pinned. Needs the share's write token in `x-dfo-write-token`. A "
+            "snapshot answers as it is, and no route turns a snapshot live.\n\n"
+            "Use `PUT /api/presentation/shares/{share_id}` to change a live share instead. "
+            "Each new pinned frame spends one unit of the caller's daily pin allowance and of "
+            "the shared pin budgets.\n\n"
+            "Errors to handle:\n\n"
+            "- A missing write token answers `403` with code `write_token_required`, and a "
+            "wrong one `403` with `write_token_invalid`.\n"
+            "- An unknown share answers `404` with code `not_found`.\n"
+            "- A spent pin allowance answers `429` with code `allowance_exhausted` and a "
+            "`Retry-After` header."
+        ),
+        response_description="The share's id and URLs.",
     )
     router.add_api_route(
         SHARE_IMPORT_PATH,
@@ -1706,10 +1835,26 @@ def build_shares_door(
             }
         },
         route_class_override=granted_route_class(_share_import_gate(effective_principals)),
-        description="Store one of the website's shares under its own id, for the website's "
-        "share migration job. Admits the share import principal alone. The body is the "
-        "share's export line less its id, plus write_token_sha256. Pins the frames the share "
-        "shows, spending no allowance. 201 when stored, 200 when an earlier import stored it.",
+        summary="Import a share",
+        description=(
+            "Store one of the website's shares under its own id, for the website's share "
+            "migration. The body is the share's export line less its id, plus "
+            "`write_token_sha256`. The import pins the frames the share shows and spends no "
+            "allowance. A `card` share with several slots is stored as a `canvas` share.\n\n"
+            "Use `POST /api/presentation/shares` to publish a new share. This route admits "
+            "the share import principal alone, in the principal header. The first import of an "
+            "id wins: repeating it answers `200` and leaves the stored share as it is.\n\n"
+            "Errors to handle:\n\n"
+            "- Any other caller answers `403` with code `share_import_not_permitted`.\n"
+            "- An id that holds another share, or a digest another share holds, answers `409` "
+            "with code `share_id_taken`.\n"
+            "- A body that is not a share as the export defines it, a slot that draws no "
+            "frame, or a `payload` holding NaN or Infinity answers `400` with code "
+            "`request_invalid`.\n"
+            "- A `payload` over 10 MiB answers `413` with code `payload_too_large`.\n"
+            "- A card revision this service does not hold answers `404` with code `not_found`."
+        ),
+        response_description="The share's id, and whether this call stored it.",
     )
     router.add_api_route(
         SHARE_SAMPLE_PATH,
@@ -1717,28 +1862,49 @@ def build_shares_door(
         methods=["GET"],
         response_model=ShareSampleResponse,
         route_class_override=granted_route_class(effective_principals.require(Grant.verify)),
-        description="Draw up to limit shares at random from those not taken down, optionally "
-        "made within [created_after, created_before), each with its kind, mode, created_at and "
-        "the number of slots showing a card. It states no owner, title, token or payload. "
-        "Admits the verify principal alone.",
+        summary="Sample shares",
+        description=(
+            "Draw up to `limit` shares at random from those not taken down, optionally made "
+            "within `[created_after, created_before)`. Each entry gives the share's id, kind, "
+            "mode, creation time and the number of slots showing a card. It states no owner, "
+            "title, write token or payload.\n\n"
+            "Use `GET /api/presentation/shares/{share_id}` to read one share in full. This "
+            "route admits the verify principal alone, in the principal header. It draws at "
+            f"most {SHARE_SAMPLE_MAX} shares, {SHARE_SAMPLE_DEFAULT} when `limit` is left out, "
+            "and the reply is not cached.\n\n"
+            "Any other caller answers `403` with code `verify_not_permitted`."
+        ),
+        response_description="The sampled shares.",
     )
     router.add_api_route(
         SHARE_HISTORY_PATH,
         read_share_history,
         methods=["GET"],
         response_model=ShareHistoryResponse,
-        description="What each of the share's slots showed, newest first, a page of up to "
-        f"limit entries (default {HISTORY_PAGE_DEFAULT}) at a time: every frame it served, "
-        "with its retention counted from when DFO stored it and whether it is still "
-        "fetchable, and an entry with a null card and frame from when a replace left the slot "
-        "empty. next names the following page's cursor, to send as before, and is null on "
-        "the last page. Any origin may read it.",
+        summary="List the frames a share's slots served",
+        description=(
+            "Return what each of a share's slots showed, newest first. Each entry gives a "
+            "frame the slot served, its retention counted from when DFO stored it, and "
+            "whether it can still be fetched. An entry with a null card and frame marks a "
+            "replace that left the slot empty. Any origin may read it.\n\n"
+            "Use the `spec_id` and `content_version` of an entry on the slot routes to read "
+            "the slot on that frame. A page holds up to "
+            f"{HISTORY_PAGE_MAX} entries, {HISTORY_PAGE_DEFAULT} when `limit` is left out. "
+            "`next` is the cursor to send as `before` for the following page, and is null on "
+            "the last. The reply is not cached.\n\n"
+            "Errors to handle:\n\n"
+            "- An unknown share answers `404` with code `not_found`.\n"
+            "- A `before` that no page gave as `next` answers `400` with code "
+            "`request_invalid`."
+        ),
+        response_description="One page of the slots' served frames, newest first.",
     )
     router.add_api_route(
         SHARE_SLOT_PATH,
         read_share_slot_card,
         methods=["GET"],
         response_class=Response,
+        summary="Read a share's card",
         responses={
             200: {
                 "description": "The slot's card as a component read states it, drawn on the "
@@ -1750,21 +1916,35 @@ def build_shares_door(
             },
             304: {"description": "The If-None-Match ETag still names this card."},
         },
-        description="Read the card a share's slot shows, drawn on the frame the slot serves. "
-        "That is a snapshot's recorded frame, or a live slot's newest data, checked at most "
-        "every 15 minutes, as the slot's data route chooses it. With spec_id and "
-        "content_version, the card is drawn on that frame, current while it is the slot's "
-        "newest in the history and stale after, cached for five minutes. With component_id and "
-        "revision too, the frame is served only while the slot holds that card. 404 "
-        "frame_not_served when the share's history never recorded the slot's current card on "
-        "it or the slot no longer holds the named card, 410 "
-        "frame_expired once the frame is past the share route's retention.",
+        description=(
+            "Return the card a share's slot shows, drawn on the frame the slot serves. That "
+            "is a snapshot's recorded frame, or a live slot's newest data, checked at most "
+            "every 15 minutes. The `x-dfo-freshness` header states `current`, `stale` or "
+            "`pending`, and a live slot's `x-dfo-checked-at` header when DFO last checked for "
+            "newer data. A strong ETag answers `If-None-Match` with `304`. Any origin may "
+            "read it.\n\n"
+            "Use `GET /api/presentation/shares/{share_id}/slots/{slot}/data` for the rows "
+            "behind the card. With `spec_id` and `content_version`, the card is drawn on that "
+            "frame, which `GET /api/presentation/shares/{share_id}/history` lists, and the "
+            "reply is cached for five minutes. With `component_id` and `revision` too, the "
+            "frame is served only while the slot holds that card.\n\n"
+            "Errors to handle:\n\n"
+            "- An unknown share, a slot past the last, or an empty slot answers `404` with "
+            "code `not_found`.\n"
+            "- A frame the share's history never recorded for the slot's card, or a slot that "
+            "no longer holds the named card, answers `404` with code `frame_not_served`.\n"
+            "- A frame past the share's retention answers `410` with code `frame_expired`.\n"
+            "- Naming half of a pair, `spec_id` with `content_version` or `component_id` with "
+            "`revision`, answers `400` with code `request_invalid`."
+        ),
+        response_description="The slot's card on the frame it serves.",
     )
     router.add_api_route(
         SHARE_SLOT_DATA_PATH,
         read_share_slot_data,
         methods=["GET"],
         response_class=Response,
+        summary="Download a share's data",
         responses={
             200: {
                 "description": "The rows behind the slot's card. JSON (the default) states "
@@ -1778,14 +1958,32 @@ def build_shares_door(
             },
             304: {"description": "The If-None-Match ETag still names these rows."},
         },
-        description="Read the rows a share's slot serves. The frame is a snapshot's recorded "
-        "frame, or a live slot's newest data, checked at most every 15 minutes. With spec_id "
-        "and content_version, the rows are that frame's, current while it is the slot's newest "
-        "in the history and stale after, cached for five minutes. With component_id and "
-        "revision too, the rows are served only while the slot holds that card. 404 "
-        "frame_not_served when the share's history never recorded the slot's current card on "
-        "it or the slot no longer holds the named card, 410 frame_expired "
-        "once the frame is past the share route's retention.",
+        description=(
+            "Return the rows a share's slot serves, as JSON in the reply body or as a CSV, "
+            "Excel or Parquet file, in a zip with the codes, a data package descriptor, the "
+            "citation and the sources when `bundle=true`. The frame is a snapshot's recorded "
+            "frame, or a live slot's newest data, checked at most every 15 minutes. The "
+            "`x-dfo-freshness` header states `current`, `stale` or `pending`, and a live "
+            "slot's `x-dfo-checked-at` header when DFO last checked. A strong ETag answers "
+            "`If-None-Match` with `304`. Any origin may read it.\n\n"
+            "Use `GET /api/presentation/shares/{share_id}/slots/{slot}` for the card itself. "
+            "With `spec_id` and `content_version`, the rows are that frame's, as "
+            "`GET /api/presentation/shares/{share_id}/history` lists them, and the reply is "
+            "cached for five minutes. With `component_id` and `revision` too, the rows are "
+            "served only while the slot holds that card.\n\n"
+            "Errors to handle:\n\n"
+            "- An unknown share, a slot past the last, an empty slot, or a card that shows no "
+            "data, such as a note, answers `404` with code `not_found`.\n"
+            "- A frame the share's history never recorded for the slot's card, or a slot that "
+            "no longer holds the named card, answers `404` with code `frame_not_served`.\n"
+            "- A frame past the share's retention answers `410` with code `frame_expired`.\n"
+            "- `bundle=true` with `format=json`, or half of a named pair, answers `400` with "
+            "code `request_invalid`.\n"
+            "- An Excel file cannot hold some control characters, and a card whose values "
+            "carry one answers `400` with code `request_invalid`; ask for CSV or Parquet "
+            "instead."
+        ),
+        response_description="The slot's rows, as JSON or a data file.",
     )
 
     return DoorContribution(

@@ -23,7 +23,7 @@ from dfo_platform.app import create_app
 
 # The surfaces held to the prose rules, by key in `PUBLISHED_SURFACES`. Add a surface here once
 # every operation, parameter and schema field it publishes carries its prose.
-PROSE_ENFORCED: tuple[str, ...] = ("codes",)
+PROSE_ENFORCED: tuple[str, ...] = ("codes", "presentation/components", "presentation/shares")
 
 # The path prefixes the website keeps when it publishes this document at its own
 # `/openapi.json`: `SEARCH_API_SURFACES` in the website's `src/lib/proxy/surfaces.ts`, and
