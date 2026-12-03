@@ -84,7 +84,7 @@ _UNSTORABLE_WARNING_CODES = frozenset(
 _INTERNAL_WHITESPACE = re.compile(r"\s+")
 
 if TYPE_CHECKING:
-    from search.engine.exclusion_read import LeftOut
+    from search.engine.exclusion_read import ExcludedSource, LeftOut
 
 
 def normalise_query(query: str) -> str:
@@ -190,6 +190,85 @@ def _digest(prefix: str, document: dict) -> str:
     return f"{prefix}_{hashlib.sha256(canonical).hexdigest()}"
 
 
+class KeyedExclusion(NamedTuple):
+    """A stretch of the query the layer-2 key states (`layer2_key`): `stretch`, `parts`, the
+    positions in the request's variables of the parts it qualifies, and `quoted`, whether the
+    response can quote its words: one a part judges or discloses, and one leaving out an
+    organisation by its bare name, whose warning quotes it ("excluding the World Bank").
+    Any other stretch leaves out sources alone, which the source scope applies, and the
+    response shows its sources and not its words ("excluding data from the CRS")."""
+
+    stretch: LeftOut
+    parts: tuple[int, ...]
+    quoted: bool
+
+
+def _exclusions_document(
+    exclusions: Sequence[KeyedExclusion], *, parts: int
+) -> list[dict[str, list[dict[str, object]]]]:
+    """What the `exclusions` qualifying each of `parts` parts leave out, in part order: the
+    sources the unquoted stretches leave out, each by its references, its reading and the
+    parties it may name (`_excluded_source_document`), and each quoted stretch with the words
+    it judges, the words naming what it leaves out and its sources, each list sorted. Two
+    wordings that leave the same sources out of the same parts, with no words the response
+    quotes, key alike: "excluding data from the CRS" and "leaving out CRS data"; one source
+    read as an organisation by its bare name, as an organisation publishing the numbers and
+    as a table keys apart, since only the first warns."""
+
+    def ordered(documents: list[dict[str, object]]) -> list[dict[str, object]]:
+        unique = {rfc8785.dumps(document): document for document in documents}
+        return [unique[key] for key in sorted(unique)]
+
+    out: list[dict[str, list[dict[str, object]]]] = []
+    for part in range(parts):
+        held = [exclusion for exclusion in exclusions if part in exclusion.parts]
+        out.append(
+            {
+                "sources": ordered(
+                    [
+                        _excluded_source_document(source)
+                        for exclusion in held
+                        if not exclusion.quoted
+                        for source in exclusion.stretch.sources
+                    ]
+                ),
+                "quoted": ordered(
+                    [
+                        {
+                            "phrase": exclusion.stretch.phrase,
+                            "shown": exclusion.stretch.shown,
+                            "left_out": list(exclusion.stretch.things),
+                            "sources": ordered(
+                                [
+                                    _excluded_source_document(source)
+                                    for source in exclusion.stretch.sources
+                                ]
+                            ),
+                        }
+                        for exclusion in held
+                        if exclusion.quoted
+                    ]
+                ),
+            }
+        )
+    return out
+
+
+def _excluded_source_document(source: ExcludedSource) -> dict[str, object]:
+    """A source a stretch leaves out, as the response reads it: its references, its reading,
+    an organisation named by its bare name (`organisation`), an organisation publishing the
+    numbers (`publisher`) or a table (`source`), and the parties the entity pack stores for
+    it, which an organisation's warning may name."""
+    reading = (
+        ("publisher" if source.publisher else "organisation") if source.organisation else "source"
+    )
+    return {
+        "refs": sorted(source.refs),
+        "reading": reading,
+        "parties": sorted(source.parties),
+    }
+
+
 def layer1_key(*, query: str, scope: dict) -> str:
     """Key on the normalised query string alone, on top of the shared scope."""
     document = {"scope": scope, "query": normalise_query(query)}
@@ -284,7 +363,7 @@ def layer2_key(
     measure_qualifiers: Sequence[tuple[str, ...]] = (),
     open_axes: Sequence[frozenset[str]] = (),
     stated_scopes: Sequence[Mapping[str, object] | None] = (),
-    exclusions: Sequence[tuple[LeftOut, tuple[int, ...]]] = (),
+    exclusions: Sequence[KeyedExclusion] = (),
 ) -> str:
     """Key the effective extraction and raw-text signals over the shared scope.
 
@@ -316,13 +395,10 @@ def layer2_key(
     part whose words state none, so "ODA to Kenya", "bilateral ODA to Kenya" and "net ODA
     to Kenya" key apart whatever their extractions. The key states them and
     adds nothing when no part states any.
-    `exclusions` are the stretches of the query a part judges or discloses, or whose sources
-    may name a party its answer warns for ("excluding the World Bank", which "excluding data
-    from the World Bank" blanks alike), each with the positions in `variables` of the parts
-    it qualifies. The blanked text no longer holds them, and each moves the departures or
-    warnings of the parts it qualifies, so the key states each
-    phrase with the words it judges, the words naming what it leaves out and those parts,
-    and adds nothing when there is none.
+    `exclusions` are the stretches of the query blanked or disclosed (`KeyedExclusion`).
+    The blanked text no longer holds them, and each moves the source scope, departures or
+    warnings of the parts it qualifies, so the key states, per part, what the stretches
+    qualifying it leave out (`_exclusions_document`), and adds nothing when there is none.
 
     The raw-text signals cover role contradictions, query-text qualifier matches,
     ties and two-reading spans, every place a row of any system names a query-text word
@@ -358,15 +434,7 @@ def layer2_key(
         "declared_default_slots_named": list(declared_default_slots_named),
     }
     if exclusions:
-        document["exclusions"] = [
-            {
-                "phrase": exclusion.phrase,
-                "shown": exclusion.shown,
-                "left_out": list(exclusion.things),
-                "parts": list(parts),
-            }
-            for exclusion, parts in exclusions
-        ]
+        document["exclusions"] = _exclusions_document(exclusions, parts=len(variables))
     if query_text_value_source is not None:
         document["query_text_value_source"] = " ".join(query_text_value_source.split())
     if any(code is not None for code in source_codes):

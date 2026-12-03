@@ -81,6 +81,7 @@ from search.models import (
     ResolvedEntity,
     SourceMention,
     Spec,
+    Warning,
 )
 from tests.engine._builders import conjoin_spec
 from tests.engine._conjoin_fixtures import _ECON_SHAPE, _PERSON_SHAPE, _region
@@ -2186,7 +2187,7 @@ def test_a_stretch_leaves_out_the_sources_its_items_name(
         left_out=reading.left_out,
     )
     assert [list(part) for part in scan.per_measure] == mentions
-    assert all(s.phrase in scan.source_stretches for s in reading.left_out) is alone
+    assert all(s in scan.source_stretches for s in reading.left_out) is alone
 
 
 # Each row: a query, the stretch the read returns for it, the items it leaves out, the text
@@ -2245,7 +2246,7 @@ _SHORT_STRETCHES = [
         "excluding data",
         [_src("CRS", publisher=True), _src("DAC2a", publisher=True)],
         "ODA to Nigeria ; from the CRS and ; from DAC2a",
-        ["excluding data"],
+        ["excluding data", "excluding data"],
         [_out("CRS"), _out("DAC2a")],
         id="two-occurrences",
     ),
@@ -3318,6 +3319,241 @@ def _assert_scope(scope: SourceScope | None, mentions: Sequence[SourceMention]) 
         for mention, expansion in zip(scope.mentions, scope.expansions, strict=True)
         if mention.polarity == "exclude"
     )
+
+
+_TWO_PARTS = (
+    "gross ODA to Kenya excluding data from the CRS, and net ODA to Ghana excluding data from DAC2a"
+)
+
+
+# The two measures a two-part query writes, by its first word.
+_TWO_PART_VARIABLES = {
+    "gross": ["gross ODA", "net ODA"],
+    "APD": ["APD brute", "APD nette"],
+    "AOD": ["AOD bruta", "AOD neta"],
+}
+
+
+def _answer_two_parts(
+    monkeypatch: pytest.MonkeyPatch,
+    catalogue: CatalogueSnapshot,
+    query: str,
+    read: ExclusionRead,
+    variables: Sequence[str],
+) -> tuple[list[SourceScope | None], list[RegionResult], list[Warning]]:
+    """`query` with `read` admitted, read by the raw-text door as `variables`, gross ODA to
+    Kenya and net ODA to Ghana, each part answered with DAC2a's Official Donors under its source scope:
+    each part's scope, each part's region as the door finishes it and the envelope's
+    warnings. The parts' readings are alike, so they are compared before the response
+    merges them."""
+    reading = admit_exclusions(query, read, sources=source_dictionary(catalogue))
+    extraction = Extraction(
+        kind="resolution",
+        variables=list(variables),
+        entities=[ExtractedEntity(text=words, span=words) for words in ("Kenya", "Ghana")],
+    )
+    monkeypatch.setattr(source_choice, "served_datasets", lambda _spec: frozenset({_DAC2A_TABLE}))
+    with bound_catalogue(catalogue):
+        prep = raw_text._prepare_extraction(
+            extraction,
+            ExtractionResult(extraction=extraction, qualifiers={}),
+            query=reading.text,
+            left_out=reading.left_out,
+        )
+        scopes = [
+            scope if isinstance(scope, SourceScope) else None
+            for scope in prep.per_variable_source_scopes
+        ]
+        answered = [
+            prep.onto(
+                dataclasses.replace(
+                    _region(_reading(i, _DAC2A_TABLE, _OFFICIAL_DONORS)[0], variable),
+                    source_scope=scope,
+                ),
+                i,
+                max_candidates=6,
+            )
+            for i, (variable, scope) in enumerate(zip(prep.unique, scopes, strict=True))
+        ]
+        return scopes, answered, prep.surviving(answered)
+
+
+@pytest.mark.parametrize(
+    ("query", "read", "mentions", "warned"),
+    [
+        pytest.param(
+            _TWO_PARTS,
+            _read(("excluding data", [_CRS_DATA]), ("excluding data", [_DAC2A_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="one-phrase-per-exclusion",
+        ),
+        pytest.param(
+            _TWO_PARTS,
+            _read(("excluding data", [_DAC2A_DATA]), ("excluding data", [_CRS_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="the-exclusions-in-the-other-order",
+        ),
+        pytest.param(
+            _TWO_PARTS,
+            _read(("excluding data", [_CRS_DATA, _DAC2A_DATA])),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="one-exclusion-for-both",
+        ),
+        pytest.param(
+            _TWO_PARTS,
+            _read(
+                ("excluding data from the CRS", [_CRS_DATA]),
+                ("excluding data from DAC2a", [_DAC2A_DATA]),
+            ),
+            [[_out("CRS")], [_out("DAC2a")]],
+            [[], []],
+            id="whole-phrases",
+        ),
+        pytest.param(
+            "gross ODA to Kenya excluding the World Bank, and net ODA to Ghana excluding DAC2a",
+            _read(("excluding the World Bank", [_WB]), ("excluding DAC2a", [_src("DAC2a")])),
+            [[_out("World Bank")], [_out("DAC2a")]],
+            [["World Bank"], []],
+            id="an-organisation-in-one-part",
+        ),
+        pytest.param(
+            "APD brute au Kenya sauf la Banque mondiale, et APD nette au Ghana sans le SNPC",
+            _read(
+                ("sauf la Banque mondiale", [_org("Banque mondiale", "World Bank")]),
+                ("sans le SNPC", [_src("SNPC", "Creditor Reporting System")]),
+            ),
+            [[_out("World Bank")], [_out("SNPC")]],
+            [["World Bank"], []],
+            id="french",
+        ),
+        pytest.param(
+            "AOD bruta a Kenia sin el CRS, y AOD neta a Ghana excepto el Banco Mundial",
+            _read(
+                ("sin el CRS", [_src("CRS", "Creditor Reporting System")]),
+                ("excepto el Banco Mundial", [_org("Banco Mundial", "World Bank")]),
+            ),
+            [[_out("CRS")], [_out("World Bank")]],
+            [[], ["World Bank"]],
+            id="spanish",
+        ),
+    ],
+)
+def test_each_part_leaves_out_the_sources_its_own_clause_names(
+    monkeypatch, catalogue: CatalogueSnapshot, query, read, mentions, warned
+):
+    """Two exclusions the read words alike stay apart: each occurrence of "excluding data"
+    leaves out the source written after it, so each part's source scope leaves out its own
+    clause's source alone, and an organisation left out by its bare name warns on the part
+    whose clause names it alone."""
+    variables = _TWO_PART_VARIABLES[query.split()[0]]
+    scopes, regions, surviving = _answer_two_parts(monkeypatch, catalogue, query, read, variables)
+
+    for scope, expected in zip(scopes, mentions, strict=True):
+        _assert_scope(scope, expected)
+    assert [
+        [
+            name
+            for w in region.warnings
+            if w.spec_id is not None and w.params is not None
+            for name in cast(list[str], w.params["organisations"])
+        ]
+        for region in regions
+    ] == warned
+    assert surviving == []
+
+
+def test_the_cap_drops_the_same_source_whatever_order_the_read_returns(
+    monkeypatch, catalogue: CatalogueSnapshot
+):
+    """Nine sources left out pass the part's cap of eight mentions. The sources come in the
+    order the query writes them, so a read returning the items reversed compiles alike,
+    scopes alike and discloses the same dropped source, the last written."""
+    query = f"ODA to Nigeria excluding {', '.join(_NINE[:-1])} and {_NINE[-1]}"
+    phrase = query.removeprefix("ODA to Nigeria ")
+    answers = []
+    for items in (_NINE, _NINE[::-1]):
+        reading, scope, response, _ = _answer_through_raw_door(
+            monkeypatch,
+            catalogue,
+            query,
+            _read((phrase, [_src(name) for name in items])),
+            readings=[("provenance/OECDDAC2B", _OFFICIAL_DONORS)],
+        )
+        assert scope is not None
+        answers.append(
+            (
+                reading.compiled(),
+                [(m.text, m.polarity) for m in scope.mentions],
+                [d.asked for d in response.parts[0].departures if d.code == "measure_not_applied"],
+            )
+        )
+
+    assert answers[0] == answers[1]
+    assert answers[0][1] == [(name, "exclude") for name in _NINE[:8]]
+    assert answers[0][2] == [_NINE[-1]]
+
+
+def _door_layer2_key(catalogue: CatalogueSnapshot, query: str, read: ExclusionRead) -> str:
+    """The layer-2 key the raw-text door looks `query` up under, read as ODA to Nigeria with
+    `read` admitted."""
+    extraction = Extraction(
+        kind="resolution",
+        variables=["ODA"],
+        entities=[ExtractedEntity(text="Nigeria", span="Nigeria")],
+    )
+    key = _layer2_key(query, extraction, catalogue, exclusions=read.exclusions)
+    assert key is not None
+    return key
+
+
+def test_each_reading_of_an_excluded_source_keys_layer2_apart(catalogue: CatalogueSnapshot):
+    """One wording read with the World Bank as an organisation by its bare name, which warns
+    where an answer counts IDA or IBRD, as the publisher of the numbers and as a table keys
+    three ways, so no reading serves another's warning or its absence."""
+    query = "ODA to Nigeria excluding the World Bank"
+    keys = {
+        _door_layer2_key(catalogue, query, _read(("excluding the World Bank", [item])))
+        for item in (_WB, _WB_DATA, _src("World Bank"))
+    }
+
+    assert len(keys) == 3
+
+
+@pytest.mark.parametrize(
+    "wordings",
+    [
+        pytest.param(
+            [
+                ("ODA to Nigeria excluding the CRS", "excluding the CRS", [_src("CRS")]),
+                ("ODA to Nigeria without the CRS", "without the CRS", [_src("CRS")]),
+            ],
+            id="one-source",
+        ),
+        pytest.param(
+            [
+                (
+                    "ODA to Nigeria excluding the World Bank's data",
+                    "excluding the World Bank's data",
+                    [_WB_DATA],
+                ),
+                ("ODA to Nigeria without World Bank data", "without World Bank data", [_WB_DATA]),
+            ],
+            id="a-publisher",
+        ),
+    ],
+)
+def test_wordings_leaving_out_alike_share_a_layer2_key(catalogue: CatalogueSnapshot, wordings):
+    """Two wordings that blank alike and leave the same sources out of the same part, read
+    alike, key alike: the response quotes neither stretch."""
+    keys = {
+        _door_layer2_key(catalogue, query, _read((phrase, items)))
+        for query, phrase, items in wordings
+    }
+
+    assert len(keys) == 1
 
 
 def _named_as_party(

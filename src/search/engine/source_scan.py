@@ -565,7 +565,7 @@ class SourceScan:
 
     per_measure: list[tuple[SourceMention, ...]]
     source_entities: frozenset[str]
-    source_stretches: frozenset[str] = frozenset()
+    source_stretches: frozenset[LeftOut] = frozenset()
     stretch_targets: tuple[tuple[int, ...], ...] = ()
     dropped_sources: tuple[tuple[LeftOut, tuple[int, ...]], ...] = ()
     hits: tuple[SourceHit, ...] = ()
@@ -678,7 +678,7 @@ def scan_sources(
         per_measure=[tuple(bucket.values()) for bucket in attached],
         source_entities=source_entities,
         source_stretches=frozenset(
-            stretch.phrase for stretch in left_out if stretch.at and stretch.sources_alone
+            stretch for stretch in left_out if stretch.at and stretch.sources_alone
         ),
         dropped_sources=tuple(
             (

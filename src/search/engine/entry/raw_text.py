@@ -130,13 +130,18 @@ from search.engine.region.result import (
     with_entity_words,
 )
 from search.engine.region.sentence_events import answer_events
-from search.engine.region.source_choice import ContestedOrganisation, parties_counted
+from search.engine.region.source_choice import (
+    ContestedOrganisation,
+    parties_counted,
+    parties_eligible,
+)
 from search.engine.region.state import (
     PartExclusions,
     exclusion_requirements,
     qualifier_dropped_warning,
 )
 from search.engine.response_cache_flow import CacheScope
+from search.engine.response_cache_keys import KeyedExclusion
 from search.engine.role_text import (
     DoorRole,
     breakdown_axis,
@@ -967,9 +972,10 @@ class _ExtractionPrep:
     (`SourceScan.source_stretches`), `exclusion_warnings` one
     `query_qualifier_dropped` warning for each and `exclusion_targets` the positions in
     `unique` of the measures each qualifies (`SourceScan.stretch_targets`), both parallel to
-    it. `per_variable_exclusions` runs parallel to `unique`: the stretches qualifying each
-    part and the requirements judging its answers on them (`state.exclusion_requirements`),
-    read once for the request. A warning stands on a part whose answer does not leave its
+    it, and `applied_exclusions` each stretch left out, with those positions, that the
+    source scope applies alone. `per_variable_exclusions` runs parallel to `unique`: the
+    stretches qualifying each part and the requirements judging its answers on them
+    (`state.exclusion_requirements`), read once for the request. A warning stands on a part whose answer does not leave its
     phrase out, and on the envelope while one such part stands (`surviving`). Its departure
     stands on that part alone (`onto`).
     `per_variable_unit_texts` runs parallel to `unique`: each part's unit request, as the
@@ -1044,6 +1050,7 @@ class _ExtractionPrep:
     exclusion_warnings: tuple[Warning, ...] = ()
     exclusion_targets: tuple[tuple[int, ...], ...] = ()
     organisation_exclusions: tuple[_OrganisationExclusion, ...] = ()
+    applied_exclusions: tuple[tuple[LeftOut, tuple[int, ...]], ...] = ()
     per_variable_exclusions: list[PartExclusions] | None = None
     name_corrections: tuple[NameCorrection, ...] = ()
     per_variable_party_readings: list[PartyReading | None] | None = None
@@ -1075,18 +1082,22 @@ class _ExtractionPrep:
             self.qualifier_warnings, self.dropped_qualifier_phrases, regions
         ) + [warning for warning, _ in self._unmet_exclusions(regions, parts=range(len(regions)))]
 
-    def keyed_exclusions(self) -> tuple[tuple[LeftOut, tuple[int, ...]], ...]:
+    def keyed_exclusions(self) -> tuple[KeyedExclusion, ...]:
         """The stretches the layer-2 key states (`response_cache_keys.layer2_key`), each with
-        the positions in `unique` of the parts it qualifies: those a part judges or discloses,
-        then each other stretch whose sources may name a party its answer warns for
-        (`organisation_exclusions`). "Excluding the World Bank" is one, and "excluding data
-        from the World Bank", which blanks alike, is not."""
+        the positions in `unique` of the parts it qualifies: those a part judges or
+        discloses and each other stretch whose sources may name a party its answer warns
+        for (`organisation_exclusions`), whose words the response quotes, then each stretch
+        whose sources the source scope applies alone (`applied_exclusions`), whose words it
+        does not. "Excluding the World Bank" warns, quoting its words, and "excluding data
+        from the World Bank", which blanks alike, leaves the World Bank out unquoted."""
+        quoted = {o.stretch: o.targets for o in self.organisation_exclusions}
+        quoted |= dict(zip(self.exclusions, self.exclusion_targets, strict=True))
         return (
-            *zip(self.exclusions, self.exclusion_targets, strict=True),
+            *(KeyedExclusion(stretch, parts, quoted=True) for stretch, parts in quoted.items()),
             *(
-                (o.stretch, o.targets)
-                for o in self.organisation_exclusions
-                if o.stretch not in self.exclusions
+                KeyedExclusion(stretch, parts, quoted=False)
+                for stretch, parts in self.applied_exclusions
+                if stretch not in quoted
             ),
         )
 
@@ -1138,11 +1149,11 @@ class _ExtractionPrep:
                 facts[warning_key(warning)] = fact
         shown = _shown_specs(region, max_candidates=max_candidates)
         # A stretch the part already reports as not applied raises no organisation warning.
-        reported = {exclusion.phrase for _, exclusion in unmet}
+        reported = {exclusion for _, exclusion in unmet}
         warnings += [
             warning
             for exclusion in self.organisation_exclusions
-            if i in exclusion.targets and exclusion.stretch.phrase not in reported
+            if i in exclusion.targets and exclusion.stretch not in reported
             for warning in exclusion.warnings(shown, scope=region.source_scope)
         ]
         if warnings:
@@ -1194,59 +1205,69 @@ class _OrganisationExclusion:
     Bank" names the publisher alone (`ExcludedSource.organisation`,
     `ExcludedSource.publisher`). `organisations` holds each such source the entity pack
     stores parties for (`ExcludedSource.parties`): IDA and IBRD for the World Bank. Search
-    excludes no party
-    (C170a), so a reading that counts one of them on a flow axis
-    (`source_choice.parties_counted`) still holds the organisation in that role. `targets`
-    are the positions in `unique` of the measures the stretch qualifies."""
+    excludes no party (C170a), so a reading that counts or may count one of them on a flow
+    axis (`source_choice.parties_counted`, `source_choice.parties_eligible`) still holds
+    the organisation in that role. `targets` are the positions in `unique` of the measures
+    the stretch qualifies."""
 
     stretch: LeftOut
     organisations: tuple[ExcludedSource, ...]
     targets: tuple[int, ...]
 
     def warnings(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> list[Warning]:
-        """One `query_qualifier_dropped` warning for each of `specs` that counts one of
-        `organisations` as a party where the part's source scope left it out as a source
-        (`_left_out_by`), under its `spec_id`, naming only those organisations, each with the
-        role the reading counts it in, worded for the reading's flow family (`_role_nouns`).
-        Its `params` carry the quoted stretch (`exclusion`), the organisations
-        (`organisations`) and, in their order, each one's roles, " or "-joined (`roles`). An
-        exclusion that removed nothing already warns that it was not applied
-        (`source_choice.idle_exclusion_warnings`, or the disclosure of a source the part's
-        cap dropped), so it raises no second warning here."""
+        """One `query_qualifier_dropped` warning for each of `specs` that counts or may count
+        one of `organisations` as a party where the part's source scope left it out as a
+        source (`_left_out_by`), under its `spec_id`, naming only those organisations, each
+        with the roles the reading counts it in or that may include it, worded for the reading's flow family
+        (`_role_nouns`). A reading counts an organisation where a total it binds is shown to
+        hold one of its parties (`source_choice.parties_counted`), and may count it where it
+        reads every party on an axis whose dataset publishes one
+        (`source_choice.parties_eligible`), a dataset-wide declaration that makes the party
+        eligible and shows nothing of this answer. Its `params` carry the quoted stretch
+        (`exclusion`), the organisations (`organisations`) and, in their order, each one's
+        roles, " or "-joined (`roles`), and whether the reading counts it or its roles may
+        include it, "counted" or "eligible" (`evidence`). An exclusion that removed nothing already warns
+        that it was not applied (`source_choice.idle_exclusion_warnings`, or the disclosure
+        of a source the part's cap dropped), so it raises no second warning here."""
         found: list[Warning] = []
         for spec in specs:
-            counted = [
-                (source, nouns)
-                for source in self.organisations
-                if _left_out_by(scope, source)
-                and (nouns := _role_nouns(spec, parties_counted(spec, source.parties)))
-            ]
-            if counted:
-                found.append(self._warning(counted, spec))
+            read: list[tuple[ExcludedSource, tuple[RoleNoun, ...], bool]] = []
+            for source in self.organisations:
+                if not _left_out_by(scope, source):
+                    continue
+                if counted := parties_counted(spec, source.parties):
+                    read.append((source, _role_nouns(spec, counted), True))
+                elif eligible := parties_eligible(spec, source.parties):
+                    read.append((source, _role_nouns(spec, eligible), False))
+            if read:
+                found.append(self._warning(read, spec))
         return found
 
     def _warning(
-        self, counted: Sequence[tuple[ExcludedSource, tuple[RoleNoun, ...]]], spec: Spec
+        self, read: Sequence[tuple[ExcludedSource, tuple[RoleNoun, ...], bool]], spec: Spec
     ) -> Warning:
         phrase = self.stretch.phrase[: settings().max_dropped_qualifier_length]
-        names = " and ".join(source.text for source, _ in counted)
-        roles = " or ".join(dict.fromkeys(noun.plural for _, nouns in counted for noun in nouns))
+        names = " and ".join(source.text for source, _, _ in read)
+        roles = " or ".join(dict.fromkeys(noun.plural for _, nouns, _ in read for noun in nouns))
         each = " and ".join(
-            f"{source.text} among its {' or '.join(noun.plural for noun in nouns)}"
-            for source, nouns in counted
+            f"this answer counts {source.text} among its {' or '.join(n.plural for n in nouns)}"
+            if counted
+            else f"this answer's {' or '.join(n.plural for n in nouns)} may include {source.text}"
+            for source, nouns, counted in read
         )
         return Warning(
             code=QUERY_QUALIFIER_DROPPED,
             severity="degraded",
             message=(
                 f'The requested exclusion "{phrase}" left out {names} as a source of data '
-                f"only: this answer counts {each}, and search does not leave out {roles}."
+                f"only: {each}, and search does not leave out {roles}."
             ),
             spec_id=spec.spec_id,
             params={
                 "exclusion": phrase,
-                "organisations": [source.text for source, _ in counted],
-                "roles": [" or ".join(noun.singular for noun in nouns) for _, nouns in counted],
+                "organisations": [source.text for source, _, _ in read],
+                "roles": [" or ".join(noun.singular for noun in nouns) for _, nouns, _ in read],
+                "evidence": ["counted" if counted else "eligible" for _, _, counted in read],
             },
         )
 
@@ -1451,7 +1472,7 @@ def _prepare_extraction(
         *(
             (stretch, targets)
             for stretch, targets in zip(left_out, scan.stretch_targets, strict=True)
-            if stretch.phrase not in scan.source_stretches
+            if stretch not in scan.source_stretches
         ),
         *scan.dropped_sources,
     ]
@@ -1677,6 +1698,11 @@ def _prepare_extraction(
         exclusion_warnings=exclusion_warnings,
         exclusion_targets=exclusion_targets,
         organisation_exclusions=_organisation_exclusions(left_out, scan.stretch_targets),
+        applied_exclusions=tuple(
+            (stretch, targets)
+            for stretch, targets in zip(left_out, scan.stretch_targets, strict=True)
+            if stretch in scan.source_stretches
+        ),
         per_variable_exclusions=per_variable_exclusions,
         per_variable_party_readings=_party_readings(
             scan,

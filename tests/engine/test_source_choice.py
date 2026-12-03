@@ -45,6 +45,7 @@ from search.engine.region.source_choice import (
     allows_un_system,
     idle_exclusion_warnings,
     parties_counted,
+    parties_eligible,
     with_idle_exclusions,
     with_withheld_composites,
 )
@@ -980,7 +981,7 @@ _NIGERIA = ("destination", "country/NGA")
 
 
 @pytest.mark.parametrize(
-    ("served", "bound", "unserved", "open_roles", "counted"),
+    ("served", "bound", "unserved", "open_roles", "counted", "eligible"),
     [
         pytest.param(
             _DAC2A,
@@ -988,24 +989,35 @@ _NIGERIA = ("destination", "country/NGA")
             (),
             None,
             ("origin",),
+            (),
             id="whole-total",
         ),
-        pytest.param(_DAC2A, [("origin", _IDA), _NIGERIA], (), None, ("origin",), id="the-party"),
         pytest.param(
-            _DAC2A, [("origin", "country/FRA"), _NIGERIA], (), None, (), id="another-donor"
+            _DAC2A, [("origin", _IDA), _NIGERIA], (), None, ("origin",), (), id="the-party"
         ),
-        # An axis bound to nothing, or left open, reads every party the dataset publishes.
-        pytest.param(_DAC2A, [_NIGERIA], (), None, ("origin",), id="no-donor-bound"),
+        pytest.param(
+            _DAC2A, [("origin", "country/FRA"), _NIGERIA], (), None, (), (), id="another-donor"
+        ),
+        # An axis bound to nothing, or left open, reads every party the dataset publishes,
+        # which makes them eligible and shows none of them counted.
+        pytest.param(_DAC2A, [_NIGERIA], (), None, (), ("origin",), id="no-donor-bound"),
         pytest.param(
             _DAC2A,
             [_NIGERIA],
             (),
             ["origin"],
+            (),
             ("origin",),
             id="the-donor-axis-open",
         ),
         pytest.param(
-            _CRS, [("origin", "DACOfficialDonors"), _NIGERIA], (), None, (), id="no-marker-there"
+            _CRS,
+            [("origin", "DACOfficialDonors"), _NIGERIA],
+            (),
+            None,
+            (),
+            (),
+            id="no-marker-there",
         ),
         pytest.param(
             _DAC2A,
@@ -1013,20 +1025,33 @@ _NIGERIA = ("destination", "country/NGA")
             (("origin", _IDA),),
             None,
             (),
+            (),
             id="the-party-unserved",
+        ),
+        # A donor bound with no data served for it leaves the donor axis bound, to nothing
+        # the data count.
+        pytest.param(
+            _DAC2A,
+            [("origin", _IDA), _NIGERIA],
+            (("origin", _IDA),),
+            None,
+            (),
+            (),
+            id="the-only-donor-unserved",
         ),
     ],
 )
 def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
-    monkeypatch, served, bound, unserved, open_roles, counted
+    monkeypatch, served, bound, unserved, open_roles, counted, eligible
 ):
     """ "ODA to Nigeria excluding the World Bank" leaves out the World Bank's datasets, and
     the World Bank's donor rows, IDA and IBRD, stay in DAC2a. An answer counts them where it
     binds one of them that its read plan serves, or a whole total whose marker in its dataset
-    covers them, or that binds no donor or leaves the donor axis open, so that it reads every
-    donor the dataset publishes, on the axis the dataset publishes them on, and then it warns
-    `query_qualifier_dropped`, with no `measure_not_applied` departure. An answer that binds
-    another donor, or IDA with no data served for it, counts neither and says nothing."""
+    covers them, and may count them where it binds no donor or leaves the donor axis open,
+    so that it reads every donor the dataset publishes, on the axis the dataset publishes
+    them on. Either way it warns `query_qualifier_dropped`, saying which in `evidence`, with
+    no `measure_not_applied` departure. An answer that binds another donor, or only IDA with
+    no data served for it, counts neither and says nothing."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
     monkeypatch.setattr(
         raw_text,
@@ -1060,8 +1085,11 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     warnings = excluded.warnings([cast(Spec, spec)], scope=scope)
 
     assert parties_counted(cast(Spec, spec), parties) == counted
-    assert [(w.code, w.spec_id) for w in warnings] == (
-        [("query_qualifier_dropped", "spec_a")] if counted else []
+    assert parties_eligible(cast(Spec, spec), parties) == eligible
+    assert [(w.code, w.spec_id, (w.params or {})["evidence"]) for w in warnings] == (
+        [("query_qualifier_dropped", "spec_a", ["counted" if counted else "eligible"])]
+        if counted or eligible
+        else []
     )
 
 
@@ -1127,6 +1155,7 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
         "exclusion": phrase,
         "organisations": ["World Bank", "IMF"],
         "roles": ["provider", "recipient"],
+        "evidence": ["counted", "counted"],
     }
 
 
