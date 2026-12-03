@@ -211,16 +211,36 @@ def test_verify_reads_the_withheld_datasets_as_the_build_does(
     capsys.readouterr()
 
 
+@pytest.mark.parametrize("state", [None, b"not json"], ids=["no-state", "corrupt-state"])
 def test_verify_opens_a_held_release_built_from_other_inputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state: bytes | None,
 ):
     # The builder builds nothing while the pointer is held, so refusing the held release would
     # stop every deploy, the one fixing what the hold rolled back included.
     root = (tmp_path / "releases").as_uri()
     published = build_view_release(root, hold=True)
+    if state is not None:
+        write_uri_bytes(join_uri(root, job.STATE_FILE), state)
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
 
     assert verify.main() == verify.OPENED
     logged = _logged(capsys)
     assert (logged["outcome"], logged["severity"]) == ("opened", "WARNING")
     assert (logged["hold"], logged["inputs_match"]) == (published.release_id, False)
+    assert ("error" in logged) == (state is not None)
+
+
+def test_verify_opens_a_matching_release_without_reading_the_state_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    root = (tmp_path / "releases").as_uri()
+    _image_release(root)
+    write_uri_bytes(join_uri(root, job.STATE_FILE), b"not json")
+    monkeypatch.setenv("GRAPH_RELEASE_URI", root)
+
+    assert verify.main() == verify.OPENED
+    logged = _logged(capsys)
+    assert (logged["outcome"], logged["inputs_match"]) == ("opened", True)

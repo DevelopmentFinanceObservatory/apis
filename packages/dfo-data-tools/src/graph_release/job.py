@@ -905,15 +905,15 @@ def last_built_inputs(root: str, release_id: str) -> Mapping[str, Any] | None:
     """The inputs the state file records as the last build of `release_id`, `None` when the state
     file is missing or its last build recorded another release or none. A build whose release id
     equals the serving one records its inputs here and leaves the manifest, which holds the
-    inputs that first built it. Raises `ValueError` for a state file that is not a JSON object,
-    which a tick reads as empty (`_read_state`)."""
+    inputs that first built it. Raises `ValueError` for a state file that is not a JSON object or
+    whose `last_built` is not one, which a tick reads as empty (`_read_state`)."""
     try:
         state = json.loads(read_uri_bytes(join_uri(root, STATE_FILE)))
     except FileNotFoundError:
         return None
-    if not isinstance(state, dict):
-        raise ValueError(f"{STATE_FILE} is not a JSON object")
-    built = state.get("last_built") or {}
+    built = state.get("last_built") or {} if isinstance(state, dict) else None
+    if not isinstance(built, dict):
+        raise ValueError(f"{STATE_FILE} or its last_built is not a JSON object")
     inputs = built.get("inputs")
     if built.get("release_id") != release_id or not isinstance(inputs, dict):
         return None
