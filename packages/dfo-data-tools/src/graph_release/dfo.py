@@ -199,8 +199,10 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
     where an edge names a node the `nodes` part lacks, or with code `code_index_export_refused`
     where the declared datasets' members do not resolve (`resolve_dataset_members`) or two
     members of one dataset hold the same series (`check_member_series`), carrying the
-    export's code, rows and count of rows left out. An opt-in dataset with no covered series
-    is absent (`DatasetMembers.absent`), and the code index leaves it out (`export_index`).
+    export's code, rows and count of rows left out. A provenance is covered when a series of
+    the release holds it (`_variable_facets`, place-keyed series included). An opt-in dataset
+    no covered provenance belongs to is absent (`DatasetMembers.absent`), and the code index
+    leaves it out (`export_index`).
     """
     empty = [
         name
@@ -220,7 +222,7 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
             reader,
             declared=[dataset.id for dataset in declarations.datasets],
             listed=declarations.listed_datasets,
-            covered=set(facet_provenances.values()),
+            covered={provenance for held in provenances.values() for provenance in held},
             opt_in=[dataset.id for dataset in declarations.datasets if dataset.opt_in],
         )
         witnesses, conflicts = _member_series(platform.series, facet_provenances, datasets)

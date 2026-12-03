@@ -109,14 +109,14 @@ class CodeSystemConfig:
     the system must carry one. `declared_parents` lists the parent codes DFO declares where the
     graph holds none (`DeclaredParent`). Each exports uncoded.
 
-    A graph need not import an opt-in dataset (`DatasetDeclaration.opt_in`), and one it holds
-    no series of is absent (`code_index.export.resolve_dataset_members`). A system whose enum
-    the graph gives no code is left out of the index when every dataset in
-    `declared_by_every_statvar_of` is absent: no declaration, no code rows, no declared
-    parents, and no check of `expected_hierarchical` or `defaults`. Search then reads the
-    system as holding no codes. The export refuses an enum with no code where one of those
-    datasets is present, and exports and checks a system with codes whatever its datasets
-    (`code_index.export.export_code_system`).
+    A system whose enum the graph gives no code is left out of the index: no declaration, no
+    code rows, no declared parents, and no check of `expected_hierarchical` or `defaults`
+    (`code_index.export.export_code_system`). Search then reads the system as holding no
+    codes. The export refuses such a system where a StatVar row of the index binds its
+    property (`code_index.export.CODE_SYSTEM_WITHOUT_CODES`), so a system is left out only
+    when no StatVar uses it, as when a release does not import IATI, an opt-in dataset
+    (`DatasetDeclaration.opt_in`, `code_index.export.resolve_dataset_members`). A system with
+    codes exports and is checked whatever the release holds.
 
     `table_local` and `nested_within` reach the declaration when the index loads
     (`code_index.loader.parse_index`, `CodeSystemDeclaration.table_local`,

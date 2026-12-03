@@ -774,76 +774,120 @@ _IATI_PUBLISHER = "provenance/IATIPublisher"
 _IATI_FACET = "iati-publisher"
 
 
-def _iati_release(*, node: bool, covered: bool) -> tuple[PlatformParts, Declarations]:
+_TRANSACTION_TYPE = "IATITransactionType3"
+_MODALITY = "CRSCooperationModalityA01"
+
+
+def _iati_release(
+    *,
+    node: bool = False,
+    covered: bool = False,
+    facet_only: bool = False,
+    empty_modality: bool = False,
+) -> tuple[PlatformParts, Declarations]:
     """The slice under its declarations plus IATI's own and its `iatiTransactionType` system,
-    whose enum the slice gives no code. `node` adds IATI's `Dataset` node. `covered` moves the
-    series of one CRS variable to `_IATI_PUBLISHER`, a provenance part of that node."""
+    whose enum the slice gives no code.
+
+    `node` adds IATI's `Dataset` node. `covered` moves the series of one CRS variable to
+    `_IATI_PUBLISHER`, a provenance part of IATI, and has that variable bind
+    `_TRANSACTION_TYPE`. `facet_only` adds that provenance's facet and no series of it.
+    `empty_modality` declares `crsCooperationModality` and types its one slice code,
+    `_MODALITY`, which CRS StatVars bind, out of its enum."""
     parts = slice_platform_parts()
     nodes: list[tuple[str, str, str]] = []
-    part_of: list[tuple[str, str]] = []
+    added: list[tuple[str, str, str]] = []
     facets = parts.facets.to_pylist()
     series = parts.series.to_pylist()
+    old_nodes = parts.nodes.to_pylist()
+    old_edges = parts.edges.to_pylist()
     if node:
         nodes.append((_IATI, "IATI", "Dataset"))
-    if covered:
+    if covered or facet_only:
         nodes.append((_IATI_PUBLISHER, "IATI publisher", "Provenance"))
-        part_of.append((_IATI_PUBLISHER, _IATI))
+        added.append((_IATI_PUBLISHER, "isPartOf", _IATI))
         (crs_facet,) = [row for row in facets if row["provenance"] == _CRS]
         facets.append({**crs_facet, "facet_id": _IATI_FACET, "provenance": _IATI_PUBLISHER})
+    if covered:
         moved = min(
             row["variable_measured"] for row in series if row["facet_id"] == crs_facet["facet_id"]
         )
         for row in series:
             if row["variable_measured"] == moved:
                 row["facet_id"] = _IATI_FACET
-    node_rows = pa.table(
-        {
-            "subject_id": pa.array([dcid for dcid, _, _ in nodes], pa.string()),
-            "name": pa.array([name for _, name, _ in nodes], pa.string()),
-            "types": pa.array([[kind] for _, _, kind in nodes], pa.list_(pa.string())),
-            "value": pa.array([None] * len(nodes), pa.string()),
-            "authored": pa.array([False] * len(nodes), pa.bool_()),
-        }
-    )
-    edges = pa.table(
-        {
-            "subject_id": pa.array([subject for subject, _ in part_of], pa.string()),
-            "predicate": pa.array(["isPartOf"] * len(part_of), pa.string()),
-            "object_id": pa.array([parent for _, parent in part_of], pa.string()),
-            "provenance": pa.array(["provenance/DFOOntology"] * len(part_of), pa.string()),
-        }
+        nodes.append((_TRANSACTION_TYPE, "disbursement", "Thing"))
+        if not any(row["subject_id"] == "iatiTransactionType" for row in old_nodes):
+            nodes.append(("iatiTransactionType", "IATI transaction type", "Property"))
+        added += [
+            (moved, "iatiTransactionType", _TRANSACTION_TYPE),
+            (moved, "constraintProperties", "iatiTransactionType"),
+        ]
+    if empty_modality:
+        old_edges = [
+            row
+            for row in old_edges
+            if (row["predicate"], row["object_id"]) != ("typeOf", "CRSCooperationModalityEnum")
+        ]
+        for row in old_nodes:
+            if row["subject_id"] == _MODALITY:
+                row["types"] = ["Thing"]
+    node_rows = [
+        {"subject_id": dcid, "name": name, "types": [kind], "value": None, "authored": False}
+        for dcid, name, kind in nodes
+    ]
+    edge_rows = [
+        {"subject_id": subject, "predicate": predicate, "object_id": target}
+        | {"provenance": "provenance/DFOOntology"}
+        for subject, predicate, target in added
+    ]
+    node_schema = pa.schema(
+        [
+            ("subject_id", pa.string()),
+            ("name", pa.string()),
+            ("types", pa.list_(pa.string())),
+            ("value", pa.string()),
+            ("authored", pa.bool_()),
+        ]
     )
     iati_parts = dataclasses.replace(
         parts,
         facets=conform_part(pa.Table.from_pylist(facets), name="facets"),
         series=conform_part(pa.Table.from_pylist(series), name="series"),
         nodes=conform_part(
-            pa.concat_tables([parts.nodes.cast(node_rows.schema), node_rows]), name="nodes"
+            pa.Table.from_pylist([*old_nodes, *node_rows], schema=node_schema), name="nodes"
         ),
-        edges=conform_part(pa.concat_tables([parts.edges.cast(edges.schema), edges]), name="edges"),
+        edges=conform_part(
+            pa.Table.from_pylist([*old_edges, *edge_rows], schema=parts.edges.schema),
+            name="edges",
+        ),
     )
     (iati,) = [dataset for dataset in DECLARATIONS.datasets if dataset.id == _IATI]
-    (transaction_type,) = [
-        config
-        for config in DECLARATIONS.code_systems
-        if config.code_system == "iatiTransactionType"
-    ]
+    systems = ("iatiTransactionType", "crsCooperationModality" if empty_modality else None)
     declarations = dataclasses.replace(
         SLICE_DECLARATIONS,
         datasets=(*SLICE_DECLARATIONS.datasets, iati),
-        code_systems=(*SLICE_DECLARATIONS.code_systems, transaction_type),
+        code_systems=(
+            *SLICE_DECLARATIONS.code_systems,
+            *(config for config in DECLARATIONS.code_systems if config.code_system in systems),
+        ),
     )
     return iati_parts, declarations
 
 
 @pytest.mark.parametrize(
-    "node", [pytest.param(False, id="no-dataset-node"), pytest.param(True, id="dataset-node")]
+    ("node", "facet_only"),
+    [
+        pytest.param(False, False, id="no-dataset-node"),
+        pytest.param(True, False, id="dataset-node"),
+        pytest.param(True, True, id="publisher-facet-without-series"),
+    ],
 )
-def test_dfo_parts_leave_out_an_opt_in_dataset_the_release_holds_no_series_of(node: bool) -> None:
-    """A release need not import an opt-in dataset. Without its series the index leaves out the
-    dataset and the code system its enum gives no code, with that system's declared parent and
-    defaults, and loads."""
-    parts, declarations = _iati_release(node=node, covered=False)
+def test_dfo_parts_leave_out_an_opt_in_dataset_the_release_holds_no_series_of(
+    node: bool, facet_only: bool
+) -> None:
+    """A release need not import an opt-in dataset. Without its series, whatever nodes and
+    facets name it, the index leaves out the dataset and the code system its enum gives no
+    code, with that system's declared parent and defaults, and loads."""
+    parts, declarations = _iati_release(node=node, facet_only=facet_only)
 
     inputs = dfo_inputs(parts, declarations)
     built = build_dfo_parts(inputs, SLICE_BASE_PARTIES)
@@ -855,19 +899,48 @@ def test_dfo_parts_leave_out_an_opt_in_dataset_the_release_holds_no_series_of(no
     assert inputs.datasets.absent == {_IATI}
 
 
-def test_dfo_parts_refuse_an_opt_in_dataset_with_series_and_no_codes_of_its_system() -> None:
-    """Every StatVar of a present IATI declares a transaction type, so an enum with no code
-    refuses rather than dropping IATI's StatVars."""
-    parts, declarations = _iati_release(node=True, covered=True)
+@pytest.mark.parametrize(
+    ("release", "system", "code"),
+    [
+        pytest.param(
+            {"node": True, "covered": True},
+            "iatiTransactionType",
+            _TRANSACTION_TYPE,
+            id="covered-iati-statvar",
+        ),
+        pytest.param(
+            {"empty_modality": True},
+            "crsCooperationModality",
+            _MODALITY,
+            id="covered-crs-statvar-binding-a-modality",
+        ),
+    ],
+)
+def test_dfo_parts_refuse_a_code_system_with_no_codes_that_a_statvar_binds(
+    release, system, code
+) -> None:
+    """A StatVar row binding a code the index lacks would leave the code unread, so a system
+    whose enum the graph gives no code refuses where a StatVar binds it, whatever dataset
+    declares it."""
+    parts, declarations = _iati_release(**release)
+    binding = sorted(
+        variable
+        for variable in {row["variable_measured"] for row in parts.series.to_pylist()}
+        if any(
+            row["subject_id"] == variable and row["object_id"] == code
+            for row in parts.edges.to_pylist()
+        )
+    )
+    assert binding
 
     with pytest.raises(PlatformRefusal) as refused:
         build_dfo_parts(dfo_inputs(parts, declarations), SLICE_BASE_PARTIES)
 
-    assert (refused.value.code, refused.value.detail_code, refused.value.rows) == (
+    assert (refused.value.code, refused.value.detail_code) == (
         "code_index_export_refused",
         CODE_SYSTEM_WITHOUT_CODES,
-        (("iatiTransactionType", _IATI),),
     )
+    assert set(refused.value.rows) == {(system, variable) for variable in binding}
 
 
 _KEYS = 50_000

@@ -41,7 +41,6 @@ from code_index.declarations import (
     WholeWindow,
 )
 from code_index.export import (
-    CODE_SYSTEM_WITHOUT_CODES,
     DECLARED_PARENT_IN_GRAPH,
     PARTY_KIND_UNRESOLVED,
     PARTY_PARENT_CYCLE,
@@ -702,34 +701,15 @@ def _graph_without_flat_codes(*kept: str) -> _FakeGraph:
     return graph
 
 
-@pytest.mark.parametrize(
-    ("kept", "absent_datasets", "refusal"),
-    [
-        pytest.param((), (_TEST_PROVENANCE,), None, id="no-codes-dataset-absent"),
-        pytest.param(("SysFlatA",), (_TEST_PROVENANCE,), None, id="partial-children-absent"),
-        pytest.param((), (), CODE_SYSTEM_WITHOUT_CODES, id="no-codes-dataset-present"),
-    ],
-)
-def test_only_a_system_with_no_codes_and_only_absent_datasets_exports_as_absent(
-    kept, absent_datasets, refusal
-):
-    """A system whose datasets the graph does not hold, and which it gives no code, can
-    describe no StatVar. One with codes keeps every check, so a declared parent's missing
-    child refuses, and one with no codes refuses where its dataset is present."""
-    graph = _graph_without_flat_codes(*kept)
+def test_a_system_the_graph_gives_no_code_exports_as_absent():
+    """With no code there is nothing to describe, so the declared parent, the hierarchy
+    and the defaults go unchecked and the index leaves the system out."""
+    assert export_code_system(_graph_without_flat_codes(), _FLAT_WITH_PARENT) is None
 
-    if not kept and absent_datasets:
-        assert export_code_system(graph, _FLAT_WITH_PARENT, absent_datasets=absent_datasets) is None
-        return
-    with pytest.raises(ExportRefused) as refused:
-        export_code_system(graph, _FLAT_WITH_PARENT, absent_datasets=absent_datasets)
-    if refusal is None:
-        assert "does not enumerate" in str(refused.value)
-    else:
-        assert (refused.value.code, refused.value.rows) == (
-            refusal,
-            (("sysFlat", _TEST_PROVENANCE),),
-        )
+
+def test_a_system_with_some_codes_refuses_a_declared_parent_missing_a_child():
+    with pytest.raises(ExportRefused, match="does not enumerate"):
+        export_code_system(_graph_without_flat_codes("SysFlatA"), _FLAT_WITH_PARENT)
 
 
 def test_the_export_refuses_an_open_slot_default_listed_before_a_named_one():

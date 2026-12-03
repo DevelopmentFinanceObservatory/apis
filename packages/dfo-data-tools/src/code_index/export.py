@@ -1202,8 +1202,9 @@ def _stat_type_word_to_dict(declaration: StatTypeWordDeclaration) -> dict:
 
 
 CODE_SYSTEM_WITHOUT_CODES = "code_system_without_codes"
-"""`ExportRefused.code` for a code system whose enum the graph gives no code while a dataset
-whose every StatVar declares it is present. Each row is `(code_system, dataset)`."""
+"""`ExportRefused.code` for a code system whose enum the graph gives no code while a StatVar
+row of the index binds its property (`_reject_bound_systems_without_codes`). Each row is
+`(code_system, statvar)`."""
 
 DECLARED_PARENT_IN_GRAPH = "declared_parent_in_graph"
 """`ExportRefused.code` for a parent code DFO declares (`CodeSystemConfig.declared_parents`)
@@ -1294,19 +1295,12 @@ def _reject_shared_declared_children(config: CodeSystemConfig) -> None:
 
 
 def export_code_system(
-    reader: ExportReader,
-    config: CodeSystemConfig,
-    *,
-    absent_datasets: Collection[str] = (),
-    max_results: int = _DEFAULT_MAX_RESULTS,
+    reader: ExportReader, config: CodeSystemConfig, *, max_results: int = _DEFAULT_MAX_RESULTS
 ) -> tuple[dict, list[dict]] | None:
     """Return a declaration and rows for `config`'s code system, or `None` where the graph
-    gives its enum no code and every dataset in its `declared_by_every_statvar_of` is among
-    `absent_datasets`, the opt-in datasets the graph holds no series of
-    (`DatasetMembers.absent`). Such a system can describe no StatVar, so the index leaves it
-    out. An enum with no code raises `ExportRefused` with code `CODE_SYSTEM_WITHOUT_CODES`
-    where a dataset it lists is present, since every StatVar of that dataset declares one of
-    its codes.
+    gives its enum no code. The index then leaves the system out, and `export_graph_blocks`
+    refuses it where a StatVar row binds its property
+    (`_reject_bound_systems_without_codes`).
 
     Add the parent codes DFO declares (`_declared_parent_row`). Derive `hierarchical` from
     parent arcs and reject disagreement with the configured value or parents outside the
@@ -1328,20 +1322,7 @@ def export_code_system(
         )
     dcids = sorted(set(page.dcids))
     if not dcids:
-        present = [
-            dataset
-            for dataset in config.declared_by_every_statvar_of
-            if dataset not in absent_datasets
-        ]
-        if config.declared_by_every_statvar_of and not present:
-            return None
-        if present:
-            raise ExportRefused(
-                f"{config.code_system}: {config.enum_dcid} enumerates no code, but every "
-                f"StatVar of {present} declares one and the graph holds their series",
-                code=CODE_SYSTEM_WITHOUT_CODES,
-                rows=[(config.code_system, dataset) for dataset in present],
-            )
+        return None
 
     arcs_by_dcid = _fetch_arcs_many(reader, dcids, properties=_CODE_ARC_PROPERTIES)
     rows = []
@@ -1383,6 +1364,28 @@ def export_code_system(
     }
     _check_nested_within(config, rows_by_dcid)
     return declaration, rows
+
+
+def _reject_bound_systems_without_codes(
+    statvars: Sequence[dict], without_codes: Collection[str]
+) -> None:
+    """Raise `ExportRefused` with code `CODE_SYSTEM_WITHOUT_CODES` where a row of `statvars`
+    binds a code system of `without_codes`, whose enums the graph gives no code, since the index
+    would hold the row's code with no code row for it. Its `rows` are `(code_system, statvar)`
+    pairs."""
+    bound = sorted(
+        (system, row["dcid"])
+        for row in statvars
+        for system in without_codes
+        if system in row["constraint_properties"]
+    )
+    if bound:
+        raise ExportRefused(
+            f"code systems whose enums the graph gives no code are bound by StatVars: "
+            f"{_capped(bound)} (code system, StatVar)",
+            code=CODE_SYSTEM_WITHOUT_CODES,
+            rows=bound,
+        )
 
 
 def _check_nested_within(config: CodeSystemConfig, rows_by_dcid: Mapping[str, dict]) -> None:
@@ -2895,11 +2898,12 @@ def export_graph_blocks(
     `units` and `place_units` of each variable by provenance, and `national_currencies`),
     and the parents of their constraint values into `value_parents`
     (`export_value_parents`). Each of `broad_readings` is checked against the rows of both
-    blocks (`_verify_broad_readings`). Each of `absent_datasets`, opt-in datasets the graph
-    holds no series of (`DatasetMembers.absent`), is left out of every block and check, and so
-    is each code system `export_code_system` leaves out for them. The index loads without
-    them (`code_index.loader.parse_index`). An absent dataset that is not a declared opt-in
-    dataset raises `ExportRefused`.
+    blocks (`_verify_broad_readings`). Each of `absent_datasets`, opt-in datasets the release
+    covers no series of (`DatasetMembers.absent`), is left out of every block and check; an
+    absent dataset that is not a declared opt-in dataset raises `ExportRefused`. A code system
+    whose enum the graph gives no code is left out as well (`export_code_system`), and refused
+    where a StatVar row binds it (`_reject_bound_systems_without_codes`). The index loads
+    without them (`code_index.loader.parse_index`).
 
     StatVar rows carry no `datasets`, dataset rows no `members`, and the result has no stamp,
     so it does not load as an index. `export_index` completes it.
@@ -2916,7 +2920,7 @@ def export_graph_blocks(
     datasets = [dataset for dataset in datasets if dataset.id not in absent_datasets]
     exported_systems: list[CodeSystemConfig] = []
     for config in code_systems:
-        exported = export_code_system(reader, config, absent_datasets=absent_datasets)
+        exported = export_code_system(reader, config)
         if exported is None:
             continue
         declaration, rows = exported
@@ -2924,6 +2928,11 @@ def export_graph_blocks(
         codes.extend(rows)
         code_rows_by_system[config.code_system] = rows
         exported_systems.append(config)
+    without_codes = [
+        config.code_system
+        for config in code_systems
+        if config.code_system not in code_rows_by_system
+    ]
     code_systems = exported_systems
     _apply_concept_groups(codes, concepts, code_rows_by_system.keys())
     _check_quantities(quantities, concepts)
@@ -2935,6 +2944,7 @@ def export_graph_blocks(
         reader, code_rows_by_system, code_systems, datasets
     )
     statvars = export_statvars(reader, statvar_dcids)
+    _reject_bound_systems_without_codes(statvars, without_codes)
     _verify_axis_coverage(statvars, observed_axis_usage)
     _verify_five_tuple_completeness(
         reader,
@@ -2946,6 +2956,7 @@ def export_graph_blocks(
         ),
     )
     listed_statvars = export_statvars(reader, sorted(listed)) if listed else []
+    _reject_bound_systems_without_codes(listed_statvars, without_codes)
     _verify_listed_five_tuples(reader, statvars, listed_statvars)
     _verify_broad_readings([*statvars, *listed_statvars], broad_readings)
     source_codes = (
@@ -3023,8 +3034,8 @@ class DatasetMembers:
     members: Mapping[str, tuple[str, ...]]
     dataset_of: Mapping[str, str]
     absent: frozenset[str] = frozenset()
-    """The opt-in datasets the graph holds no series of, which `members` leaves out and the
-    index leaves out (`export_index`)."""
+    """The opt-in datasets no covered provenance belongs to, which `members` leaves out and
+    the index leaves out (`export_index`)."""
 
 
 def resolve_dataset_members(
@@ -3192,8 +3203,8 @@ def export_index(
     `coverage` assigns to `listed_datasets` as listed rows (`listed_dcids`), each row's
     provenances from `coverage`, every party of `coverage` with its kind, class, group and
     whole markers (`export_parties`, read through `party_reader`), each dataset row's members
-    from `coverage`, and the stamp. `absent_datasets` are the opt-in datasets the graph holds
-    no series of, which the index leaves out (`export_graph_blocks`).
+    from `coverage`, and the stamp. `absent_datasets` are the opt-in datasets the release
+    covers no series of, which the index leaves out (`export_graph_blocks`).
 
     The stamp holds only what the blocks determine and `graph_endpoint`: an empty
     `exported_at` and no `coverage_build`, which `graph_release.views` fills from the release
