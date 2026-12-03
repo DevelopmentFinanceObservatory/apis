@@ -285,11 +285,12 @@ class CacheScope:
     phrases gone is the text `ResolveState.query_text` holds; each part's role query of a
     parsed request (`_parsed_texts`), whose key leaves out the user's message and the
     carried entries but for the scope they state; and no text for a raw-text request of
-    several parts. A request whose answer asked a model about a text of its own the key
-    does not hold
-    (`degraded_reads.note_words_read`, the house move's questions over a part's
-    `query_text` or `role_query`) abandons its layer-2 lease, so neither the key nor a
-    follower of another wording takes an answer that wording would not give
+    several parts. A request whose answer read a text of its own the key does not hold
+    (`degraded_reads.note_words_read`: the house move's questions over a part's
+    `query_text` or `role_query`, or the place and sources of a catalogue answer a
+    resolution of several parts became, read from its whole text) abandons its layer-2
+    lease, so neither the key nor a follower of another wording takes an answer that
+    wording would not give
     (`_publish`). A follower of the same wording joined the leader on layer 1, which a
     raw-text request looks up first.
     `fallbacks` is the request's record of calls its binder served from a fallback
@@ -498,6 +499,7 @@ class CacheScope:
         entity_roles: Sequence[Mapping[str, Sequence[DoorRole]]],
         sources: Sequence[tuple[SourceMention, ...]],
         query_text: str | None,
+        sources_alone: Sequence[str] | None = None,
         source_codes: Sequence[str | None] = (),
         unit_texts: Sequence[str | None] = (),
         separate: Sequence[bool] = (),
@@ -524,6 +526,9 @@ class CacheScope:
         `extraction_warnings` holds the warnings extraction adds to the answer, which a hit
         serves as stored. `query` is what a hit echoes, and `text` what the signals read: the
         query with each stretch it asks to leave out blanked, `query` itself when `None`.
+        `sources_alone` holds, for a request of several parts whose text names sources and
+        nothing else, the text's own words for each part's tables; its key states them, so
+        no wording of the extraction with other words serves it or is served its entry.
         `exclusions` are those stretches that a part judges or discloses, each with the
         positions in `variables` of the parts it qualifies. This lookup
         never waits on a layer-1 lease. The first miss owns the layer-2 lease (`_acquire`).
@@ -564,6 +569,7 @@ class CacheScope:
             written_variable_phrases=signals.written_variable_phrases,
             every_member_axes=signals.every_member_axes,
             query_text_value_source=signals.query_text_value_source,
+            sources_alone=sources_alone,
             scope=self._scope,
             separate=separate,
             exclusions=exclusions,

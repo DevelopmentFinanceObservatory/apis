@@ -4,7 +4,9 @@ code index."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
+import re
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
@@ -16,19 +18,30 @@ from unittest.mock import patch
 import pytest
 
 from code_index.shared import get_index
-from entity_resolution import Admission
+from entity_resolution import Admission, Entity, EntityResolver
+from entity_resolution.types import Ambiguous
 from materialise.roles import RoleAxis
 from origin_catalogue import CatalogueSnapshot, bound_catalogue, current_catalogue
 from origin_catalogue.artifact import load_catalogue
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine import config
+from search.engine import config, source_scan, studio_router
 from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection, settled_un
 from search.engine.clients.llm import FixedAgreement
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import combine_regions
+from search.engine.core import resolve_events
 from search.engine.entry import raw_text
 from search.engine.envelope import now_ms
+from search.engine.errors import FamilyNotResolvableError
+from search.engine.events import (
+    DoneEvent,
+    Event,
+    FrameEvent,
+    ShapeEvent,
+    SlotOptionsEvent,
+    StepEvent,
+)
 from search.engine.exclusion_read import (
     Exclusion,
     ExclusionRead,
@@ -39,9 +52,21 @@ from search.engine.exclusion_read import (
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.interpret import Detected
-from search.engine.region import RegionResult, source_choice
-from search.engine.region.codes import ORGANISATION_READ_AS_PARTY, ORGANISATION_READ_AS_SOURCE
-from search.engine.region.phase_rank_bind import _role_bearing_outranks
+from search.engine.interpretation import Interpretation, InterpretationSet
+from search.engine.region import RegionResult, phase_election, source_choice
+from search.engine.region.codes import (
+    ORGANISATION_READ_AS_PARTY,
+    ORGANISATION_READ_AS_SOURCE,
+)
+from search.engine.region.phase_election import _phase_settle
+from search.engine.region.phase_place_materialise import _election_refusal
+from search.engine.region.phase_rank_bind import (
+    _declined_terminal,
+    _phase_prune_and_rank,
+    _refusal_before_bind,
+    _role_bearing_outranks,
+)
+from search.engine.region.pipeline import _with_pass_facts
 from search.engine.region.result import AmbiguousEntity, RoleNotAdmittedEntity
 from search.engine.region.source_choice import (
     ContestedOrganisation,
@@ -56,6 +81,7 @@ from search.engine.region.source_choice import (
     read_as_source,
     read_organisations,
 )
+from search.engine.region.state import ResolveState
 from search.engine.response_cache import ResponseCache
 from search.engine.shape import ShapeDraft
 from search.engine.source_code import SeriesCodeMembers, SourceCodeRefusal
@@ -63,21 +89,44 @@ from search.engine.source_scan import (
     find_organisations,
     scan_sources,
     source_phrases,
+    sources_alone,
 )
 from search.engine.source_scope import (
+    SourceCollection,
     SourceDictionary,
+    SourceReference,
     SourceRefusal,
     SourceScope,
+    match_source_words,
     source_dictionary,
 )
 from search.heading.departure_fact import PartyReason
-from search.models import GraphRef, NoDataReason, RawTextInput, SourceMention
-from tests.engine._builders import conjoin_spec
+from search.models import (
+    GraphRef,
+    NoDataReason,
+    RawTextInput,
+    ResolveRequest,
+    ScopeSource,
+    SourceMention,
+    Spec,
+)
+from tests.engine._binders import as_bound, elected_reply
+from tests.engine._builders import conjoin_spec, shape_five_tuple
 from tests.engine._conjoin_fixtures import _ECON_SHAPE, _PERSON_SHAPE, _region
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.engine._harness import EMPTY_SDMX
+from tests.engine.test_bind_slot_reserve import _shape as _bare_shape
+from tests.engine.test_bind_slot_reserve import _state as _bare_state
+from tests.engine.test_dispositions import _events as _disposition_events
+from tests.engine.test_dispositions import _extraction as _disposition_extraction
+from tests.engine.test_dispositions import _ExtractOnlyLLM, _StubResolver
+from tests.engine.test_dispositions import _response as _disposition_answer
+from tests.engine.test_dispositions import _shape as _disposition_shape
+from tests.engine.test_measure_query_collapse_pipeline import _state as _election_state
 from tests.engine.test_raw_text_handle_close_order import _params, _stub_region
 from tests.engine.test_response_cache_flow import _make_scope
+from tests.engine.test_studio_router import _RouterAsk
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 _EVAL_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "origin_catalogue_eval"
@@ -124,6 +173,101 @@ _SCANS = [
         [[]],
     ),
     ("ODA from DAC countries", ["ODA"], ["DAC countries"], [[]]),
+    (
+        "World Bank IDA disbursements to Kenya",
+        ["disbursements"],
+        ["World Bank IDA", "Kenya"],
+        [[]],
+    ),
+    # An entity that crosses the hit's edge keeps its words, so "Northern Ireland" does not
+    # read as the Ireland Census.
+    ("Northern Ireland census population", ["population"], ["Northern Ireland"], [[]]),
+    # An entity inside the hit is part of the hit's name. Examples are the place in a
+    # dataset's or publisher's name and "United Nations" in a UN agency's.
+    (
+        "households in Nakuru from the Kenya Census",
+        ["households"],
+        ["Nakuru", "Kenya"],
+        [[_in("Kenya Census")]],
+    ),
+    (
+        "population from the Uganda Bureau of Statistics",
+        ["population"],
+        ["Uganda"],
+        [[_in("Uganda Bureau of Statistics")]],
+    ),
+    (
+        "child mortality in Kenya from the United Nations Children's Fund",
+        ["child mortality"],
+        ["Kenya", "United Nations"],
+        [[_in("United Nations Children's Fund")]],
+    ),
+    # An entity longer than the hit only by the words a source phrase carries is the hit.
+    (
+        "Kenya Census data on households",
+        ["households"],
+        ["Kenya Census data"],
+        [[_in("Kenya Census")]],
+    ),
+    (
+        "households from the Kenya Census",
+        ["households"],
+        ["the Kenya Census"],
+        [[_in("Kenya Census")]],
+    ),
+    # A hit that is a place followed by data words names the dataset only where a data word
+    # follows it or a source cue precedes it. Otherwise the place stands and the data words
+    # are the query's. Data words before the place are a name and need no cue.
+    ("Statistics Canada data on trade", ["trade"], ["Canada"], [[_in("Statistics Canada")]]),
+    ("GDP from Statistics Canada", ["GDP"], [], [[_in("Statistics Canada")]]),
+    ("Statistics Canada trade", ["trade"], ["Canada"], [[_in("Statistics Canada")]]),
+    ("Nigeria statistics", ["poverty"], ["Nigeria"], [[]]),
+    ("statistics on Nigeria", ["statistics"], ["Nigeria"], [[]]),
+    (
+        "Nigeria statistics data on poverty",
+        ["poverty"],
+        ["Nigeria"],
+        [[_in("Nigeria statistics")]],
+    ),
+    (
+        "poverty in Nigeria according to Nigeria statistics",
+        ["poverty"],
+        ["Nigeria"],
+        [[_in("Nigeria statistics")]],
+    ),
+    ("Nigeria statistics on poverty", ["poverty"], ["Nigeria"], [[]]),
+    ("Nigeria statistics on poverty", ["poverty"], ["Nigeria statistics"], [[]]),
+    ("Nigeria statistics on poverty", ["poverty"], [], [[]]),
+    # An organisation followed by data words names no place, written as an entity or not.
+    ("OECD statistics on poverty", ["poverty"], ["OECD"], [[_in("OECD statistics")]]),
+    ("WHO data on malaria", ["malaria"], ["WHO"], [[_in("WHO data")]]),
+    # A hit sharing words with a measure without lying inside it or holding it is the
+    # measure's, as "budget" is the deficit's.
+    ("South Africa budget deficit", ["budget deficit"], ["South Africa"], [[]]),
+    ("South Africa budget deficit", ["budget deficit"], [], [[]]),
+    # A shorter key among the hit's words that shares none with the measure is read instead.
+    ("OECD DAC ODA to Kenya", ["DAC ODA"], ["Kenya"], [[_in("OECD")]]),
+    # A hit naming a table stays the table's beside a measure sharing its words.
+    (
+        "Kenya census population",
+        ["census population"],
+        ["Kenya"],
+        [[_in("Kenya census")]],
+    ),
+    # An organisation holding an entity that names an organisation is the entity's, a party
+    # to the flow, as it is when the extraction writes the whole name as the entity.
+    (
+        "disbursements to Kenya from the European Union Eurostat",
+        ["disbursements"],
+        ["Kenya", "European Union"],
+        [[]],
+    ),
+    (
+        "disbursements to Kenya from the European Union Eurostat",
+        ["disbursements"],
+        ["Kenya", "European Union Eurostat"],
+        [[]],
+    ),
     # An organisation the entity pack names that nothing cues is read as the source, an
     # entity or not; the door also builds the reading with it as a party.
     (
@@ -209,6 +353,34 @@ def test_scan_finds_the_sources_a_query_names(
     assert [list(found) for found in scanned.per_measure] == mentions
 
 
+class _CountedKeys(dict):
+    """A dictionary's keys that count each walk over them."""
+
+    walks = 0
+
+    def __iter__(self):
+        type(self).walks += 1
+        return super().__iter__()
+
+
+def test_every_scan_reads_the_dictionary_keys_built_with_it(dictionary: SourceDictionary):
+    """The dictionary walks its keys once, as it is built, and no scan walks them again."""
+    _CountedKeys.walks = 0
+    counted = SourceDictionary(
+        references=dictionary.references,
+        keys=_CountedKeys(dictionary.keys),
+        provenances=dictionary.provenances,
+        parents=dictionary.parents,
+        every=dictionary.every,
+    )
+    for query in ("Kenya census", "education aid to Kenya from the CRS"):
+        scan_sources(
+            query, dictionary=counted, measures=[], entity_spans=["Kenya"], index=get_index()
+        )
+
+    assert _CountedKeys.walks == 1
+
+
 @pytest.mark.parametrize(
     ("query", "variables", "entity_spans", "source_entities"),
     [
@@ -229,6 +401,24 @@ def test_scan_finds_the_sources_a_query_names(
             ["World Bank", "World Bank IDA", "Kenya"],
             {"World Bank"},
         ),
+        # A place inside a dataset's name is the dataset's, and one standing on its own stays.
+        ("Kenya Census data", [], ["Kenya"], {"Kenya"}),
+        (
+            "households in Nakuru from the Kenya Census",
+            ["households"],
+            ["Nakuru", "Kenya"],
+            {"Kenya"},
+        ),
+        ("population of Kenya from the Kenya Census", ["population"], ["Kenya"], set()),
+        (
+            "Kenya Census data on households",
+            ["households"],
+            ["Kenya Census data"],
+            {"Kenya Census data"},
+        ),
+        ("Nigeria statistics on poverty", ["poverty"], ["Nigeria"], set()),
+        # With no measure the place can scope nothing, so a place and data words are the source.
+        ("what does Statistics Finland publish", [], ["Finland"], {"Finland"}),
     ],
 )
 def test_an_entity_a_source_covers_is_no_entity(
@@ -273,6 +463,1156 @@ def test_the_raw_text_door_reads_a_source_entity_as_the_source_alone(
     assert set(prep.per_variable_entity_roles[0]) == {"Kenya"}
     assert prep.entity_words == {"Kenya": "Kenya"}
     assert prep.per_variable_sources == [(_in("OECD"),)]
+
+
+@pytest.mark.parametrize(
+    ("query", "place"),
+    [
+        ("what about the data available through the Kenya Census data?", None),
+        (
+            "what Kenya Census data do you hold for Kenya?",
+            GraphRef(ref="country/KEN", label="Kenya"),
+        ),
+    ],
+)
+def test_a_catalogue_answer_scopes_to_no_place_a_source_name_holds(
+    catalogue: CatalogueSnapshot, query: str, place: GraphRef | None
+):
+    """A place whose every occurrence lies inside a source's name is that source's, so the
+    catalogue answer's `scope.place` leaves it out, and a place standing on its own stays."""
+    llm = _ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
+    with bound_catalogue(catalogue):
+        response = _disposition_answer(_disposition_events(query, llm, _StubResolver()))
+
+    assert response.scope.place == place
+
+
+_KENYA_CENSUS = ScopeSource(
+    ref="dc/d/OpenDataForAfrica_KenyaCensus", label="Kenya Census", kind="dataset"
+)
+
+
+@pytest.mark.parametrize(
+    ("query", "kind", "variables", "entities", "sources"),
+    [
+        (
+            "what about the data available through the Kenya Census data?",
+            "catalogue",
+            [],
+            ["Kenya"],
+            [_KENYA_CENSUS],
+        ),
+        (
+            "what data do you have from the World Bank",
+            "catalogue",
+            [],
+            ["World Bank"],
+            [ScopeSource(ref="dc/s/WorldBank", label="World Bank", kind="source")],
+        ),
+        (
+            "what does Statistics Canada publish",
+            "catalogue",
+            [],
+            ["Canada"],
+            [ScopeSource(ref="dc/s/StatisticsCanada", label="Statistics Canada", kind="source")],
+        ),
+        (
+            "Kenya census and adolescent birth rate data",
+            "resolution",
+            ["Kenya census", "adolescent birth rate data"],
+            ["Kenya"],
+            [
+                _KENYA_CENSUS,
+                ScopeSource(
+                    ref="dc/d/WorldHealthOrganizationWho_AdolescentBirthRate",
+                    label="Adolescent Birth Rate",
+                    kind="dataset",
+                ),
+            ],
+        ),
+        (
+            "ONE conversion tables",
+            "resolution",
+            ["ONE conversion tables"],
+            [],
+            [
+                ScopeSource(
+                    ref="provenance/ONEConversionTablesDAC",
+                    label="ONE Conversion Tables (DAC)",
+                    kind="provenance",
+                ),
+                ScopeSource(
+                    ref="provenance/ONEConversionTablesIMF",
+                    label="ONE Conversion Tables (IMF)",
+                    kind="provenance",
+                ),
+            ],
+        ),
+    ],
+    ids=[
+        "catalogue-kind",
+        "organisation",
+        "place-and-data-words",
+        "two-parts",
+        "table-name-of-two-tables",
+    ],
+)
+def test_a_question_naming_sources_and_no_measure_is_a_catalogue_answer_scoped_to_them(
+    catalogue: CatalogueSnapshot,
+    query: str,
+    kind: str,
+    variables: list[str],
+    entities: list[str],
+    sources: list[ScopeSource],
+):
+    """A catalogue answer carries the sources the question names as `scope.sources`, and a
+    resolution whose text names sources alone and whose parts find no measure is that
+    catalogue answer."""
+    llm = _ExtractOnlyLLM(_disposition_extraction(kind, entities=entities, variables=variables))
+    with bound_catalogue(catalogue):
+        response = _disposition_answer(
+            _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
+        )
+
+    assert response.kind == "catalogue"
+    assert response.scope.sources == sources
+    assert response.scope.place is None
+
+
+_CATALOGUE_AFTER_RECALL = {
+    "table-name": [
+        "step(extract)",
+        "InterpretationEvent",
+        "step(recall)",
+        "step(shape)",
+        "ResponseEvent",
+        "DoneEvent",
+    ],
+    "two-parts": [
+        "step(extract)",
+        "InterpretationEvent",
+        "step(recall)",
+        "step(recall)",
+        "step(shape)",
+        "step(shape)",
+        "ResponseEvent",
+        "DoneEvent",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("query", "variables", "shape"),
+    [
+        ("Kenya census", ["Kenya census"], _CATALOGUE_AFTER_RECALL["table-name"]),
+        (
+            "Kenya census and adolescent birth rate data",
+            ["Kenya census", "adolescent birth rate data"],
+            _CATALOGUE_AFTER_RECALL["two-parts"],
+        ),
+    ],
+    ids=list(_CATALOGUE_AFTER_RECALL),
+)
+def test_a_resolution_answering_catalogue_streams_its_recall_then_the_answer(
+    catalogue: CatalogueSnapshot, query: str, variables: list[str], shape: list[str]
+):
+    """A resolution that answers catalogue once its recall ends keeps the interpretation and
+    the per-part step events it streamed, and the answer that follows has no parts, with
+    the recall's step timings on its diagnostics."""
+    llm = _ExtractOnlyLLM(
+        _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
+    )
+    with bound_catalogue(catalogue):
+        events = _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
+
+    assert _disposition_shape(events) == shape
+    response = _disposition_answer(events)
+    assert response.kind == "catalogue"
+    assert "parts" not in response.model_dump()
+    assert response.diagnostics.timing_ms.by_step is not None
+    assert {"recall", "source_scan", "entity_check"} <= set(response.diagnostics.timing_ms.by_step)
+
+
+_OECD = ScopeSource(
+    ref="dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+    label="Organisation for Economic Co-operation and Development (OECD)",
+    kind="source",
+)
+_WORLD_BANK_SOURCE = ScopeSource(ref="dc/s/WorldBank", label="World Bank", kind="source")
+_UNHCR = ScopeSource(
+    ref="undata/p/UNHCR",
+    label="United Nations High Commissioner for Refugees (UNHCR)",
+    kind="provenance",
+)
+
+
+def _gate_extraction(
+    kind: str,
+    variables: Sequence[str],
+    entities: Sequence[str | tuple[str, str]],
+    dates: Sequence[dict] = (),
+) -> dict:
+    """An extraction whose entities are names, or (name, the query's words for it) pairs."""
+    return {
+        "kind": kind,
+        "variables": list(variables),
+        "entities": [
+            {"text": entity} if isinstance(entity, str) else {"text": entity[0], "span": entity[1]}
+            for entity in entities
+        ],
+        "dates": list(dates),
+    }
+
+
+def _refused_region(variable: str, recall: str) -> RegionResult:
+    """The refusal a part's recall ends in, built where the engine builds it: "declined"
+    where the binder declines every shape recall offered (`_declined_terminal`), "elected"
+    where the mint refuses the elected shape (`FamilyNotResolvableError`), "admission" where
+    no recalled shape admits the place, as the admission prune refuses, and "binder-fault"
+    as a binder contract breach or a refused bind reply refuses. A "before-bind-" prefix
+    refuses on the reason that follows it, as a part every reading of which refused on
+    that reason refuses before the bind (`_refusal_before_bind`)."""
+    shape = _bare_shape("Census", score=0.9, recalled=True)
+    state = _bare_state([shape])
+    state.variable = variable
+    match recall:
+        case "declined":
+            return _declined_terminal(state)
+        case "elected":
+            state.shape_draft = shape
+            return _election_refusal(state, FamilyNotResolvableError("a member at fault"))
+        case "admission":
+            return state.no_data("entity_role_not_admitted")
+        case "binder-fault":
+            return state.no_data("variable_not_resolved")
+        case str() if recall.startswith("before-bind-"):
+            reason = cast("NoDataReason", recall.removeprefix("before-bind-"))
+            state.interpretations = InterpretationSet(
+                interpretations=(Interpretation(shape=shape, reason=reason),)
+            )
+            return _refusal_before_bind(state)
+    raise AssertionError(recall)
+
+
+def _count_shape(shape_id: str, label: str, population_type: str) -> ShapeDraft:
+    return ShapeDraft(
+        shape_id=shape_id,
+        label=label,
+        pop_type_dcid=population_type,
+        meas_prop_dcid="count",
+        stat_type_dcid="measuredValue",
+        meas_qual_dcid=None,
+        meas_denom_dcid=None,
+        slot_keys=(),
+        representative_score=0.9,
+        recalled=True,
+    )
+
+
+# The shapes recall offers for "Kenya census". The binder elects person count as the
+# closest measure the data hold.
+_PERSON_COUNT = _count_shape("person_count_measuredvalue", "Population", "Person")
+_CENSUS_MENU = (
+    _PERSON_COUNT,
+    _count_shape("household_count_measuredvalue", "Households", "Household"),
+    _count_shape("birthevent_count_measuredvalue", "Births", "BirthEvent"),
+)
+_ADOLESCENT_BIRTH_RATE = _count_shape(
+    "adolescent_birth_rate", "Adolescent birth rate", "BirthEvent"
+)
+# A series labelled with its publisher's name, as UNHCR labels its refugee counts.
+_UNHCR_REFUGEES = _count_shape("unhcr_refugee_count", "UNHCR refugees", "Person")
+
+
+def _slug(text: str) -> str:
+    """A dcid-shaped token for `text`, as the constraint value of a definite spec."""
+    return re.sub(r"\W+", "_", text).strip("_") or "x"
+
+
+def _door_events(*args: Any, **kwargs: Any) -> list[Event]:
+    """The door's events for a request whose every leg answers or refuses. A leg that
+    degrades (`DoneEvent.degraded_leg`) fails the test, since it would stand in a
+    `variable_not_resolved` placeholder and let the test pass for the wrong reason."""
+    events = _disposition_events(*args, **kwargs)
+    (done,) = [ev for ev in events if isinstance(ev, DoneEvent)]
+    assert not done.degraded_leg
+    return events
+
+
+async def _elected_region(
+    variable: str,
+    recall: str,
+    *,
+    sources_alone: str | None = None,
+    emit: Callable[[Event], Awaitable[None]] | None = None,
+    variable_index: int = 0,
+    **_leg: Any,
+) -> RegionResult:
+    """The part's result where its binder elects a shape and the election settles
+    (`_phase_settle`) under the leg's `sources_alone` and `emit`, as `resolve_variable`
+    receives them. "elected-closest" elects person count from `_CENSUS_MENU`,
+    "elected-named" an adolescent birth rate shape and "elected-publisher" a series labelled
+    "UNHCR refugees". "elected-replay" elects person count from `_CENSUS_MENU` with
+    the adolescent birth rate shape beside it, then settles a copy of the part on that
+    shape, as a stand-in replay does (`phase_place_materialise._replayed_election`), which
+    the part adopts with "elected-replay-adopted" and drops otherwise. Ranking sends the
+    part's `frame` and `step(shape)` events, and the bind its `shape` and `step(bind)`
+    events. "elected-unheld" elects person count and installing it refuses the part
+    `qualifier_not_bound`, as a code no table of the part's scope holds refuses
+    (`phase_election._install_vetted`). "elected-named-relabelled" then labels the elected
+    shape "Fertility", as the aggregate class of a ratio family may relabel it before a
+    refusal (`phase_shared.on_ratio_class`). Any other part goes on to the mint, which
+    refuses the family (`FamilyNotResolvableError`), with a "-definite" suffix answers on
+    the shape that stands, with "-standin-definite" answers on a stand-in it never adopts,
+    as candidate collapse serves a lone structural stand-in (adolescent birth rate after
+    person count, person count after adolescent birth rate), or with a "-candidates" suffix
+    offers two readings: person count and adolescent birth rate after "elected-replay",
+    person count and household count otherwise. The result records whether the words name
+    a measure it rests on, as the pass's does (`pipeline._with_pass_facts`). On a text
+    naming more than sources (`sources_alone` unset) it records nothing."""
+    if recall.startswith("elected-named"):
+        menu, elected = (_ADOLESCENT_BIRTH_RATE,), _ADOLESCENT_BIRTH_RATE
+    elif recall.startswith("elected-publisher"):
+        menu, elected = (_UNHCR_REFUGEES,), _UNHCR_REFUGEES
+    elif recall.startswith("elected-replay"):
+        menu, elected = (*_CENSUS_MENU, _ADOLESCENT_BIRTH_RATE), _PERSON_COUNT
+    else:
+        menu, elected = _CENSUS_MENU, _PERSON_COUNT
+    state = _election_state(variable=variable, shapes_found=list(menu))
+    state.graph = FakeGraph()
+    state.emit = emit
+    state.sources_alone = sources_alone
+    state.variable_index = variable_index
+    assert await _phase_prune_and_rank(state) is None
+    if emit is not None:
+        await emit(ShapeEvent.model_construct(kind="shape", variable_index=variable_index))
+        await emit(StepEvent(variable_index=variable_index, step="bind", ran=True, ms=1))
+    index = [shape.shape_id for shape in state.capped_shapes].index(elected.shape_id)
+    state.bind_result = elected_reply(index, bindings=[], also_plausible=[])
+    if recall == "elected-unheld":
+        install = phase_election._install
+
+        def _unheld(state: ResolveState, settled: Any) -> RegionResult:
+            assert install(state, settled) is None
+            return state.no_data("qualifier_not_bound")
+
+        with patch.object(phase_election, "_install", _unheld):
+            refused = await _phase_settle(as_bound(state))
+        assert refused is not None
+        return _with_pass_facts(refused, state)
+    assert await _phase_settle(as_bound(state)) is None
+    if recall.startswith("elected-replay"):
+        assert state.pre_election is not None
+        replay = state.pre_election.fork()
+        replay.emit = None
+        named = [shape.shape_id for shape in replay.capped_shapes].index(
+            _ADOLESCENT_BIRTH_RATE.shape_id
+        )
+        replay.bind_result = elected_reply(named, bindings=[], also_plausible=[])
+        assert await _phase_settle(as_bound(replay)) is None
+        words_name = phase_election._words_name_the_election
+        assert not words_name(state) and words_name(replay)
+        if recall.startswith("elected-replay-adopted"):
+            state.adopt(replay)
+    if recall == "elected-named-relabelled":
+        words_name = phase_election._words_name_the_election
+        assert words_name(state)
+        state.shape_draft = dataclasses.replace(state.shape_draft, label="Fertility")
+        assert not words_name(state)
+    if recall.endswith("-candidates"):
+        offered = (
+            (_PERSON_COUNT, _ADOLESCENT_BIRTH_RATE)
+            if recall.startswith("elected-replay")
+            else _CENSUS_MENU[:2]
+        )
+        first, *others = (_offered_spec(shape, variable) for shape in offered)
+        region = _region(first, variable, status="candidates", extra_specs=tuple(others))
+    elif recall.endswith("-standin-definite"):
+        stand_in = _ADOLESCENT_BIRTH_RATE if elected is _PERSON_COUNT else _PERSON_COUNT
+        assert state.shape_draft.shape_id != stand_in.shape_id
+        region = _region(_offered_spec(stand_in, variable), variable)
+    elif recall.endswith("-definite"):
+        region = _region(_offered_spec(state.shape_draft, variable), variable)
+    else:
+        region = _election_refusal(state, FamilyNotResolvableError("a member at fault"))
+    return _with_pass_facts(region, state)
+
+
+def _offered_spec(shape: ShapeDraft, variable: str) -> Spec:
+    """The reading a part answers with or offers on `shape`: its five-tuple and label."""
+    offered = shape_five_tuple(shape.pop_type_dcid, shape.meas_prop_dcid).model_copy(
+        update={"shape_id": shape.shape_id, "label": shape.label}
+    )
+    return conjoin_spec(offered, _slug(variable), sv_dcid=shape.shape_id)
+
+
+_GEORGIA = Ambiguous(
+    candidates=(
+        Entity(dcid="country/GEO", name="Georgia", kind="country", graph_types=("Country",)),
+        Entity(dcid="geoId/13", name="Georgia", kind="place_other", graph_types=("State",)),
+    )
+)
+
+
+class _GateResolver(_StubResolver):
+    """`_StubResolver` that also resolves "Georgia" to the country and the US state."""
+
+    async def resolve(self, texts: list[str], *, deadline: float | None = None):
+        answers = await super().resolve(texts, deadline=deadline)
+        extra = {"Georgia": _GEORGIA}
+        return [extra.get(text, answer) for text, answer in zip(texts, answers, strict=True)]
+
+
+# Each row: the query, its extraction, how each part's recall ends ("search" runs it over the
+# offline graph, an "elected-" value elects a shape (`_elected_region`), any other value is a
+# `_refused_region` refusal), the stretches it leaves out, and the answer: its kind, its
+# `scope.sources` (`None` for a resolution) and, optionally, its parts' statuses.
+_GATE = {
+    "kenya-census": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "search",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "kenya-census-data": (
+        "Kenya Census data",
+        _gate_extraction("resolution", ["Kenya Census data"], ["Kenya"]),
+        "search",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "world-bank-data": (
+        "World Bank data",
+        _gate_extraction("resolution", ["World Bank data"], ["World Bank"]),
+        "search",
+        [],
+        ("catalogue", [_WORLD_BANK_SOURCE]),
+    ),
+    "bind-declined": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "declined",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "unclaimed-word": (
+        "Kenya census households",
+        _gate_extraction("resolution", ["Kenya census households"], ["Kenya"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "date": (
+        "Kenya census 2019",
+        _gate_extraction(
+            "resolution",
+            ["Kenya census"],
+            ["Kenya"],
+            dates=[{"kind": "point", "start": "2019", "end": "2019"}],
+        ),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "breakdown": (
+        "Kenya census by county",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "breakdown-word": (
+        "World Bank data by Kenya",
+        _gate_extraction("resolution", ["World Bank data"], ["World Bank", "Kenya"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "source-left-out": (
+        "World Bank data excluding the IMF",
+        _gate_extraction("resolution", ["World Bank data"], ["World Bank"]),
+        "search",
+        [Exclusion(phrase="excluding the IMF", left_out=["IMF"])],
+        ("resolution", None),
+    ),
+    "elected-shape-refused": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "elected",
+        [],
+        ("resolution", None),
+    ),
+    "ambiguous-place": (
+        "adolescent birth rate data for Georgia",
+        _gate_extraction("resolution", ["adolescent birth rate data"], ["Georgia"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "admission-refused": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "admission",
+        [],
+        ("resolution", None),
+    ),
+    "binder-fault": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "binder-fault",
+        [],
+        ("resolution", None),
+    ),
+    "readings-refused-on-roles": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "before-bind-role_incompatible",
+        [],
+        ("resolution", None),
+    ),
+    "readings-refused-on-form": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "before-bind-denominator_not_available",
+        [],
+        ("resolution", None),
+    ),
+    "readings-refused-on-the-measure": (
+        "Kenya census",
+        _gate_extraction("resolution", ["Kenya census"], ["Kenya"]),
+        "before-bind-variable_not_resolved",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "unresolved-entity": (
+        "Kenya census data for Atlantis",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Atlantis"]),
+        "declined",
+        [],
+        ("resolution", None),
+    ),
+    "measure-from-dataset": (
+        "number of households in Kenya from the Kenya Census",
+        _gate_extraction("resolution", ["number of households"], ["Kenya"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "organisation-outside-the-sources": (
+        "Kenya census data for Kenya and the Gates Foundation",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Gates Foundation"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "source-entity-with-no-measure": (
+        "what does the OECD publish",
+        _gate_extraction("catalogue", [], ["OECD"]),
+        "search",
+        [],
+        ("catalogue", [_OECD]),
+    ),
+    "elected-closest-measure": (
+        "Kenya census",
+        _gate_extraction("resolution", ["census"], ["Kenya"]),
+        "elected-closest",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "elected-closest-measure-answers": (
+        "Kenya census",
+        _gate_extraction("resolution", ["census"], ["Kenya"]),
+        "elected-closest-definite",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "elected-closest-measure-refused-on-install": (
+        "Kenya census",
+        _gate_extraction("resolution", ["census"], ["Kenya"]),
+        "elected-unheld",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "elected-named-measure": (
+        "adolescent birth rate data",
+        _gate_extraction("resolution", ["adolescent birth rate data"], []),
+        "elected-named-definite",
+        [],
+        ("resolution", None),
+    ),
+    "table-beside-a-country": (
+        "CRS for Kenya",
+        _gate_extraction("resolution", ["CRS"], ["Kenya"]),
+        "search",
+        [],
+        ("resolution", None),
+    ),
+    "closest-measure-answers-beside-a-place": (
+        "Kenya census data for Nairobi",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Nairobi"]),
+        "elected-closest-definite",
+        [],
+        ("resolution", None, ["definite"]),
+    ),
+    "closest-measure-refused-beside-a-place": (
+        "Kenya census data for Nairobi",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Nairobi"]),
+        "elected-closest",
+        [],
+        ("resolution", None, ["no_data"]),
+    ),
+    "closest-measure-stands-beside-an-entity": (
+        "Kenya census data for Kenya and the Gates Foundation",
+        _gate_extraction("resolution", ["Kenya census data"], ["Kenya", "Gates Foundation"]),
+        "elected-closest-definite",
+        [],
+        ("resolution", None, ["definite"]),
+    ),
+    "paraphrased-measure": (
+        "Kenya census",
+        _gate_extraction("resolution", ["population"], ["Kenya"]),
+        "elected-closest-definite",
+        [],
+        ("catalogue", [_KENYA_CENSUS]),
+    ),
+    "publisher-named-series": (
+        "UNHCR data",
+        _gate_extraction("resolution", ["UNHCR data"], ["UNHCR"]),
+        "elected-publisher-definite",
+        [],
+        ("catalogue", [_UNHCR]),
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("query", "extraction", "recall", "left_out", "answer"), _GATE.values(), ids=list(_GATE)
+)
+def test_a_resolution_answers_catalogue_only_when_its_text_names_sources_alone_and_no_measure_matches(
+    catalogue: CatalogueSnapshot,
+    query: str,
+    extraction: dict,
+    recall: str,
+    left_out: list[Exclusion],
+    answer: tuple,
+):
+    """A resolution answers catalogue when every word of its text lies in a source name or is
+    a function or source-phrase word, it leaves nothing out, and every part refuses finding
+    no measure in its words. A part refused on an ambiguous place, on a place no shape
+    admits, on a binder fault, or on a shape elected and then refused keeps the resolution.
+    With no measure, a source named as an entity is the source. A part whose binder elects
+    a shape its words do not name, as person count for "census", found no measure, whether
+    the mint would refuse or answer it, or installing the shape refuses the part, and the
+    words a part's tables give are the request's own, so an extraction that words "Kenya
+    census" as "population" converts too, and a publisher's name ("UNHCR") names no series
+    it labels. A place or organisation beside the source names asks for more than the
+    sources, so the part's own answer stands, whether it answers or refuses. A table named
+    for its measure ("adolescent birth rate data") elects that measure. An answer of three
+    items names the statuses of the parts."""
+    kind, sources, *statuses = answer
+
+    async def _read_exclusions(query, *, llm):
+        return ExclusionRead(exclusions=left_out), None, FixedAgreement(True)
+
+    async def _refused(variable, **kwargs):
+        if recall.startswith("elected-"):
+            return await _elected_region(variable, recall, **kwargs)
+        return _refused_region(variable, recall)
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(bound_catalogue(catalogue))
+        stack.enter_context(patch("search.engine.entry.raw_text.read_exclusions", _read_exclusions))
+        if recall != "search":
+            stack.enter_context(patch("search.engine.fanout.resolve_variable", _refused))
+        response = _disposition_answer(
+            _door_events(query, _ExtractOnlyLLM(extraction), _GateResolver(), graph=FakeGraph())
+        )
+
+    assert response.kind == kind
+    if sources is not None:
+        assert response.scope.sources == sources
+    if statuses:
+        assert [part.status for part in response.parts] == statuses[0]
+
+
+_HELD = {
+    "converted": (
+        "Kenya census",
+        ["census"],
+        ["elected-closest-definite"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "replay-dropped": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-replay-refused-definite"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "replay-adopted": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-replay-adopted-definite"],
+        ("resolution", ["definite"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "replay-dropped-candidate-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-replay-dropped-candidates"],
+        ("resolution", ["candidates"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "named-election-candidates-none-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-candidates"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "standin-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-closest-standin-definite"],
+        ("resolution", ["definite"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "named-election-standin-unnamed": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-standin-definite"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
+    "named-election-relabelled-refused": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-relabelled"],
+        ("resolution", ["no_data"]),
+        [["step(recall)", "FrameEvent", "step(shape)", "ShapeEvent", "step(bind)"]],
+    ),
+    "measure-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-named-definite"],
+        ("resolution", ["definite"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "two-parts-both-definite": (
+        "Kenya census and UNHCR data",
+        ["Kenya census", "UNHCR data"],
+        ["elected-closest-definite", "elected-publisher-definite"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]] * 2,
+    ),
+    "another-part-answers": (
+        "Kenya census and adolescent birth rate data",
+        ["census", "adolescent birth rate data"],
+        ["elected-closest-definite", "elected-named-definite"],
+        ("resolution", ["definite", "definite"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ],
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ],
+        ],
+    ),
+}
+
+
+def _leg_events(events: Sequence[Event], index: int) -> list[str]:
+    """The events of `events` leg `index` sent: its `step`, `frame` and `shape` events, and
+    the `slot_options` events `_leg` sends for it."""
+    return _disposition_shape(
+        [
+            ev
+            for ev in events
+            if (isinstance(ev, StepEvent | FrameEvent | ShapeEvent) and ev.variable_index == index)
+            or (isinstance(ev, SlotOptionsEvent) and ev.spec_id == f"leg{index}")
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("query", "variables", "recalls", "answer", "legs"), _HELD.values(), ids=list(_HELD)
+)
+def test_a_text_naming_sources_alone_holds_each_leg_frame_and_shape_until_its_words_name_the_measure(
+    catalogue: CatalogueSnapshot,
+    query: str,
+    variables: list[str],
+    recalls: list[str],
+    answer: tuple[str, list[str] | None],
+    legs: list[list[str]],
+):
+    """On a text naming sources alone, a leg's `frame` and `shape` events, and every event
+    after them, wait until its final result shows its words name the elected measure. A
+    copy of the part settled on a shape the words name releases nothing unless the part
+    adopts it. A leg whose words do not name its measure releases neither and goes on
+    answering: a catalogue answer sends its held `step` events alone, and drops the rest,
+    and a resolution another part keeps sends them all once the legs end, with the part's
+    own closest-measure answer. A part that answers rests on its readings: a candidates part
+    on every reading it offers, so one reading the words name keeps both, though the part
+    first elected a measure they do not name, and a part offering none they name converts,
+    though it first elected one they name; a definite answer on a stand-in the part never
+    adopted rests on the stand-in, whatever it elected. A refusal rests on the election as
+    it settled, whatever later relabels the shape. Each leg's events arrive in the order it
+    sent them."""
+
+    async def _leg(variable, *, variable_index, emit, **kwargs):
+        async def step(name):
+            await emit(StepEvent(variable_index=variable_index, step=name, ran=True, ms=1))
+
+        await step("recall")
+        region = await _elected_region(
+            variable, recalls[variable_index], emit=emit, variable_index=variable_index, **kwargs
+        )
+        if region.status != "no_data":
+            await step("answer")
+            await emit(
+                SlotOptionsEvent.model_construct(
+                    kind="slot_options", spec_id=f"leg{variable_index}"
+                )
+            )
+        return region
+
+    llm = _ExtractOnlyLLM(
+        _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
+    )
+    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _leg):
+        events = _door_events(query, llm, _GateResolver(), graph=FakeGraph())
+
+    kind, statuses = answer
+    response = _disposition_answer(events)
+    assert response.kind == kind
+    if statuses is not None:
+        assert [part.status for part in response.parts] == statuses
+        # Every candidates part of these rows offers two readings.
+        assert all(
+            len(part.candidates.specs) == 2
+            for part in response.parts
+            if part.status == "candidates"
+        )
+    assert [_leg_events(events, i) for i in range(len(variables))] == legs
+
+
+def test_a_part_whose_leg_failed_stays_a_resolution(catalogue: CatalogueSnapshot):
+    """A leg that raised reads no measure for a reason other than the words, so its part
+    names no catalogue question."""
+
+    async def _recalled(variable, **kwargs):
+        if variable == "Kenya census":
+            raise RuntimeError("recall failed")
+        return _stub_region(variable)
+
+    query = "Kenya census and adolescent birth rate data"
+    llm = _ExtractOnlyLLM(
+        _disposition_extraction(
+            "resolution",
+            entities=["Kenya"],
+            variables=["Kenya census", "adolescent birth rate data"],
+        )
+    )
+    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _recalled):
+        response = _disposition_answer(
+            _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
+        )
+
+    assert response.kind == "resolution"
+
+
+def test_a_catalogue_answer_whose_source_scan_fails_names_no_source(
+    catalogue: CatalogueSnapshot,
+):
+    """The scan only scopes the answer, so one that fails leaves every entity a place
+    candidate and names no source. The run is not marked degraded."""
+    llm = _ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
+
+    def _fails(*args, **kwargs):
+        raise RuntimeError("code index unreadable")
+
+    with bound_catalogue(catalogue), patch.object(raw_text, "scan_sources", _fails):
+        events = _disposition_events("Kenya Census data", llm, _StubResolver())
+
+    response = _disposition_answer(events)
+    assert response.kind == "catalogue"
+    assert response.scope.sources == []
+    assert response.scope.place == GraphRef(ref="country/KEN", label="Kenya")
+    (done,) = [ev for ev in events if isinstance(ev, DoneEvent)]
+    assert done.degraded_leg is False
+
+
+def test_a_source_hit_naming_no_reference_takes_no_place(catalogue: CatalogueSnapshot):
+    """A hit whose words name several references, one a publishing Source, names no source
+    on `scope.sources`, so the place inside it stays a place."""
+    publisher = SourceReference(ref="dc/s/OpenDataForAfrica", label="Open Data", kind="source")
+
+    def _with_publisher(dictionary, text):
+        named = match_source_words(dictionary, text)
+        if text.casefold() != "kenya census" or isinstance(named, SourceCollection):
+            return named
+        return (*named, publisher)
+
+    llm = _ExtractOnlyLLM(_disposition_extraction("catalogue", entities=["Kenya"]))
+    with (
+        bound_catalogue(catalogue),
+        patch("search.engine.source_scan.match_source_words", _with_publisher),
+    ):
+        response = _disposition_answer(
+            _disposition_events("what Kenya Census data do you hold", llm, _StubResolver())
+        )
+
+    assert response.scope.sources == []
+    assert response.scope.place == GraphRef(ref="country/KEN", label="Kenya")
+
+
+@pytest.mark.parametrize(
+    ("hit", "is_a_place_and_data_words"),
+    [
+        ("Nigeria statistics", True),
+        ("Guinea-Bissau statistics", True),
+        ("Côte d'Ivoire statistics", True),
+        ("OECD statistics", False),
+        ("Statistics Canada", False),
+    ],
+)
+def test_a_place_written_with_punctuation_reads_as_a_place_before_data_words(
+    hit, is_a_place_and_data_words
+):
+    """The words of a hit split at punctuation as the scan splits them, so a place written
+    with a hyphen or an apostrophe still reads as the place."""
+    assert source_scan._place_and_data_words(source_scan._words(hit)) is is_a_place_and_data_words
+
+
+@pytest.mark.parametrize(
+    ("query", "entities", "references"),
+    [
+        ("Kenya census", ["Kenya"], ["dc/d/OpenDataForAfrica_KenyaCensus"]),
+        ("Kenya Census data", ["Kenya"], ["dc/d/OpenDataForAfrica_KenyaCensus"]),
+        ("World Bank data", ["World Bank"], ["dc/s/WorldBank"]),
+        ("IOM DTM", [], ["undata/p/IOM_DTM"]),
+        ("CRS for Kenya", ["Kenya"], None),
+        ("DAC2a to Kenya", ["Kenya"], None),
+        ("Kenya census data for Nairobi", ["Kenya", "Nairobi"], None),
+        ("Kenya census data for Kenya", ["Kenya"], None),
+        ("CRS for Africa", ["Africa"], None),
+        (
+            "data as published by the World Bank",
+            ["World Bank"],
+            ["dc/s/WorldBank"],
+        ),
+        ("World Bank data by country", ["World Bank"], None),
+    ],
+)
+def test_a_text_names_sources_alone_only_where_it_names_no_place_outside_them(
+    dictionary: SourceDictionary,
+    query: str,
+    entities: list[str],
+    references: list[str] | None,
+):
+    """A place inside a source's name is a word of the name, so "Kenya census" names the
+    Kenya Census alone. A place outside the source names asks for data at that place, so
+    the text names more than its sources (`None`)."""
+    alone = sources_alone(query, dictionary=dictionary, entity_spans=entities, index=get_index())
+
+    if references is None:
+        assert alone is None
+    else:
+        assert alone is not None
+        assert [reference.ref for reference in alone.references] == references
+
+
+@pytest.mark.parametrize("sources_alone_first", [True, False])
+def test_a_wording_naming_sources_alone_shares_no_layer2_entry_with_one_that_does_not(
+    catalogue: CatalogueSnapshot, sources_alone_first: bool
+):
+    """Two wordings of one extraction of several parts, one naming sources alone and one
+    ("... please") naming something besides, key apart on layer 2, in either order, so the
+    first one's stored answer is not served to the other."""
+    cache = ResponseCache()
+    variables = ["Kenya census", "adolescent birth rate data"]
+    extraction = _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
+    queries = [
+        "Kenya census and adolescent birth rate data",
+        "Kenya census and adolescent birth rate data please",
+    ]
+    if not sources_alone_first:
+        queries.reverse()
+    kinds = []
+    with bound_catalogue(catalogue):
+        for query in queries:
+            response = _disposition_answer(
+                _door_events(
+                    query,
+                    _ExtractOnlyLLM(extraction),
+                    _StubResolver(),
+                    graph=FakeGraph(),
+                    response_cache=cache,
+                )
+            )
+            kinds.append((query.endswith("please"), response.kind))
+
+    by_wording = dict(kinds)
+    assert by_wording[False] == "catalogue"
+    assert by_wording[True] != "catalogue"
+
+
+def test_a_resolution_of_several_parts_naming_sources_alone_keeps_its_layer2_entry(
+    catalogue: CatalogueSnapshot,
+):
+    """A request of several parts whose text names sources alone and stays a resolution
+    reads no text its layer-2 key lacks, so it stores its answer there, and a second
+    wording of the same extraction, keyed apart on layer 1, is served it."""
+
+    async def _leg(variable, *, variable_index, **kwargs):
+        recall = ("elected-closest-definite", "elected-named-definite")[variable_index]
+        return await _elected_region(variable, recall, variable_index=variable_index, **kwargs)
+
+    cache = ResponseCache()
+    extraction = _disposition_extraction(
+        "resolution", entities=["Kenya"], variables=["census", "adolescent birth rate data"]
+    )
+    queries = (
+        "Kenya census and adolescent birth rate data",
+        "the Kenya census and the adolescent birth rate data",
+    )
+    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _leg):
+        responses = [
+            _disposition_answer(
+                _door_events(
+                    query,
+                    _ExtractOnlyLLM(extraction),
+                    _GateResolver(),
+                    graph=FakeGraph(),
+                    response_cache=cache,
+                )
+            )
+            for query in queries
+        ]
+
+    assert [response.kind for response in responses] == ["resolution", "resolution"]
+    assert cache.stats().hits == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "variables", "entities", "resolved"),
+    [
+        (
+            "South Africa budget deficit",
+            ["budget deficit"],
+            ["South Africa"],
+            [["South Africa"]],
+        ),
+        (
+            "Ghana debt service to the World Bank",
+            ["debt service"],
+            ["Ghana", "World Bank"],
+            [["Ghana"]],
+        ),
+        (
+            "aid to Kenya from the Food and Agriculture Organization of the United Nations",
+            ["aid"],
+            ["Kenya", "United Nations"],
+            [["Kenya", "United Nations"]],
+        ),
+    ],
+    ids=["measure-holds-the-key", "contested-organisation", "contested-organisation-holds-a-place"],
+)
+def test_a_resolution_moved_to_studio_reads_its_sources_against_its_measures(
+    catalogue: CatalogueSnapshot,
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    variables: list[str],
+    entities: list[str],
+    resolved: list[list[str]],
+):
+    """A resolution Studio takes answers declined with its variables, which the source scan
+    reads as measures. A key the measure shares words with is the measure's and its place
+    stays a place, and an organisation that may be a party names no source."""
+    studio_router.clear_memo()
+    monkeypatch.setattr(studio_router, "_LANE", studio_router.router_lane())
+    monkeypatch.setattr(studio_router, "_ask", _RouterAsk(0.75))
+    llm = _ExtractOnlyLLM(
+        _disposition_extraction("resolution", entities=entities, variables=variables)
+    )
+    resolver = _StubResolver()
+    request = ResolveRequest(input=RawTextInput(query=query, studio_routing=True))
+
+    async def _collect() -> list[Event]:
+        return [
+            ev
+            async for ev in resolve_events(
+                request,
+                graph=FakeGraph(),
+                resolver=cast(EntityResolver, resolver),
+                llm=llm,
+                sdmx=EMPTY_SDMX,
+            )
+        ]
+
+    with bound_catalogue(catalogue):
+        response = _disposition_answer(asyncio.run(_collect()))
+    studio_router.clear_memo()
+
+    assert response.kind == "declined"
+    assert response.reason == "requires_analysis"
+    assert response.scope.sources == []
+    assert [[name for name in call if name != "World Bank"] for call in resolver.calls] == resolved
 
 
 _OWE_DEBT_AND_INTEREST = "what does Zambia owe the IMF in debt and interest"
@@ -2111,6 +3451,15 @@ _STRETCHES = [
         [[_out("CRS"), _out("DAC2a")]],
         False,
     ),
+    # A place and data words left out are the source, since the stretch has no measure to scope.
+    (
+        "trade of Kenya excluding Statistics Canada",
+        "excluding Statistics Canada",
+        ["trade"],
+        ["Kenya"],
+        [[_out("Statistics Canada")]],
+        True,
+    ),
     # A source word inside a longer thing left out is no source.
     (
         "external debt of Kenya without IMF credit",
@@ -2436,6 +3785,8 @@ _SOURCE_PHRASE_ROWS = [
     ),
     ("CRS education aid to Kenya", "education aid", "Kenya", "according to the CRS", False),
     ("aid to Kenya in fragile states", "aid", "Kenya", "in fragile states", False),
+    # A word of the source's own name that the extraction leaves out.
+    ("Kenya census households", "households", "Kenya", "census", True),
 ]
 
 

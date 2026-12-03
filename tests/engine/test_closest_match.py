@@ -256,6 +256,38 @@ _GDP_PPP_ASKED = "GDP per capita PPP"
             False,
             id="a-declared-acronym-whose-measure-is-shown",
         ),
+        pytest.param(
+            "climate related development finance",
+            "Total climate-specific financial support provided",
+            ["Total climate-specific financial support provided"],
+            [],
+            False,
+            id="a-word-of-a-hyphenated-name-names-it",
+        ),
+        pytest.param(
+            "concessional",
+            "non-concessional",
+            ["Non-concessional"],
+            [],
+            True,
+            id="a-non-compound-names-no-part",
+        ),
+        pytest.param(
+            "climate finance",
+            "climate-specific finance",
+            ["Climate-specific finance"],
+            [],
+            False,
+            id="a-hyphenated-compound-without-non-names-its-parts",
+        ),
+        pytest.param(
+            "gender-related aid",
+            "Climate-related development finance",
+            ["Climate-related development finance"],
+            [],
+            True,
+            id="an-asked-hyphenated-word-is-compared-whole",
+        ),
     ],
 )
 def test_closest_match_fact(

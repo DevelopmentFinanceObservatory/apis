@@ -982,7 +982,7 @@ def _gap_result(
 
 def _fill(
     ours: RegionResult,
-    un: RegionResult,
+    un: RegionResult | Exception,
     *,
     ours_doubted: bool = False,
     un_doubted: bool = False,
@@ -996,7 +996,8 @@ def _fill(
     un_elected: bool | None = None,
 ) -> tuple[RegionResult, list[ShapeDraft] | None]:
     """`pipeline._fill_gap` over our pass's `ours`, elected on `elected`, with a UN pass
-    that returns `un`, and the shapes the UN pass ran over, None when it did not run.
+    that returns `un`, or raises it, and the shapes the UN pass ran over, None when it did
+    not run.
     `ours_doubted` and `un_doubted` say each pass's binder rated "none of the shapes"
     first (`BindResult.none_first`), `missed` is why the UN leg's pool is missing, and
     `merged` puts the UN pool on our pass's menu (`ResolveState.un_pool`), where its shape
@@ -1048,6 +1049,8 @@ def _fill(
 
         async def run(state: SimpleNamespace) -> RegionResult:
             ran.append(state.shapes_found)
+            if isinstance(un, Exception):
+                raise un
             return un
 
         with pytest.MonkeyPatch.context() as patch:
@@ -1075,6 +1078,50 @@ def test_a_gap_filled_answer_states_an_alternate_either_pass_left_unevaluated() 
 
     assert filled.status == "definite" and filled.alternates_left_out
     assert kept.status == "no_data" and kept.alternates_left_out
+
+
+@pytest.mark.parametrize(
+    ("un", "matched"),
+    [
+        pytest.param(
+            _gap_result("no_data", reason="variable_not_resolved"),
+            False,
+            id="un-elected-and-refused",
+        ),
+        pytest.param(
+            dataclasses.replace(
+                _gap_result("no_data", reason="variable_not_resolved"), no_measure_matched=True
+            ),
+            True,
+            id="both-declined",
+        ),
+        pytest.param(
+            dataclasses.replace(
+                _gap_result("no_data", reason="variable_not_resolved"),
+                elected_measure_unnamed=True,
+            ),
+            True,
+            id="un-elected-a-measure-the-words-do-not-name",
+        ),
+        pytest.param(RuntimeError("the UN pass broke"), False, id="un-raises"),
+    ],
+)
+def test_no_measure_matched_only_where_neither_pass_found_one(
+    un: RegionResult | Exception, matched: bool
+) -> None:
+    """Our pass's binder declined every shape. The answer's words name no measure only
+    where the UN pass found none they name either, declining every shape or electing one
+    the words do not name. A UN pass that elected a named shape and refused it, or one
+    that did not finish, leaves the measure open, whichever refusal stands."""
+    ours = dataclasses.replace(
+        _gap_result("no_data", reason="variable_not_resolved"), no_measure_matched=True
+    )
+
+    chosen, ran = _fill(ours, un)
+
+    assert ran is not None
+    assert chosen.status == "no_data"
+    assert (chosen.no_measure_matched or chosen.elected_measure_unnamed) is matched
 
 
 @pytest.mark.parametrize("ours_offers", [False, True], ids=["ours_bare", "ours_offers"])

@@ -28,7 +28,7 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import bounded_semaphore
 from search.engine.deadline import _await_bounded, _cancel_trailing_tasks
 from search.engine.errors import RATE_TABLE_REFUSALS, EngineInfraError
-from search.engine.events import Event
+from search.engine.events import Event, HeldEvents
 from search.engine.extract import DateRequest
 from search.engine.interpret import Detected
 from search.engine.leg_phase import LegPhase, enter_phase, track_leg_phase
@@ -143,6 +143,11 @@ class _FanOutResult:
 
     regions: list[RegionResult] = field(default_factory=list)
     timed_out: bool = False
+    # The events the legs held and never released (`HeldEvents.withheld`), finished or cut
+    # at the deadline, in leg order and each leg's in the order it sent them. The door sends
+    # them when the request stays a resolution, and only their `step` events when it
+    # answers as a catalogue.
+    withheld: list[Event] = field(default_factory=list)
 
 
 def _date_request_to_time_text(date_request: DateRequest | None) -> str | None:
@@ -489,6 +494,8 @@ async def _stream_one_variable(
     door: EntryPath = "parsed",
     scope_intake: ScopeIntake | None = None,
     party_reading: PartyReading | None = None,
+    table_words: str | None = None,
+    hold: HeldEvents | None = None,
 ) -> None:
     """Run one variable leg, queue its events, then send one terminal marker.
 
@@ -526,7 +533,14 @@ async def _stream_one_variable(
     organisations as parties where its own reads them as its source: before any pass the leg
     decides how it reads each organisation (`source_choice.read_organisations`) and runs the
     one reading that assigns them so; the answer discloses each organisation's reading and
-    the restatement states it.
+    the restatement states it. `table_words` are the request's own words for the tables
+    the part covers (`source_scan.SourcesAlone.table_words`), set when the request's text
+    names sources and nothing else (`resolve_variable`). `hold` is then the leg's hold on
+    its `frame` and `shape` events (`HeldEvents`), which the leg releases once, from its
+    final region, when that region neither found no measure in those words
+    (`RegionResult.no_measure_matched`) nor rests only on measures they do not name
+    (`RegionResult.elected_measure_unnamed`); otherwise the fan-out reads what it still
+    holds by the leg's index, as it does for a leg cut at the deadline.
     """
     track_leg_phase(phase)
     code = _code_text(source_code)
@@ -561,8 +575,10 @@ async def _stream_one_variable(
         variable_text = texts(reading)[1]
         return without_scope_phrases(variable_text, scope_intake) or variable_text
 
-    async def emit(event: Event) -> None:
+    async def to_queue(event: Event) -> None:
         await queue.put(event)
+
+    emit = hold.emit if hold is not None else to_queue
 
     async def _run(reading: LegReading, detected: Detected | None = None) -> RegionResult:
         scope = reading.source_scope
@@ -616,6 +632,7 @@ async def _stream_one_variable(
             coverage=coverage,
             door=door,
             scope_intake=scope_intake,
+            sources_alone=table_words,
             options=EngineOptions(
                 deadline=deadline,
                 include_option_coverage=include_option_coverage,
@@ -750,6 +767,10 @@ async def _stream_one_variable(
         region = with_dropped_open_roles(
             with_runnable_operations(region, operations), open_axes | region.listed_axes
         )
+    # The held events go out ahead of the marker when the final region shows its words name
+    # what it elected, so the request cannot answer as a catalogue on this part's account.
+    if hold is not None and not (region.no_measure_matched or region.elected_measure_unnamed):
+        await hold.release()
     # Ownership attaches the instant `region` is final, ahead of the marker.
     landed.append(region)
     await queue.put(_RegionDone(index=i, region=region))
@@ -795,6 +816,7 @@ class _LegOverrides:
     per_variable_scope_intakes: list[ScopeIntake] | None
     door: EntryPath
     per_variable_party_readings: list[PartyReading | None] | None = None
+    per_variable_table_words: Sequence[str] | None = None
 
 
 def _leg_entities(overrides: _LegOverrides, i: int) -> list[str]:
@@ -987,10 +1009,11 @@ def _launch_variable_tasks(
     place_options_pool: PlaceOptionsPool | None,
     coverage: CoverageSnapshot,
     phases: Sequence[LegPhase],
+    holds: Mapping[int, HeldEvents],
 ) -> list[asyncio.Task]:
     """Launch one `_stream_one_variable` task per `unique[i]`, applying every
     per-index override `overrides` carries (see `_LegOverrides` and the
-    `_leg_*` lookup helpers above).
+    `_leg_*` lookup helpers above), with the hold `holds` keeps for it, if any.
 
     `role_query` is passed as the raw per-index override (None when
     unnamed), distinct from `_leg_role_query`'s own fallback to
@@ -1066,6 +1089,12 @@ def _launch_variable_tasks(
                     if overrides.per_variable_party_readings is not None
                     else None
                 ),
+                table_words=(
+                    overrides.per_variable_table_words[i]
+                    if overrides.per_variable_table_words is not None
+                    else None
+                ),
+                hold=holds.get(i),
             )
         )
         for i, v in enumerate(unique)
@@ -1161,6 +1190,7 @@ async def _run_variables_streaming(
     coverage: CoverageSnapshot,
     door: EntryPath = "parsed",
     per_variable_party_readings: list[PartyReading | None] | None = None,
+    per_variable_table_words: Sequence[str] | None = None,
 ) -> AsyncGenerator[Event]:
     """Run one task per variable and yield each leg's events as they arrive.
 
@@ -1202,6 +1232,12 @@ async def _run_variables_streaming(
     `per_variable_party_readings` gives each leg whose own reading reads contested
     organisations as its source its second reading (`_stream_one_variable`); `None` gives
     every leg none.
+    `per_variable_table_words`, set when the request's text names sources and nothing else,
+    gives each leg the request's words for the tables its part covers
+    (`source_scan.SourcesAlone.table_words`), and each leg holds its `frame` and `shape`
+    events until its final region shows those words name its elected measure. Once every leg
+    has finished or been cancelled at the deadline, what each still holds lands on
+    `out.withheld` (`_stream_one_variable`).
     """
     overrides = _LegOverrides(
         unique=unique,
@@ -1234,6 +1270,7 @@ async def _run_variables_streaming(
         per_variable_scope_intakes=per_variable_scope_intakes,
         door=door,
         per_variable_party_readings=per_variable_party_readings,
+        per_variable_table_words=per_variable_table_words,
     )
 
     queue: asyncio.Queue = asyncio.Queue()
@@ -1247,6 +1284,13 @@ async def _run_variables_streaming(
     # this fan-out unbounded.
     sem = bounded_semaphore() if use_semaphore else None
     phases = [LegPhase() for _ in unique]
+    # Each leg's hold, kept here by index so a leg cut at the deadline still hands on what
+    # it held once it is cancelled.
+    holds = (
+        {i: HeldEvents(queue.put) for i in range(len(unique))}
+        if per_variable_table_words is not None
+        else {}
+    )
     tasks = _launch_variable_tasks(
         unique,
         overrides,
@@ -1277,6 +1321,7 @@ async def _run_variables_streaming(
         place_options_pool=place_options_pool,
         coverage=coverage,
         phases=phases,
+        holds=holds,
     )
 
     progress = _FanOutProgress(results={}, n_pending=len(tasks))
@@ -1349,6 +1394,7 @@ async def _run_variables_streaming(
                 separate=_leg_separate(overrides, i),
             )
     out.regions = [progress.results[i] for i in range(len(unique))]
+    out.withheld = [event for i in sorted(holds) for event in holds[i].withheld]
     out.timed_out = timed_out
 
 

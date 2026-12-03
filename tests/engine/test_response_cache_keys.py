@@ -139,6 +139,7 @@ def _layer2_key(
     open_axes: list[frozenset[str]] | None = None,
     stated_scopes: list[dict[str, object] | None] | None = None,
     exclusions: list[tuple[LeftOut, tuple[int, ...]]] | None = None,
+    sources_alone: tuple[str, ...] | None = None,
 ) -> str:
     """`layer2_key` with every raw-text signal defaulting to empty, for a
     test that means to vary exactly one argument."""
@@ -190,6 +191,7 @@ def _layer2_key(
         open_axes=open_axes if open_axes is not None else (),
         stated_scopes=stated_scopes if stated_scopes is not None else (),
         exclusions=exclusions if exclusions is not None else (),
+        sources_alone=sources_alone,
     )
 
 
@@ -207,6 +209,22 @@ def test_two_wordings_with_identical_extraction_share_layer2_key() -> None:
     key_a = _layer2_key()
     key_b = _layer2_key()
     assert key_a == key_b
+
+
+def test_the_table_words_of_a_text_naming_sources_alone_key_layer2_apart() -> None:
+    """Two wordings naming sources alone whose words for the parts' tables differ keep
+    separate entries, as does a wording that names something besides the sources. The
+    same table words share one."""
+    variables = ["census", "adolescent birth rate data"]
+    named = _layer2_key(
+        variables=variables, sources_alone=("Kenya census", "adolescent birth rate")
+    )
+    unnamed = _layer2_key(variables=variables, sources_alone=("Kenya census", ""))
+    besides = _layer2_key(variables=variables)
+    assert len({named, unnamed, besides}) == 3
+    assert named == _layer2_key(
+        variables=variables, sources_alone=("Kenya census", "adolescent birth rate")
+    )
 
 
 def test_role_alone_changes_layer2_key() -> None:

@@ -902,6 +902,30 @@ def test_a_move_to_a_shape_without_a_named_value_refuses_the_part():
     assert result is not None and result.no_data_reason == "variable_not_resolved"
 
 
+@pytest.mark.parametrize(
+    ("reply", "binder", "matched"),
+    [
+        pytest.param(_reply(0, ask="Which aid?"), None, True, id="declined"),
+        pytest.param(None, None, False, id="schema-refusal"),
+        pytest.param(_reply(0), _MiscountingBinder(_reply(0), 0), False, id="contract-breach"),
+    ],
+)
+def test_only_a_bind_that_declines_every_shape_finds_no_measure(
+    reply: _UniversalBindOutput | None, binder: GeminiBinder | None, matched: bool
+):
+    """A part whose binder declines every shape found no measure in its words
+    (`RegionResult.no_measure_matched`). A schema refusal or a contract breach is a binder
+    fault, which says nothing of the words."""
+    state = _state([_DAC2A, _CRS], llm=_StubLLM(reply))
+    if binder is not None:
+        state.binder = binder
+
+    result = asyncio.run(_phase_bind(state))
+
+    assert result is not None and result.no_data_reason == "variable_not_resolved"
+    assert result.no_measure_matched is matched
+
+
 def test_each_bind_call_logs_one_bind_decision_line(caplog: pytest.LogCaptureFixture):
     """Our pass and the UN pass are a bind call each, and each logs its own line: the
     binder, the menu, the pick before and after the house policies, the pool, the rating

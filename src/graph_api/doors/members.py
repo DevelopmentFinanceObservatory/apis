@@ -10,11 +10,12 @@ in process:
 - `datasets`: a source's upstream Datasets, from the origin catalogue through the source index
   (`build_source_catalogue`), ordered by dcid. A provenance with no Dataset is its own entry, as
   the source index lists it.
-- `variables`: the variables DFO indexes under a Dataset or a Provenance, ordered by dcid. The
+- `variables`: the variables held under a Dataset or a Provenance, ordered by dcid. The
   catalogue maps a Dataset to its Provenances, each Provenance is read as the dataset it is a
   member of in the code index (`CodeIndex.dataset_of`), and the code index's map from dataset to
-  variables (`CodeIndex.variables_by_provenance`) gives the items. A dataset the code index
-  does not associate adds no items, and the answer says `complete: false` with the gap
+  variables (`CodeIndex.variables_by_provenance`) gives the items, or, for a base provenance,
+  the origin catalogue's variable table (`Catalogue.provenance_variables`). A dataset neither
+  table lists variables under adds no items, and the answer says `complete: false` with the gap
   `variables_not_indexed`. A member provenance of a declared dataset has no list of its own,
   since the code index records variables by dataset, so the door refuses it 400 at `/relation`,
   naming the dataset whose list holds its variables.
@@ -73,6 +74,7 @@ import bisect
 import functools
 import logging
 import time
+import weakref
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -121,7 +123,7 @@ from graph_api.kinds import code_system_of
 from graph_api.node_models import BuiltFromTable
 from graph_api.reader import GraphNodeReader
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from origin_catalogue import current_catalogue, load_registry
+from origin_catalogue import Catalogue, current_catalogue, load_registry
 
 logger = logging.getLogger(__name__)
 
@@ -310,6 +312,30 @@ def _catalogue_lists(build_id: str) -> _CatalogueLists:
     )
 
 
+type _Unions = dict[str, tuple[Sequence[str], bool]]
+
+# The catalogue and code index `_variable_unions` last served, each by weak reference, with
+# their unions, swapped whole so a reader never pairs one catalogue with another's unions. A
+# reload frees the pair it replaces.
+_held_unions: tuple[weakref.ref[Catalogue], weakref.ref[CodeIndex], _Unions] | None = None
+
+
+def _variable_unions(catalogue: Catalogue, index: CodeIndex) -> _Unions:
+    """Each Dataset's or Provenance's variables (`_variables`) and whether every dataset
+    it reads lists its variables, filled as dcids are asked for, so each page of one
+    listing reads the union built once. The unions belong to the catalogue and code index
+    objects themselves, so another catalogue or index starts empty whatever build id or
+    stamp it carries. A process serves one loaded pair until it reloads either, and the
+    unions hold neither alive."""
+    global _held_unions
+    held = _held_unions
+    if held is not None and held[0]() is catalogue and held[1]() is index:
+        return held[2]
+    unions: _Unions = {}
+    _held_unions = (weakref.ref(catalogue), weakref.ref(index), unions)
+    return unions
+
+
 def _by_dcid(dcid: str) -> SortKey:
     return (dcid, dcid)
 
@@ -382,13 +408,16 @@ def _datasets(dcid: str) -> _Listing[MemberItem]:
 
 def _variables(dcid: str, index: CodeIndex) -> _Listing[str]:
     """A Dataset's variables are the union of the variables of the datasets its provenances
-    belong to, each provenance read as the dataset it is a member of (`CodeIndex.dataset_of`),
-    which keys the code index's variables. A dcid the catalogue lists as no Dataset is read as a Provenance,
-    if either table holds it. A member provenance of a declared dataset raises
-    `RelationLacked` naming the dataset, since the index records which variables the dataset
-    holds and not which of its members holds each. For the same reason a catalogue Dataset
-    holding some members of a declared dataset and not all (`CodeIndex.provenances_of`)
-    raises `RelationLacked` naming the declared dataset."""
+    belong to, each provenance read as the dataset it is a member of
+    (`CodeIndex.dataset_of`), which keys the code index's variables. A dataset the code
+    index does not hold takes the variables the origin catalogue's variable table lists
+    under it (`Catalogue.provenance_variables`), which covers base provenances. A dcid the
+    catalogue lists as no Dataset is read as a Provenance, if either table holds it. A
+    member provenance of a declared dataset raises `RelationLacked` naming the dataset,
+    since the index records which variables the dataset holds and not which of its members
+    holds each. For the same reason a catalogue Dataset holding some members of a declared
+    dataset and not all (`CodeIndex.provenances_of`) raises `RelationLacked` naming the
+    declared dataset."""
     if (dataset := index.dataset_of(dcid)) != dcid:
         raise RelationLacked(dcid, "variables", listed_under=dataset)
     catalogue = current_catalogue()
@@ -401,11 +430,19 @@ def _variables(dcid: str, index: CodeIndex) -> _Listing[str]:
     for dataset in datasets:
         if dataset != dcid and not set(index.provenances_of(dataset)) <= set(provenances):
             raise RelationLacked(dcid, "variables", listed_under=dataset)
-    held = [
-        index.variables_by_provenance[d] for d in datasets if d in index.variables_by_provenance
-    ]
-    rows = held[0] if len(held) == 1 else tuple(sorted({v for dcids in held for v in dcids}))
-    whole = len(held) == len(datasets)
+    unions = _variable_unions(catalogue, index)
+    if (union := unions.get(dcid)) is None:
+        held: list[Sequence[str]] = []
+        for d in datasets:
+            if d in index.variables_by_provenance:
+                held.append(index.variables_by_provenance[d])
+            elif listed := catalogue.provenance_variables(d):
+                held.append(listed)
+        union = unions[dcid] = (
+            held[0] if len(held) == 1 else tuple(sorted({v for dcids in held for v in dcids})),
+            len(held) == len(datasets),
+        )
+    rows, whole = union
     return _Listing(
         rows=rows,
         sort_key=_by_dcid,

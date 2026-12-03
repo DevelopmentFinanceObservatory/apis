@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import sys
+import unicodedata
 
 import httpx
+import pytest
 
 from dc_graph import GraphClient
-from entity_resolution.graph import resolve_fallback
+from entity_resolution.graph import DASHES, resolve_fallback, resolve_sharing
 
 from .conftest import FakeGraphLookup
 
@@ -23,7 +26,7 @@ def _geo_normalize(shared_resolver):
 
 
 def _fallback(graph, texts):
-    return resolve_fallback(graph, texts, normalize=_normalize)
+    return resolve_fallback(graph, texts, normalize=_normalize)[0]
 
 
 def test_ladder_tries_arcs_in_order_and_stops_at_first_hit():
@@ -153,8 +156,7 @@ def test_ladder_drops_a_fuzzy_description_match_the_answering_node_does_not_list
     assert result == {}
 
 
-def test_ladder_keeps_hyphens_significant_between_text_and_listed_name():
-    """The normaliser keeps hyphens significant, so only Guinea-Bissau is listed."""
+def test_ladder_folds_a_hyphen_to_a_space_when_no_node_lists_the_text_exactly():
     graph = FakeGraphLookup(
         nodes={"country/GNB": {"typeOf": ("Country",), "name": ("Guinea-Bissau",)}},
         arcs={
@@ -165,7 +167,127 @@ def test_ladder_keeps_hyphens_significant_between_text_and_listed_name():
 
     result = _fallback(graph, {0: "Guinea Bissau", 1: "Guinea-Bissau"})
 
-    assert result == {1: ("country/GNB",)}
+    assert result == {0: ("country/GNB",), 1: ("country/GNB",)}
+
+
+@pytest.mark.parametrize(
+    ("text", "listed", "listed_as", "matches"),
+    [
+        ("Taita-Taveta County", "Taita\u2013Taveta County", "name", True),
+        ("Tharaka-Nithi County", "Tharaka Nithi County", "name", True),
+        ("Trans Nzoia County", "Trans-Nzoia county", "name", True),
+        ("Murang'a County", "Murang\u2019a County", "alternateName", True),
+        ("Murang'a County", "Muranga County", "name", False),
+        ("Murang'a", "Murang\u02bca", "name", True),
+        ("Murang'a", "Murang\uff07a", "name", True),
+        ("Murang'a", "Murang\u02bba", "name", False),
+        ("Murang'a", "Murang`a", "name", False),
+        ("Kaz\u2014Eli", "Kaz\u2212Eli", "name", True),
+        ("Trans   Nzoia", "Trans\t\u00a0-Nzoia", "name", True),
+        ("Taita-\u00adTaveta County", "Taita-Taveta County", "name", True),
+        ("Guinea-", "Guinea", "name", False),
+        ("Kenya \u2013", "Kenya -", "name", False),
+    ],
+)
+def test_ladder_folds_dashes_whitespace_soft_hyphens_and_apostrophes(
+    shared_resolver, text, listed, listed_as, matches
+):
+    """The first four rows are Kenyan county names as the graph lists them, and the fifth is a
+    spelling the graph does not list. A dash at either end of a text stays as written."""
+    graph = FakeGraphLookup(
+        nodes={"wikidataId/Q1": {listed_as: (listed,)}},
+        arcs={("<-description->dcid", text): ["wikidataId/Q1"]},
+    )
+
+    result, _ = resolve_fallback(graph, {0: text}, normalize=_geo_normalize(shared_resolver))
+
+    assert result == ({0: ("wikidataId/Q1",)} if matches else {})
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"), [("Saint-Martin", "country/MAF"), ("Saint Martin", "country/SXM")]
+)
+def test_a_rung_keeps_only_the_nodes_listing_the_text_exactly_when_one_does(text, expected):
+    graph = FakeGraphLookup(
+        nodes={
+            "country/MAF": {"typeOf": ("Country",), "name": ("Saint-Martin",)},
+            "country/SXM": {"typeOf": ("Country",), "name": ("Saint Martin",)},
+        },
+        arcs={("<-description{typeOf:Country}->dcid", text): ["country/SXM", "country/MAF"]},
+    )
+
+    assert _fallback(graph, {0: text}) == {0: (expected,)}
+
+
+def test_an_exact_listing_on_a_later_rung_beats_a_folded_match_on_an_earlier_one():
+    graph = FakeGraphLookup(
+        nodes={
+            "country/MAF": {"typeOf": ("Country",), "name": ("Saint-Martin",)},
+            "place/SM": {"name": ("Saint Martin",)},
+        },
+        arcs={
+            ("<-description{typeOf:Country}->dcid", "Saint Martin"): ["country/MAF"],
+            ("<-description->dcid", "Saint Martin"): ["place/SM"],
+        },
+    )
+
+    found, folded = resolve_fallback(graph, {0: "Saint Martin"}, normalize=_normalize)
+
+    assert found == {0: ("place/SM",)}
+    assert folded == frozenset()
+
+
+def test_a_folded_match_stands_when_no_rung_lists_the_text_exactly():
+    graph = FakeGraphLookup(
+        nodes={"country/XY": {"typeOf": ("Country",), "name": ("X-Y",)}},
+        arcs={("<-description{typeOf:Country}->dcid", "X Y"): ["country/XY"]},
+    )
+
+    found, folded = resolve_fallback(graph, {0: "X Y"}, normalize=_normalize)
+
+    assert found == {0: ("country/XY",)}
+    assert folded == {0}
+
+
+def test_fallback_reports_the_indices_admitted_folded_and_not_the_exact_ones():
+    graph = FakeGraphLookup(
+        nodes={"country/XY": {"typeOf": ("Country",), "name": ("X-Y",)}},
+        arcs={
+            ("<-description{typeOf:Country}->dcid", "X Y"): ["country/XY"],
+            ("<-description{typeOf:Country}->dcid", "X-Y"): ["country/XY"],
+        },
+    )
+
+    found, folded = resolve_fallback(graph, {0: "X Y", 1: "X-Y"}, normalize=_normalize)
+
+    assert found == {0: ("country/XY",), 1: ("country/XY",)}
+    assert folded == {0}
+
+
+def test_sharing_does_not_fold_a_near_spelling_into_a_share():
+    graph = FakeGraphLookup(
+        nodes={"place/SM": {"name": ("Saint-Martin",)}},
+        arcs={("<-description->dcid", "Saint Martin"): ["place/SM"]},
+    )
+
+    result = resolve_sharing(graph, {0: "Saint Martin"}, known={}, normalize=_normalize)
+
+    assert result == {}
+
+
+# Dash characters newer than the Unicode version this Python ships.
+_DASHES_AHEAD_OF_UNICODE = {"\U00010d6e"}
+
+
+def test_the_dash_set_covers_every_dash_punctuation_character_this_python_knows():
+    """`DASHES` holds the minus sign U+2212 and every category-Pd character this Python's Unicode
+    data knows, and each member is category Pd, U+2212, or a character newer than that data."""
+    pd = {chr(c) for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) == "Pd"}
+    assert pd | {"\u2212"} <= set(DASHES)
+    strays = {
+        char for char in DASHES if unicodedata.category(char) != "Pd" and char != "\u2212"
+    } - _DASHES_AHEAD_OF_UNICODE
+    assert not strays
 
 
 def test_ladder_moves_a_filtered_text_to_a_later_rung_that_lists_it():
@@ -227,7 +349,7 @@ def test_ladder_refuses_a_text_it_cannot_normalise_and_answers_the_rest(shared_r
         },
     )
 
-    result = resolve_fallback(
+    result, _ = resolve_fallback(
         graph, {0: "Nigeria", 1: ">"}, normalize=_geo_normalize(shared_resolver)
     )
 
@@ -241,7 +363,7 @@ def test_ladder_refuses_a_listed_name_it_cannot_normalise_without_raising(shared
         arcs={("<-description->dcid", "Nigeria"): ["country/NGA"]},
     )
 
-    result = resolve_fallback(graph, {0: "Nigeria"}, normalize=_geo_normalize(shared_resolver))
+    result, _ = resolve_fallback(graph, {0: "Nigeria"}, normalize=_geo_normalize(shared_resolver))
 
     assert result == {0: ("country/NGA",)}
 
@@ -272,6 +394,6 @@ def test_resolve_fallback_returns_distinct_dcids_per_name_against_a_dual_provena
         transport=httpx.MockTransport(handler),
     )
 
-    result = resolve_fallback(graph, {0: "Kenya"}, normalize=_normalize)
+    result, _ = resolve_fallback(graph, {0: "Kenya"}, normalize=_normalize)
 
     assert result == {0: ("country/KEN",)}

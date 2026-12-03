@@ -14,6 +14,7 @@ import json
 import os
 import re
 import threading
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.resources.abc import Traversable
@@ -108,6 +109,38 @@ def _geo_forms() -> dict[str, tuple[str, ...]]:
 
 def _geo_key(text: str) -> str:
     return " ".join(text.casefold().split())
+
+
+def _geo_word_key(text: str) -> str:
+    """`text` casefolded with each punctuation mark read as a space, the way the source scan
+    splits words: "Guinea-Bissau" and "Côte d'Ivoire" key as "guinea bissau" and
+    "côte d ivoire"."""
+    return " ".join(
+        "".join(
+            " " if char.isspace() or unicodedata.category(char).startswith("P") else char
+            for char in text.casefold()
+        ).split()
+    )
+
+
+@functools.cache
+def _geo_place_keys() -> frozenset[str]:
+    rows = json.loads(region_ids_path().read_text(encoding="utf-8"))
+    regions = {row["dcid"] for row in rows}
+    return frozenset(
+        _geo_word_key(name)
+        for dcid, names in _geo_names().items()
+        if dcid.startswith("country/") or dcid in regions
+        for name in names
+    )
+
+
+def names_a_geo_place(text: str) -> bool:
+    """Whether `text`, casing, spacing and punctuation aside (`_geo_word_key`), is a name the
+    committed export (`geo_names`) holds for a country or a region, a continent or subregion `region_ids.json` maps:
+    "Nigeria", "Sub-Saharan Africa". A group's name, as "G7" or "OECD Development
+    Assistance Committee", names no place."""
+    return _geo_word_key(text) in _geo_place_keys()
 
 
 @functools.cache
@@ -362,9 +395,10 @@ def stored_name_forms(text: str) -> tuple[str, ...]:
 
 
 def warm_geo_forms() -> None:
-    """Read the geo name forms (`geo_name_forms`) now, so no request is the one that builds
-    them."""
+    """Read the geo name forms (`geo_name_forms`) and place names (`names_a_geo_place`) now,
+    so no request is the one that builds them."""
     _geo_forms()
+    _geo_place_keys()
     longest_geo_name_tokens()
 
 

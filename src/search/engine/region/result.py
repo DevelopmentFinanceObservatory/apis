@@ -211,6 +211,25 @@ class RegionResult:
     # Entity names that resolved to exactly one graph node, with that node's dcid,
     # populated only for `entity_ambiguous`. Each of the part's options pins them.
     resolved_entity_dcids: Mapping[str, str] = field(default_factory=dict)
+    # Whether a no-data outcome found no measure in the part's words: shape derivation found
+    # no shape (`phase_intake`), or the bind, or the source scope before it, declined every
+    # shape recall offered (`phase_rank_bind._declined_terminal`, `_refusal_before_bind`).
+    # `_refusal_before_bind` sets it on a `variable_not_resolved` refusal alone. Entity checks,
+    # the admission prune, readings refused on their roles, form or codes, a binder fault, a
+    # shape elected and then refused, and every result built outside those exits leave it
+    # unset.
+    no_measure_matched: bool = False
+    # Whether the part, on a text naming sources alone (`ResolveState.sources_alone`), rests
+    # only on measures the request's words for its tables do not name
+    # (`phase_election.elected_measure_unnamed`), whatever its outcome: "Kenya census"
+    # elects the population count as the closest measure the data hold. A result with specs
+    # rests on them, so one reading the words name clears it; a refusal rests on the
+    # election its pass settled or the stand-in it adopted. The entry door reads it with
+    # `no_measure_matched` to answer such a text as a catalogue question
+    # (`raw_text._answers_as_catalogue`). Set by `pipeline._run_phases` from the result the
+    # pass returns (`_with_pass_facts`); a UN pass that did not finish clears it, as it
+    # clears `no_measure_matched`.
+    elected_measure_unnamed: bool = False
     # Resolved entities without an admitted role in resolution order, populated
     # only for `entity_role_not_admitted`.
     role_not_admitted_entities: tuple[RoleNotAdmittedEntity, ...] = ()
