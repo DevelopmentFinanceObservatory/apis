@@ -76,10 +76,10 @@ import functools
 import logging
 import time
 from concurrent.futures import Executor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 from dfo_provenance_docs import DocumentErrorReason
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Path, Request, Response
 
 from dfo_platform import ProblemSpec
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
@@ -316,7 +316,20 @@ def classify_sources_exception(exc: BaseException) -> ProblemSpec | None:
     return None
 
 
-async def get_documentation(dcid: str, deps: GraphDepsDep, request: Request) -> Response:
+async def get_documentation(
+    dcid: Annotated[
+        str,
+        Path(
+            description=(
+                "the identifier of a Source, Dataset or Provenance node, such as "
+                "`provenance/OECDCreditorReportingSystem`, without a `dcid:` prefix; at most "
+                "512 characters"
+            )
+        ),
+    ],
+    deps: GraphDepsDep,
+    request: Request,
+) -> Response:
     if len(dcid) > routing.DCID_MAX_LENGTH:
         raise DcidTooLong(len(dcid))
     documentation, transient_gap = await asyncio.wait_for(
@@ -433,6 +446,46 @@ async def list_sources(request: Request) -> Response:
     return _frozen_source_catalogue(current_catalogue().build_id).respond(request)
 
 
+_DOCUMENTATION_DESCRIPTION = """\
+Return the documentation of one source: who publishes it and how to cite it, its licence, \
+the years, currencies and granularity it covers, its methodology and data notes, the steps \
+that transform it and its release history. Every member is present. A value the graph does \
+not carry is `null` or an empty list, and `gaps` names each such member path, so a reader can \
+tell "unknown" from "none". `document_errors` lists a Markdown document the source carries \
+that the API could not serve.
+
+Use `GET /api/graph/sources` to find the identifier of a source, and `GET /api/graph/node/{dcid}` \
+for the node itself. `license` and `licence` hold the same block; `licence` is the preferred \
+spelling.
+
+The answer is cached for 300 seconds and carries an `ETag`, or answers `no-store` when the \
+coverage facts could not be read. `GET /api/graph/capabilities` reports the 512-character \
+limit on `dcid`, the timeout, and `source_document_gaps`, the member paths that are always \
+empty.
+
+Errors worth knowing: a node that is not a Source, Dataset or Provenance, or a `dcid` over \
+the limit, answers `400` with code `request_invalid`. A node the deployment does not hold \
+answers `404` with code `node_not_held`. A source with more child provenances than the read \
+returns answers `503` with code `service_unavailable`, and retrying does not help. A graph \
+read that outlasts the deadline answers `504` with code `timeout`, a read the graph refused \
+answers `502` with code `upstream_error`, and any other failed read answers `503` with code \
+`service_unavailable`."""
+
+_SOURCES_DESCRIPTION = """\
+Return the catalogue of sources this deployment serves: DFO's own sources first, then the \
+base Data Commons sources and the UN System agencies. Each entry lists the datasets it \
+admits, with their provenances and card facts (description, licence type, update cadence, \
+years covered and URL), and the provenances it excludes because another Data Commons \
+supersedes them. UN agencies are left out when the deployment does not serve the UN origin.
+
+The list is complete: it has no count and no pagination. Use `ref` from an entry with \
+`GET /api/graph/documentation/{dcid}` to read a source's documentation, and \
+`GET /api/graph/node/{dcid}/members` with `relation=datasets` to list one source's datasets.
+
+The answer is cached for 300 seconds, carries an `ETag` and is served gzip-compressed to \
+clients that accept it."""
+
+
 def build_sources_door() -> DoorContribution:
     # Load the registry now, so an invalid one fails startup rather than the first request.
     _packaged_registry()
@@ -443,12 +496,18 @@ def build_sources_door() -> DoorContribution:
         get_documentation,
         methods=["GET"],
         response_model=SourceDocumentation,
+        summary="Get a source's documentation",
+        description=_DOCUMENTATION_DESCRIPTION,
+        response_description="The source's documentation, with `gaps` naming each empty member.",
     )
     router.add_api_route(
         "/api/graph/sources",
         list_sources,
         methods=["GET"],
         response_model=SourceCatalogue,
+        summary="List the sources and their datasets",
+        description=_SOURCES_DESCRIPTION,
+        response_description="Each source with its admitted datasets and excluded provenances.",
     )
     return DoorContribution(
         router=router,

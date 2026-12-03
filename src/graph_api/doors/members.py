@@ -78,7 +78,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Path, Query, Request, Response
 from pydantic import ConfigDict, Field
 
 from code_index.query import CodeIndex, code_order
@@ -153,8 +153,10 @@ class MemberItem(ResponseModel):
 
     model_config = ConfigDict(title="GraphMemberItem")
 
-    ref: str
-    label: str | None
+    ref: str = Field(description="the item's dcid")
+    label: str | None = Field(
+        description="the owner's name for the item; null where the owner holds none"
+    )
 
 
 class CodeItem(MemberItem):
@@ -174,12 +176,14 @@ class MembersPage(ResponseModel):
     model_config = ConfigDict(title="GraphMembersPage")
 
     ref: str = Field(description="the node whose list this is")
-    relation: MembersRelation
+    relation: MembersRelation = Field(description="the list the page belongs to")
     projection: Projection | None = Field(
         description="the membership projection listed; null for a relation that takes none"
     )
     as_of: date | None = Field(description="the date membership was read at; null for today")
-    items: list[CodeItem | FacetItem | MemberItem]
+    items: list[CodeItem | FacetItem | MemberItem] = Field(
+        description="the page's items, in the relation's order; a facet for `facets`, a code for `codes` and `children`, otherwise a reference"
+    )
     next_cursor: str | None = Field(
         description="the cursor for the next page; null when this page ends the list"
     )
@@ -198,8 +202,8 @@ class RootEntry(ResponseModel):
 
     model_config = ConfigDict(title="GraphRootEntry")
 
-    ref: str
-    label: str | None
+    ref: str = Field(description="the node's dcid")
+    label: str | None = Field(description="the node's name; null when it has none")
     count: int = Field(
         description=(
             "codes for a code system, members under the default projection for a group or "
@@ -213,10 +217,10 @@ class Roots(ResponseModel):
 
     model_config = ConfigDict(title="GraphRoots")
 
-    code_systems: list[RootEntry]
-    groups: list[RootEntry]
-    regions: list[RootEntry]
-    sources: list[RootEntry]
+    code_systems: list[RootEntry] = Field(description="the code systems, ordered by dcid")
+    groups: list[RootEntry] = Field(description="the groups, ordered by dcid")
+    regions: list[RootEntry] = Field(description="the regions, ordered by dcid")
+    sources: list[RootEntry] = Field(description="the sources, ordered by dcid")
     built_from: dict[BuiltFromTable, str] = Field(
         description="the build of each table the document read"
     )
@@ -612,17 +616,95 @@ async def _graph_labels(
 
 
 async def list_members(
-    dcid: str,
+    dcid: Annotated[
+        str,
+        Path(
+            description=(
+                "the identifier of the node whose list to read, such as `CRSPurposeCodeEnum` "
+                "or `africa`, without a `dcid:` prefix; at most 512 characters"
+            )
+        ),
+    ],
     request: Request,
     deps: GraphDepsDep,
-    relation: MembersRelation,
-    limit: int = MEMBERS_PAGE_DEFAULT,
-    cursor_token: Annotated[str | None, Query(alias="cursor")] = None,
-    projection: Projection | None = None,
-    as_of: date | None = None,
-    source: str | None = None,
-    unit: str | None = None,
-    measurement_method: str | None = None,
+    relation: Annotated[
+        MembersRelation,
+        Query(
+            description=(
+                "the list to read: `codes` for a code system, `children` for a code, `datasets` "
+                "for a source, `variables` for a Dataset or Provenance, `members` for a group, "
+                "`countries` for a region, `facets` for a variable. The node's `links` names "
+                "the relations it has"
+            )
+        ),
+    ],
+    limit: Annotated[
+        int,
+        Query(
+            description=(
+                "the most items the page holds, 1 to 1,000; 200 when left out. A value outside "
+                "the range answers `400`"
+            )
+        ),
+    ] = MEMBERS_PAGE_DEFAULT,
+    cursor_token: Annotated[
+        str | None,
+        Query(
+            alias="cursor",
+            description=(
+                "the `next_cursor` of the previous page, sent back with every other parameter "
+                "unchanged; the first page when left out"
+            ),
+        ),
+    ] = None,
+    projection: Annotated[
+        Projection | None,
+        Query(
+            description=(
+                "for `members` and `countries` only: the cut of members to list, one of "
+                "`countries`, `other_states`, `territories`, `former_states` or `institutions`; "
+                "`countries` when left out. Any other relation refuses it with `400`"
+            )
+        ),
+    ] = None,
+    as_of: Annotated[
+        date | None,
+        Query(
+            description=(
+                "for `members` and `countries` only: an ISO 8601 date at which to read the "
+                "membership; today when left out. A membership that records no dates refuses it "
+                "with `400`"
+            )
+        ),
+    ] = None,
+    source: Annotated[
+        str | None,
+        Query(
+            description=(
+                "for `facets` only: keep the facets from this provenance, by its identifier; "
+                "every source when left out"
+            )
+        ),
+    ] = None,
+    unit: Annotated[
+        str | None,
+        Query(
+            description=(
+                "for `facets` only: keep the facets in this unit, by its identifier; every "
+                "unit when left out"
+            )
+        ),
+    ] = None,
+    measurement_method: Annotated[
+        str | None,
+        Query(
+            description=(
+                "for `facets` only: keep the facets with this measurement method, by its "
+                "identifier; an empty value keeps the facets that state no method, and every "
+                "method when left out"
+            )
+        ),
+    ] = None,
 ) -> Response:
     if len(dcid) > routing.DCID_MAX_LENGTH:
         raise DcidTooLong(len(dcid))
@@ -750,6 +832,56 @@ def classify_members_exception(exc: BaseException) -> ProblemSpec | None:
     return None
 
 
+_MEMBERS_DESCRIPTION = """\
+Return one page of the list that belongs to a node under one `relation`, in a fixed order. \
+Read a node's `links` from `GET /api/graph/node/{dcid}` to see which relations it has. Use \
+`GET /api/graph/roots` to find a node to start from.
+
+- `codes`: a code system's codes, ordered by code.
+- `children`: a code's direct children, ordered by code. A leaf answers an empty list.
+- `datasets`: a source's datasets, ordered by identifier. A provenance with no dataset is its \
+own entry.
+- `variables`: the variables DFO indexes under a Dataset or Provenance, ordered by identifier. \
+A provenance that belongs to a declared dataset has no list of its own; the `400` names the \
+dataset whose list holds its variables.
+- `members` and `countries`: a group's members or a region's countries under a `projection` \
+and an `as_of` date, ordered by identifier.
+- `facets`: a variable's facets, ordered by facet id, which `source`, `unit` and \
+`measurement_method` filter.
+
+A page holds 200 items unless `limit` asks for up to 1,000. While `next_cursor` is not `null`, \
+send it back as `cursor` with the same other parameters to read the next page; a cursor from a \
+different node, relation, projection, date, filter or order is refused. `complete` is true when \
+the walk reaches the end of a list the owner holds in full, and `total` is the list's length, \
+or `null` where the list is partial. `gaps` names each way a list is partial, such as \
+`membership_incomplete`, `projection_not_recorded`, `variables_not_indexed`, `labels_not_read` \
+and `facets_not_read`.
+
+The answer is cached for 300 seconds and carries an `ETag`, except a page whose labels, facets \
+or profile could not be read, which answers `no-store`.
+
+Errors worth knowing: `400` with code `request_invalid` carries a JSON Pointer to the fault: \
+`/cursor` for a cursor that does not decode or belongs to another walk, `/limit` for a limit \
+out of range, `/relation` for a relation the node lacks, `/projection`, `/as_of`, `/source`, \
+`/unit` or `/measurement_method` for a parameter the relation does not take, and `/as_of` for \
+a date asked of a membership that records none. A node the deployment does not hold answers \
+`404` with code `node_not_held`. A membership policy that is not loaded, or a `facets` request \
+whose node types were not read in time, answers `503` with code `service_unavailable`. A graph \
+read that outlasts the deadline answers `504` with code `timeout`, a read the graph refused \
+answers `502` with code `upstream_error`, and any other failed read answers `503` with code \
+`service_unavailable`."""
+
+_ROOTS_DESCRIPTION = """\
+Return the places to start listing from: each code system with its code count, each group and \
+region with its member count under the `countries` projection, and each source with its \
+dataset count. Every list is ordered by identifier. Pass an entry's `ref` to \
+`GET /api/graph/node/{dcid}/members` with the relation its `count` names (`codes`, `members` \
+or `countries`, `datasets`).
+
+The answer is cached for 300 seconds and carries an `ETag`. A membership policy that is not \
+loaded answers `503` with code `service_unavailable`."""
+
+
 def build_members_door() -> DoorContribution:
     """The members and roots routes. Mount this door ahead of the node door."""
     router = APIRouter()
@@ -760,8 +892,19 @@ def build_members_door() -> DoorContribution:
         list_members,
         methods=["GET"],
         response_model=MembersPage,
+        summary="List what belongs to a node",
+        description=_MEMBERS_DESCRIPTION,
+        response_description="One page of the list, with the cursor for the next page.",
     )
-    router.add_api_route("/api/graph/roots", list_roots, methods=["GET"], response_model=Roots)
+    router.add_api_route(
+        "/api/graph/roots",
+        list_roots,
+        methods=["GET"],
+        response_model=Roots,
+        summary="List the places to start listing from",
+        description=_ROOTS_DESCRIPTION,
+        response_description="The code systems, groups, regions and sources, each with a count.",
+    )
     return DoorContribution(
         router=router,
         registry_endpoints=path_registry_endpoints(

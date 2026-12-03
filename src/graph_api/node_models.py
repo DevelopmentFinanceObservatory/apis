@@ -58,22 +58,19 @@ def members_link(ref: str, relation: LinkRelation, *, as_of: date | None = None)
 
 
 class Freshness(ResponseModel):
-    """A source's own refresh cadence, read from DCP provenance arcs that imports populate
-    unevenly: `dc/base/WHO_COVID19` carries both `sourceReleaseFrequency` and
-    `automaticRefreshType`, `dc/base/BIS_CentralBankPolicyRate` only the second, and
-    `dc/base/WHO_GHO` neither. Nullability is the contract.
+    """A source's own refresh cadence. Sources state it unevenly: one may give both a release
+    frequency and a refresh type, another only the second, another neither, and each missing
+    member is `null`."""
 
-    `release_frequency` is the raw `sourceReleaseFrequency` ISO 8601 duration (`P1M`);
-    `release_frequency_label` is `materialise.cadence.cadence_label`'s display label for it
-    (`Monthly`), or the raw token when that module does not recognise it.
-
-    `refresh_type` is `automaticRefreshType`'s value: how this deployment refreshes the
-    source, such as `GCPCloudRunAutomaticRefresh`, or the sentinel `NoAutomaticRefresh`.
-    """
-
-    release_frequency: str | None
-    release_frequency_label: str | None
-    refresh_type: str | None
+    release_frequency: str | None = Field(
+        description="the source's release frequency as an ISO 8601 duration, such as `P1M`; null when the graph states none"
+    )
+    release_frequency_label: str | None = Field(
+        description="a display label for `release_frequency`, such as `Monthly`, or the duration itself when it has no label; null when `release_frequency` is null"
+    )
+    refresh_type: str | None = Field(
+        description="how this deployment refreshes the source, such as `GCPCloudRunAutomaticRefresh`, or `NoAutomaticRefresh`; null when the graph states none"
+    )
 
 
 class StatVarBlock(ResponseModel):
@@ -81,7 +78,7 @@ class StatVarBlock(ResponseModel):
 
     model_config = ConfigDict(title="GraphStatVarBlock")
 
-    definition: VariableDefinition
+    definition: VariableDefinition = Field(description="what the variable measures, part by part")
     availability: Availability | None = Field(
         description=(
             "where DFO holds observations of the variable; null, and named in gaps, when its "
@@ -91,7 +88,7 @@ class StatVarBlock(ResponseModel):
 
 
 class CodeSystemDeclarations(ResponseModel):
-    """The rules a code system declares (`code_index.types.CodeSystemDeclaration`)."""
+    """The rules a code system declares about its codes."""
 
     model_config = ConfigDict(title="GraphCodeSystemDeclarations")
 
@@ -116,7 +113,9 @@ class CodeSystemBlock(ResponseModel):
 
     property: str = Field(description="the constraint property the system governs")
     plain_name: str = Field(description="the property's plain name, such as `sector`")
-    declarations: CodeSystemDeclarations
+    declarations: CodeSystemDeclarations = Field(
+        description="the rules the system declares about its codes"
+    )
     code_count: int = Field(description="how many codes the code index holds for the system")
 
 
@@ -133,7 +132,9 @@ class CodeBlock(ResponseModel):
         description="the publisher's code; null in a system whose values carry none"
     )
     parent: NodeRef | None = Field(description="the code it specialises; null for a root")
-    synonyms: list[str]
+    synonyms: list[str] = Field(
+        description="other names the code index holds for the code; empty when it has none"
+    )
 
 
 class Authority(ResponseModel):
@@ -141,8 +142,8 @@ class Authority(ResponseModel):
 
     model_config = ConfigDict(title="GraphMembershipAuthority")
 
-    name: str
-    version: str
+    name: str = Field(description="the authority's name")
+    version: str = Field(description="the data version that reproduces the membership")
 
 
 class ProjectionCount(ResponseModel):
@@ -150,7 +151,9 @@ class ProjectionCount(ResponseModel):
 
     model_config = ConfigDict(title="GraphProjectionCount")
 
-    projection: Projection
+    projection: Projection = Field(
+        description="the cut of members counted: `countries`, `other_states`, `territories`, `former_states` or `institutions`"
+    )
     count: int | None = Field(
         description="members under the projection; null when the authority does not record it"
     )
@@ -167,14 +170,16 @@ class MembershipBlock(ResponseModel):
 
     model_config = ConfigDict(title="GraphMembershipBlock")
 
-    authority: Authority
+    authority: Authority = Field(description="where the membership's rows come from")
     as_of: date | None = Field(description="the date the read asked for; null for today")
     effective_date: date | None = Field(
         description=(
             "the latest membership change on or before the date; null for an undated membership"
         )
     )
-    projections: list[ProjectionCount]
+    projections: list[ProjectionCount] = Field(
+        description="the member count under each projection the membership records"
+    )
 
 
 class PlaceBlock(ResponseModel):
@@ -183,7 +188,9 @@ class PlaceBlock(ResponseModel):
     model_config = ConfigDict(title="GraphPlaceBlock")
 
     contained_in: list[NodeRef] = Field(description="the containedInPlace targets")
-    membership: MembershipBlock | None
+    membership: MembershipBlock | None = Field(
+        description="the region's membership; null for a place the membership policy does not hold"
+    )
 
 
 class PartyBlock(ResponseModel):
@@ -204,21 +211,21 @@ class PriceBasisWords(ResponseModel):
 
     model_config = ConfigDict(title="GraphPriceBasis")
 
-    prices: Literal["current", "constant"]
-    base_year: int | None
+    prices: Literal["current", "constant"] = Field(description="`current` or `constant` prices")
+    base_year: int | None = Field(
+        description="the base year of constant prices; null for current prices or when the unit names none"
+    )
 
 
 class UnitBlock(ResponseModel):
-    """A unit's detail block: the words `unit_words` names it by."""
+    """A unit's detail block: the words that name it."""
 
     model_config = ConfigDict(title="GraphUnitBlock")
 
     unit_class: UnitKind = Field(
         description=(
-            "the unit's class (`unit_words.unit_class`): `currency`, `purchasing_power`, "
-            "`percent` or `other`. The class list also holds `relative_change`, the analysis "
-            "engine's growth rate, and `none`, a series with no unit; no graph unit node "
-            "takes either"
+            "the unit's class: `currency`, `purchasing_power`, `percent` or `other`. The "
+            "type also admits `relative_change` and `none`, which no graph unit node takes"
         )
     )
     currency: str | None = Field(description="its ISO 4217 code when it is a currency")
@@ -257,7 +264,7 @@ class SourceBlock(ResponseModel):
         description="deprecated: the same value as `licence_type`, kept for clients that read it",
         json_schema_extra={"deprecated": True},
     )
-    url: str | None
+    url: str | None = Field(description="the node's web page; null when the graph holds none")
     source_data_url: str | None = Field(description="the sourceDataUrl arc's value")
     description_url: str | None = Field(description="the descriptionUrl arc's value")
     transformation_logic_url: str | None = Field(
@@ -276,7 +283,9 @@ class SourceBlock(ResponseModel):
             "part of the source's data, null when the import marks none"
         ),
     )
-    freshness: Freshness
+    freshness: Freshness = Field(
+        description="the source's own refresh cadence; each member is null where the graph states none"
+    )
     data_commons: DataCommonsRef | None = Field(
         description=(
             "the Data Commons serving this provenance, from the origin catalogue; null for a "
@@ -318,84 +327,136 @@ class _Envelope(ResponseModel):
 
 
 class StatVarNode(_Envelope):
-    kind: Literal["stat_var"] = "stat_var"
-    stat_var: StatVarBlock
+    kind: Literal["stat_var"] = Field(
+        default="stat_var",
+        description="the node's kind, always `stat_var`; the detail block of this kind is `stat_var`",
+    )
+    stat_var: StatVarBlock = Field(
+        description="the variable's detail block: what it measures and where DFO holds observations of it"
+    )
 
 
 class CodeSystemNode(_Envelope):
-    kind: Literal["code_system"] = "code_system"
-    code_system: CodeSystemBlock
+    kind: Literal["code_system"] = Field(
+        default="code_system",
+        description="the node's kind, always `code_system`; the detail block of this kind is `code_system`",
+    )
+    code_system: CodeSystemBlock = Field(description="the code system's detail block")
 
 
 class CodeNode(_Envelope):
-    kind: Literal["code"] = "code"
-    code: CodeBlock
+    kind: Literal["code"] = Field(
+        default="code",
+        description="the node's kind, always `code`; the detail block of this kind is `code`",
+    )
+    code: CodeBlock = Field(description="the code's detail block")
 
 
 class GroupNode(_Envelope):
-    kind: Literal["group"] = "group"
-    group: MembershipBlock
+    kind: Literal["group"] = Field(
+        default="group",
+        description="the node's kind, always `group`; the detail block of this kind is `group`",
+    )
+    group: MembershipBlock = Field(
+        description="the group's membership under its declared authority"
+    )
 
 
 class CountryNode(_Envelope):
-    kind: Literal["country"] = "country"
-    country: PlaceBlock
+    kind: Literal["country"] = Field(
+        default="country",
+        description="the node's kind, always `country`; the detail block of this kind is `country`",
+    )
+    country: PlaceBlock = Field(description="the country's detail block")
 
 
 class ContinentNode(_Envelope):
-    kind: Literal["continent"] = "continent"
-    continent: PlaceBlock
+    kind: Literal["continent"] = Field(
+        default="continent",
+        description="the node's kind, always `continent`; the detail block of this kind is `continent`",
+    )
+    continent: PlaceBlock = Field(description="the continent's detail block")
 
 
 class SubregionNode(_Envelope):
-    kind: Literal["subregion"] = "subregion"
-    subregion: PlaceBlock
+    kind: Literal["subregion"] = Field(
+        default="subregion",
+        description="the node's kind, always `subregion`; the detail block of this kind is `subregion`",
+    )
+    subregion: PlaceBlock = Field(description="the subregion's detail block")
 
 
 class ContinentalUnionNode(_Envelope):
-    kind: Literal["continental_union"] = "continental_union"
-    continental_union: PlaceBlock
+    kind: Literal["continental_union"] = Field(
+        default="continental_union",
+        description="the node's kind, always `continental_union`; the detail block of this kind is `continental_union`",
+    )
+    continental_union: PlaceBlock = Field(description="the continental union's detail block")
 
 
 class PlaceOtherNode(_Envelope):
-    kind: Literal["place_other"] = "place_other"
-    place_other: PlaceBlock
+    kind: Literal["place_other"] = Field(
+        default="place_other",
+        description="the node's kind, always `place_other`; the detail block of this kind is `place_other`",
+    )
+    place_other: PlaceBlock = Field(description="the place's detail block")
 
 
 class OrganisationNode(_Envelope):
-    kind: Literal["organisation"] = "organisation"
-    organisation: PartyBlock
+    kind: Literal["organisation"] = Field(
+        default="organisation",
+        description="the node's kind, always `organisation`; the detail block of this kind is `organisation`",
+    )
+    organisation: PartyBlock = Field(description="the organisation's detail block")
 
 
 class AggregateNode(_Envelope):
-    kind: Literal["aggregate"] = "aggregate"
-    aggregate: PartyBlock
+    kind: Literal["aggregate"] = Field(
+        default="aggregate",
+        description="the node's kind, always `aggregate`; the detail block of this kind is `aggregate`",
+    )
+    aggregate: PartyBlock = Field(description="the aggregate's detail block")
 
 
 class UnitNode(_Envelope):
-    kind: Literal["unit"] = "unit"
-    unit: UnitBlock
+    kind: Literal["unit"] = Field(
+        default="unit",
+        description="the node's kind, always `unit`; the detail block of this kind is `unit`",
+    )
+    unit: UnitBlock = Field(description="the unit's detail block")
 
 
 class SourceNode(_Envelope):
-    kind: Literal["source"] = "source"
-    source: SourceBlock
+    kind: Literal["source"] = Field(
+        default="source",
+        description="the node's kind, always `source`; the detail block of this kind is `source`",
+    )
+    source: SourceBlock = Field(description="the source's detail block")
 
 
 class DatasetNode(_Envelope):
-    kind: Literal["dataset"] = "dataset"
-    dataset: SourceBlock
+    kind: Literal["dataset"] = Field(
+        default="dataset",
+        description="the node's kind, always `dataset`; the detail block of this kind is `dataset`",
+    )
+    dataset: SourceBlock = Field(description="the dataset's detail block")
 
 
 class ProvenanceNode(_Envelope):
-    kind: Literal["provenance"] = "provenance"
-    provenance: SourceBlock
+    kind: Literal["provenance"] = Field(
+        default="provenance",
+        description="the node's kind, always `provenance`; the detail block of this kind is `provenance`",
+    )
+    provenance: SourceBlock = Field(description="the provenance's detail block")
 
 
 class OtherNode(_Envelope):
     """A node no other kind fits. `types` and `description` carry what the graph holds."""
 
-    kind: Literal["other"] = "other"
+    kind: Literal["other"] = Field(
+        default="other",
+        description="the node's kind, always `other`; a node of this kind has no detail block",
+    )
 
 
 NodeResponse = Annotated[
@@ -425,8 +486,11 @@ class NotHeldEntry(ResponseModel):
 
     model_config = ConfigDict(title="GraphNotHeldEntry")
 
-    ref: str
-    status: Literal["not_held"] = "not_held"
+    ref: str = Field(description="the dcid asked for")
+    status: Literal["not_held"] = Field(
+        default="not_held",
+        description="always `not_held`: the deployment holds no node for the dcid",
+    )
 
 
 NodesEntry = NodeResponse | NotHeldEntry
@@ -442,12 +506,15 @@ its 512-character ceiling."""
 
 
 class NodesRequest(BaseModel):
-    """`dcids`: 1 to `NODES_MAX_DCIDS` node dcids read as one batch, in one DCP-read
-    executor job. Each dcid matches the GET route's `{dcid}` path syntax and its 512-character
-    ceiling."""
+    """The dcids of 1 to 50 nodes to read as one batch. Each dcid follows the syntax of
+    `GET /api/graph/node/{dcid}` and is at most 512 characters."""
 
     model_config = ConfigDict(extra="forbid", title="GraphNodesRequest")
-    dcids: list[Dcid] = Field(min_length=1, max_length=NODES_MAX_DCIDS)
+    dcids: list[Dcid] = Field(
+        min_length=1,
+        max_length=NODES_MAX_DCIDS,
+        description="the dcids of the nodes to read, 1 to 50, each at most 512 characters; repeats are allowed",
+    )
 
 
 class NodesResponse(ResponseModel):
@@ -455,4 +522,4 @@ class NodesResponse(ResponseModel):
     entry. Each entry is the body `GET /api/graph/node/{dcid}` returns for that dcid, or a
     `not_held` entry where that route answers 404."""
 
-    nodes: list[NodesEntry]
+    nodes: list[NodesEntry] = Field(description="one entry per requested dcid, in request order")

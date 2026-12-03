@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 
 from dfo_platform.wire import ResponseModel
 
@@ -19,8 +19,10 @@ class NodeRef(ResponseModel):
 
     model_config = ConfigDict(title="GraphNodeRef")
 
-    ref: str
-    label: str | None
+    ref: str = Field(description="the node's dcid")
+    label: str | None = Field(
+        description="the node's name; null when the target is not held, has no name, or has only a name equal to its dcid"
+    )
 
 
 def first_value(arcs: Mapping[str, tuple[str, ...]], prop: str) -> str | None:

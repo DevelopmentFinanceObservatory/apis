@@ -53,22 +53,33 @@ Status = Literal["resolved", "ambiguous", "not_found", "not_held"]
 
 
 class ResolveRequest(BaseModel):
-    """`texts`: 1 to 25 strings resolved as one batch. Each is stripped of surrounding
-    whitespace and must then be 1 to 200 characters.
-
-    `kinds` admits only candidates of those kinds. It defaults to `DEFAULT_RESOLVE_KINDS`, so a
-    request that omits it equals one naming those eight. `code` searches the code index's labels
-    and synonyms, and `code_system` narrows codes to one system's graph id
-    (`CRSPurposeCodeEnum`); naming `code_system` without `code` in `kinds` is refused at
-    `/code_system`. `expand: ["members"]` inlines a group's or region's members.
-    """
+    """The texts to resolve as one batch, and how to read them. `kinds` admits only candidates
+    of those kinds; `code` searches the code index's labels and synonyms, and `code_system`
+    narrows that search to one system. Naming `code_system` without `code` in `kinds` is refused
+    with `400` at `/code_system`."""
 
     model_config = ConfigDict(extra="forbid", title="GraphResolveRequest")
 
-    texts: list[_ResolveText] = Field(min_length=1, max_length=_MAX_TEXTS)
-    kinds: list[EntityKind] = Field(default=list(DEFAULT_RESOLVE_KINDS), min_length=1)
-    code_system: str | None = Field(default=None, min_length=1, max_length=RESOLVE_TEXT_MAX_LENGTH)
-    expand: list[Literal["members"]] = Field(default=[])
+    texts: list[_ResolveText] = Field(
+        min_length=1,
+        max_length=_MAX_TEXTS,
+        description="the names, codes or phrases to resolve, 1 to 25, each 1 to 200 characters once stripped of surrounding whitespace",
+    )
+    kinds: list[EntityKind] = Field(
+        default=list(DEFAULT_RESOLVE_KINDS),
+        min_length=1,
+        description="the kinds of entity to admit, from `country`, `continent`, `subregion`, `continental_union`, `place_other`, `organisation`, `aggregate`, `group`, `code` and `other`; every kind but `code` and `other` when left out. Add `code` to search the code index",
+    )
+    code_system: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=RESOLVE_TEXT_MAX_LENGTH,
+        description="the dcid of one code system, such as `CRSPurposeCodeEnum`, to which a `code` search is narrowed; needs `code` in `kinds`, and every system when left out",
+    )
+    expand: list[Literal["members"]] = Field(
+        default=[],
+        description="`[\"members\"]` to put a group's or region's members inline in place of the link to the members list; nothing is expanded when left out",
+    )
 
     @field_validator("code_system")
     @classmethod
@@ -89,8 +100,11 @@ class Matched(ResponseModel):
         title="GraphResolveMatched", validate_by_name=True, serialize_by_alias=True
     )
 
-    text: str
-    as_: MatchedAs = Field(alias="as")
+    text: str = Field(description="the listed name, alias or code the input matched")
+    as_: MatchedAs = Field(
+        alias="as",
+        description="whether the matched text is the entity's `name`, an `alias` or a `code`",
+    )
 
 
 class EntityRef(ResponseModel):
@@ -99,9 +113,11 @@ class EntityRef(ResponseModel):
 
     model_config = ConfigDict(title="GraphResolveEntity")
 
-    ref: str
-    label: str
-    kind: Kind | None
+    ref: str = Field(description="the entity's dcid")
+    label: str = Field(description="the entity's name")
+    kind: Kind | None = Field(
+        description="the entity's kind; null for a `not_held` entity, which the graph holds no node to classify"
+    )
 
 
 class ResolveResult(ResponseModel):
@@ -128,16 +144,41 @@ class ResolveResult(ResponseModel):
 
     model_config = ConfigDict(title="GraphResolveResult")
 
-    input: str
-    status: Status
-    entity: EntityRef | None = None
-    matched: Matched | None = None
-    reading: Reading | None = None
-    projection: Projection | None = None
-    member_count: int | None = None
-    members: str | list[NodeRef] | None = None
-    candidates: list[EntityRef] | None = None
-    near_matches: list[EntityRef] | None = None
+    input: str = Field(description="the text as sent, stripped of surrounding whitespace")
+    status: Status = Field(
+        description="`resolved` for one entity, `ambiguous` for several candidates, `not_found` when no candidate of the requested kinds matched, `not_held` for an entity the graph holds no node for"
+    )
+    entity: EntityRef | None = Field(
+        default=None,
+        description="the entity for `resolved`; the id the resolver named for `not_held`; null otherwise",
+    )
+    matched: Matched | None = Field(
+        default=None, description="the listed text the input matched; null unless `resolved`"
+    )
+    reading: Reading | None = Field(
+        default=None,
+        description='`members` when the text names a group\'s members, such as "EU countries", else `entity`; null unless `resolved`',
+    )
+    projection: Projection | None = Field(
+        default=None,
+        description="the cut of members `member_count` counts, for a group or region; null otherwise",
+    )
+    member_count: int | None = Field(
+        default=None,
+        description="how many members the group or region has under `projection`; null for anything else, and for a region the membership policy does not hold",
+    )
+    members: str | list[NodeRef] | None = Field(
+        default=None,
+        description='the path of the members list, or the members themselves (at most 256) when the request sent `expand: ["members"]`; null for anything else',
+    )
+    candidates: list[EntityRef] | None = Field(
+        default=None,
+        description="the entities the text could mean, in the resolver's order; null unless `ambiguous`",
+    )
+    near_matches: list[EntityRef] | None = Field(
+        default=None,
+        description="up to 3 other entities of the requested kinds that share the name, or hints for a person when `not_found`; null when there are none",
+    )
 
 
 class ResolveResponse(ResponseModel):
@@ -145,4 +186,6 @@ class ResolveResponse(ResponseModel):
 
     model_config = ConfigDict(title="GraphResolveResponse")
 
-    results: list[ResolveResult]
+    results: list[ResolveResult] = Field(
+        description="one result per text, in the order of the request's `texts`"
+    )

@@ -630,7 +630,17 @@ def test_an_other_property_value_is_one_string_member() -> None:
             {"ref": {"description": "the node's dcid", "title": "Ref", "type": "string"}},
             False,
         ),
-        (["value"], {"value": {"title": "Value", "type": "string"}}, False),
+        (
+            ["value"],
+            {
+                "value": {
+                    "description": "the literal, as the string the graph holds",
+                    "title": "Value",
+                    "type": "string",
+                }
+            },
+            False,
+        ),
     ]
     # A literal stays the graph's string, never a number or a boolean.
     for model, key in ((SchemaLiteral, "value"), (SchemaNodeReference, "ref")):
