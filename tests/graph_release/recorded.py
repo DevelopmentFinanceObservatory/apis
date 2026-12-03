@@ -28,7 +28,7 @@ from artifact_publication.jobs import ImportKey
 from dc_graph import SubjectPage
 from graph_release import reads
 from graph_release.authored import AUTHORED, literal_id
-from graph_release.declarations import DECLARATIONS
+from graph_release.declarations import DECLARATIONS, Declarations
 from graph_release.dfo import read_base_parties
 from graph_release.format import conform_part
 from graph_release.platform import PlatformParts, build_platform_parts
@@ -289,3 +289,147 @@ def recorded_dfo_arcs(into: ArcTablesBuilder) -> DfoArcs:
         graph=mixer,
         into=into,
     )
+
+
+IATI: Final[str] = "dataset/InternationalAidTransparencyInitiative"
+IATI_MEMBER: Final[str] = "provenance/IATIPublisherProbe"
+IATI_VARIABLE: Final[str] = "Amount_IATIProbe"
+"""The IATI StatVar `iati_platform_parts` adds: a copy of one of the slice's CRS StatVars that
+also binds `iatiTransactionType`, so the CRS spine reaches it through its shared flow code."""
+PROVISIONAL_TRANSACTION_TYPE: Final[str] = "dc/provisional/IATITransactionTypeProbe"
+
+
+def slice_declarations_with_iati() -> Declarations:
+    """`SLICE_DECLARATIONS` with IATI declared as `DECLARATIONS` declares it: its dataset, its
+    `iatiTransactionType` system and its place in `crsTypeOfFlow`'s listing."""
+    (iati,) = [dataset for dataset in DECLARATIONS.datasets if dataset.id == IATI]
+    (transaction_type,) = [
+        config
+        for config in DECLARATIONS.code_systems
+        if config.code_system == "iatiTransactionType"
+    ]
+    (flow,) = SLICE_DECLARATIONS.code_systems
+    return dataclasses.replace(
+        SLICE_DECLARATIONS,
+        code_systems=(
+            dataclasses.replace(
+                flow, declared_by_every_statvar_of=(*flow.declared_by_every_statvar_of, IATI)
+            ),
+            transaction_type,
+        ),
+        datasets=(*SLICE_DECLARATIONS.datasets, iati),
+    )
+
+
+def iati_platform_parts(*, observed: bool) -> PlatformParts:
+    """`slice_platform_parts` with an IATI `Dataset` node, its member `IATI_MEMBER` and
+    `IATI_VARIABLE`. With `observed`, the variable binds transaction type 3 and the member
+    publishes it: every series of the CRS variable it copies, again under the member's facet.
+    Without, it binds `PROVISIONAL_TRANSACTION_TYPE`, a `ProvisionalNode`, and no series
+    measures it."""
+    parts = slice_platform_parts()
+    facets = parts.facets.to_pylist()
+    (crs_facet,) = [row for row in facets if row["provenance"] == _CRS]
+    series = parts.series.to_pylist()
+    copied = sorted(
+        {row["variable_measured"] for row in series if row["facet_id"] == crs_facet["facet_id"]}
+    )[0]
+    code = "IATITransactionType3" if observed else PROVISIONAL_TRANSACTION_TYPE
+    edges = [
+        {**row, "subject_id": IATI_VARIABLE, "provenance": IATI_MEMBER}
+        for row in parts.edges.to_pylist()
+        if row["subject_id"] == copied
+    ]
+    edges += [
+        {
+            "subject_id": IATI_VARIABLE,
+            "predicate": "constraintProperties",
+            "object_id": "iatiTransactionType",
+            "provenance": IATI_MEMBER,
+        },
+        {
+            "subject_id": IATI_VARIABLE,
+            "predicate": "iatiTransactionType",
+            "object_id": code,
+            "provenance": IATI_MEMBER,
+        },
+        {
+            "subject_id": IATI_MEMBER,
+            "predicate": "isPartOf",
+            "object_id": IATI,
+            "provenance": _PROVENANCE,
+        },
+    ]
+    nodes = [
+        {**row, "subject_id": IATI_VARIABLE}
+        for row in parts.nodes.to_pylist()
+        if row["subject_id"] == copied
+    ]
+    nodes += [
+        {
+            "subject_id": IATI,
+            "name": "IATI",
+            "types": ["Dataset"],
+            "value": None,
+            "authored": False,
+        },
+        {
+            "subject_id": "iatiTransactionType",
+            "name": "IATI transaction type",
+            "types": ["Property"],
+            "value": "iatiTransactionType",
+            "authored": False,
+        },
+        {
+            "subject_id": IATI_MEMBER,
+            "name": "IATI publisher",
+            "types": ["Provenance"],
+            "value": None,
+            "authored": False,
+        },
+        {
+            "subject_id": code,
+            "name": code,
+            "types": ["IATITransactionTypeEnum" if observed else "ProvisionalNode"],
+            "value": None,
+            "authored": False,
+        },
+    ]
+    if observed:
+        facets.append({**crs_facet, "facet_id": "iati-probe", "provenance": IATI_MEMBER})
+        series += [
+            {**row, "variable_measured": IATI_VARIABLE, "facet_id": "iati-probe"}
+            for row in series
+            if row["variable_measured"] == copied and row["facet_id"] == crs_facet["facet_id"]
+        ]
+    return dataclasses.replace(
+        parts,
+        facets=conform_part(pa.Table.from_pylist(facets), name="facets"),
+        series=conform_part(pa.Table.from_pylist(series), name="series"),
+        nodes=conform_part(
+            pa.concat_tables(
+                [parts.nodes.cast(_PLAIN_NODES), pa.Table.from_pylist(nodes, _PLAIN_NODES)]
+            ),
+            name="nodes",
+        ),
+        edges=conform_part(
+            pa.concat_tables(
+                [parts.edges.cast(_PLAIN_EDGES), pa.Table.from_pylist(edges, _PLAIN_EDGES)]
+            ),
+            name="edges",
+        ),
+    )
+
+
+_PLAIN_NODES: Final = pa.schema(
+    {
+        "subject_id": pa.string(),
+        "name": pa.string(),
+        "types": pa.list_(pa.string()),
+        "value": pa.string(),
+        "authored": pa.bool_(),
+    }
+)
+_PLAIN_EDGES: Final = pa.schema(
+    {column: pa.string() for column in ("subject_id", "predicate", "object_id", "provenance")}
+)

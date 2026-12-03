@@ -28,6 +28,12 @@ Each tick:
    names, when it is set, through the Cloud Run Admin API. A failed start logs
    `graph_release_catalogue_trigger_failed` and leaves the outcome alone.
 
+The build reads `DECLARATIONS` less the opt-in datasets `GRAPH_RELEASE_WITHHOLD_DATASETS` names
+(`release_declarations`), so a graph whose import does not yet hold such a dataset builds a
+release. The declarations hash, and so the release id, moves with the datasets withheld. A name
+`withhold_datasets` refuses, such as one that is not a declared opt-in dataset, fails the run
+before any read.
+
 Every outcome the tick classifies exits 0, a gate finding and an unavailable dependency
 included, since their log lines raise the alerts. Only an exception the tick does not classify,
 or a timeout or out-of-memory kill, fails the execution. Every tick logs
@@ -89,7 +95,12 @@ from artifact_publication.uri import (
 from dc_graph import GraphClient, SubjectPage
 from dc_graph.errors import GraphCapExceededError, GraphReadError
 from dc_sdmx.client import SdmxClient
-from graph_release.declarations import DECLARATIONS, Declarations
+from graph_release.declarations import (
+    DECLARATIONS,
+    WITHHOLD_DATASETS_ENV,
+    Declarations,
+    withhold_setting,
+)
 from graph_release.dfo import (
     MissingBaseParties,
     base_party_ids,
@@ -247,6 +258,18 @@ class JobSettings(AliasOnlySettings):
         alias="SEARCH_CATALOGUE_JOB_NAME",
     )
     max_part_bytes: int = Field(default=MAX_PART_BYTES, gt=0, alias="GRAPH_RELEASE_MAX_PART_BYTES")
+    withhold_datasets: str = Field(default="", alias=WITHHOLD_DATASETS_ENV)
+    """The opt-in datasets the build withholds, comma-separated, each by its id or its label
+    (`release_declarations`). Empty withholds none, so the build reads `DECLARATIONS`."""
+
+
+def release_declarations(settings: JobSettings) -> Declarations:
+    """The declarations the build reads: `DECLARATIONS` less the datasets
+    `settings.withhold_datasets` names (`graph_release.declarations.withhold_setting`). Raises
+    `WithholdRefused` for a name that is not a declared opt-in dataset or that a declared
+    composite reads, or whose withholding removes a code system a remaining declaration names,
+    so `main` fails before any read."""
+    return withhold_setting(DECLARATIONS, settings.withhold_datasets)
 
 
 @dataclass(frozen=True)
@@ -989,6 +1012,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO)
     overrides = {"release_uri": args.local_dir.resolve().as_uri()} if args.local_dir else {}
     settings = JobSettings(**overrides)
+    declarations = release_declarations(settings)
 
     from google.cloud import spanner
 
@@ -1014,6 +1038,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             admin=admin,
             graph=graph,
             sdmx=sdmx,
+            declarations=declarations,
             wait_for_lease=args.wait_for_lease,
         )
 
@@ -1039,5 +1064,6 @@ __all__ = [
     "builder_code_hash",
     "clear_failed",
     "main",
+    "release_declarations",
     "run",
 ]
