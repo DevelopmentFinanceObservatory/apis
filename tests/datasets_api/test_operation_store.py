@@ -12,23 +12,29 @@ from typing import Any
 
 import pytest
 
+from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import (
     LiveOperationStore,
     OperationBacklogFull,
+    _lease_ended_at,
+    _now_minus,
     classify_operation_store_exception,
     compute_operation_id,
     delete_terminal_operations,
 )
+from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from datasets_api.operations.head_check import head_check_state
 from datasets_api.operations.lease import LEASE_SECONDS
-from datasets_api.operations.task_client import DISPATCH_DEADLINE_SECONDS
+from datasets_api.operations.task_client import DISPATCH_DEADLINE_SECONDS, FakeTaskClient
 from dfo_platform import Alternative, ProblemIssue, ProblemSpec
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from series_coverage.index import Estimate
 from statvar_members import MemberFamily
 
-from ._operation_store import FakeOperationDatasetStore
+from ._operation_store import FakeOperationDatasetStore, _to_sqlite_paramstyle
 from ._version_record_store import TEST_BASIS
+from .test_meta_doors import _poll
 
 _CONFIRMED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 _IDENTITY = {"input": {"spec_id": "spec_abc"}}
@@ -1836,3 +1842,292 @@ def test_delete_terminal_removes_only_done_and_failed_rows_past_the_window() -> 
         }
     finally:
         fake.close()
+
+
+def test_a_create_that_waits_on_the_backlog_lock_is_stamped_after_the_wait() -> None:
+    """The create reads the clock after the backlog lock, so a 31 s wait for it leaves a row
+    born at the end of the wait: undispatched, `pending`, and no retry claimable yet."""
+    clock = {"t": _CONFIRMED_AT}
+    fake = FakeOperationDatasetStore()
+    store = LiveOperationStore(store=fake, now=lambda: clock["t"], backlog_max=20)
+
+    def wait_for_the_lock(_conn: sqlite3.Connection) -> None:
+        clock["t"] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
+
+    fake.before_backlog_lock = wait_for_the_lock
+
+    op, wrote = store.create_or_join(
+        request_identity=_IDENTITY,
+        options=_OPTIONS,
+        coverage_stamp=_STAMP,
+        origin_catalogue_build_id=_BUILD,
+        estimate=_ESTIMATE,
+    )
+
+    assert wrote
+    assert op.submitted_at == op.updated_at == clock["t"]
+    assert (
+        store.claim_dispatch_retry(
+            op.id,
+            submission_count=0,
+            retry_after=timedelta(seconds=ENQUEUE_RECOVERY_SECONDS),
+        )
+        is None
+    )
+    assert op.read_at is not None
+    assert head_check_state(op, op.read_at) == "pending"
+
+
+def test_a_store_with_no_clock_of_its_own_reads_the_databases() -> None:
+    """Two stores whose processes disagree read and stamp on the database's clock alone."""
+    database = {"t": _CONFIRMED_AT}
+    fake = FakeOperationDatasetStore(clock=lambda: database["t"])
+    one, other = (LiveOperationStore(store=fake, backlog_max=20) for _ in range(2))
+
+    op, _wrote = one.create_or_join(
+        request_identity=_IDENTITY,
+        options=_OPTIONS,
+        coverage_stamp=_STAMP,
+        origin_catalogue_build_id=_BUILD,
+        estimate=_ESTIMATE,
+    )
+    database["t"] += timedelta(seconds=10)
+    read = other.get(op.id)
+
+    assert op.submitted_at == _CONFIRMED_AT
+    assert read is not None and read.read_at == database["t"]
+
+
+def _claimed_past_its_lease(store: LiveOperationStore, *, final_delivery: bool) -> str:
+    op = store.create_or_get(
+        request_identity=_IDENTITY,
+        options=_OPTIONS,
+        coverage_stamp=_STAMP,
+        origin_catalogue_build_id=_BUILD,
+        estimate=_ESTIMATE,
+    )
+    assert store.mark_dispatched(op.id, submission_count=0)
+    assert store.claim(op.id, submission_count=0, lease_seconds=60, final_delivery=final_delivery)
+    return op.id
+
+
+@pytest.mark.parametrize(
+    ("row", "reset"),
+    [
+        # Its claim recorded that a later delivery is due, inside the deadline: that delivery's.
+        pytest.param("lease_ended_later_delivery_due", False, id="lease_ended_delivery_due"),
+        pytest.param("lease_ended_last_delivery", True, id="abandoned"),
+        pytest.param("failed_retryable", True, id="failed_retryable"),
+        pytest.param("done", False, id="done"),
+    ],
+)
+def test_a_caller_keeping_done_rows_resets_only_an_abandoned_or_retryable_row(
+    row: str, reset: bool
+) -> None:
+    clock = {"t": _CONFIRMED_AT}
+    store = LiveOperationStore(
+        store=FakeOperationDatasetStore(), now=lambda: clock["t"], backlog_max=20
+    )
+    operation_id = _claimed_past_its_lease(
+        store, final_delivery=row != "lease_ended_later_delivery_due"
+    )
+    if row == "failed_retryable":
+        assert store.fail(operation_id, attempt=1, refusal_code="timeout", retryable=True)
+    if row == "done":
+        assert store.complete(
+            operation_id,
+            attempt=1,
+            subject_id="spec_abc",
+            content_version="cv_1",
+            confirmed_at=_CONFIRMED_AT,
+            family=UNKNOWN_FAMILY,
+            basis=TEST_BASIS,
+        )
+    clock["t"] += timedelta(seconds=61)
+    before = store.get(operation_id)
+    assert before is not None
+
+    op, wrote = store.create_or_join(
+        request_identity=_IDENTITY,
+        options=_OPTIONS,
+        coverage_stamp=_STAMP,
+        origin_catalogue_build_id=_BUILD,
+        estimate=_ESTIMATE,
+        reset_done=False,
+    )
+
+    assert wrote is reset
+    assert (op.state, op.submission_count) == (("pending", 1) if reset else (before.state, 0))
+
+
+@pytest.mark.parametrize("clock", ["injected", "database"])
+def test_each_call_runs_the_statements_it_ran_before_the_clock_moved_into_them(
+    clock: str,
+) -> None:
+    """The store's clock is read inside the statements that use it, so a create runs its read,
+    the lock, the read under it, the count and the insert, a join one read, a poll of the young
+    pending row one read with no retry claim, and every other call one statement."""
+    recording = _RecordingOperationDatasetStore()
+    store = (
+        LiveOperationStore(store=recording, now=lambda: _CONFIRMED_AT)
+        if clock == "injected"
+        else LiveOperationStore(store=recording, backlog_max=20)
+    )
+
+    def statements(call: Any) -> int:
+        recording.executed.clear()
+        call()
+        return len(recording.executed)
+
+    def create() -> None:
+        store.create_or_join(
+            request_identity=_IDENTITY,
+            options=_OPTIONS,
+            coverage_stamp=_STAMP,
+            origin_catalogue_build_id=_BUILD,
+            estimate=_ESTIMATE,
+        )
+
+    op_id = compute_operation_id(
+        request_identity=_IDENTITY, origin_catalogue_build_id=_BUILD, options=_OPTIONS
+    )
+    retry = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
+
+    counts = {
+        "create": statements(create),
+        "join": statements(create),
+        "poll_young_pending": statements(
+            lambda: _poll(store, op_id, FakeTaskClient(), {"t": _CONFIRMED_AT})
+        ),
+        "get": statements(lambda: store.get(op_id)),
+        "claim_dispatch_retry": statements(
+            lambda: store.claim_dispatch_retry(op_id, submission_count=0, retry_after=retry)
+        ),
+        "mark_dispatched": statements(lambda: store.mark_dispatched(op_id, submission_count=0)),
+        "claim": statements(
+            lambda: store.claim(op_id, submission_count=0, lease_seconds=60, final_delivery=True)
+        ),
+        "progress": statements(lambda: store.progress(op_id, attempt=1, rows_written=1)),
+        "release": statements(lambda: store.release(op_id, attempt=1)),
+        "abandon": statements(lambda: store.abandon(op_id, attempt=1)),
+    }
+
+    assert counts == {
+        "create": 5,
+        "join": 1,
+        "poll_young_pending": 1,
+        "get": 1,
+        "claim_dispatch_retry": 1,
+        "mark_dispatched": 1,
+        "claim": 1,
+        "progress": 1,
+        "release": 1,
+        "abandon": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    "seconds",
+    [
+        ENQUEUE_RECOVERY_SECONDS,
+        LEASE_SECONDS,
+        DatasetsBuildSettings().operation_deadline_seconds,
+        WORKING_TIER_RETENTION.total_seconds(),
+        1e-6,
+        1e9,
+    ],
+)
+def test_the_fake_rewrites_every_interval_the_store_writes(seconds: float) -> None:
+    """`_now_minus` writes fixed point whatever the value, so the SQLite fake's rewrite of it
+    leaves no interval arithmetic behind."""
+    rewritten = _to_sqlite_paramstyle(_now_minus(seconds))
+
+    assert rewritten.startswith("seconds_before(clock.t, ")
+    assert "make_interval" not in rewritten
+
+
+def test_a_claim_stamps_its_row_once_it_holds_the_row_lock() -> None:
+    """A claim that waits 20 s for its row's lock stamps `claimed_at` at the end of the wait,
+    and reads its row at that instant, so the lease and the worker's deadline run from it."""
+    fake = FakeOperationDatasetStore(clock=lambda: _CONFIRMED_AT)
+    store = LiveOperationStore(store=fake, backlog_max=20)
+    op = store.create_or_get(
+        request_identity=_IDENTITY,
+        options=_OPTIONS,
+        coverage_stamp=_STAMP,
+        origin_catalogue_build_id=_BUILD,
+        estimate=_ESTIMATE,
+    )
+    fake.row_lock_wait = timedelta(seconds=20)
+
+    claimed = store.claim(op.id, submission_count=0, lease_seconds=60, final_delivery=False)
+
+    assert claimed is not None
+    assert claimed.claimed_at == claimed.read_at == _CONFIRMED_AT + timedelta(seconds=20)
+
+
+def test_a_test_clock_is_read_once_per_statement() -> None:
+    """A test clock that moves on every read gives each statement one instant, as the
+    database's clock does: the insert stamps and returns one, and the claim judges, stamps
+    `updated_at` and `claimed_at`, and returns one."""
+    ticks = iter(_CONFIRMED_AT + timedelta(seconds=n) for n in range(100))
+    store = LiveOperationStore(
+        store=FakeOperationDatasetStore(), backlog_max=20, now=lambda: next(ticks)
+    )
+    op = store.create_or_get(
+        request_identity=_IDENTITY,
+        options=_OPTIONS,
+        coverage_stamp=_STAMP,
+        origin_catalogue_build_id=_BUILD,
+        estimate=_ESTIMATE,
+    )
+    assert op.created_at == op.updated_at == op.submitted_at == op.read_at
+
+    claimed = store.claim(op.id, submission_count=0, lease_seconds=60, final_delivery=False)
+
+    assert claimed is not None
+    assert claimed.claimed_at == claimed.updated_at == claimed.read_at
+
+
+@pytest.mark.parametrize(
+    ("claimed", "since_seconds", "ended"),
+    [
+        pytest.param(True, 59, False, id="claimed_inside_lease"),
+        pytest.param(True, 61, True, id="claimed_past_lease"),
+        pytest.param(False, LEASE_SECONDS - 1, False, id="untracked_fresh"),
+        pytest.param(False, LEASE_SECONDS + 1, True, id="untracked_past_lease"),
+    ],
+)
+def test_lease_ended_in_python_matches_the_sql_rule(
+    claimed: bool, since_seconds: int, ended: bool
+) -> None:
+    """`Operation.lease_ended` and `_lease_ended_at` agree on a claimed row and on a running row
+    with no `claimed_at`, whose lease runs from its `updated_at`."""
+    clock = {"t": _CONFIRMED_AT}
+    fake = FakeOperationDatasetStore()
+    store = LiveOperationStore(store=fake, now=lambda: clock["t"], backlog_max=20)
+    op = store.create_or_get(
+        request_identity=_IDENTITY,
+        options=_OPTIONS,
+        coverage_stamp=_STAMP,
+        origin_catalogue_build_id=_BUILD,
+        estimate=_ESTIMATE,
+    )
+    assert store.claim(op.id, submission_count=0, lease_seconds=60, final_delivery=True)
+    if not claimed:
+        with fake.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.operation SET claimed_at = NULL, lease_seconds = NULL "
+                "WHERE id = %s",
+                (op.id,),
+            )
+    now = _CONFIRMED_AT + timedelta(seconds=since_seconds)
+    with fake.transaction() as tx:
+        row = tx.fetch_one(
+            f"SELECT {_lease_ended_at('%s', '%s')} AS ended FROM datasets.operation WHERE id = %s",
+            (now, now - timedelta(seconds=LEASE_SECONDS), op.id),
+        )
+    stored = store.get(op.id)
+
+    assert row is not None and stored is not None
+    assert (bool(row["ended"]), stored.lease_ended(now)) == (ended, ended)

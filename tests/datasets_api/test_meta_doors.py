@@ -161,7 +161,9 @@ def _operation(
     options: MintOptions = _PARQUET_BUNDLE,
     confirmed_at: datetime | None = None,
     family: dict[str, object] | None = None,
+    read_at: datetime | None = None,
 ) -> Operation:
+    """A row as a store read it at `read_at`, the wall clock when the call runs by default."""
     return Operation(
         id=id,
         request_identity={"input": {"spec_id": "spec_a"}},
@@ -186,6 +188,7 @@ def _operation(
         refusal=refusal,
         confirmed_at=confirmed_at,
         family=parse_recorded_family(family),
+        read_at=read_at if read_at is not None else datetime.now(UTC),
     )
 
 
@@ -352,7 +355,10 @@ def test_an_unfinished_poll_paces_the_caller_in_the_body_and_the_header(state: s
 
 @pytest.mark.parametrize("state", ["pending", "running"])
 def test_an_unfinished_poll_paces_by_the_age_of_the_operation(state: str) -> None:
-    operation_store = _FixedOperationStore({"op_1": _operation(state=state)})
+    """The age is the row's on the store's clock when the store read it."""
+    operation_store = _FixedOperationStore(
+        {"op_1": _operation(state=state, read_at=_OP_NOW + timedelta(seconds=20))}
+    )
     now_box = {"t": _OP_NOW + timedelta(seconds=20)}
 
     resource = _resolve_operation(
@@ -426,9 +432,7 @@ def test_a_resubmission_is_paced_from_its_current_submission(
     now_box["t"] += timedelta(seconds=resubmit_after_s)
 
     resubmitted = store.create_or_get(**submission)
-    resource = operation_submitted_resource(
-        OperationSubmitted(operation=resubmitted), now=now_box["t"]
-    )
+    resource = operation_submitted_resource(OperationSubmitted(operation=resubmitted))
 
     assert resubmitted.created_at == _OP_NOW
     assert resource.operation.retry_after_ms == expected_ms
@@ -1698,6 +1702,110 @@ class TestPollEnqueueRecovery:
         stored = operation_store.get(op.id)
         assert stored is not None and stored.dispatched_at is None
 
+    def test_polls_in_one_recovery_interval_retry_the_create_once(self) -> None:
+        """Every poll past the window claims the retry first, so polls in one interval, and the
+        reads that share the row, make one create between them."""
+        now_box = {"t": _OP_NOW}
+        operation_store = _stale_operation_store(now_box)
+        op = _create(operation_store)
+        task_client = _RaisingTaskClient()
+        now_box["t"] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
+
+        for _ in range(3):
+            _poll(operation_store, op.id, task_client, now_box)
+            now_box["t"] += timedelta(seconds=1)
+
+        assert task_client.calls == 1
+        assert (
+            operation_store.claim_dispatch_retry(
+                op.id,
+                submission_count=0,
+                retry_after=timedelta(seconds=ENQUEUE_RECOVERY_SECONDS),
+            )
+            is None
+        )
+        now_box["t"] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
+        _poll(operation_store, op.id, task_client, now_box)
+        assert task_client.calls == 2
+
+    @pytest.mark.parametrize(
+        ("lease_left", "status"),
+        [pytest.param(30, "running", id="lease_live"), pytest.param(-5, "failed", id="abandoned")],
+    )
+    def test_a_poll_judges_the_row_on_the_stores_clock_whatever_its_own(
+        self, lease_left: int, status: str
+    ) -> None:
+        """A poll judges a claim's lease at the instant the store read the row, so an instance
+        whose clock is 35 s ahead or behind gives the verdict an instance in step gives."""
+
+        def poll(skew: timedelta) -> str:
+            store_box = {"t": _OP_NOW}
+            operation_store = _stale_operation_store(store_box)
+            op = _create(operation_store)
+            assert operation_store.mark_dispatched(op.id, submission_count=0)
+            assert operation_store.claim(
+                op.id, submission_count=0, lease_seconds=60, final_delivery=True
+            )
+            store_box["t"] += timedelta(seconds=60 - lease_left)
+            door_clock = {"t": store_box["t"] + skew}
+            try:
+                return _poll(operation_store, op.id, FakeTaskClient(), door_clock).operation.status
+            except OperationFailed:
+                return "failed"
+
+        verdicts = [poll(timedelta(seconds=skew)) for skew in (0, 35, -35)]
+
+        assert verdicts == [status] * 3
+
+    def test_a_poll_paces_the_row_it_answers_at_that_rows_own_read(self) -> None:
+        """The poll reads the row 31 s after submission, claims its lost create 10 s later and
+        records the dispatch 10 s after that: it answers the recorded row, paced from its age
+        when the store recorded it."""
+        database = {"t": _OP_NOW, "step": timedelta(0)}
+
+        def clock() -> datetime:
+            now = database["t"]
+            database["t"] = now + database["step"]
+            return now
+
+        operation_store = LiveOperationStore(store=FakeOperationDatasetStore(clock=clock))
+        op = _create(operation_store)
+        database["t"] = _OP_NOW + timedelta(seconds=31)
+        database["step"] = timedelta(seconds=10)
+        task_client = FakeTaskClient()
+
+        resource = _poll(operation_store, op.id, task_client, {"t": _OP_NOW})
+
+        assert task_client.enqueued == [(op.id, 0)]
+        assert resource.operation.retry_after_ms == poll_interval_ms(
+            op, now=_OP_NOW + timedelta(seconds=51)
+        )
+        assert resource.operation.retry_after_ms != poll_interval_ms(
+            op, now=_OP_NOW + timedelta(seconds=31)
+        )
+
+    def test_a_poll_answers_progress_when_the_retry_claim_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The store fails the claim of a lost create's retry: the poll still answers the row's
+        progress, and a later poll retries the create."""
+        now_box = {"t": _OP_NOW}
+        operation_store = _stale_operation_store(now_box)
+        op = _create(operation_store)
+        now_box["t"] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
+
+        def unavailable(*_args: object, **_kwargs: object) -> None:
+            raise DatasetsStoreUnavailable("claiming the task create retry failed")
+
+        monkeypatch.setattr(operation_store, "claim_dispatch_retry", unavailable)
+        task_client = FakeTaskClient()
+
+        resource = _poll(operation_store, op.id, task_client, now_box)
+
+        assert resource.operation.status == "pending"
+        assert resource.operation.retry_after_ms is not None
+        assert task_client.enqueued == []
+
     def test_a_running_operation_is_never_dispatched_by_a_poll(self) -> None:
         now_box = {"t": _OP_NOW}
         operation_store = _stale_operation_store(now_box)
@@ -1716,8 +1824,11 @@ class TestPollEnqueueRecovery:
 
 @_SCOPE_RELEASE
 def test_the_composed_poll_route_reconciles_through_the_surfaces_task_client() -> None:
-    # Submitted long before the route's own clock, so the enqueue is overdue.
-    operation_store = LiveOperationStore(store=FakeOperationDatasetStore(), now=lambda: _OP_NOW)
+    # Submitted past the recovery interval before the poll, so the enqueue is overdue.
+    now_box = {"t": _OP_NOW}
+    operation_store = LiveOperationStore(
+        store=FakeOperationDatasetStore(), now=lambda: now_box["t"]
+    )
     op = operation_store.create_or_get(
         request_identity={"input": {"spec_id": "spec_a"}},
         options={"format": "csv"},
@@ -1731,6 +1842,7 @@ def test_the_composed_poll_route_reconciles_through_the_surfaces_task_client() -
         operation_store=operation_store,
         task_client=task_client,
     )
+    now_box["t"] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS + 1)
 
     resp = client.get(f"/api/datasets/operations/{op.id}")
 
