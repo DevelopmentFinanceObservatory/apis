@@ -173,20 +173,29 @@ type ExportFormat = Literal["csv", "xlsx", "parquet"]
 
 
 class ExportFrame(BaseModel):
-    """One exact frame version: a dataset's `spec_` id or a derived frame's `ops_` id, and its
-    content version."""
+    """One exact frame version."""
 
     model_config = ConfigDict(extra="forbid")
-    spec_id: str = Field(pattern=r"^(spec|ops)_[^/]+$")
-    content_version: str = Field(min_length=1)
+    spec_id: str = Field(
+        pattern=r"^(spec|ops)_[^/]+$",
+        description="the identifier of a dataset, prefixed `spec_`, or of a stored analysis "
+        "result, prefixed `ops_`",
+    )
+    content_version: str = Field(
+        min_length=1,
+        description="the version of that dataset or result, `cv_` or `ocv_` plus a digest of "
+        "its content",
+    )
 
 
 class BareExportFrame(BaseModel):
-    """A dataset named by its id alone, which stands for its newest version
-    (`resolve_export_frame`)."""
+    """A dataset named by its identifier alone, which stands for its newest version."""
 
     model_config = ConfigDict(extra="forbid")
-    spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
+    spec_id: str = Field(
+        pattern=r"^spec_[0-9a-f]{32}$",
+        description="the identifier of the dataset, prefixed `spec_`",
+    )
 
 
 class ExportRequest(BaseModel):
@@ -222,9 +231,11 @@ class ExportRequestBody(BaseModel):
 
 
 class ExportLicence(BaseModel):
+    """The licence of one source of an exported frame."""
+
     model_config = ConfigDict(extra="forbid")
-    source: str = Field(description="the source's ref, the key of the licence deny-list")
-    label: str
+    source: str = Field(description="the source's identifier")
+    label: str = Field(description="the source's name")
     licence: str | None = Field(description="the licence's label; null where none is declared")
     url: str | None = Field(description="the licence's terms page; null where none is declared")
 
@@ -252,21 +263,28 @@ class ExportResponse(BaseModel):
     """The facts of a prepared export. A repeat prepare answers the same facts."""
 
     model_config = ConfigDict(extra="forbid")
-    export_id: str = Field(pattern=r"^exp_[0-9a-f]{32}$")
+    export_id: str = Field(
+        pattern=r"^exp_[0-9a-f]{32}$",
+        description="the export's identifier, `exp_` plus a digest of the request. The same "
+        "request always has the same identifier",
+    )
     url_path: str = Field(
         description="the export link's path, relative to the public site's origin. It needs no "
         "key and does not expire: each request answers 302 to a URL signed for five minutes"
     )
-    file_name: str
-    media_type: str
-    format: ExportFormat
-    bundle: bool
-    bytes: int
+    file_name: str = Field(description="the name the file downloads under")
+    media_type: str = Field(description="the file's media type")
+    format: ExportFormat = Field(description="the file format: `csv`, `xlsx` or `parquet`")
+    bundle: bool = Field(
+        description="true when the file is a zip bundle of the data beside its README, "
+        "datapackage.json and CITATION.cff"
+    )
+    bytes: int = Field(description="the file's size in bytes")
     rows: int = Field(description="rows in the file's data table, header excluded")
     columns: int = Field(description="columns in the file's data table")
     sha256: str = Field(description="the hex SHA-256 of the file's bytes")
-    frame: ExportFrame
-    citation: str
+    frame: ExportFrame = Field(description="the frame version the file was made from")
+    citation: str = Field(description="the text to cite the data by")
     licences: list[ExportLicence] = Field(description="each source of the frame once")
     pinned: bool = Field(description="true: the file is held in the pinned tier, kept for good")
 

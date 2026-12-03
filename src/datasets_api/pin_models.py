@@ -10,6 +10,8 @@ from datasets_api.models import _require_schema_version_int
 
 
 class PinRequest(BaseModel):
+    """The body of a pin request: the file to hold without expiry, named by its digest."""
+
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1] = Field(
@@ -24,16 +26,24 @@ class PinRequest(BaseModel):
 
 
 class PinnedCoordinates(BaseModel):
+    """A file now held without expiry."""
+
     model_config = ConfigDict(extra="forbid")
 
-    id: str = Field(description="the spec_id from the path")
-    content_version: str
-    artifact_digest: str
-    pinned_at: str
+    id: str = Field(description="the identifier of the dataset in the path")
+    content_version: str = Field(
+        description="the identifier of the version in the path, `cv_` plus a digest of its content"
+    )
+    artifact_digest: str = Field(description="the file's digest, prefixed `sha256:`")
+    pinned_at: str = Field(description="an RFC 3339 instant: when the file was pinned")
 
 
 class PinResponse(BaseModel):
+    """The file a pin request now holds without expiry."""
+
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
-    pinned: PinnedCoordinates
+    schema_version: Literal[1] = Field(
+        default=1, description="contract schema version; exactly 1 for v1"
+    )
+    pinned: PinnedCoordinates = Field(description="the file that was pinned")

@@ -384,13 +384,12 @@ def _step_refusal(
 
 
 class RecipeLeftOutSeries(BaseModel):
-    """One series a rolling anchor left out: it holds no row at the anchor period.
-
-    `coordinates` must name the series, since a reader labels it from them: they hold
-    `stat_var`, or at least one entity-role column, which is any column other than the frame
-    grammar's fixed columns (`stat_var`, `time_period`, `value`, `unit`, `status`) and its
-    facet identity columns (`measurementMethod`, `provenance`). Empty coordinates, and
-    coordinates of only those other columns, are refused."""
+    # `coordinates` must name the series, since a reader labels it from them: they hold
+    # `stat_var`, or at least one entity-role column, which is any column other than the frame
+    # grammar's fixed columns (`stat_var`, `time_period`, `value`, `unit`, `status`) and its
+    # facet identity columns (`measurementMethod`, `provenance`). Empty coordinates, and
+    # coordinates of only those other columns, are refused.
+    """One series a rolling anchor left out because it holds no row at the anchor period."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -435,17 +434,24 @@ class RecipeAnchor(BaseModel):
     rule: Literal["half1"] = Field(
         description="the anchor rule: the newest period at least half of the series hold"
     )
-    left_out: list[RecipeLeftOutSeries]
+    left_out: list[RecipeLeftOutSeries] = Field(
+        description="the series that hold no row at `period`, and so were left out"
+    )
 
 
 class RecipeStepRef(BaseModel):
-    """A derived node of a recipe's `tree`: its verb and its index in depth-first order, the
-    tree's top node first and each node before its inputs, slots in the tree's order."""
+    # Nodes number in depth-first order, the tree's top node first and each node before its
+    # inputs, slots in the tree's order.
+    """A derived node of a recipe's `tree`."""
 
     model_config = ConfigDict(extra="forbid")
 
-    verb: _BoundedText
-    node: int = Field(ge=0)
+    verb: _BoundedText = Field(description="the operation the node applies")
+    node: int = Field(
+        ge=0,
+        description="the node's position in the tree, counted from 0 at the top node, with each "
+        "node before its inputs",
+    )
 
 
 class RecipeDroppedSeries(BaseModel):
@@ -457,7 +463,7 @@ class RecipeDroppedSeries(BaseModel):
     coordinates: dict[str, str] = Field(
         description="the series' dimension values, column name to value, as the step read them"
     )
-    step: RecipeStepRef
+    step: RecipeStepRef = Field(description="the step that dropped the series")
     side: Literal["data", "other"] = Field(
         description="the step input the series came from, in the analysis call's words"
     )
@@ -466,12 +472,14 @@ class RecipeDroppedSeries(BaseModel):
 
 
 class RecipeLeftOut(BaseModel):
-    """Every series the recipe's steps dropped for a data gap, at most
-    `MAX_RECIPE_LEFT_OUT_SERIES`, and whether that is all of them."""
+    """The series the recipe's steps dropped for a data gap, and whether the list is whole."""
 
     model_config = ConfigDict(extra="forbid")
 
-    series: list[RecipeDroppedSeries] = Field(max_length=MAX_RECIPE_LEFT_OUT_SERIES)
+    series: list[RecipeDroppedSeries] = Field(
+        max_length=MAX_RECIPE_LEFT_OUT_SERIES,
+        description=f"the dropped series, at most {MAX_RECIPE_LEFT_OUT_SERIES}",
+    )
     complete: bool = Field(description="false when the steps dropped more series than listed")
 
 
@@ -781,11 +789,15 @@ class PublishFrameRequest(BaseModel):
 
 
 class PublishedFrameCoordinates(BaseModel):
+    """Where a published frame is recorded."""
+
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
-    content_version: str
-    artifact_digest: str
+    spec_id: str = Field(description="the identifier of the dataset the frame belongs to")
+    content_version: str = Field(
+        description="the version the frame was recorded under, `cv_` plus a digest of its content"
+    )
+    artifact_digest: str = Field(description="the frame file's digest, prefixed `sha256:`")
     created: bool = Field(
         description=(
             "true when this call newly recorded the version row; false when an identical "
@@ -809,10 +821,14 @@ class PublishedRecipeHashes(BaseModel):
 
 
 class PublishFrameResponse(BaseModel):
+    """The record a publish request made of the frame."""
+
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
-    published: PublishedFrameCoordinates
+    schema_version: Literal[1] = Field(
+        default=1, description="contract schema version; exactly 1 for v1"
+    )
+    published: PublishedFrameCoordinates = Field(description="where the frame is recorded")
     recipe: PublishedRecipeHashes | None = Field(
         default=None,
         description=(

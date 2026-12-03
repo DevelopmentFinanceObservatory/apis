@@ -74,11 +74,10 @@ def read_options(record: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 class RootRendering(BaseModel):
-    """How a dataset root's frame is read. `columns` left out takes the enrichment its
-    dataset's roles need (`default_enrichment`); `[]` reads the stored frame
-    alone. A frame-layout file holds the frame's `reporting_organisation` column when the
-    frame has one, whatever `columns` names, so a step can count the reporting organisations
-    it adds. `groupby` reads the frame summed as a mint with that `options.groupby` sums it."""
+    # `columns` left out takes the enrichment the dataset's roles need (`default_enrichment`).
+    # A frame-layout file holds the frame's `reporting_organisation` column when the frame has
+    # one, whatever `columns` names, so a step can count the reporting organisations it adds.
+    """How a dataset root's frame is read: with which extra columns, and summed or not."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -89,9 +88,16 @@ class RootRendering(BaseModel):
     _fold_party_totals = model_validator(mode="before")(fold_party_totals)
     _refuse_unfolded_party_totals = field_validator(PARTY_TOTALS)(refuse_unfolded_party_totals)
     columns: tuple[Annotated[str, Field(min_length=1, max_length=200)], ...] | None = Field(
-        default=None, max_length=32
+        default=None,
+        max_length=32,
+        description="the extra columns to read with the frame, at most 32. Left out, the frame "
+        "gets the columns its dataset's roles need; an empty list reads the stored frame alone",
     )
-    groupby: GroupbyOptions | None = None
+    groupby: GroupbyOptions | None = Field(
+        default=None,
+        description="how to sum the frame before reading it, as a dataset request's "
+        "`options.groupby` sums it. Left out, the frame is read unsummed",
+    )
 
     @classmethod
     def of_options(cls, options: Mapping[str, Any]) -> RootRendering:
@@ -123,14 +129,22 @@ def artifact_digest_field() -> Any:
 
 
 class DatasetRoot(BaseModel):
-    """A dataset version, as a ref member names it. `artifact_digest` pins the file its
-    version links for its rendering (`artifact_digest_field`)."""
+    """A dataset version read in one rendering, as a ref member names it."""
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
-    content_version: str = Field(pattern=r"^cv_[0-9a-f]{32}$")
-    rendering: RootRendering = Field(default_factory=RootRendering)
+    spec_id: str = Field(
+        pattern=r"^spec_[0-9a-f]{32}$", description="the spec the dataset was built from"
+    )
+    content_version: str = Field(
+        pattern=r"^cv_[0-9a-f]{32}$",
+        description="the version to read, `cv_` plus a digest of its content",
+    )
+    rendering: RootRendering = Field(
+        default_factory=RootRendering,
+        description="how to read the version's frame. Left out, the frame gets the columns its "
+        "dataset's roles need and is read unsummed",
+    )
     artifact_digest: str | None = artifact_digest_field()
 
 
