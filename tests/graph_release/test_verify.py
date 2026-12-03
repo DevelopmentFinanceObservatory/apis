@@ -81,6 +81,8 @@ def test_verify_opens_the_pointers_release_with_its_views(
         assert logged["severity"] == "ERROR"
     if outcome == "refused":
         assert logged["error"] == "ViewRefused"
+    # A hold clears nothing that stops the release opening.
+    assert "override" not in logged
 
 
 def test_verify_reports_no_pointer_whatever_the_withhold_setting(
@@ -163,8 +165,18 @@ def test_verify_refuses_a_release_built_from_other_inputs(
         ),
         (lambda _release_id, _image: None, verify.STALE_INPUTS, "stale_inputs"),
         (lambda _release_id, _image: [], verify.REFUSED, "refused"),
+        (lambda _release_id, _image: {"last_built": None}, verify.STALE_INPUTS, "stale_inputs"),
+        (lambda _release_id, _image: {"last_built": []}, verify.REFUSED, "refused"),
     ],
-    ids=["records-this-release", "records-another-release", "one-hash", "no-state", "not-object"],
+    ids=[
+        "records-this-release",
+        "records-another-release",
+        "one-hash",
+        "no-state",
+        "not-object",
+        "no-last-built",
+        "last-built-not-object",
+    ],
 )
 def test_verify_reads_the_state_files_record_of_the_release(
     tmp_path: Path,
@@ -183,7 +195,11 @@ def test_verify_reads_the_state_files_record_of_the_release(
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
 
     assert verify.main() == status
-    assert _logged(capsys)["outcome"] == outcome
+    logged = _logged(capsys)
+    assert logged["outcome"] == outcome
+    # A hold clears a stale release and an input-check refusal alike.
+    override = f"python -m graph_release.hold set {published.release_id}"
+    assert logged.get("override") == (None if outcome == "opened" else override)
 
 
 @pytest.mark.parametrize(

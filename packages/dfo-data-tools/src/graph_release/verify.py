@@ -18,7 +18,9 @@ with its outcome:
   `WARNING` with `inputs_match` false and the check's error, if any.
 - `refused`, exit 1: the pointer is unreadable, or the release does not download, map or build
   its views. With the pointer not held, also a refused withhold setting or, when the manifest
-  does not match, a state file that is not a JSON object. The line names the exception.
+  does not match, a state file that is not a JSON object or whose `last_built` is not one. The
+  line names the exception, and an input-check refusal, which a hold clears, carries the same
+  `override` as `stale_inputs`.
 - `no_uri`, exit 2: `GRAPH_RELEASE_URI` is unset or blank.
 - `no_pointer`, exit 3: no release is published for this image's format.
 - `stale_inputs`, exit 4: the release opens but was built from another builder code hash or
@@ -83,7 +85,7 @@ def main() -> int:
         inputs_match = _matches(uri, release, expected)
     except Exception as exc:
         if pointer.hold is None:
-            _refused(uri, exc)
+            _refused(uri, exc, override=_override(release))
             return REFUSED
         error, inputs_match = exc, False
     if pointer.hold is None and not inputs_match:
@@ -95,7 +97,7 @@ def main() -> int:
             release_id=release.release_id,
             release_inputs=_manifest_inputs(release),
             image_inputs=expected,
-            override=f"python -m graph_release.hold set {release.release_id}",
+            override=_override(release),
         )
         return STALE_INPUTS
     emit(
@@ -150,7 +152,15 @@ def _matches(uri: str, release: Release, expected: Mapping[str, str]) -> bool:
     return {key: recorded.get(key) for key in expected} == expected
 
 
-def _refused(uri: str, exc: Exception) -> None:
+def _override(release: Release) -> str:
+    """The command that holds the pointer at `release`, which a held pointer's verify opens
+    whatever the input check finds."""
+    return f"python -m graph_release.hold set {release.release_id}"
+
+
+def _refused(uri: str, exc: Exception, *, override: str | None = None) -> None:
+    """Logs `refused`. Only an input-check refusal passes `override`, since a hold clears it and
+    clears nothing that stops the release opening."""
     emit(
         "graph_release_verify",
         severity="ERROR",
@@ -159,6 +169,7 @@ def _refused(uri: str, exc: Exception) -> None:
         pointer=pointer_uri(uri),
         error=type(exc).__name__,
         detail=str(exc),
+        **({"override": override} if override is not None else {}),
     )
 
 
