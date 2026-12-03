@@ -56,10 +56,10 @@ import zlib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Path, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from starlette.types import Message, Receive, Scope, Send
@@ -172,9 +172,17 @@ class DerivedRecipe(BaseModel):
             "analysis route stores, 1 for one in the form its writer sent"
         )
     )
-    normal_form_hash: str
-    replay_key: str
-    execution_identity: str
+    normal_form_hash: str = Field(
+        description="the hash of the recipe in its canonical form; equal recipes share it"
+    )
+    replay_key: str = Field(
+        description="the key under which the computed frame is stored; the same recipe over "
+        "the same versions gives the same key"
+    )
+    execution_identity: str = Field(
+        description="the engine, frame grammar and reduction policy versions that computed "
+        "the frame, joined with `|`"
+    )
     tree: dict[str, JsonValue] = Field(description="the recipe's op-spec tree")
     roots: list[JsonValue] = Field(description="how the recipe read each root dataset")
     frozen: str | None = Field(
@@ -191,9 +199,12 @@ class DerivedRecipe(BaseModel):
 class DerivedManifestRoot(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
-    content_version: str
-    rendering: dict[str, JsonValue]
+    spec_id: str = Field(description="the dataset id of the root")
+    content_version: str = Field(description="the dataset version the root read")
+    rendering: dict[str, JsonValue] = Field(
+        description="the options the root's frame was read with, as the recipe records them: "
+        "`columns`, `groupby` and `without_party_totals`"
+    )
     party_totals_left_out: list[PartyTotalsLeftOutModel] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
@@ -210,9 +221,18 @@ class DerivedManifest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str = Field(pattern=r"^ops_[0-9a-f]{32}$")
-    content_version: str = Field(pattern=r"^ocv_[0-9a-f]{32}$")
-    retention: RetentionModel
+    spec_id: str = Field(
+        pattern=r"^ops_[0-9a-f]{32}$",
+        description="the derived frame's id, `ops_` and 32 lowercase hexadecimal digits",
+    )
+    content_version: str = Field(
+        pattern=r"^ocv_[0-9a-f]{32}$",
+        description="the frame's content version, `ocv_` and 32 lowercase hexadecimal digits",
+    )
+    retention: RetentionModel = Field(
+        description="how long the frame can still be fetched: whether it is pinned and, when "
+        "it is not, when its working-tier hold ends"
+    )
     citation: CitationModel = Field(description="the sources of every root, each once")
     recipe: DerivedRecipe | None = Field(description="null for a frame stored without a recipe")
     roots: list[DerivedManifestRoot] = Field(description="each root dataset version once, in order")
@@ -588,13 +608,29 @@ def renew_derived_link(
     return _cacheable(link, id=id, content_version=content_version, deps=deps)
 
 
+_ID_PATH = Path(
+    description="the id of the derived frame: `ops_` and 32 lowercase hexadecimal digits"
+)
+_CONTENT_VERSION_PATH = Path(
+    description="the frame's content version: `ocv_` and 32 lowercase hexadecimal digits"
+)
+_DIGEST_PATH = Path(
+    description="the digest of the frame's file, as the `artifact.digest` of the frame's ref "
+    "names it"
+)
+
+
 class _DerivedRoutes:
-    """The two handlers over the surface's dependency cell."""
+    """The three handlers over the surface's dependency cell."""
 
     def __init__(self, cell: DepsCell) -> None:
         self._cell = cell
 
-    async def get_derived(self, id: str, content_version: str) -> JSONResponse:
+    async def get_derived(
+        self,
+        id: Annotated[str, _ID_PATH],
+        content_version: Annotated[str, _CONTENT_VERSION_PATH],
+    ) -> JSONResponse:
         """A derived frame's retention, recipe, roots, citation, resolved periods and the
         series its steps left out for missing data."""
         current = self._cell.get()
@@ -616,7 +652,10 @@ class _DerivedRoutes:
         )
 
     async def get_derived_link(
-        self, id: str, content_version: str, digest: str
+        self,
+        id: Annotated[str, _ID_PATH],
+        content_version: Annotated[str, _CONTENT_VERSION_PATH],
+        digest: Annotated[str, _DIGEST_PATH],
     ) -> RedirectResponse:
         """Redirect to the derived member's file its ref names by digest, cacheable for as
         long as the signed URL and the frame's hold allow."""
@@ -659,7 +698,12 @@ class _DerivedRoutes:
             )
         )
 
-    async def get_derived_file(self, id: str, content_version: str, request: Request) -> Response:
+    async def get_derived_file(
+        self,
+        id: Annotated[str, _ID_PATH],
+        content_version: Annotated[str, _CONTENT_VERSION_PATH],
+        request: Request,
+    ) -> Response:
         """The derived frame's rows as a file in the format and bundle the query names."""
         options = selector_options(request.query_params.multi_items())
         accept_encoding = ", ".join(request.headers.getlist("accept-encoding"))
@@ -901,6 +945,22 @@ def build_derived_door(*, deps: DepsCell) -> DoorContribution:
         methods=["GET"],
         name="get_derived",
         response_model=DerivedManifest,
+        summary="Get a derived frame's manifest",
+        description=(
+            "Return the manifest of a frame that `POST /api/datasets/analysis` stored: how "
+            "long the frame is kept, the recipe that computed it, the dataset versions it "
+            "read, the citation of their sources, the periods the recipe resolved, the series "
+            "its steps dropped for a data gap, and the facts that guard later analysis calls "
+            "over the frame. Build the path from the member of the analysis answer's `ref`: "
+            "its `spec.spec_id` and `content_version`.\n\n"
+            "To compute the frame again on the datasets' newest versions, send the derived "
+            "root as the whole tree to `POST /api/datasets/analysis` with `latest` set to "
+            "`true`. An unknown pair answers `404` with code `snapshot_not_found`, a pair "
+            "taken down `410` with code `snapshot_revoked`, and a frame whose files have "
+            "expired `410` with code `artifact_expired`. A full service answers `503` with "
+            "code `service_unavailable`, which a client can retry."
+        ),
+        response_description="The derived frame's manifest.",
     )
     return DoorContribution(
         router=router,
@@ -947,6 +1007,22 @@ def build_derived_files_door(*, deps: DepsCell) -> DoorContribution:
         status_code=302,
         response_class=RedirectResponse,
         responses={302: REDIRECT_RESPONSE},
+        summary="Download a derived frame's file",
+        description=(
+            "Redirect to the file of a derived frame that its ref names by `artifact.digest`. "
+            "The `302` answer carries a storage URL signed for at most five minutes, and "
+            "`x-dfo-artifact-tier` names the file's tier. Follow the redirect to get the "
+            "bytes. The digest names the bytes, so a cache may keep the redirect until shortly "
+            "before the signed URL expires.\n\n"
+            "Use `GET /api/datasets/derived/{id}/{content_version}/file` to ask for another "
+            "format. A file past its working retention renews from the stored copy or from "
+            "the stored frame when it can. `404` with code `snapshot_not_found` means the pair "
+            "is unknown, `404` with code `artifact_not_found` that the pair never linked the "
+            "digest, `410` with code `snapshot_revoked` that the pair is taken down, and "
+            "`410` with code `artifact_expired` that a re-render replaced the file or that "
+            "its bytes and frame are both gone."
+        ),
+        response_description="A redirect to the file's bytes.",
     )
     router.add_api_route(
         FILE_PATH,
@@ -961,6 +1037,21 @@ def build_derived_files_door(*, deps: DepsCell) -> DoorContribution:
             }
         },
         openapi_extra={"parameters": SELECTOR_QUERY_PARAMETERS},
+        summary="Render a derived frame as a file",
+        description=(
+            "Return the rows of a derived frame as a file, in the format, bundle and layout "
+            "the query names. The query keys are `format`, `bundle` and `layout`, with the "
+            "defaults a CSV bundle; a derived frame has one layout, so `layout` takes only "
+            "`frame`. The answer is `200` with the bytes and a `Content-Disposition` header "
+            "that names the download. A CSV of 1,024 bytes or more is gzip-encoded for a "
+            "client that accepts gzip.\n\n"
+            "Use `GET /api/datasets/derived/{id}/{content_version}/files/{digest}` to follow "
+            "the link a ref already holds. A spreadsheet over its sheet limit answers `422` "
+            "with code `excel_limit`, and a Parquet file over its size bound answers `422` "
+            "with code `parquet_size_bound`. An unknown pair answers `404` with code "
+            "`snapshot_not_found`, and a taken-down one `410` with code `snapshot_revoked`."
+        ),
+        response_description="The frame's rows as a file.",
     )
     return DoorContribution(
         router=router,

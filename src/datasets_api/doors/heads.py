@@ -89,7 +89,7 @@ class HeadsBackpressure(Backpressure):
 class DatasetHead(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
+    spec_id: str = Field(description="the asked dataset id, as sent")
     content_version: str | None = Field(
         description=(
             'the version a `latest: "stored"` read of the spec would serve from its stored '
@@ -213,7 +213,24 @@ def build_heads_door(*, deps: DepsCell) -> DoorContribution:
     executor."""
     router = APIRouter()
 
-    @router.get("/api/datasets/heads", response_model=DatasetHeads)
+    @router.get(
+        "/api/datasets/heads",
+        response_model=DatasetHeads,
+        summary="Check the stored version of datasets",
+        description=(
+            f"Return, for each `spec_id` asked, the content version that a stored read "
+            f"would serve now, or null. Use it to find out cheaply whether a dataset has a "
+            f"current stored version before you fetch it with `GET /api/datasets/{{id}}`. "
+            f"The check reads and writes nothing else: it starts no rebuild and renews no "
+            f"file.\n\n"
+            f"Ask for 1 to {HEADS_MAX} distinct ids, as repeated `spec_id` query parameters, "
+            f"in the order you want the answers. Any other query parameter, a repeated id, "
+            f"or a malformed id answers `400` with code `request_invalid`, naming the "
+            f"parameter at fault. The answer is cached for five minutes. A full service "
+            f"answers `503` with code `service_unavailable`, which a client can retry."
+        ),
+        response_description="One entry per asked `spec_id`, in query order.",
+    )
     async def read_heads(
         request: Request,
         spec_id: Annotated[
@@ -221,12 +238,17 @@ def build_heads_door(*, deps: DepsCell) -> DoorContribution:
             # Declared for the OpenAPI document only. `check_spec_ids` enforces it, so every
             # malformed query refuses `request_invalid` at `/spec_id`.
             Query(
+                description=(
+                    "a dataset id (`spec_` and 32 lowercase hexadecimal digits). Repeat the "
+                    f"parameter for each dataset, up to {HEADS_MAX} distinct ids; at least one "
+                    "is required"
+                ),
                 json_schema_extra={
                     "minItems": 1,
                     "maxItems": HEADS_MAX,
                     "uniqueItems": True,
                     "items": {"type": "string", "pattern": _SPEC_ID_PATTERN},
-                }
+                },
             ),
         ] = None,
     ) -> JSONResponse:

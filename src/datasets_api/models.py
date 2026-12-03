@@ -69,5 +69,7 @@ class DefinitionResponse(ResponseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
-    definition: CanonicalDefinition
+    schema_version: Literal[1] = Field(default=1, description="the contract schema version; 1")
+    definition: CanonicalDefinition = Field(
+        description="the registered definition, as the request sent it"
+    )
