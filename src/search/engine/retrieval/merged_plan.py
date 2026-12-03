@@ -1,7 +1,7 @@
 """Rebuild a same-shape merged answer's read plan in memory from its members' plans.
 
 A merged answer elects as one answer does: one facet group across every StatVar it reads
-(`read_plan.PairPlan`, a bulk plan's lead facet), and under `latest` one year for each
+(`read_plan.PairPlan`, a bulk plan's lead facet), and under `latest` one year for every
 StatVar across every entity it names (`PairPlan.elected_years`). Its members' counts
 therefore do not add up to its own. `merged_read_plan` builds the plan a resolve of the
 merged identity builds and runs those elections over it, from what the members' plans and

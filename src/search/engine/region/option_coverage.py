@@ -115,7 +115,7 @@ from search.models import (
     Warning,
 )
 from search.observations import facet_value_label
-from series_coverage.coverage_types import BoundRoles, Role
+from series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import RoleNames
 from statvar_members import covers_role_keys
@@ -290,8 +290,8 @@ class RoleServedFilter:
     at the answer's bound roles with a point inside `years` in a facet its elected dataset
     publishes, the rows the role paths elect a facet from
     (`materialise.role_bearing_facets`). Its rows are the years those facets hold, ORed,
-    and under `latest` the one year its StatVar elects over those rows
-    (`CoverageIndex.elected_years`), from the series holding it, as the download counts
+    and under `latest` the one year the read elects over the pooled rows of every member
+    (`CoverageIndex.elected_family_year`), from the series holding it, as the download counts
     them (`CoverageIndex.series_years`). `probe_entities` maps each
     declared role name to its bound entities (`coverage_probe_role_entities`); a role it
     omits stays open. No graph or SDMX request is made.
@@ -336,6 +336,17 @@ class RoleServedFilter:
                 by_roles.setdefault(names, []).append(sv)
         conversion = self.conversion
         counted = conversion if isinstance(conversion, CountedConversion) else None
+        family_year = (
+            self.coverage.elected_family_year(
+                selections=[
+                    SeriesSelection(variables=svs, bound=self._bound(names))
+                    for names, svs in by_roles.items()
+                ],
+                admits=admits,
+            )
+            if latest
+            else None
+        )
         served: dict[str, dict[ServedSeries, SeriesRows]] = {}
         for names, svs in by_roles.items():
             role_names: dict[Role, str] = {
@@ -351,7 +362,7 @@ class RoleServedFilter:
                 first_year=window.start_year if window is not None else None,
                 last_year=window.end_year if window is not None else None,
                 latest=(
-                    self.coverage.elected_years(variables=svs, bound=bound, admits=admits)
+                    ({} if family_year is None else dict.fromkeys(svs, family_year))
                     if latest
                     else None
                 ),

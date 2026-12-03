@@ -407,6 +407,13 @@ not hold."""
         pytest.param(
             "Percent", None, None, ("Percent", "Percent", "", "", ""), id="unnamed-non-currency"
         ),
+        pytest.param(
+            "RelativeChange",
+            None,
+            None,
+            ("RelativeChange", "Relative change", "", "", ""),
+            id="growth-rate",
+        ),
     ],
 )
 def test_the_unit_splits_into_node_label_currency_basis_and_year(unit, stat_var, spec, expected):

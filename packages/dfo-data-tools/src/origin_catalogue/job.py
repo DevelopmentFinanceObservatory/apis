@@ -39,7 +39,16 @@ A run:
    variable with observations that Spanner declares no node for, such as
    `Count_Person`, stays a DFO variable, since Spanner holds its
    observations, and its arcs are base Data Commons' node's, which the
-   `base` table holds;
+   `base` table holds. It then reads the member walk's table
+   (`origin_catalogue.walk_table`), the first page of the walk's reverse
+   read for each base family it selects, more than
+   `walk_table.SELECTED_UNLISTED` of whose subjects no arc table holds, and
+   the `->*` arcs of those subjects. A build that builds the base tables
+   reads every family's request to select them. One that carries the base
+   tables carries the selection while `walk_code` is unchanged, and the walk
+   rows with it while the base arc rows carry too. The pages are read on
+   every build, under the stage's own deadline, and a family the stage
+   cannot finish is left out;
 8. refuses to publish on any `Refusal`, naming each in the log and exiting
    non-zero, so the execution shows failed;
 9. reads the UN stage: a row per registered agency, read from the UN
@@ -75,7 +84,10 @@ A run:
 11. discards the build if the lock was taken or the import key moved while
    it ran, and otherwise publishes it with a conditional `current.json`
    write. The manifest records the successful `IngestionHistory` row the
-   build is keyed on, as the coverage manifest does.
+   build is keyed on, as the coverage manifest does. A build the serving
+   loader would refuse for its size publishes within the budget
+   (`fit_walk_to_budget`). Walk families come out of it until it fits, and
+   one that does not fit with no walk table fails.
 
 Every run prunes old builds. `origin_catalogue_publish_stale` is logged
 once an identity has gone unpublished for more than one cycle (reason
@@ -93,8 +105,9 @@ deployment's API root, defaults to `origin_catalogue.graph.UN_BASE_URL`. The
 serving surfaces read the same variable with the same default, so the build
 and serving read one UN deployment. `UN_SITE_BASE_URL`, the UN site root that serves the group counts, defaults
 to `UN_GRAPH_BASE_URL` without its `/core/api`. `DATASETS_GRAPH_TOKEN` is optional.
-`ORIGIN_CATALOGUE_BQ_PROJECT` defaults to the connection's project, `ORIGIN_CATALOGUE_GRAPH_TIMEOUT_SECONDS` to 120
-and `ORIGIN_CATALOGUE_CYCLE_SECONDS` to 900. `--local-dir PATH` publishes
+`ORIGIN_CATALOGUE_BQ_PROJECT` defaults to the connection's project, `ORIGIN_CATALOGUE_GRAPH_TIMEOUT_SECONDS` to 120,
+`ORIGIN_CATALOGUE_CYCLE_SECONDS` to 900 and `ORIGIN_CATALOGUE_MAX_RESIDENT_BYTES`, the
+serving loader's budget, to `artifact.DEFAULT_MAX_RESIDENT_BYTES`. `--local-dir PATH` publishes
 under a local directory in place of `ORIGIN_CATALOGUE_URI`. `--carry-un-from
 DIR` carries the UN stage of the build directory `DIR`, of any format and
 any ISO week, into the build in place of reading the UN deployment, and is
@@ -110,7 +123,7 @@ import sys
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from functools import cache
 from importlib import resources
@@ -143,9 +156,13 @@ from origin_catalogue.arc_reads import (
     read_index_subjects,
     resolver_base_variables,
 )
-from origin_catalogue.arc_tables import ArcTables, ArcTablesError
+from origin_catalogue.arc_tables import ArcTables, ArcTablesError, WalkPages
 from origin_catalogue.artifact import (
+    DEFAULT_MAX_RESIDENT_BYTES,
     CatalogueArtifactError,
+    EncodedBuild,
+    arc_resident_bytes,
+    budget_bytes,
     encode_build,
     format_root,
     load_tables,
@@ -207,6 +224,7 @@ from origin_catalogue.schema import (
     CatalogueManifest,
     CataloguePointer,
     UnCarryForward,
+    WalkRequest,
     identity_key,
 )
 from origin_catalogue.successors import Successors, derive_successors, unheld_successors
@@ -222,6 +240,7 @@ from origin_catalogue.un_mirror import (
     un_root_group,
     un_site_url,
 )
+from origin_catalogue.walk_table import budget_order, read_walk_table, walk_without
 
 logger = logging.getLogger(__name__)
 
@@ -247,6 +266,17 @@ _UN_STAGE_RESERVE_SECONDS: Final[float] = 1800.0
 enumerates every agency in about 7 minutes and waits up to 100 seconds on
 each read the UN front door rate-limits."""
 
+_WALK_STAGE_RESERVE_SECONDS: Final[float] = 900.0
+"""Time kept back from the arc stage's deadline for the walk stage
+(`origin_catalogue.walk_table`), which runs until the UN stage's reserve
+begins. On dev, a sweep of every base family sent 3,966 reverse reads in
+150 seconds on a quiet mixer and 1,002 seconds on a loaded one, and the
+`->*` and label reads of the 49,716 subjects of the 37 selected families
+take about 2,900 requests more. A build that carries the selection reads 36
+pages in about 5 seconds and only the subjects the published build lacks. A
+family the stage cannot finish by its deadline is left out, and the build
+publishes."""
+
 _ARC_STAGE_RESERVE_SECONDS: Final[float] = 1500.0
 """Time kept back from the base-table deadline for the arc stage. A build
 that rebuilds the base tables carries nothing of the arc tables forward, so
@@ -257,7 +287,7 @@ request in 10 seconds. That arc stage took 632 seconds locally (build
 `20261012T075628Z-865e8558`, base tables 554 seconds). The last measured
 Cloud Run base-table build took 963 seconds, 2.3 times the local one, and
 the reserve covers an arc stage that much slower, while leaving the base
-tables 3,000 seconds from the start of the run. A build that carries the
+tables 2,100 seconds from the start of the run. A build that carries the
 base tables carries the absent subjects too and builds no base tables, so
 this reserve does not bound it."""
 
@@ -341,6 +371,9 @@ class JobSettings(AliasOnlySettings):
     )
     cycle_seconds: float = Field(
         default=_DEFAULT_CYCLE_SECONDS, alias="ORIGIN_CATALOGUE_CYCLE_SECONDS"
+    )
+    max_resident_bytes: int = Field(
+        default=DEFAULT_MAX_RESIDENT_BYTES, gt=0, alias="ORIGIN_CATALOGUE_MAX_RESIDENT_BYTES"
     )
 
     @field_validator("graph_token", mode="before")
@@ -459,6 +492,7 @@ JOB_MODULES: Final[tuple[str, ...]] = (
     "successors.py",
     "topic_walk.py",
     "un_mirror.py",
+    "walk_table.py",
 )
 """The `origin_catalogue` modules whose code shapes a build: the job, what it
 enumerates and encodes with, the card-fact derivation, the family summaries,
@@ -479,6 +513,17 @@ unchanged build carries the published base arc table forward. The UN
 enumeration (`un_mirror.py`) is not among them, so a change to it keeps the
 carried base arcs."""
 
+WALK_MODULES: Final[tuple[str, ...]] = ("walk_table.py",)
+"""The module that selects the walk's families and reads their pages and
+arcs. A change to it, or to `WALK_REQUEST_MODULES`, sweeps every family
+again and reads every walk subject's arcs again."""
+
+WALK_REQUEST_MODULES: Final[tuple[str, ...]] = ("reverse.py",)
+"""The `statvar_members` module whose `reverse_request` forms the request
+the walk sends, which keys the walk pages. Its code is part of the build
+identity, so a change to the request publishes pages under the request the
+serving walk sends."""
+
 UN_MIRROR_MODULES: Final[tuple[str, ...]] = ("node_reads.py", "topic_walk.py", "un_mirror.py")
 """The modules that enumerate the UN tables. A change to any of them
 enumerates them again, where an unchanged build copies them from the
@@ -492,16 +537,26 @@ def iso_week(at: datetime) -> str:
 
 
 @cache
-def source_digest(modules: tuple[str, ...]) -> str:
-    """SHA-256 over the source of `modules`, files of the `origin_catalogue`
-    package, each keyed by its name."""
-    package = resources.files("origin_catalogue")
+def source_digest(modules: tuple[str, ...], package_name: str = "origin_catalogue") -> str:
+    """SHA-256 over the source of `modules`, files of the `package_name`
+    package, `origin_catalogue` by default, each keyed by its name."""
+    package = resources.files(package_name)
     digest = hashlib.sha256()
     for name in sorted(modules):
         data = package.joinpath(name).read_bytes()
         digest.update(f"{name}\0{len(data)}\0".encode())
         digest.update(data)
     return digest.hexdigest()
+
+
+def walk_code() -> str:
+    """The digest of `WALK_MODULES` and `WALK_REQUEST_MODULES`."""
+    return identity_key(
+        {
+            "walk": source_digest(WALK_MODULES),
+            "walk_request": source_digest(WALK_REQUEST_MODULES, "statvar_members"),
+        }
+    )
 
 
 def identity_inputs(
@@ -513,20 +568,23 @@ def identity_inputs(
     enumeration_code: str,
     base_arc_code: str,
     un_mirror_code: str,
+    walk_code: str,
     base_index: str,
 ) -> dict[str, str]:
     """What a build's identity hashes. A registry edit, an ingestion, a new
-    ISO week, a change to `JOB_MODULES` and another base resolver index URI
-    each change it, so each produces a new build. `enumeration_code`, `base_arc_code` and `un_mirror_code`
-    are recorded so the next build can recompute this one's
-    `base_tables_key` and `un_mirror_key` and tell whether its base arc
-    table was read by the same code."""
+    ISO week, a change to `JOB_MODULES` or to the walk's request code
+    (`walk_code`) and another base resolver index URI each change it, so
+    each produces a new build. `enumeration_code`, `base_arc_code`,
+    `un_mirror_code` and `walk_code` are recorded so the next build can
+    recompute this one's `base_tables_key` and `un_mirror_key` and tell
+    whether its base arc table and walk table were read by the same code."""
     return {
         "format_version": str(CATALOGUE_FORMAT_VERSION),
         "job_code": job_code,
         "enumeration_code": enumeration_code,
         "base_arc_code": base_arc_code,
         "un_mirror_code": un_mirror_code,
+        "walk_code": walk_code,
         "registry": registry_digest,
         "dfo_fingerprint": dfo_stamp,
         "iso_week": week,
@@ -1451,11 +1509,15 @@ class _CarriedUn:
 @dataclass(frozen=True, slots=True)
 class _CarriedArcs:
     """What a build takes from the published arc tables: the base arc table
-    (`base`), and the subjects of our resolver index the `dfo` table holds
-    empty (`absent`), which `held_by_mixer` found the mixer does not hold."""
+    (`base`), the subjects of our resolver index the `dfo` table holds
+    empty (`absent`), which `held_by_mixer` found the mixer does not hold,
+    and the `walk` table with the labels of the nodes only it names
+    (`walk_labels`)."""
 
     base: Mapping[str, tuple[UnArc, ...]]
     absent: frozenset[str]
+    walk: Mapping[str, tuple[UnArc, ...]] = field(default_factory=dict)
+    walk_labels: Mapping[str, str | None] = field(default_factory=dict)
 
 
 _NO_CARRIED_ARCS: Final = _CarriedArcs(base={}, absent=frozenset())
@@ -1463,12 +1525,15 @@ _NO_CARRIED_ARCS: Final = _CarriedArcs(base={}, absent=frozenset())
 
 @dataclass(frozen=True, slots=True)
 class _CarriedBase:
-    """The published build's base tables, a reader of its arc tables, and
-    whether `BASE_ARC_MODULES` read those tables as they read now."""
+    """The published build's base tables, a reader of its arc tables,
+    whether the current `BASE_ARC_MODULES` code read those tables, and the
+    walk selection it read, `None` unless a complete sweep by the same
+    `walk_code` chose it."""
 
     tables: BaseTables
     read_arcs: Callable[[], ArcTables]
     arcs_current: bool
+    walk_selection: tuple[WalkRequest, ...] | None = None
 
     def arcs(self) -> _CarriedArcs:
         """The published base arc table and absent index subjects, or
@@ -1476,7 +1541,8 @@ class _CarriedBase:
         every base variable's arcs and every index subject's presence are
         read again. Both carry under the base tables' key, which holds the
         ISO week, so a subject that gains a node mid-week is read once the
-        week turns."""
+        week turns. The `walk` table carries with them while the walk
+        selection carries."""
         if not self.arcs_current:
             return _NO_CARRIED_ARCS
         try:
@@ -1484,8 +1550,14 @@ class _CarriedBase:
         except CatalogueArtifactError as exc:
             logger.warning("origin_catalogue: published arc tables unreadable, reading: %s", exc)
             return _NO_CARRIED_ARCS
+        absent = frozenset(node for node, rows in arcs.dfo.items() if not rows)
+        if self.walk_selection is None:
+            return _CarriedArcs(base=arcs.base, absent=absent)
         return _CarriedArcs(
-            base=arcs.base, absent=frozenset(node for node, rows in arcs.dfo.items() if not rows)
+            base=arcs.base,
+            absent=absent,
+            walk=arcs.walk,
+            walk_labels={dcid: arcs.labels[dcid] for dcid in arcs.walk_targets},
         )
 
 
@@ -1509,14 +1581,20 @@ def _carried_base(
     *,
     key: str,
     base_arc_code: str,
+    walk_code: str,
 ) -> _CarriedBase | None:
     """The published build's base tables when their carry-forward key equals
     `key`, with its base arc table when that build also recorded
-    `base_arc_code`. Carried tables are re-encoded into the new build
-    directory, so the new build does not reference the old one, which a
-    later prune deletes."""
+    `base_arc_code`, and its walk selection when it recorded `walk_code` and
+    a complete sweep chose it. Carried tables are re-encoded into the new
+    build directory, so the new build does not reference the old one, which
+    a later prune deletes."""
     if _published_base_tables_key(manifest, tables) != key:
         return None
+    selection = manifest.walk_pages.selection
+    walk_current = (
+        manifest.identity_inputs.get("walk_code") == walk_code and selection.sweep_complete
+    )
     return _CarriedBase(
         tables=BaseTables(
             base_variables=tables.base_variables,
@@ -1528,6 +1606,7 @@ def _carried_base(
         ),
         read_arcs=lambda: read_arc_tables(base_uri, manifest),
         arcs_current=manifest.identity_inputs.get("base_arc_code") == base_arc_code,
+        walk_selection=selection.requests if walk_current else None,
     )
 
 
@@ -1734,6 +1813,95 @@ def _emit_un_carried(un: UnStage, *, retrying: bool, identity: str, build_id: st
     )
 
 
+@dataclass(frozen=True, slots=True)
+class FittedBuild:
+    """The build `fit_walk_to_budget` encoded: `build`, the walk requests it took out to fit
+    the budget, in the order taken (`dropped`), the bytes the build needed with every walk
+    family (`needed_bytes`), the bytes `build`'s `walk` arc rows and walk pages add to its
+    total (`walk_bytes`), and the nodes only `build`'s `walk` rows name, each with a label
+    row (`walk_labels`).
+
+    `walk_bytes` is `None` for a build that fit the budget as it came: measuring the build
+    without its walk table encodes and decodes the arc tables once more, which only a build
+    over the budget needs."""
+
+    build: EncodedBuild
+    dropped: tuple[WalkRequest, ...]
+    needed_bytes: int
+    walk_bytes: int | None
+    walk_labels: int
+
+
+def fit_walk_to_budget(
+    encode: Callable[[ArcTables, WalkPages], EncodedBuild],
+    *,
+    arcs: ArcTables,
+    pages: WalkPages,
+    max_resident_bytes: int,
+    measure: Callable[[ArcTables, WalkPages], int] = arc_resident_bytes,
+) -> FittedBuild:
+    """The build `encode` makes of `arcs` and `pages`, with the fewest walk families taken out
+    that brings its `artifact.budget_bytes` within `max_resident_bytes`, so the serving
+    loader accepts it. Families come out in `walk_table.budget_order`, the family whose page
+    holds the fewest `walk` subjects first, so the largest cold walks keep their table.
+
+    `measure` gives the arc and walk page bytes of a candidate (`artifact.arc_resident_bytes`).
+    The other parts of a manifest do not read the walk table, so a candidate's total is the
+    full build's with those bytes swapped. The bytes fall as families come out, so the count
+    taken out is found by bisection, one `measure` per step. A build within the budget as it
+    comes calls `measure` zero times. Raises `CatalogueBuildError` when the build with no walk
+    family passes the budget, which the walk table cannot fix."""
+    build = encode(arcs, pages)
+    needed = budget_bytes(build.manifest)
+    if needed <= max_resident_bytes:
+        return FittedBuild(
+            build=build,
+            dropped=(),
+            needed_bytes=needed,
+            walk_bytes=None,
+            walk_labels=len(arcs.walk_targets),
+        )
+    fixed = (
+        needed - build.manifest.arc_tables.resident_bytes - build.manifest.walk_pages.resident_bytes
+    )
+    bare = (
+        needed
+        if not arcs.walk and not pages.pages
+        else fixed + measure(*walk_without(arcs, pages, pages.pages))
+    )
+    if bare > max_resident_bytes:
+        raise CatalogueBuildError(
+            f"the build needs {bare} bytes in memory with no walk table, over the "
+            f"{max_resident_bytes}-byte budget the serving loader enforces"
+        )
+    del build
+    order = budget_order(pages, arcs)
+    # The fewest families taken out that fit. `low` takes out too few and `high` enough.
+    low, high = 0, len(order)
+    while high - low > 1:
+        middle = (low + high) // 2
+        if fixed + measure(*walk_without(arcs, pages, order[:middle])) <= max_resident_bytes:
+            high = middle
+        else:
+            low = middle
+    dropped = tuple(order[:high])
+    kept_arcs, kept_pages = walk_without(arcs, pages, dropped)
+    build = encode(kept_arcs, kept_pages)
+    fitted = budget_bytes(build.manifest)
+    if fitted > max_resident_bytes:
+        raise CatalogueBuildError(
+            f"the build needs {fitted} bytes in memory after taking {len(dropped)} walk "
+            f"families out, over the {max_resident_bytes}-byte budget"
+        )
+    return FittedBuild(
+        build=build,
+        dropped=dropped,
+        needed_bytes=needed,
+        walk_bytes=fitted - bare,
+        walk_labels=len(kept_arcs.walk_targets),
+    )
+
+
 def run(
     settings: JobSettings,
     *,
@@ -1808,6 +1976,7 @@ def _build(
     enumeration_code = source_digest(ENUMERATION_MODULES)
     base_arc_code = source_digest(BASE_ARC_MODULES)
     un_mirror_code = source_digest(UN_MIRROR_MODULES)
+    current_walk_code = walk_code()
     inputs = identity_inputs(
         registry_digest=registry_digest,
         dfo_stamp=import_key.stamp,
@@ -1816,6 +1985,7 @@ def _build(
         enumeration_code=enumeration_code,
         base_arc_code=base_arc_code,
         un_mirror_code=un_mirror_code,
+        walk_code=current_walk_code,
         base_index=settings.base_index_uri,
     )
     identity = identity_key(inputs)
@@ -1843,7 +2013,8 @@ def _build(
     started = time.monotonic()
     try:
         un_deadline = started + _MAX_RUN_SECONDS - _PUBLISH_RESERVE_SECONDS
-        arc_deadline = un_deadline - _UN_STAGE_RESERVE_SECONDS
+        walk_deadline = un_deadline - _UN_STAGE_RESERVE_SECONDS
+        arc_deadline = walk_deadline - _WALK_STAGE_RESERVE_SECONDS
         published_build = _load_published(settings.artifact_uri) if published else None
         carried_un = (
             _carried_un(settings.artifact_uri, *published_build) if published_build else None
@@ -1892,7 +2063,11 @@ def _build(
         )
         carried_base = (
             _carried_base(
-                settings.artifact_uri, *published_build, key=key, base_arc_code=base_arc_code
+                settings.artifact_uri,
+                *published_build,
+                key=key,
+                base_arc_code=base_arc_code,
+                walk_code=current_walk_code,
             )
             if published_build
             else None
@@ -1931,8 +2106,30 @@ def _build(
             graph=graph,
             deadline=arc_deadline,
         )
-        # The new tables share the carried rows; the decoded published tables can go.
+        walk = read_walk_table(
+            graph,
+            tables=arcs.tables,
+            selection=carried_base.walk_selection if carried_base is not None else None,
+            carried_rows=carried_arcs.walk,
+            carried_labels=carried_arcs.walk_labels,
+            deadline=walk_deadline,
+        )
+        # The new tables share the carried rows, so the decoded published tables can go. The
+        # walk's tables share the arc stage's, so its result can go once its counts are out.
         del carried_arcs
+        index_presence = arcs.index_presence
+        arc_counts = {
+            "dfo_variables_without_node": sorted(arcs.dfo.without_node),
+            "base_arcs_read": arcs.base_read,
+            "base_arcs_carried": arcs.base_carried,
+            "arc_target_labels_read": arcs.labels_read,
+            "resolver_index_absent": arcs.index_absent,
+            "resolver_index_held_by_mixer": arcs.index_held_by_mixer,
+            "resolver_index_base": arcs.index_base,
+            "resolver_index_carried": index_presence.carried,
+            "resolver_index_read": index_presence.read,
+        }
+        del arcs
         if un is None or un_scan_places != base.scan_places:
             # The UN stage probes the scan places the build publishes.
             un_refusals.clear()
@@ -1993,19 +2190,50 @@ def _build(
             un_blocked_places=un.blocked_places,
             superseded=successors.rows,
         )
-        build = encode_build(
-            tables,
-            build_id=build_id,
-            built_at=datetime.fromtimestamp(clock(), UTC),
-            build_seconds=time.monotonic() - started,
-            identity_inputs=inputs,
-            registry_hash=registry_digest,
-            un_carried_forward=un.carried_forward,
-            un_mirror=un.mirror,
-            arcs=arcs.tables,
-            index_presence=arcs.index_presence,
-            ingestion=import_key.newest.ingestion,
+        built_at = datetime.fromtimestamp(clock(), UTC)
+        build_seconds = time.monotonic() - started
+
+        def encode(walk_arcs: ArcTables, walk_pages: WalkPages) -> EncodedBuild:
+            return encode_build(
+                tables,
+                build_id=build_id,
+                built_at=built_at,
+                build_seconds=build_seconds,
+                identity_inputs=inputs,
+                registry_hash=registry_digest,
+                un_carried_forward=un.carried_forward,
+                un_mirror=un.mirror,
+                arcs=walk_arcs,
+                index_presence=index_presence,
+                ingestion=import_key.newest.ingestion,
+                walk_pages=walk_pages,
+                walk_selection=walk.selection,
+            )
+
+        fitted = fit_walk_to_budget(
+            encode,
+            arcs=walk.arcs,
+            pages=walk.pages,
+            max_resident_bytes=settings.max_resident_bytes,
         )
+        build = fitted.build
+        if fitted.dropped:
+            emit(
+                "origin_catalogue_job_walk_trimmed",
+                identity=identity,
+                build_id=build_id,
+                max_resident_bytes=settings.max_resident_bytes,
+                needed_bytes=fitted.needed_bytes,
+                resident_bytes=budget_bytes(build.manifest),
+                walk_families_dropped=[
+                    {
+                        "dcid": request.dcid,
+                        "property": request.property,
+                        "filters": dict(request.filters),
+                    }
+                    for request in fitted.dropped
+                ],
+            )
         if not publish_build(
             settings.artifact_uri, build, expected_generation=published_generation
         ):
@@ -2023,17 +2251,9 @@ def _build(
             base_tables="carried" if carried_base is not None else "built",
             row_counts=dict(build.manifest.row_counts),
             dfo_pairs=dfo.pairs,
-            dfo_variables_without_node=sorted(arcs.dfo.without_node),
             arc_row_counts=dict(build.manifest.arc_tables.row_counts),
             arc_resident_bytes=build.manifest.arc_tables.resident_bytes,
-            base_arcs_read=arcs.base_read,
-            base_arcs_carried=arcs.base_carried,
-            arc_target_labels_read=arcs.labels_read,
-            resolver_index_absent=arcs.index_absent,
-            resolver_index_held_by_mixer=arcs.index_held_by_mixer,
-            resolver_index_base=arcs.index_base,
-            resolver_index_carried=arcs.index_presence.carried,
-            resolver_index_read=arcs.index_presence.read,
+            **arc_counts,
             un_blocked_places=sorted(un.blocked_places),
             un_carried_from=(
                 un.carried_forward.from_build if un.carried_forward is not None else None
@@ -2043,6 +2263,23 @@ def _build(
             un_resident_bytes=build.manifest.un_mirror.resident_bytes,
             family_row_counts=dict(build.manifest.families.row_counts),
             family_resident_bytes=build.manifest.families.resident_bytes,
+            walk_families=walk.families,
+            walk_swept=walk.swept,
+            walk_selected=len(walk.selection.requests),
+            walk_sweep_complete=walk.selection.sweep_complete,
+            walk_pages=build.manifest.walk_pages.row_counts["walk_pages"],
+            walk_left_out=walk.left_out,
+            walk_trimmed=len(fitted.dropped),
+            walk_rows_read=walk.rows_read,
+            walk_rows_carried=walk.rows_carried,
+            walk_labels_read=walk.labels_read,
+            walk_reverse_reads=walk.reverse_reads,
+            walk_node_requests=walk.node_requests,
+            walk_seconds=round(walk.seconds, 1),
+            walk_pages_resident_bytes=build.manifest.walk_pages.resident_bytes,
+            walk_arc_rows=build.manifest.arc_tables.row_counts["walk_arcs"],
+            walk_labels=fitted.walk_labels,
+            walk_resident_bytes=fitted.walk_bytes,
             successors={
                 name: count
                 for name, count in asdict(successors).items()
@@ -2050,6 +2287,8 @@ def _build(
             },
             overlaps=len(build.manifest.overlaps),
             resident_bytes=build.manifest.resident_bytes,
+            total_resident_bytes=budget_bytes(build.manifest),
+            max_resident_bytes=settings.max_resident_bytes,
             build_seconds=round(build.manifest.build_seconds, 1),
         )
     finally:
@@ -2143,6 +2382,8 @@ __all__ = [
     "ENUMERATION_MODULES",
     "JOB_MODULES",
     "UN_MIRROR_MODULES",
+    "WALK_MODULES",
+    "WALK_REQUEST_MODULES",
     "BaseIndexReader",
     "BaseTablesBuilder",
     "CatalogueBuildError",

@@ -85,7 +85,10 @@ description record (`datasets.description_record`), which the version row's tran
 once. A republish of a pair whose record holds `steps: null` fills them once. A republish whose
 steps state other facts than the recorded ones (inputs, operations, policies, parameters, units
 or counts, leaving labels aside) refuses as a lineage divergence, `publish_conflict` (409) with
-pointer `/steps`, and a republish without steps changes nothing.
+pointer `/steps`, and a republish without steps changes nothing. A step's `reporters_summed`
+is a run's verdict, which a read states from the pair's run warning row: a publish whose posted
+steps would be written with it, a first publish or one filling `steps: null`, is refused as
+`request_invalid` (400) at that step's `reporters_summed` (`_refuse_posted_reporters_summed`).
 Other layers set row, column, and string-length limits. Accepted frames are
 permanent and eligible for pinned-tier retention.
 
@@ -199,6 +202,7 @@ from fastapi.datastructures import DefaultPlaceholder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from pydantic.experimental.missing_sentinel import MISSING
 from starlette.requests import ClientDisconnect
 
 from artifact_store import (
@@ -861,6 +865,7 @@ def record_published_frame(
     run_warnings: RunWarnings | None = None,
     steps: Sequence[Step] | None = None,
     enrichment: EnrichmentLookup | None = None,
+    refuse_steps: Callable[[], None] | None = None,
 ) -> PublishResult:
     """Record the frame `stored` names and verify the stored version, holding no reservation.
 
@@ -891,6 +896,10 @@ def record_published_frame(
     (`RecipeStore.write_recipe`). The check can read records, so it runs here, holding
     nothing, and the stored bytes stay unlinked in the working tier.
 
+    `refuse_steps`, when given, runs once the inventory rows are written and the recipe is
+    accepted, and raises to refuse the posted `steps` (the door's `reporters_summed` check), so
+    that refusal leaves the stored objects inventoried too.
+
     `steps` go to the version's description record, written in the version row's transaction
     (`version_descriptions.publish_describer`), `None` when the publish carried none. A pair
     already recorded gets its record when it holds none, and a record holding `steps: null`
@@ -917,6 +926,8 @@ def record_published_frame(
             refused = recipe_store.write_refusal(recipe_record)
         if refused is not None:
             raise refused
+    if refuse_steps is not None:
+        refuse_steps()
 
     with phase("lineage"):
         inputs = lineage_inputs(
@@ -1574,6 +1585,60 @@ def _publish_job(
         recipe_store=deps.recipe_store,
         steps=request.steps,
         enrichment=deps.enrichment,
+        refuse_steps=lambda: _refuse_posted_reporters_summed(
+            request, deps=deps, model=reader.body_model
+        ),
+    )
+
+
+def _refuse_posted_reporters_summed(
+    request: PublishFrameRequest, *, deps: Deps, model: Any
+) -> None:
+    """Refuse `request` as `request_invalid` (400) at the first posted step flagging
+    `reporters_summed` when the pair's record holds no steps, so the posted steps would be
+    written. The flag is a run's verdict: a read states it from the pair's run warning row
+    (`description_record.served_record`), which names the overlap policy it was counted under
+    and the reporters it added, and a client's flag holds neither, so no row can store it and
+    a read would drop it. A record holding steps takes none of the posted ones, which are
+    compared as wording, as the steps a description serves carry the flag
+    (`version_descriptions.step_facts`), so a republish of them is accepted.
+
+    Raises:
+        PublishBodyRejected: A posted step flags `reporters_summed` and the record holds no
+            steps.
+    """
+    flagged = next(
+        (
+            position
+            for position, step in enumerate(request.steps or ())
+            if step.reporters_summed is not MISSING
+        ),
+        None,
+    )
+    if flagged is None:
+        return
+    record = deps.description_store.read_description(
+        id=request.spec_id, content_version=request.content_version
+    )
+    if record is not None and record.steps is not None:
+        return
+    raise PublishBodyRejected(
+        validation_problem(
+            RequestValidationError(
+                [
+                    {
+                        "type": "reporters_summed_posted",
+                        "loc": ("body", "steps", flagged, "reporters_summed"),
+                        "msg": "a step's reporters_summed is stated by the Analysis run of the "
+                        "frame, which stores it with the overlap policy it was counted under; "
+                        "publish the steps without it",
+                        "input": True,
+                    }
+                ],
+                body={"steps": [step.model_dump(mode="json") for step in request.steps or ()]},
+            ),
+            model=model,
+        )
     )
 
 

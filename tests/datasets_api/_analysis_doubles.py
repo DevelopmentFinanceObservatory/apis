@@ -173,6 +173,9 @@ class FakeRootSource:
         self.pending = dict(pending or {})
         self.resolved: list[tuple[str, str | None, bool]] = []
         self.reads = 0
+        # The versions a run reads in place of its heads (`LiveRootSource.versions`): none,
+        # since this source reads `newest` on every resolve.
+        self.versions: Mapping[str, str] = {}
 
     def resolve(
         self,

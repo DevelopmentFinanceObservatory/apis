@@ -16,6 +16,11 @@ as a breakdown or a sum over StatVars. Left out, `columns` is the place-type and
 columns the dataset's roles take (`default_enrichment`), which the verbs need to keep group
 totals out of a sum or rank. The rendering is part of the root's identity: its mint options
 are the root record's `options`, which the recipe's normal form names.
+A Spec or dataset root may pin a file (`artifact_digest`): the frame-layout file the version it
+reads links for the rendering it names. The source refuses a root whose version links another
+file there, or none that is served (`PinnedFileReplaced`), whatever file the run then reads,
+and the pin keys the answer (`request_key`), so a pinned and an unpinned root never share
+one.
 
 A Spec, dataset or ref root that states no `groupby`, under a step other than `filter`, is
 planned with the column words the steps over it name on its side (`PlannedRoot`, `_path_words`),
@@ -99,8 +104,8 @@ version its dataset's stored head names, as the rules of the head GET judge the 
 (`analysis_roots.LiveRootSource`), with the head it resolved to on the root
 (`ResolvedRoot.head`, `stored_heads`). The run is then keyed and computed as a `latest` false
 request naming those versions, so the two share one stored answer and one frame, and a
-rolling literal must be the latest period, as a pinned request's must. All three read their
-roots through one `RootSource`.
+rolling literal must be the latest period, as a request naming those versions must. All
+three read their roots through one `RootSource`.
 
 A run (`run_analysis`) resolves every root first, so a root still building answers
 `AnalysisPending` with every rebuild it waits on submitted. It then holds one ledger reservation
@@ -177,11 +182,11 @@ import copy
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from types import MappingProxyType
-from typing import Annotated, Any, Literal, Protocol, Self, overload
+from typing import Annotated, Any, Literal, Protocol, Self, cast, overload
 
 import pyarrow as pa
 import rfc8785
@@ -293,20 +298,34 @@ from datasets_api.replay_verdict import (
     recorded_roots,
     replay_verdict,
 )
-from datasets_api.root_options import READ_OPTIONS, ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
+from datasets_api.reporter_counts import overlap_policy_key, overlapping_reporters
+from datasets_api.root_options import (
+    READ_OPTIONS,
+    ROOT_MINT_OPTIONS,
+    DatasetRoot,
+    RootRendering,
+    artifact_digest_field,
+)
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from datasets_api.warnings import (
     DATASETS_WARNING_CATALOGUE,
+    REPORTERS_COMBINED,
     REPORTERS_SUMMED,
+    reporters_combined_message,
     reporters_summed_message,
 )
 from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
 from dfo_analysis_engine.calls import CarriedFacts, admit, facts_stand
-from dfo_analysis_engine.engine.columnar import distinct, distinct_sets, no_sets
+from dfo_analysis_engine.engine.columnar import (
+    REPORTER_SEPARATOR,
+    distinct,
+    distinct_sets,
+    no_sets,
+)
 from dfo_analysis_engine.evaluate import (
     EvaluatedStep,
     Evaluation,
@@ -381,12 +400,14 @@ DEFAULT_MAX_JOIN_ROWS = 250_000
 
 
 class SpecRoot(BaseModel):
-    """A Spec, read at its dataset's newest version."""
+    """A Spec, read at its dataset's newest version. `artifact_digest` pins the file that
+    version links for its rendering, as a dataset root's does."""
 
     model_config = ConfigDict(extra="forbid")
 
     spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
     rendering: RootRendering = Field(default_factory=RootRendering)
+    artifact_digest: str | None = artifact_digest_field()
 
 
 class DerivedRoot(BaseModel):
@@ -533,7 +554,7 @@ class AnalysisRequest(BaseModel):
     computed again under one latest period. Left out, each keeps its stored populations and
     periods. `include` names the optional members of the 200 (`doors.analysis.AnalysisReady`).
     `verify` computes the tree again at the versions it names, past any stored answer, and
-    stores nothing (`verify_analysis`). It reads pinned versions only, so it refuses `latest`,
+    stores nothing (`verify_analysis`). It reads the versions its roots name only, so it refuses `latest`,
     `include` and a Spec root, which reads its dataset's newest version."""
 
     model_config = ConfigDict(extra="forbid")
@@ -638,29 +659,83 @@ class SeveralMembers(Refusal):
         return {"parameter": self.side, "call": "fetch", "spec_ids": list(self.spec_ids)}
 
 
+@dataclass(frozen=True)
+class RootPin:
+    """The file `artifact_digest` a request root pins (`DatasetRoot.artifact_digest`), the
+    frame-layout file the version `{spec_id, content_version}` the root resolved to links for
+    the rendering the root names. `posted` is whether that version is the one the request
+    root posts: a dataset root read with no `latest`, where a Spec root, or any root under
+    `latest`, reads the version its dataset resolves to."""
+
+    spec_id: str
+    content_version: str
+    artifact_digest: str
+    posted: bool = True
+
+
+type PinAdvice = Literal["same_version", "newest"]
+"""What a refused root that pins a file is told to fetch before it pins again
+(`FrameUnavailable.pin_advice`): the version the pin names and the request posts, whose link
+moved, or its dataset's newest version, when the pin held and the read failed or the root read
+a version its dataset resolved to."""
+
+PIN_ADVICE: dict[PinAdvice, str] = {
+    "same_version": "Fetch this version and pin the file that fetch names",
+    "newest": "Fetch its dataset's newest version and pin the file that fetch names",
+}
+"""The message each `PinAdvice` gives, beside the `fix` that names it."""
+
+
+def pin_fix(spec_id: str, content_version: str, advice: PinAdvice) -> dict[str, Any]:
+    """The `fix` of a refused root of `spec_id` at `content_version` that pins a file: a fetch
+    naming `advice`. `content_version` is the version the refusal names, so a request that pins
+    two versions of one dataset can tell which one refused."""
+    return {
+        "call": "fetch",
+        "advice": advice,
+        "spec_id": spec_id,
+        "content_version": content_version,
+    }
+
+
 class FrameUnavailable(Refusal):
     """A root the runner cannot read. Each subclass names why under a Datasets code.
     `latest_clears` is whether the same request with `latest=True`, which reads the root's
     dataset at its current version, can answer: its message, `fix` and `retry_mode` say so, and
-    a refusal it cannot clear names no fix and `do_not_retry`."""
+    a refusal it cannot clear names no fix and `do_not_retry`.
+
+    `latest_clears` speaks for a root that pins no file. A root that pins one (`pin`) clears
+    with no `latest`, which holds the same pin, and its mode is `correct_and_retry`. Its
+    `pin_advice` decides both its message (`PIN_ADVICE`) and its `fix`, which names it as
+    `advice`: here `newest`, `{"call": "fetch", "advice": "newest", "spec_id",
+    "content_version"}`, with the version the refusal names, so the caller
+    fetches the dataset's newest version and pins the file that fetch names. A link moved under
+    the version a root posts advises `same_version` (`PinnedFileReplaced`)."""
 
     latest_clears: bool = True
+    pin_advice: PinAdvice = "newest"
 
-    def __init__(self, *, spec_id: str, content_version: str, reason: str) -> None:
+    def __init__(
+        self, *, spec_id: str, content_version: str, reason: str, pin: RootPin | None = None
+    ) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
         self.reason = reason
-        advice = (
-            " Run the analysis with latest=True to read its dataset's current version"
-            if self.latest_clears
-            else ""
-        )
+        self.pin = pin
+        if pin is not None:
+            advice = f" {PIN_ADVICE[self.pin_advice]}"
+        elif self.latest_clears:
+            advice = " Run the analysis with latest=True to read its dataset's current version"
+        else:
+            advice = ""
         super().__init__(
             f"the frame {spec_id}, {content_version} cannot be read: {reason}.{advice}"
         )
 
     @property
     def fix(self) -> dict[str, Any]:
+        if self.pin is not None:
+            return pin_fix(self.pin.spec_id, self.content_version, self.pin_advice)
         if not self.latest_clears:
             return {}
         return {"spec_id": self.spec_id, "content_version": self.content_version, "latest": True}
@@ -669,7 +744,7 @@ class FrameUnavailable(Refusal):
     def retry_mode(self) -> EngineRetryMode:
         return (
             EngineRetryMode.CORRECT_AND_RETRY
-            if self.latest_clears
+            if self.latest_clears or self.pin is not None
             else EngineRetryMode.DO_NOT_RETRY
         )
 
@@ -686,6 +761,59 @@ class RootExpired(FrameUnavailable):
     code = "artifact_expired"
 
 
+class PinnedFileReplaced(RootExpired):
+    """A root pins a file (`pin`), and the version it names links `linked` for the rendering it
+    names, another file or `None` for no servable one, so the frame the pin named is gone.
+    Maps to `artifact_expired`. Its `fix` names both digests. A root that reads the version it
+    posts (`RootPin.posted`) advises `same_version`, a fetch of that version, which answers the
+    file it links now for the caller to pin. A root that reads the version its dataset resolved
+    to, a Spec root or one under `latest`, advises `newest`, since it reads that version again
+    whatever version it posts."""
+
+    pin_advice: PinAdvice = "same_version"
+
+    def __init__(self, *, pin: RootPin, linked: str | None) -> None:
+        self.linked = linked
+        self.pin_advice = "same_version" if pin.posted else "newest"
+        now = f"it links {linked}" if linked is not None else "it links no servable file of it"
+        super().__init__(
+            spec_id=pin.spec_id,
+            content_version=pin.content_version,
+            reason=f"it is pinned to the file {pin.artifact_digest} of the rendering it names, "
+            f"and {now}",
+            pin=pin,
+        )
+
+    @property
+    def fix(self) -> dict[str, Any]:
+        pin = cast(RootPin, self.pin)
+        return {
+            **pin_fix(pin.spec_id, pin.content_version, self.pin_advice),
+            "artifact_digest": pin.artifact_digest,
+            "linked": self.linked,
+        }
+
+
+class PinnedRootRevoked(SnapshotRevoked):
+    """A root that pins a file (`artifact_digest`) whose version is taken down. It maps to
+    `snapshot_revoked`, as the same root unpinned refuses, and names what clears it: its `fix`
+    fetches the dataset's newest version (`pin_fix`, `newest`), as a verification names it
+    (`UnavailableRoot`), and its mode is `correct_and_retry`."""
+
+    retry_mode = EngineRetryMode.CORRECT_AND_RETRY
+
+    def __init__(self, revoked: SnapshotRevoked, *, artifact_digest: str) -> None:
+        super().__init__(
+            id=revoked.id, content_version=revoked.content_version, reason=revoked.reason
+        )
+        self.artifact_digest = artifact_digest
+        self.args = (f"{self.args[0]}. {PIN_ADVICE['newest']}",)
+
+    @property
+    def fix(self) -> dict[str, Any]:
+        return pin_fix(self.id, self.content_version, "newest")
+
+
 class HeadFrameUnreadable(RootExpired):
     """A newest root's version, the one its dataset's head named, links a servable stored frame
     whose bytes are missing or corrupt, so the root can neither read nor render it. Only a
@@ -698,10 +826,16 @@ class HeadFrameUnreadable(RootExpired):
     again refuses it as `RootExpired`."""
 
     def __init__(
-        self, *, spec_id: str, content_version: str, artifact_digest: str, reason: str
+        self,
+        *,
+        spec_id: str,
+        content_version: str,
+        artifact_digest: str,
+        reason: str,
+        pin: RootPin | None = None,
     ) -> None:
         self.artifact_digest = artifact_digest
-        super().__init__(spec_id=spec_id, content_version=content_version, reason=reason)
+        super().__init__(spec_id=spec_id, content_version=content_version, reason=reason, pin=pin)
 
 
 class RootRecipeMissing(FrameUnavailable):
@@ -1020,7 +1154,8 @@ class ResolvedRoot:
     version records it, `None` where the reader has none. `source` is the reader's own handle.
     `summed_count` is how many StatVars a groupby summed into the frame, 0 where it sums none,
     and `stat_vars_summed` names them as bare dcids as far as its version's trace does. `sum_refused` is the `{axis, precondition}` of the `rollup_not_summable`
-    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
+    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`), and
+    `sum_refused_by` the `by` that sum was implied with, which the line logging it names.
     `carried` is what the move facts of its rendering state about its measure and periods
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
     as every fact unknown. `reporters_summed` is whether the version's own sum warns
@@ -1042,6 +1177,10 @@ class ResolvedRoot:
     datasets: tuple[str, ...] | None = None
     # Whether the steps over the root named `stat_var`, which left it unsummed (`_resolve`).
     stat_var_named: bool = False
+    # The file the request root pins (`DatasetRoot.artifact_digest`), else `None`. The source
+    # refuses a root whose file is another (`PinnedFileReplaced`), and the pin keys the answer
+    # (`request_key`), so a pinned and an unpinned root never share one.
+    pinned: RootPin | None = None
     # The stored head the root resolved to under `latest: "stored"`, else `None`. Not part of
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
@@ -1065,6 +1204,7 @@ class ResolvedRoot:
         return {**read, "base_content_version": base}
 
     sum_refused: Mapping[str, str] | None = None
+    sum_refused_by: tuple[str, ...] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1346,25 +1486,6 @@ def _sentence(evaluation: Evaluation | EvaluationFacts) -> str:
     return f"Computed by DFO: {', then '.join(reversed(verbs))}."
 
 
-def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
-    """The member provenances of every dataset `codes` declares
-    `members_report_overlapping_accounts` for (`reports_overlapping_accounts`, the predicate a
-    Datasets groupby sum reads), the `reporting_organisation` cells whose rows the engine counts
-    when one value adds them (`dfo_analysis_engine.evaluate.Policy.overlapping_reporters`).
-    Empty with no code index. One set spans every such dataset, so a value adding a member of
-    one dataset to a member of another counts both, where a Datasets groupby judges one
-    dataset at a time. The export refuses a code index that declares two such datasets
-    (`code_index.export.verify_one_overlapping_dataset`), so the two readings agree."""
-    if codes is None:
-        return frozenset()
-    return frozenset(
-        provenance
-        for dataset in codes.datasets
-        if reports_overlapping_accounts(codes, dataset)
-        for provenance in codes.provenances_of(dataset)
-    )
-
-
 def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) -> frozenset[str]:
     """The overlapping reporters a request over `resolved` can add: those of the datasets
     declaring overlapping accounts (`overlapping_reporters`) that some root reads rows from
@@ -1385,13 +1506,6 @@ def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) ->
     )
 
 
-def overlap_policy_key(reporters: Iterable[str]) -> str:
-    """The key of an overlap policy: the sha256 of the canonical JSON of `reporters` sorted, the
-    `overlapping_reporters` a run evaluates under. A run's answer (`request_key`) and its
-    warning row (`recipe_store.RunWarnings`) are keyed by it, so the two name one policy."""
-    return hashlib.sha256(rfc8785.dumps(sorted(reporters))).hexdigest()
-
-
 def analysis_warnings(
     evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
 ) -> list[WarningModel]:
@@ -1402,12 +1516,15 @@ def analysis_warnings(
     (`_expand`), so its own sums are among the steps'. The warning states
     `reporting_organisation_count`, the most reporting organisations one value of the top step
     adds, when that step adds two or more: the count the engine's summary does not state, its
-    field being no fact of the bounded summary."""
-    summed = any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
-        root.reporters_summed for root in roots
-    )
-    if not summed:
-        return []
+    field being no fact of the bounded summary.
+
+    Else `reporters_combined` when the frame's own rows set those of two or more reporting
+    organisations side by side, counting them (`framed_reporters`): no step of the tree adds
+    two of them, so the figures stay those of reporters that must not be added together.
+    `reporters_summed` already says the frame holds several, so the tree raises one of the
+    two."""
+    if not _tree_sums_reporters(evaluation, roots):
+        return _combined_warnings(framed_reporters(evaluation))
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
     top = min(evaluation.steps, key=lambda step: step.node, default=None)
     count = top.reporters_summed if top is not None and top.reporters_summed >= 2 else None
@@ -1416,6 +1533,42 @@ def analysis_warnings(
             code=REPORTERS_SUMMED,
             severity=severity,
             message=reporters_summed_message(),
+            reporting_organisation_count=count,
+        )
+    ]
+
+
+def _tree_sums_reporters(
+    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
+) -> bool:
+    """Whether a value of `evaluation` adds the rows of two or more reporting organisations, in
+    a step (`EvaluatedStep.reporters_summed`) or a root version's own sum
+    (`ResolvedRoot.reporters_summed`)."""
+    return any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
+        root.reporters_summed for root in roots
+    )
+
+
+def framed_reporters(evaluation: Evaluation | EvaluationFacts) -> frozenset[str]:
+    """The overlapping reporters the rows of `evaluation`'s frame set side by side: its top
+    step's (`EvaluatedStep.framed_reporters`), counted over the frame's own rows, or over the
+    rows its values read where the frame holds no `reporting_organisation` column."""
+    top = min(evaluation.steps, key=lambda step: step.node, default=None)
+    return frozenset() if top is None else top.framed_reporters
+
+
+def _combined_warnings(reporters: frozenset[str]) -> list[WarningModel]:
+    """`reporters_combined` counting `reporters`, or none when they are fewer than two
+    (`analysis_warnings`)."""
+    count = len(reporters)
+    if count < 2:
+        return []
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_COMBINED]
+    return [
+        WarningModel(
+            code=REPORTERS_COMBINED,
+            severity=severity,
+            message=reporters_combined_message(count),
             reporting_organisation_count=count,
         )
     ]
@@ -1430,7 +1583,10 @@ def summed_evidence(
     more adds together, over every summing step (`EvaluatedStep.summed_reporters`). Any policy
     naming two members of one set warns of that value, so a stored warning row holds under it
     (`derived.frame_warnings`). The row stores them within its budget
-    (`recipe_store.stored_summed_reporters`)."""
+    (`recipe_store.stored_summed_reporters`). A tree raising `reporters_combined` has no step
+    adding two reporters; its row rests on the reporters its frame's rows set side by side as
+    one set (`_run_warnings`, `framed_reporters`), so it warns under a policy naming two of
+    them and under no policy declaring none."""
     if any(root.reporters_summed for root in roots):
         return no_sets()
     return distinct_sets(
@@ -2569,7 +2725,9 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
     value of it adds the rows of two or more reporting organisations of an overlapping-accounts
     dataset: a call's step whose `EvaluatedStep.reporters_summed` is 2 or more, and a root's
     `retrieve` step whose version's own sum warns so (`ResolvedRoot.reporters_summed`), the
-    facts `analysis_warnings` reads. A list over `MAX_STEPS`, or still over
+    facts `analysis_warnings` reads. No step states `reporters_combined`: a read states it on
+    the top step from the frame's serving run row (`description_record.served_record`). A
+    list over `MAX_STEPS`, or still over
     the kit's bounds with no coverage left, or holding a step the engine could not build
     (`EvaluatedStep.step` `None`), is logged and gives `None`, which publishes the frame without
     steps."""
@@ -3145,12 +3303,17 @@ def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
         raise RunWarningsRefused(
             spec_id=ref.spec_id, content_version=ref.content_version, constraint=constraint
         )
+    evidence = (
+        pa.array(
+            [REPORTER_SEPARATOR.join(sorted(framed_reporters(computed.evaluation)))], pa.string()
+        )
+        if warnings[0].code == REPORTERS_COMBINED
+        else summed_evidence(computed.evaluation, computed.roots)
+    )
     return RunWarnings(
         policy_key=overlap_policy_key(computed.overlapping),
         overlapping_reporters=computed.overlapping,
-        summed_reporters=stored_summed_reporters(
-            summed_evidence(computed.evaluation, computed.roots)
-        ),
+        summed_reporters=stored_summed_reporters(evidence),
         warnings=dumped,
     )
 
@@ -3396,8 +3559,9 @@ def merged_roots[R: ResolvedRoot](
     words is planned twice (`_Plan.root`), and reads one frame when the words imply the same
     rendering, as they do for a root of one StatVar, so the recipe, its ids and the rows read
     are those of a tree naming the root once. Two request roots that resolve alike stay two.
-    A merged root keeps the first `sum_refused` among those it merges, and names `stat_var`
-    when any of them did (`ResolvedRoot.stat_var_named`)."""
+    A merged root keeps the first `sum_refused` among those it merges, with the `by` it is
+    logged with (`sum_refused_by`), and names `stat_var` when any of them did
+    (`ResolvedRoot.stat_var_named`)."""
     index: dict[int, int] = {}
     kept: list[R] = []
     first: dict[tuple[str, bytes], int] = {}
@@ -3411,6 +3575,7 @@ def merged_roots[R: ResolvedRoot](
             kept[first[key]] = replace(
                 held,
                 sum_refused=held.sum_refused or root.sum_refused,
+                sum_refused_by=held.sum_refused_by or root.sum_refused_by,
                 stat_var_named=held.stat_var_named or root.stat_var_named,
             )
         index[at] = first[key]
@@ -3982,8 +4147,14 @@ def compute_analysis(
 # on the frame file's link holds (`derived_facts_stamp`), and a stored body is a hit only while
 # that record stands against the request's roots, so every stored answer misses once and its
 # recompute writes the record. Format 11 carries `warnings` (`analysis_warnings`) and keys the
-# overlap policy of the request's roots (`request_policy`).
-ANSWER_FORMAT = "analysis_answer/11"
+# overlap policy of the request's roots (`request_policy`). Format 12 states a summed rank's
+# `pooled_parties` (`dfo_analysis_engine.engine.rank.RankResult`). Format 13 states
+# `reporters_combined` where the frame sets two or more reporting organisations side by side
+# (`framed_reporters`), which no answer of format 12 states. The format is a member of every
+# request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
+# of every verb, misses once and is computed again, and every derived frame's move facts record
+# is written again under the new stamp.
+ANSWER_FORMAT = "analysis_answer/13"
 
 
 def _keyed_tree(node: object) -> object:
@@ -4017,8 +4188,10 @@ def request_key(
     and stores the run's warnings under its own policy; a change to another dataset's
     declaration keeps the key.
     A `latest: "stored"` request is keyed with `latest` false, over the versions its roots
-    resolved to, so it shares its key with a pinned request naming them
-    (`prepare_analysis`)."""
+    resolved to, so it shares its key with a request naming those versions
+    (`prepare_analysis`). A request whose roots pin a file (`ResolvedRoot.pinned`) adds each
+    root's pin, so it never shares a key with the request that pins none; a request that
+    pins nothing holds no `pins` member."""
     preimage = {
         "answer_format": ANSWER_FORMAT,
         "tree": _keyed_tree(working),
@@ -4028,6 +4201,10 @@ def request_key(
         "overlap_policy": overlap_policy_key(overlapping),
         "execution_identity": current_execution_identity().canonical_string(),
     }
+    if any(root.pinned is not None for root in resolved):
+        preimage["pins"] = [
+            None if root.pinned is None else root.pinned.artifact_digest for root in resolved
+        ]
     return hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()
 
 
@@ -4035,8 +4212,8 @@ def request_key(
 class PreparedAnalysis:
     """A request planned and resolved, no frame read: its working tree, its roots at the
     versions they are read at, and its request key. `latest` is the engine's policy, true only
-    for a `latest: true` request: a `"stored"` request runs as the pinned request naming the
-    versions it resolved to does."""
+    for a `latest: true` request: a `"stored"` request runs as a request naming the versions
+    it resolved to does."""
 
     working: dict[str, Any]
     resolved: tuple[ResolvedRoot, ...]
@@ -4492,27 +4669,41 @@ def run_analysis(
 class UnavailableRoot:
     """A root a verification cannot read at the version it names: the Datasets code a run
     refuses it with (`artifact_expired` once its stored frame or file has aged out,
-    `snapshot_revoked` once its version is taken down), and why."""
+    `snapshot_revoked` once its version is taken down), and why. A root that pins a file
+    carries `pinned`, the file it pins, and the refusal's `fix`: the one a `FrameUnavailable`
+    names, and for a version taken down the `newest` advice (`pin_fix`), since no fetch of the
+    version it names answers. Both are `None` for a root that pins none."""
 
     spec_id: str
     content_version: str
     code: str
     reason: str
+    fix: Mapping[str, Any] | None = None
+    pinned: str | None = None
 
     @classmethod
-    def of(cls, refused: FrameUnavailable | SnapshotRevoked) -> UnavailableRoot:
+    def of(
+        cls, refused: FrameUnavailable | SnapshotRevoked, *, pinned: str | None
+    ) -> UnavailableRoot:
+        """The root `refused` names, whose request root pins the file `pinned`."""
         if isinstance(refused, SnapshotRevoked):
             return cls(
                 spec_id=refused.id,
                 content_version=refused.content_version,
                 code=refused.code,
                 reason=str(refused),
+                fix=None
+                if pinned is None
+                else pin_fix(refused.id, refused.content_version, "newest"),
+                pinned=pinned,
             )
         return cls(
             spec_id=refused.spec_id,
             content_version=refused.content_version,
             code=refused.code,
             reason=refused.reason,
+            fix=None if pinned is None else refused.fix,
+            pinned=pinned,
         )
 
 
@@ -4565,7 +4756,16 @@ class Verification:
             "execution_identity": self.execution_identity,
             "refusal_code": self.refusal_code,
             "refusal_reason": self.refusal_reason,
-            "unavailable_roots": [asdict(root) for root in self.unavailable_roots],
+            "unavailable_roots": [
+                {
+                    "spec_id": root.spec_id,
+                    "content_version": root.content_version,
+                    "code": root.code,
+                    "reason": root.reason,
+                    **({} if root.fix is None else {"fix": dict(root.fix)}),
+                }
+                for root in self.unavailable_roots
+            ],
             "unproven_roots": [
                 {"spec_id": spec_id, "content_version": content_version}
                 for spec_id, content_version in self.unproven_roots
@@ -4574,14 +4774,16 @@ class Verification:
 
 
 class _Unavailable:
-    """Every root a verification cannot read, each named once, in the order met."""
+    """Every root a verification cannot read, each named once by its pair and the file it pins,
+    in the order met."""
 
     def __init__(self) -> None:
-        self._roots: dict[tuple[str, str], UnavailableRoot] = {}
+        self._roots: dict[tuple[str, str, str | None], UnavailableRoot] = {}
 
-    def add(self, refused: FrameUnavailable | SnapshotRevoked) -> None:
-        root = UnavailableRoot.of(refused)
-        self._roots.setdefault((root.spec_id, root.content_version), root)
+    def add(self, refused: FrameUnavailable | SnapshotRevoked, *, pinned: str | None) -> None:
+        """Name the root `refused` names, whose request root pins the file `pinned`."""
+        root = UnavailableRoot.of(refused, pinned=pinned)
+        self._roots.setdefault((root.spec_id, root.content_version, root.pinned), root)
 
     def __bool__(self) -> bool:
         return bool(self._roots)
@@ -4725,7 +4927,7 @@ def _staged_roots(
             staged.append((root, needed))
             continue
         except ROOT_UNAVAILABLE as refused:
-            unavailable.add(refused)
+            unavailable.add(refused, pinned=root.root.artifact_digest)
             continue
         staged.append((root, located))
     _bounded(staged, cap=cap)
@@ -4794,7 +4996,7 @@ def _made_in_memory(
                 f"root {held.spec_id} {held.content_version} still needs a render once rendered"
             ) from None
         except ROOT_UNAVAILABLE as refused:
-            unavailable.add(refused)
+            unavailable.add(refused, pinned=planned.root.artifact_digest)
     return located
 
 
@@ -4811,7 +5013,7 @@ def _read_needed(
     except RenderNeeded as rendering:
         return rendering
     except ROOT_UNAVAILABLE as refused:
-        unavailable.add(refused)
+        unavailable.add(refused, pinned=planned.root.artifact_digest)
         return None
 
 
@@ -4840,7 +5042,9 @@ def _read_every_root(
         try:
             frame = source.read(root)
         except ROOT_UNAVAILABLE as refused:
-            unavailable.add(refused)
+            unavailable.add(
+                refused, pinned=None if root.pinned is None else root.pinned.artifact_digest
+            )
             frames.clear()
             continue
         read += frame.num_rows
@@ -5124,7 +5328,7 @@ def _still_served(
         except RenderNeeded:
             continue
         except ROOT_UNAVAILABLE as refused:
-            unavailable.add(refused)
+            unavailable.add(refused, pinned=root.root.artifact_digest)
 
 
 def _computed_under(
@@ -5378,6 +5582,7 @@ def _anchor_over(
 
 __all__ = [
     "ANSWER_FORMAT",
+    "PIN_ADVICE",
     "ROOT_MINT_OPTIONS",
     "ROOT_UNAVAILABLE",
     "STORED",
@@ -5400,6 +5605,9 @@ __all__ = [
     "HeadsUnsettled",
     "Latest",
     "LocatedRoot",
+    "PinAdvice",
+    "PinnedFileReplaced",
+    "PinnedRootRevoked",
     "PlannedRoot",
     "PreparedAnalysis",
     "RecipeFrozen",
@@ -5409,6 +5617,7 @@ __all__ = [
     "ResolvedRoot",
     "RootExpired",
     "RootNotStored",
+    "RootPin",
     "RootRecipeMissing",
     "RootRendering",
     "RootRenderingUnreadable",

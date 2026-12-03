@@ -25,12 +25,15 @@ from typing import TYPE_CHECKING, Literal
 from code_index.composites import provenance_datasets
 from code_index.query import CodeIndex
 from code_index.shared import get_index
+from code_index.types import WholeMarker
+from dfo_platform.roles import role_key_axis
 from materialise.roles import RoleAxis, roles_by_axis
 from origin_catalogue import UN_SYSTEM, Catalogue, current_catalogue, scoped_reads
 from search.engine.clients.graph import DetectedSV, EngineGraphClient
 from search.engine.departures import (
     organisation_read_as_party,
     organisation_read_as_source,
+    served_datasets,
     warning_key,
 )
 from search.engine.interpret import Detected, detect_measure
@@ -805,6 +808,107 @@ def _reads_as_party(region: RegionResult, contested: ContestedOrganisation) -> b
         )
     }
     return bound or normalise_source_text(contested.entity) in refused_on
+
+
+_FLOW_AXES: tuple[RoleAxis, ...] = ("origin", "destination")
+
+
+def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ...]:
+    """The flow axes on which `spec`'s data is shown to count one of `parties`, code-index
+    parties (`CodeIndex.parties`), in axis order. A dataset serving `spec` (`served_datasets`)
+    must publish the party on the axis, and `spec` must bind there the party itself, a party
+    above it (`CodeIndex.party_ancestors`), or a whole total whose marker in that dataset
+    covers its class (`PartyRow.marker_over`), the total's declared composition: "ODA to
+    Nigeria" from DAC2a binds Official Donors, Total, which holds IDA and IBRD, the World
+    Bank's donor rows. The party's class is that of each kind it takes in the dataset
+    (`PartyRow.kinds_over`, which reads a composite as its tables), and a marker with a year
+    window holds only where the years `spec`'s data serve meet it (`_marker_holds`). An axis
+    `spec` binds only other parties or totals without a marker that holds counts none, since
+    the index cannot show the party is among what it reads. An entity the answer's read plan
+    serves no point at on its role (`ResolvedSpec.unserved_entities`) binds nothing the data
+    count, and its axis stays bound. An axis `spec` leaves open or binds nothing on may count
+    a party, which `parties_eligible` reads."""
+    index = get_index()
+    datasets = served_datasets(spec)
+    bound = _bound_parties(spec)
+    open_roles = spec.definition.identity.open_roles or ()
+    counted: list[RoleAxis] = []
+    for axis, refs in bound.items():
+        if axis in open_roles:
+            continue
+        for dcid in parties:
+            row = index.parties.get(dcid)
+            if row is None or not row.publishes(axis, datasets):
+                continue
+            above = {dcid, *index.party_ancestors(dcid)}
+            if any(ref in above for ref in refs) or any(
+                (total := index.parties.get(ref)) is not None
+                and (marker := total.marker_over(dataset)) is not None
+                and _marker_holds(marker, spec)
+                and any(
+                    row.class_of(kind) in marker.covers for kind in row.kinds_over(axis, (dataset,))
+                )
+                for ref in refs
+                for dataset in datasets
+                if row.publishes(axis, (dataset,))
+            ):
+                counted.append(axis)
+                break
+    return tuple(axis for axis in _FLOW_AXES if axis in counted)
+
+
+def parties_eligible(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ...]:
+    """The flow axes on which `spec`'s data may count one of `parties`, in axis order: each
+    axis `spec` leaves open (`identity.open_roles`: "ODA to Nigeria by donor") or binds no
+    entity on, which reads every party there, where a dataset serving `spec` publishes one of
+    `parties` on that axis. The dataset's declaration makes the party eligible there; neither
+    the answer's rows nor a total's definition show the answer counts it (`parties_counted`).
+    An axis bound only to an entity the read plan serves no point at is bound, and reads no
+    party."""
+    index = get_index()
+    datasets = served_datasets(spec)
+    bound = _bound_parties(spec)
+    open_roles = spec.definition.identity.open_roles or ()
+    return tuple(
+        axis
+        for axis in _FLOW_AXES
+        if (axis in open_roles or axis not in bound)
+        and any(
+            (row := index.parties.get(dcid)) is not None and row.publishes(axis, datasets)
+            for dcid in parties
+        )
+    )
+
+
+def _bound_parties(spec: Spec) -> dict[RoleAxis, list[str]]:
+    """The entities `spec` binds on each flow axis it binds, less those its read plan serves
+    no point at (`ResolvedSpec.unserved_entities`), whose axis stays with no entity."""
+    unserved = frozenset(spec.resolved.unserved_entities)
+    bound: dict[RoleAxis, list[str]] = {}
+    for entity in spec.resolved.entities:
+        if (axis := role_key_axis(entity.role)) is None:
+            continue
+        refs = bound.setdefault(axis, [])
+        if (entity.role, entity.ref) not in unserved:
+            refs.append(entity.ref)
+    return bound
+
+
+def _marker_holds(marker: WholeMarker, spec: Spec) -> bool:
+    """Whether `marker` holds in a year `spec` reads: in every year for a marker with no
+    window, else where the years `spec`'s data serve (`ResolvedStatVars.data_date_range`)
+    meet the window. A spec stating no served years reads none the window can be shown to
+    hold in."""
+    if marker.years is None:
+        return True
+    served = spec.resolved.stat_vars.data_date_range
+    if served is None:
+        return False
+    years = [(date or "")[:4] for date in (served.start, served.end)]
+    if not all(year.isdigit() for year in years):
+        return False
+    first, last = marker.years
+    return int(years[0]) <= last and first <= int(years[1])
 
 
 def _join_words(words: Sequence[str]) -> str:

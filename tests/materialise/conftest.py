@@ -37,7 +37,8 @@ def only_chunk(result: MaterialisationResult) -> Frame:
 
 
 # Each fake graph has a generation token of its own, so no fake shares another's memoised
-# default scopes (`materialise.place_scope`).
+# default scopes (`materialise.place_scope`). The `fake-graph-reader-` prefix keeps these
+# tokens apart from `tests.fixtures.FakeGraph`'s `fake-graph-` ones, counted separately.
 _FAKE_GENERATIONS = itertools.count()
 
 _PLACE_NODE: Mapping[str, tuple[str, ...]] = {"typeOf": ("Place",)}
@@ -108,7 +109,7 @@ class FakeGraphReader:
         self.presence_reads: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
         self.facet_reads: list[tuple[str, bool]] = []
         self._place_nodes = frozenset(entity for _stat_var, entity in facets)
-        self._generation = FakeGeneration(token=f"fake-graph-{next(_FAKE_GENERATIONS)}")
+        self._generation = FakeGeneration(token=f"fake-graph-reader-{next(_FAKE_GENERATIONS)}")
 
     def source_key(self) -> str:
         return "fake-graph"

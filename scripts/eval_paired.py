@@ -3,13 +3,28 @@
 
 Paired mode (``--head-url``, ``--base-url``, ``--base-ref``) loads the cases at head and
 the base corpus from ``git show <base-ref>:corpus/...``, runs every eligible case on the
-head app, and scores every sample. It re-runs at base, ``--samples`` times, only the cases
-whose verdict needs base (``search.eval.gate``), then runs one interleaved confirm round,
-a head sample and then a base sample, for each candidate regression. It writes a JSON
-report and a Markdown summary and exits 0 when nothing blocks, 1 on a blocking verdict,
-and 3 when a base run or a check's graph or coverage read failed on infrastructure, or when
-a base pass a regression would rest on was degraded (``base_inconclusive``). A setup error,
-such as an unreadable head corpus or an unknown base ref, or any crash exits 2.
+head app, and scores every sample. Beside the head round it runs the base probe: one base
+sample of every case that is not new, scored with the head case. Both rounds share one
+bound of ``--concurrency`` posts. The regression rules (``search.eval.gate``) never read
+the probe. A case whose verdict needs base takes the probe, extended to ``--samples``, as
+its base round, then one interleaved confirm round, a head sample and then a base sample,
+for each candidate regression.
+
+The probe measures improvement. Head's first sample and the first probe sample on
+``answer`` give each case's ``rate_pair``, from which the PR comment
+(``search.eval.summary``) computes the paired change in pass rate. A case is an
+improvement candidate when every head sample passes ``answer`` and the first probe sample
+is a plain failure of it: answered, neither degraded nor refused as a malformed request.
+Both sides then extend to ``--samples``, and the case is improved only when every head
+sample still passes, every base sample still fails plainly, and the confirm round agrees.
+Each case's ``movement`` (``case_movement``) names what the change did to it.
+
+The eval is advisory: the reviewer decides whether a regression is acceptable. The run
+writes a JSON report and a Markdown summary and exits 0 when no verdict is a regression
+outcome (``search.eval.gate.BLOCKING``), 1 when one is, and 3 when a base run or a
+check's graph or coverage read failed on infrastructure, or when a base pass a regression
+would rest on was degraded (``base_inconclusive``). A setup error, such as an unreadable
+head corpus or an unknown base ref, or any crash exits 2.
 
 A head sample that fails on infrastructure (a 502, 503 or 504, a timeout, a transport
 error) is retried twice, except the app's own request timeout (a 504 whose problem body
@@ -22,7 +37,7 @@ failure.
 A base sample that answers in the expected status on the wrong series or places, failing
 ``measure``, ``entities`` or ``provenance``, gives a head that stops answering it nothing
 to regress from on ``disposition`` and ``answer``: those verdicts read
-``wrong_answer_at_base``, which does not block and which the summary lists.
+``wrong_answer_at_base``, which is no regression and which the summary lists.
 
 Head sampling is adaptive. Each case runs once at head. A case takes the rest of its
 ``--samples`` and is judged on all of them when a check outside its
@@ -167,7 +182,26 @@ if TYPE_CHECKING:
     from series_coverage.shared import ServedCoverage
 
 type Side = Literal["head", "base"]
-type Round = Literal["head", "base", "confirm_head", "confirm_base"]
+type Round = Literal["head", "base_probe", "base", "confirm_head", "confirm_base"]
+type Movement = Literal[
+    "regressed",
+    "structural",
+    "new_failing",
+    "not_judged",
+    "improved",
+    "fixed",
+    "unstable",
+    "new",
+    "unchanged",
+]
+
+# The order the report lists a case's rounds in, whichever finished first.
+ROUNDS: tuple[Round, ...] = ("head", "base_probe", "base", "confirm_head", "confirm_base")
+BASE_ROUNDS: frozenset[Round] = frozenset({"base_probe", "base", "confirm_base"})
+
+# The infrastructure error the runner records for a 504, the app's own deadline or the
+# gateway's (search.eval.runner._post).
+_TIMEOUT_ERROR = "HTTP 504"
 
 # Above the engine's 45-second request deadline, as in search.eval.runner.
 _TIMEOUT_S = 90.0
@@ -253,11 +287,20 @@ class CaseState:
     rounds: dict[Round, list[SampleScore]] = field(default_factory=dict)
     infra_errors: dict[Round, str] = field(default_factory=dict)
     judgements: dict[str, Judgement] = field(default_factory=dict)
+    first_head: SampleScore | None = None
+    """Head's first sample, None until it ran or when its run failed on infrastructure."""
+    improvement: bool | None = None
+    """None for a case that was no improvement candidate, or whose check was lost to
+    infrastructure; True when the candidate was confirmed improved, False when it was not
+    (``run_paired``)."""
+    improvement_lost: bool = False
+    """The candidate's extension or confirm pair failed on infrastructure, so whether it
+    improved is not judged."""
 
     def observations(self, round_: Round, check: str) -> list[Observation] | None:
         if round_ not in self.rounds:
             return None
-        side: Side = "base" if round_ in ("base", "confirm_base") else "head"
+        side: Side = "base" if round_ in BASE_ROUNDS else "head"
         scores = self.rounds[round_]
         expected = self.case.expect.parts
         part_count = len(expected) if expected is not None else None
@@ -487,7 +530,16 @@ async def run_paired(
     reads: Reads,
 ) -> list[CaseState]:
     """Run the gate over every eligible case in ``head_cases`` and return each case with
-    its final verdicts. ``base_cases`` is None when the base corpus does not load."""
+    its final verdicts. ``base_cases`` is None when the base corpus does not load.
+
+    The head round and the base probe, one base sample of every case that is not new,
+    run side by side under one bound of ``concurrency`` posts. ``judge`` never reads the
+    probe: a case whose verdict needs base takes the probe, extended to ``samples``, as
+    its base round. An improvement candidate (``_improvement_candidate``) extends both
+    sides to ``samples`` and, when every head sample still passes ``answer`` and every
+    base sample still fails it plainly, takes the confirm round beside the candidate
+    regressions.
+    """
     base_hashes = (
         None
         if base_cases is None
@@ -500,40 +552,227 @@ async def run_paired(
         if not ineligibility(case, implemented_checks=CHECKS)
     ]
     head_ctx = reads.context(await fetch_schema(head_url, client=client), "head", url=head_url)
-    await _run_head(
-        states, url=head_url, samples=samples, concurrency=concurrency, client=client, ctx=head_ctx
-    )
-
-    to_base = [s for s in states if s.waiting_for(Outcome.NEEDS_BASE)]
-    if not to_base:
+    old = [s for s in states if not s.new_case]
+    if not old:
+        await _run_head(
+            states,
+            url=head_url,
+            samples=samples,
+            concurrency=concurrency,
+            client=client,
+            ctx=head_ctx,
+        )
         return states
     base_ctx = reads.context(await fetch_schema(base_url, client=client), "base", url=base_url)
-    runs = await run_cases(
-        [s.case for s in to_base],
-        url=base_url,
-        samples=samples,
-        concurrency=concurrency,
-        client=client,
-    )
-    _score_round(to_base, runs, "base", base_ctx, workers=concurrency)
-    for state in to_base:
-        state.judge()
+    gate = asyncio.Semaphore(concurrency)
+    async with asyncio.TaskGroup() as tasks:
+        head_task = tasks.create_task(
+            _run_head(
+                states,
+                url=head_url,
+                samples=samples,
+                concurrency=concurrency,
+                client=client,
+                ctx=head_ctx,
+                gate=gate,
+            )
+        )
+        probe_task = tasks.create_task(
+            _run_probe(
+                old, url=base_url, concurrency=concurrency, client=client, ctx=base_ctx, gate=gate
+            )
+        )
+    head_runs, probes = head_task.result(), probe_task.result()
 
-    to_confirm = [s for s in to_base if s.waiting_for(Outcome.NEEDS_CONFIRM)]
+    candidates = [s for s in old if _improvement_candidate(s)]
+    to_base = [s for s in states if s.waiting_for(Outcome.NEEDS_BASE)]
+    candidate_ids = {s.case.id for s in candidates}
+    extended = [*candidates, *(s for s in to_base if s.case.id not in candidate_ids)]
+    if extended:
+        gate = asyncio.Semaphore(concurrency)
+        async with asyncio.TaskGroup() as tasks:
+            for round_states, runs, round_, url, ctx in (
+                (candidates, head_runs, "head", head_url, head_ctx),
+                (extended, probes, "base", base_url, base_ctx),
+            ):
+                tasks.create_task(
+                    _extend_round(
+                        round_states,
+                        runs,
+                        round_,
+                        url=url,
+                        samples=samples,
+                        concurrency=concurrency,
+                        client=client,
+                        ctx=ctx,
+                        gate=gate,
+                    )
+                )
+        for state in extended:
+            state.judge()
+    for state in candidates:
+        state.improvement = False
+        if _round_infra(state, ("head", "base")):
+            _lose_improvement(state)
+    improving = [s for s in candidates if _improvement_holds(s)]
+
+    to_confirm = [s for s in extended if s.waiting_for(Outcome.NEEDS_CONFIRM)]
+    to_confirm += improving
     if not to_confirm:
         return states
-    head_runs, base_runs = await _confirm_round(
+    head_confirm, base_confirm = await _confirm_round(
         [s.case for s in to_confirm],
         head_url=head_url,
         base_url=base_url,
         concurrency=concurrency,
         client=client,
     )
-    _score_round(to_confirm, head_runs, "confirm_head", head_ctx, workers=concurrency)
-    _score_round(to_confirm, base_runs, "confirm_base", base_ctx, workers=concurrency)
+    _score_round(to_confirm, head_confirm, "confirm_head", head_ctx, workers=concurrency)
+    _score_round(to_confirm, base_confirm, "confirm_base", base_ctx, workers=concurrency)
     for state in to_confirm:
         state.judge()
+    for state in improving:
+        if _round_infra(state, ("confirm_head", "confirm_base")):
+            _lose_improvement(state)
+            continue
+        state.improvement = _head_passes(state.rounds["confirm_head"]) and _plain_failures(
+            state.rounds["confirm_base"]
+        )
     return states
+
+
+def _round_infra(state: CaseState, rounds: Sequence[Round]) -> bool:
+    """Whether any of ``rounds`` lost a sample to infrastructure: a run error, a sample
+    whose run failed, an ``answer`` a failed graph or coverage read left infra, or a
+    degraded base sample, which the gate reads as inconclusive."""
+    for round_ in rounds:
+        if round_ in state.infra_errors:
+            return True
+        for score in state.rounds.get(round_, ()):
+            if score.sample is None:
+                return True
+            if (answer := score.results.get(ANSWER)) is not None and answer.infra:
+                return True
+            if round_ in BASE_ROUNDS and score.sample.degraded:
+                return True
+    return False
+
+
+def _lose_improvement(state: CaseState) -> None:
+    """Mark the candidate's improvement check as lost to infrastructure."""
+    state.improvement = None
+    state.improvement_lost = True
+
+
+async def _run_probe(
+    states: Sequence[CaseState],
+    *,
+    url: str,
+    concurrency: int,
+    client: httpx.AsyncClient,
+    ctx: ScoreContext,
+    gate: asyncio.Semaphore,
+) -> dict[str, CaseRun]:
+    """Run every case once at base, a case that sets ``repeat`` that many times, and score
+    the samples with the head case as the ``base_probe`` round. Returns the runs."""
+    runs = await run_cases(
+        [s.case for s in states],
+        url=url,
+        samples=1,
+        concurrency=concurrency,
+        client=client,
+        gate=gate,
+    )
+    await _off_loop(None, _score_round, states, runs, "base_probe", ctx, workers=concurrency)
+    return runs
+
+
+async def _extend_round(
+    states: Sequence[CaseState],
+    runs: Mapping[str, CaseRun],
+    round_: Round,
+    *,
+    url: str,
+    samples: int,
+    concurrency: int,
+    client: httpx.AsyncClient,
+    ctx: ScoreContext,
+    gate: asyncio.Semaphore,
+) -> None:
+    """Extend each case's run in ``runs`` to ``samples`` samples on the app at ``url`` and
+    score every sample as ``round_``. A run that failed on infrastructure, or holds
+    ``samples`` already, is scored as it is."""
+    by_need: dict[int, list[Case]] = {}
+    for state in states:
+        run = runs[state.case.id]
+        if run.infra_error is None and (need := samples - len(run.samples)) > 0:
+            by_need.setdefault(need, []).append(state.case)
+    async with asyncio.TaskGroup() as tasks:
+        pending = [
+            tasks.create_task(
+                # Exactly ``need``: the run being extended already took the case's ``repeat``.
+                run_cases(
+                    cases,
+                    url=url,
+                    samples=need,
+                    concurrency=concurrency,
+                    client=client,
+                    gate=gate,
+                    honour_repeat=False,
+                )
+            )
+            for need, cases in by_need.items()
+        ]
+    more = {case_id: run for task in pending for case_id, run in task.result().items()}
+    final = {
+        s.case.id: extend_run(runs[s.case.id], more[s.case.id])
+        if s.case.id in more
+        else runs[s.case.id]
+        for s in states
+    }
+    await _off_loop(None, _score_round, states, final, round_, ctx, workers=concurrency)
+
+
+def _head_passes(scores: Sequence[SampleScore]) -> bool:
+    """Whether there is a head sample and every one answered and passed ``answer``."""
+    return bool(scores) and all(
+        not s.infra and (r := s.results.get(ANSWER)) is not None and r.verdict == Verdict.PASS
+        for s in scores
+    )
+
+
+def _plain_failures(scores: Sequence[SampleScore]) -> bool:
+    """Whether there is a base sample and every one is a plain ``answer`` failure: it
+    answered, was neither degraded nor refused as a malformed request, and failed
+    ``answer`` on a full read. Any other sample is no base failure to improve on."""
+    return bool(scores) and all(
+        s.sample is not None
+        and not s.sample.degraded
+        and not s.sample.request_rejected
+        and (r := s.results.get(ANSWER)) is not None
+        and r.verdict == Verdict.FAIL
+        and not r.infra
+        for s in scores
+    )
+
+
+def _improvement_candidate(state: CaseState) -> bool:
+    """Whether the case may have improved: it is not new, every head sample passes
+    ``answer``, and the first probe sample is a plain ``answer`` failure."""
+    probe = state.rounds.get("base_probe", [])
+    return (
+        not state.new_case
+        and _head_passes(state.rounds.get("head", []))
+        and _plain_failures(probe[:1])
+    )
+
+
+def _improvement_holds(state: CaseState) -> bool:
+    """Whether an extended candidate still passes ``answer`` on every head sample and
+    fails it plainly on every base sample."""
+    return _head_passes(state.rounds.get("head", [])) and _plain_failures(
+        state.rounds.get("base", [])
+    )
 
 
 async def _off_loop(
@@ -557,9 +796,10 @@ async def _run_head(
     ctx: ScoreContext,
     gate: asyncio.Semaphore | None = None,
     executor: Executor | None = None,
-) -> None:
+) -> dict[str, CaseRun]:
     """Run and judge every case once at head, then give each case that
     ``wants_more_samples`` the rest of its ``samples`` and judge it on all of them.
+    Returns each case's run, every sample it took.
 
     ``gate``, when given, bounds posts in flight across every call sharing it. Scoring runs
     on a worker thread of ``executor`` (the event loop's default pool when None), so runs of
@@ -575,10 +815,11 @@ async def _run_head(
     )
     await _off_loop(executor, _score_round, states, first, "head", ctx, workers=concurrency)
     for state in states:
+        state.first_head = None if first[state.case.id].infra_error else state.rounds["head"][0]
         state.judge()
     more = [s for s in states if s.wants_more_samples()]
     if samples == 1 or not more:
-        return
+        return first
     rest = await run_cases(
         [s.case for s in more],
         url=url,
@@ -591,6 +832,7 @@ async def _run_head(
     await _off_loop(executor, _score_round, more, runs, "head", ctx, workers=concurrency)
     for state in more:
         state.judge()
+    return {**first, **runs}
 
 
 async def _confirm_round(
@@ -752,6 +994,81 @@ def case_set_changes(
     }
 
 
+def case_movement(state: CaseState) -> Movement:
+    """What the change did to the case, the first of these that holds:
+
+    - ``regressed``: a check's verdict is a regression or unverifiable at base;
+    - ``structural``: ``structural`` failed at head. The check validates head's response
+      against the PR's own response models and is n/a at base, so no base sample bears on
+      it;
+    - ``new_failing``: a check failed on the new or changed case;
+    - ``not_judged``: a check could not be judged (``search.eval.gate.NOT_JUDGED``), or an
+      improvement candidate's check was lost to infrastructure;
+    - ``improved``: a confirmed improvement (``run_paired``);
+    - ``fixed``: a known failure passed on every head sample;
+    - ``unstable``: a check's verdict is unstable, a pass failed on some head sample, or an
+      improvement candidate was not confirmed;
+    - ``new``: the case is new or changed against base;
+    - ``unchanged``: anything else.
+    """
+    outcomes = {j.outcome for j in state.judgements.values()}
+    if outcomes & {Outcome.REGRESSION, Outcome.UNVERIFIABLE_AT_BASE}:
+        return "regressed"
+    if Outcome.STRUCTURAL_FAILURE in outcomes:
+        return "structural"
+    if Outcome.NEW_CASE_FAILURE in outcomes:
+        return "new_failing"
+    if outcomes & NOT_JUDGED or state.improvement_lost:
+        return "not_judged"
+    if state.improvement:
+        return "improved"
+    if any(j.fixed for j in state.judgements.values()):
+        return "fixed"
+    unstable = any(j.unstable for j in state.judgements.values())
+    if unstable or Outcome.UNSTABLE in outcomes or state.improvement is False:
+        return "unstable"
+    return "new" if state.new_case else "unchanged"
+
+
+def count_probe_failures(states: Sequence[CaseState]) -> int:
+    """Cases whose base probe run failed on infrastructure, whatever the HTTP status."""
+    return sum(1 for state in states if "base_probe" in state.infra_errors)
+
+
+def rate_pair(state: CaseState) -> dict[str, bool] | None:
+    """Whether head's first sample and the first probe sample passed ``answer``, the pair
+    the report's overall rate compares. None for a new case, when either side has no
+    sample or failed on infrastructure, or when either verdict is neither pass nor fail."""
+    probe = state.rounds.get("base_probe")
+    if state.new_case or state.first_head is None or not probe:
+        return None
+    if "base_probe" in state.infra_errors:
+        return None
+    head, base = _answer_passed(state.first_head), _answer_passed(probe[0])
+    if head is None or base is None:
+        return None
+    return {"head": head, "base": base}
+
+
+def _answer_passed(score: SampleScore) -> bool | None:
+    """True on an ``answer`` pass, False on a failure, None on anything else."""
+    result = score.results.get(ANSWER)
+    if score.infra or result is None:
+        return None
+    return {Verdict.PASS: True, Verdict.FAIL: False}.get(result.verdict)
+
+
+def count_timeouts(states: Sequence[CaseState]) -> int:
+    """Runs whose final failure was a 504, the app's deadline or the gateway's, one per
+    round of a case. A base round that is its probe's failed run is the probe's 504."""
+    return sum(
+        1
+        for state in states
+        for round_, error in state.infra_errors.items()
+        if error == _TIMEOUT_ERROR and not (round_ == "base" and "base_probe" in state.infra_errors)
+    )
+
+
 def build_report(states: Sequence[CaseState], **header: Any) -> dict[str, Any]:
     """The JSON report: the run header and, per case, every sample and check verdict."""
     cases = {state.case.id: _case_report(state) for state in states}
@@ -760,7 +1077,7 @@ def build_report(states: Sequence[CaseState], **header: Any) -> dict[str, Any]:
 
 def _case_report(state: CaseState) -> dict[str, Any]:
     case = state.case
-    rounds = list(state.rounds)
+    rounds = [round_ for round_ in ROUNDS if round_ in state.rounds]
     checks = {}
     for check, judgement in state.judgements.items():
         entry: dict[str, Any] = {
@@ -780,6 +1097,11 @@ def _case_report(state: CaseState) -> dict[str, Any]:
         "query": case.query,
         "new_case": state.new_case,
         "known_failure": list(case.known_failure.checks) if case.known_failure else [],
+        # Issue 0 means none is filed yet, which is no issue to link.
+        "known_failure_issue": (case.known_failure.issue or None) if case.known_failure else None,
+        "movement": case_movement(state),
+        "improvement_lost": state.improvement_lost,
+        "rate_pair": rate_pair(state),
         "samples": {round_: [_sample_entry(s) for s in state.rounds[round_]] for round_ in rounds},
         "infra_errors": dict(state.infra_errors),
         "checks": checks,
@@ -923,6 +1245,7 @@ async def _run_bound(args: argparse.Namespace, *, reads: Reads, client: httpx.As
         print(single_text(report))
         markdown = single_markdown(report)
     else:
+        head_sha = _head_revision(args.corpus_dir)
         base_cases, base_error = load_base_corpus(args.base_ref, args.corpus_dir)
         states = await run_paired(
             picked,
@@ -939,8 +1262,11 @@ async def _run_bound(args: argparse.Namespace, *, reads: Reads, client: httpx.As
             states,
             mode="paired",
             head_url=args.head_url,
+            head_sha=head_sha,
             base_url=args.base_url,
             base_ref=args.base_ref,
+            timeouts=count_timeouts(states),
+            probe_failures=count_probe_failures(states),
             base_corpus={"loaded": base_cases is not None, "error": base_error},
             exit_code=code,
             case_set=case_set_changes(head_cases, base_cases, selection),
@@ -1014,7 +1340,8 @@ def _write_record(args: argparse.Namespace, single: SingleRun, *, plan: RecordPl
 
 
 def _head_revision(corpus_dir: Path) -> str:
-    """The commit the corpus checkout is at.
+    """The commit the corpus checkout is at: the run record's revision in single mode,
+    the report's ``head_sha`` in paired mode.
 
     Raises:
         SetupError: git cannot read HEAD.
@@ -1022,7 +1349,7 @@ def _head_revision(corpus_dir: Path) -> str:
     try:
         return _git(corpus_dir, "rev-parse", "HEAD").strip()
     except subprocess.CalledProcessError as exc:
-        raise SetupError(f"cannot read HEAD for the run record: {exc.stderr.strip()}") from exc
+        raise SetupError(f"cannot read HEAD of {corpus_dir}: {exc.stderr.strip()}") from exc
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1036,8 +1363,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--run-id and --revision describe the run record, so they need --records")
     if args.samples < 1:
         parser.error("--samples must be at least 1")
-    # A crash must not read as a blocking verdict (1) or infrastructure (3), which the
-    # workflow's override label can release, so every unexpected error exits 2.
+    # A crash must not read as a regression (1) or as infrastructure (3), each of which the
+    # workflow reports as a result, so every unexpected error exits 2.
     try:
         catalogue = _load_catalogue()
         release = _load_release()
