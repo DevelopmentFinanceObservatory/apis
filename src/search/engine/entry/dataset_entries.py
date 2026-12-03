@@ -38,6 +38,8 @@ from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import any_degraded
 from search.engine.region.state import EngineOptions
 from search.models import (
+    Assumption,
+    PartAsked,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
@@ -131,7 +133,10 @@ def _build_candidates_region(
     candidate's echoed `asked` (`asked.carried_asked`), and warns again for the exclusions
     that `asked` records, with no model call (`asked.restated_warnings`). A
     set reads each reading with its own, and a lone survivor's definite part states its
-    own. Candidates that rebuild
+    own. In a set, the dataset notes a survivor states again are those of the datasets its
+    own reading is served from, under its spec_id, as a first-pass set states them
+    (`pipeline._stating_noted_words`), so a note reaches only the reading it is true of.
+    Candidates that rebuild
     to one spec_id keep the first, with its echo, as a first-pass set keeps one reading
     per spec_id. The part is `degraded` when any promote is, survivor or not: an answer built
     from what remained stands on less when a promote's reads failed.
@@ -145,15 +150,25 @@ def _build_candidates_region(
         None if candidate.asked is None else carried_asked(candidate.asked, candidate.identity)
         for candidate in entry.candidates
     ]
-    by_spec_id: dict[str, RegionResult] = {}
+    kept: dict[str, tuple[RegionResult, tuple[Assumption, ...] | None, PartAsked | None]] = {}
     for r, echo, asked in zip(promoted, echoes, carried, strict=True):
-        if r.status == "definite" and r.spec.spec_id not in by_spec_id:
-            warned = (
-                ()
-                if asked is None
-                else [w for w in restated_warnings(r.spec, asked) if w not in r.warnings]
-            )
-            by_spec_id[r.spec.spec_id] = dataclasses.replace(
+        if r.status == "definite" and r.spec.spec_id not in kept:
+            kept[r.spec.spec_id] = (r, echo, asked)
+    in_set = len(kept) >= 2
+    survivors: list[RegionResult] = []
+    for r, echo, asked in kept.values():
+        noted_under = r.spec.spec_id if in_set else None
+        warned = (
+            ()
+            if asked is None
+            else [
+                w
+                for w in restated_warnings(r.spec, asked, noted_under=noted_under)
+                if w not in r.warnings
+            ]
+        )
+        survivors.append(
+            dataclasses.replace(
                 r,
                 assumption_echo=echo,
                 carried_asked=asked,
@@ -163,7 +178,7 @@ def _build_candidates_region(
                     *(() if asked is None else restated_response_warnings(r.spec, asked)),
                 ),
             )
-    survivors = list(by_spec_id.values())
+        )
     timing_by_step = _merge_timing_by_step(promoted)
 
     if len(survivors) >= 2:

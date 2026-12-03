@@ -260,7 +260,9 @@ def reading_warnings(
     return [*own, *response][:MAX_ASKED_WARNINGS]
 
 
-def restated_warnings(spec: Spec, asked: PartAsked) -> list[Warning]:
+def restated_warnings(
+    spec: Spec, asked: PartAsked, *, noted_under: str | None = None
+) -> list[Warning]:
     """The warnings `spec`, a rebuilt part's answer, states again from `asked`, what its
     entry echoed, with no model call: each reading warning raised on its measure
     (`PartAsked.warnings`), each mention that removed nothing from its measure, and each
@@ -271,16 +273,17 @@ def restated_warnings(spec: Spec, asked: PartAsked) -> list[Warning]:
     It also states the notes the datasets `spec` serves declare on the question's noted
     words (`PartAsked.noted_words`, `noted_warnings`), whatever measure it reads: a switch
     to another publisher states that publisher's note, and a switch to a dataset noting
-    none of the words states none. An `asked` recorded before the words were, which holds
-    each note as a `slot_defaulted` warning, states it again verbatim on the same
-    measure."""
+    none of the words states none. The notes are stated under `noted_under`, a reading's
+    spec_id in a rebuilt candidates set, else unscoped. An `asked` recorded before the
+    words were, which holds each note as a `slot_defaulted` warning, states it again
+    verbatim on the same measure."""
     measure = measure_id(spec.definition.identity)
     found = [
         Warning(code=item.code, severity=item.severity, message=item.message)
         for item in asked.warnings
         if item.on == "part" and item.measure == measure
     ]
-    noted = noted_warnings(spec, asked.noted_words or ())
+    noted = noted_warnings(spec, asked.noted_words or (), spec_id=noted_under)
     return [
         *found,
         *(warning for warning in noted if warning not in found),

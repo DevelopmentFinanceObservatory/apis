@@ -19,17 +19,19 @@ import dataclasses
 import pytest
 
 from code_index.declarations import DATASETS
-from code_index.types import CodeRow, NotedWord
+from code_index.types import CodeRow, NotedWord, StatedWord
 from search.engine.asked import measure_id, part_asked
 from search.engine.binders import GeminiBinder
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
+from search.engine.sources.wire import _reading_asked
 from search.models import (
     MAX_NOTED_WORD_CHARS,
     MAX_NOTED_WORDS,
     AskedWarning,
+    CandidatesPart,
     DatasetResubmitInput,
     DefinitePart,
     IdentityBindingValue,
@@ -37,6 +39,8 @@ from search.models import (
     PartOrigin,
     Resolution,
     ResolveRequest,
+    ResubmitCandidate,
+    ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     TimeWindow,
 )
@@ -606,3 +610,133 @@ def test_every_noted_word_fits_an_asked_noted_word_list():
     assert words
     assert len(words) <= MAX_NOTED_WORDS
     assert max(len(word) for word in words) <= MAX_NOTED_WORD_CHARS
+
+
+_OTHER_CLIMATE = "provenance/OtherClimateFinance"
+# Another publisher's climate finance on its own population type, a reading beside ONE's
+# that the binder nominates. It reads "aid" as a word its rows state, with no note.
+_OTHER_CLIMATE_TOTAL = dataclasses.replace(
+    _flow("TESTFIXTURE/Noted/OtherClimateTotal", {"climatePolicyObjective": _TOTAL}, _CLIMATE),
+    population_type="ClimateFinancePledge",
+    datasets=(_OTHER_CLIMATE,),
+)
+
+
+def _noted_word_candidates():
+    """ "climate aid to Kenya" answered as candidates, ONE's climate finance noting "aid"
+    and another publisher's stating it, and the rows and graph it was answered over. The
+    caller serves the index for the door's own reads."""
+    rows = (*_ROWS_WITH_ODA, _OTHER_CLIMATE_TOTAL)
+    other = dataclasses.replace(
+        _dataset(_CLIMATE, 3),
+        id=_OTHER_CLIMATE,
+        label="Other climate finance",
+        stated_words=(StatedWord(word="aid", measured_property="amount"),),
+    )
+    index = _index(
+        (*_CODES, _ODA_FLOW),
+        datasets=(*_DATASETS, other),
+        rows=rows,
+        systems={**_SYSTEMS, "crsTypeOfFlow": (False, "type of flow")},
+    )
+    recipient = {row.dcid: "financingRecipient" in row.observation_properties for row in rows}
+    records = [
+        (row.dcid, dataset, _DEU, _KEN if recipient[row.dcid] else ABSENT_ENTITY, [2021])
+        for row in rows
+        for dataset in row.datasets
+    ]
+    graph = _graph(
+        _CLIMATE_AID, ((_CLIMATE_TOTAL.dcid, 0.8), (_OTHER_CLIMATE_TOTAL.dcid, 0.79)), rows=rows
+    )
+    return index, records, recipient, graph
+
+
+def _reading_of(result, dcid: str) -> str:
+    """The spec_id of the reading of `result` serving StatVar `dcid`."""
+    (spec_id,) = (
+        spec.spec_id
+        for spec in result.specs
+        if [member.ref.ref for member in spec.resolved.members] == [dcid]
+    )
+    return spec_id
+
+
+def _scoped_notes(warnings) -> list[tuple[str, str | None]]:
+    return [(w.message, w.spec_id) for w in warnings if w.code == SLOT_DEFAULTED]
+
+
+@pytest.mark.parametrize("rebuilt", [False, True], ids=["first-answer", "rebuilt"])
+def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
+    rebuilt: bool, monkeypatch: pytest.MonkeyPatch
+):
+    """ "climate aid to Kenya" offers ONE's climate finance, which notes "aid", beside
+    another publisher's, whose rows state the word. The note is stated under ONE's reading
+    alone, on the first answer and on the set its readings' entries rebuild through the
+    dataset_resubmit door with no model call, so the other reading carries no note."""
+    index, records, recipient, graph = _noted_word_candidates()
+    with serving_index(index):
+        # The dataset_resubmit door reads the process coverage service.
+        coverage = patch_coverage(
+            monkeypatch,
+            records,
+            role_names={
+                dcid: RoleNames(
+                    donor="financingProvider",
+                    recipient="financingRecipient" if has_recipient else None,
+                )
+                for dcid, has_recipient in recipient.items()
+            },
+            facet_metadata={
+                dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
+                for dataset in (_CRS, _DAC1, _CLIMATE, _OTHER_CLIMATE)
+            },
+        )
+        first = asyncio.run(
+            resolve_variable(
+                "climate aid",
+                entities=["Kenya"],
+                date_request=None,
+                detect_query=_CLIMATE_AID,
+                role_query=_CLIMATE_AID,
+                entity_roles=door_roles_for_test_query(_CLIMATE_AID, ["Kenya"]),
+                pac=True,
+                graph=graph,
+                resolver=make_resolver(graph),
+                llm=_Reply(0),
+                binder=_ElectNominating(_CLIMATE_TOTAL.dcid),
+                sdmx=FakeSdmxClient(observations={}),
+                base_timing={},
+                coverage=FakeCoverageService(coverage).snapshot(),
+                source_scope=None,
+            )
+        )
+        assert first.status == "candidates", first
+        one = _reading_of(first, _CLIMATE_TOTAL.dcid)
+        if not rebuilt:
+            assert _scoped_notes(first.warnings) == [(_NOTE, one)]
+            return
+        entry = ResubmitCandidatesEntry(
+            variable_text="climate aid",
+            ordering="intent_rank",
+            truncated=False,
+            candidates=[
+                ResubmitCandidate(
+                    identity=spec.definition.identity,
+                    entity_groups=spec.resolved.entity_groups,
+                    asked=_reading_asked(first, spec),
+                )
+                for spec in first.specs
+            ],
+        )
+        response = offline_resolve(
+            ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+            graph=graph,
+            llm=_NoCall(),
+            sdmx=FakeSdmxClient(observations={}),
+        )
+
+    assert isinstance(response, Resolution), response
+    (part,) = response.parts
+    assert isinstance(part, CandidatesPart), part
+    assert one in {spec.spec_id for spec in part.candidates.specs}
+    assert _scoped_notes(part.warnings) == [(_NOTE, one)]
