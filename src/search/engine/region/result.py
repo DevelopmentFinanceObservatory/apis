@@ -381,6 +381,12 @@ class RegionResult:
     # answer (`source_choice.idle_exclusion_words`), which its `asked.exclusions` records
     # under the answer's spec_id. Empty where none was idle.
     idle_exclusions: tuple[str, ...] = ()
+    # The words of the question the elected shape's datasets note (`dataset_noted_words`),
+    # which its `asked.noted_words` records, and the note each dataset a reading is served
+    # from declares on them, which the result's warnings state
+    # (`pipeline._stating_noted_words`). Empty on a refusal, which states no note.
+    noted_words: tuple[str, ...] = ()
+    noted_warnings: tuple[Warning, ...] = ()
     # Unawaited coverage probe for streamed slot options, sent after `response`.
     # It leaves `specs[].slot_options` and the buffered response unchanged.
     # Its events and warnings feed the terminal `done` event.

@@ -1356,6 +1356,7 @@ _COPIED_FIELDS = frozenset(
         "measure_elected_properties",
         "defaulted_properties",
         "slot_defaults",
+        "noted_words",
         "query_qualifiers",
         "would_refuse",
         "word_verdicts",
@@ -3688,9 +3689,9 @@ def dataset_noted_words(
     Climate Finance.
 
     The coverage rule reads each such word (`_conversational_words`) and the answer states
-    each one's note (`phase_election.settle_shape`). The family election reads one beside
-    a rival only on a family that reads a phrase of its own codes the rival does not read
-    (`bound_values.elect_five_tuple_family`), so "aid attributed to donors" keeps DAC2a's
+    the note of each dataset it is served from on it (`pipeline._stating_noted_words`). The
+    family election reads one beside a rival only on a family that reads a phrase of its
+    own codes the rival does not read (`bound_values.elect_five_tuple_family`), so "aid attributed to donors" keeps DAC2a's
     imputed line beside the climate table, which reads only the measure DAC2a reads too.
     Recall reads none, so "aid to Kenya" draws no climate finance table into its pool."""
     datasets = declared_datasets(shape, index)

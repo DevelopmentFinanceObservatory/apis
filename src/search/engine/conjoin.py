@@ -730,6 +730,8 @@ def _status_part(
             carried_asked=region.carried_asked,
             asked_exclusions=region.asked_exclusions,
             idle_exclusions=region.idle_exclusions,
+            noted_words=() if folded else representative.noted_words,
+            noted_warnings=representative.noted_warnings,
             stated_warnings=[
                 warning
                 for warning in region.unapplied_qualifier_warnings

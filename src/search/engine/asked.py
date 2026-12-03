@@ -16,6 +16,8 @@ from typing import cast, get_args
 
 from code_index.scope_conventions import NETTING_BASIS_SLOT, BasisMeasure
 from code_index.shared import get_index, get_measure_index
+from search.engine.departures import served_datasets
+from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS
 from search.engine.spec_id import identity_spec_id
@@ -24,6 +26,7 @@ from search.models import (
     MAX_ASKED_WARNING_CHARS,
     MAX_ASKED_WARNINGS,
     MAX_EXCLUSION_PHRASE_CHARS,
+    MAX_NOTED_WORDS,
     AskedExclusion,
     AskedMeasure,
     AskedWarning,
@@ -90,6 +93,8 @@ def part_asked(
     idle: Sequence[str] = (),
     warnings: Sequence[Warning] = (),
     stated: Sequence[Warning] = (),
+    noted: Sequence[str] = (),
+    noted_stated: Collection[Warning] = (),
 ) -> PartAsked:
     """What the request of a definite part answering with `spec` asked of its measure and
     window, and the datasets it excluded.
@@ -124,7 +129,14 @@ def part_asked(
     `MAX_ASKED_EXCLUSIONS`, and the warnings about how the question was read among
     ``warnings``, the part's own (`PartAsked.warnings`, `reading_warnings`), and among
     ``stated``, the response's that the part leaves unapplied, under the same measure_id; a
-    posted part carries its origin's or its echo's."""
+    posted part carries its origin's or its echo's.
+
+    The noted words (`PartAsked.noted_words`) are, likewise, the origin's or the carried
+    echo's. A part a question answers records ``noted``, the words its datasets note that
+    the question uses (`RegionResult.noted_words`), where `spec` states a note on one of
+    them (`noted_warnings`), and its reading warnings leave out ``noted_stated``, the notes
+    the part states on them (`RegionResult.noted_warnings`), so each note is recorded once,
+    as words."""
     identity = spec.definition.identity
     if origin is None and carried is not None:
         kinds = {(item.axis, item.value): item.kind for item in carried.measure}
@@ -137,6 +149,7 @@ def part_asked(
             excluded_datasets=carried.excluded_datasets,
             exclusions=carried.exclusions,
             warnings=carried.warnings,
+            noted_words=carried.noted_words,
         )
     if origin is not None:
         named_values = {
@@ -179,14 +192,23 @@ def part_asked(
     read = (
         origin.asked.warnings
         if origin is not None
-        else reading_warnings(spec, warnings, stated=stated)
+        else reading_warnings(
+            spec, [warning for warning in warnings if warning not in noted_stated], stated=stated
+        )
     )
+    if origin is not None:
+        noted_words = origin.asked.noted_words
+    else:
+        noted_words = (
+            list(dict.fromkeys(noted))[:MAX_NOTED_WORDS] if noted_warnings(spec, noted) else None
+        )
     return PartAsked(
         measure=measure,
         window=window,
         excluded_datasets=excluded_datasets,
         exclusions=exclusions,
         warnings=read,
+        noted_words=noted_words,
     )
 
 
@@ -244,14 +266,53 @@ def restated_warnings(spec: Spec, asked: PartAsked) -> list[Warning]:
     (`PartAsked.warnings`), each mention that removed nothing from its measure, and each
     organisation an exclusion left out as a source that `spec` counts or may count as a
     party (`source_choice.asked_exclusion_warnings`). A date or place edit keeps the
-    measure; a measure edit or a switch to another dataset's shape moves it."""
+    measure; a measure edit or a switch to another dataset's shape moves it.
+
+    It also states the notes the datasets `spec` serves declare on the question's noted
+    words (`PartAsked.noted_words`, `noted_warnings`), whatever measure it reads: a switch
+    to another publisher states that publisher's note, and a switch to a dataset noting
+    none of the words states none. An `asked` recorded before the words were, which holds
+    each note as a `slot_defaulted` warning, states it again verbatim on the same
+    measure."""
     measure = measure_id(spec.definition.identity)
     found = [
         Warning(code=item.code, severity=item.severity, message=item.message)
         for item in asked.warnings
         if item.on == "part" and item.measure == measure
     ]
-    return found + asked_exclusion_warnings(spec, asked.exclusions, measure=measure)
+    noted = noted_warnings(spec, asked.noted_words or ())
+    return [
+        *found,
+        *(warning for warning in noted if warning not in found),
+        *asked_exclusion_warnings(spec, asked.exclusions, measure=measure),
+    ]
+
+
+def noted_warnings(
+    spec: Spec, words: Collection[str], *, spec_id: str | None = None
+) -> list[Warning]:
+    """The note each dataset `spec` is served from (`departures.served_datasets`) declares
+    on one of `words` (`DatasetDeclaration.noted_words`), each note once, in the code
+    index's dataset order, warned `slot_defaulted` under `spec_id`. ONE Data Climate
+    Finance notes "aid", since its figures count other official flows as well as ODA; a
+    dataset noting none of `words` adds none. Both the first answer
+    (`pipeline._stating_noted_words`) and a rebuilt part (`restated_warnings`) state notes
+    through it."""
+    if not words:
+        return []
+    index = get_index()
+    served = {index.dataset_of(ref) for ref in served_datasets(spec)}
+    notes = dict.fromkeys(
+        noted.note
+        for dataset_id, dataset in index.datasets.items()
+        if dataset_id in served
+        for noted in dataset.noted_words
+        if noted.word in words
+    )
+    return [
+        Warning(code=SLOT_DEFAULTED, severity="warn", message=note, spec_id=spec_id)
+        for note in notes
+    ]
 
 
 def restated_response_warnings(spec: Spec, asked: PartAsked) -> list[Warning]:

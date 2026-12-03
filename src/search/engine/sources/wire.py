@@ -230,6 +230,8 @@ def _reading_asked(region: RegionResult | None, spec: Spec) -> PartAsked | None:
         organisations=region.asked_exclusions,
         idle=region.idle_exclusions,
         warnings=region.warnings,
+        noted=region.noted_words,
+        noted_stated=region.noted_warnings,
     )
 
 

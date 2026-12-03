@@ -1508,6 +1508,9 @@ class ResolveState:
     defaulted_properties: frozenset[str] = frozenset()
     # What each declared default that fired states, by its property (`slot_default_phrases`).
     slot_defaults: dict[str, SlotDefaultDisclosure] = field(default_factory=dict)
+    # The words of the part the elected shape's datasets note (`dataset_noted_words`), whose
+    # notes the answer states (`pipeline._stating_noted_words`) and its `asked` records.
+    noted_words: tuple[str, ...] = ()
     # Each named narrowing term and its outcome; build_spec records these, and
     # coverage and final assembly use them for their guards.
     query_qualifiers: list[ResolvedQualifier] = field(default_factory=list)

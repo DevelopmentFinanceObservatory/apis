@@ -1602,9 +1602,9 @@ class _RepairedBindings:
     default_disclosures: Mapping[str, SlotDefaultDisclosure] = field(default_factory=dict)
     # What each broad reading that fired states, by property (`apply_broad_readings`).
     broad_readings: tuple[tuple[str, SlotDefaultDisclosure], ...] = ()
-    # The note of each word the question uses for the shape's rows that their figures do
-    # not mean exactly (`dataset_noted_words`).
-    noted_warnings: tuple[Warning, ...] = ()
+    # Each word the question uses for the shape's rows that their figures do not mean
+    # exactly (`dataset_noted_words`), whose notes the answer states.
+    noted_words: tuple[str, ...] = ()
     # The measure basis the part is counted on (`_part_basis`), the place roles the
     # bindings settled under, and the settled bindings (`_settle_query_places`).
     basis: BasisElection | None = None
@@ -1702,13 +1702,10 @@ def _settle_repair(
     )
 
     # A word the question uses for the elected shape's rows that their figures do not mean
-    # exactly ("aid" on the climate finance tables) is read, and its note says what the
-    # figure holds instead.
-    noted_warnings = tuple(
-        Warning(code=SLOT_DEFAULTED, severity="warn", message=note)
-        for note in dict.fromkeys(
-            noted.note for noted in dataset_noted_words(shape, get_index(), state)
-        )
+    # exactly ("aid" on the climate finance tables) is read. The answer states the note of
+    # each dataset it is served from on it (`pipeline._stating_noted_words`).
+    noted_words = tuple(
+        dict.fromkeys(noted.word for noted in dataset_noted_words(shape, get_index(), state))
     )
 
     # The query's places bind to the elected shape once, here, with a whole total where the
@@ -1726,7 +1723,7 @@ def _settle_repair(
         default_warnings=default_warnings,
         default_disclosures=default_disclosures,
         broad_readings=broad_readings,
-        noted_warnings=noted_warnings,
+        noted_words=noted_words,
         basis=basis,
         place_roles=place_roles,
         settled=settled,
@@ -1830,7 +1827,7 @@ def _install_repaired(state: ResolveState, repair: _RepairedBindings) -> RegionR
     for prop, disclosure in repair.broad_readings:
         state.warnings.extend(disclosure.warnings)
         state.slot_defaults[prop] = disclosure
-    state.warnings.extend(repair.noted_warnings)
+    state.noted_words = repair.noted_words
 
     assert repair.settled is not None  # `_settle_repair` settles every part a code admits
     state.query_place_roles = repair.place_roles

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -29,6 +29,10 @@ MAX_MEASURE_ID_CHARS = 64
 # The reading warnings a part records, and the longest message one states.
 MAX_ASKED_WARNINGS = 8
 MAX_ASKED_WARNING_CHARS = 1000
+# The words of a question a part's datasets note, and the longest one. A test pins both
+# against the words the code index's datasets declare (`DatasetDeclaration.noted_words`).
+MAX_NOTED_WORDS = 8
+MAX_NOTED_WORD_CHARS = 100
 
 # The warning codes about how the question was read that no identity re-read raises, which
 # a part's `asked` carries so a rebuilt part states them again (`PartAsked.warnings`): the
@@ -206,5 +210,22 @@ class PartAsked(StrictModel):
             "rebuilt part states again while it answers the same measure (AskedWarning). A "
             "switch and an edit carry them, as excluded_datasets. [] when the answer "
             "states none"
+        ),
+    )
+    noted_words: (
+        list[Annotated[str, Field(min_length=1, max_length=MAX_NOTED_WORD_CHARS)]] | None
+    ) = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_NOTED_WORDS,
+        description=(
+            "the words of the question the answer's datasets note, such as 'aid' on ONE "
+            "Data Climate Finance, whose figures count other official flows as well as ODA. "
+            "The answer states the note each dataset it reads declares on these words, and a "
+            "rebuilt part states the notes of the datasets it then reads, so a switch to "
+            "another publisher states that publisher's note and a switch to a dataset "
+            "noting none of the words states none. A switch and an edit carry them, as "
+            "excluded_datasets. None, and absent from the response, when the answer states "
+            "no note"
         ),
     )

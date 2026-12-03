@@ -1469,6 +1469,9 @@ def _finalize_merged_region(
             p for r in group for p in r.admitted_qualifier_phrases
         ),
         every_member_axes=frozenset(axis for r in group for axis in r.every_member_axes),
+        # The merged answer states every member's notes, so its `asked` records each word.
+        noted_words=tuple(dict.fromkeys(word for r in group for word in r.noted_words)),
+        noted_warnings=tuple(dict.fromkeys(w for r in group for w in r.noted_warnings)),
         # A fact survives with its warning, so every member's facts carry over.
         departure_facts={key: fact for r in group for key, fact in r.departure_facts.items()},
         measure_partition=measure_partition,

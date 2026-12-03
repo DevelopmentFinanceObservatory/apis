@@ -473,6 +473,8 @@ def build_definite_part(
     carried_asked: PartAsked | None = None,
     asked_exclusions: Sequence[AskedExclusion] = (),
     idle_exclusions: Sequence[str] = (),
+    noted_words: Sequence[str] = (),
+    noted_warnings: Collection[Warning] = (),
     stated_warnings: Sequence[Warning] = (),
 ) -> DefinitePart:
     """Build a definite part around its answering spec.
@@ -508,7 +510,10 @@ def build_definite_part(
     ``asked_exclusions`` and ``idle_exclusions`` the exclusions its question asked
     (`RegionResult.asked_exclusions`, `RegionResult.idle_exclusions`), and
     ``stated_warnings`` the response's warnings whose phrase it leaves unapplied, which its
-    `asked` records (`asked.reading_warnings`).
+    `asked` records (`asked.reading_warnings`). ``noted_words`` are the question's words its
+    datasets note and ``noted_warnings`` the notes it states on them
+    (`RegionResult.noted_words`, `RegionResult.noted_warnings`), which its `asked` records
+    as words alone.
     """
     # A definite spec must carry at least one confirmed StatVar.
     assert spec.resolved.members, "definite Spec has empty stat_vars"
@@ -539,6 +544,8 @@ def build_definite_part(
             idle=idle_exclusions,
             warnings=warnings,
             stated=stated_warnings,
+            noted=noted_words,
+            noted_stated=noted_warnings,
         ),
         departures=definite_departures(
             spec,

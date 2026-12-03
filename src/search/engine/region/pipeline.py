@@ -29,7 +29,7 @@ from origin_catalogue import (
     unit_held_reads,
 )
 from search.catalogue.check import REFUSING_DEPARTURES
-from search.engine.asked import named_measure_values
+from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient, late_families_of
@@ -1581,6 +1581,32 @@ def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> Regio
     )
 
 
+def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result`, the outcome of the pass `state` resolved, stating the note each dataset a
+    reading of it is served from declares on the words of the part the elected shape's
+    datasets note (`ResolveState.noted_words`, `asked.noted_warnings`): a definite answer's
+    unscoped, and each reading's of a candidates part under its spec_id, so a reading
+    served from a dataset noting none of the words states none. The words and the stated
+    notes ride on the result (`RegionResult.noted_words`, `RegionResult.noted_warnings`),
+    which its `asked` records once, as words. A refusal states no note."""
+    if not state.noted_words or result.status not in ("definite", "candidates"):
+        return result
+    scoped = result.status == "candidates"
+    noted = tuple(
+        warning
+        for spec in result.specs
+        for warning in noted_warnings(
+            spec, state.noted_words, spec_id=spec.spec_id if scoped else None
+        )
+    )
+    return dataclasses.replace(
+        result,
+        warnings=(*result.warnings, *noted),
+        noted_words=state.noted_words,
+        noted_warnings=noted,
+    )
+
+
 async def _run_phases(state: ResolveState) -> RegionResult:
     """Run `_PHASES` in order until one returns the terminal result. Once the pass's menu
     stands (`ResolveState.capped_shapes`), every later read goes through the catalogue scoped
@@ -1688,7 +1714,8 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                     if (refused := unserved_scope_refusal(answered)) is not None:
                         await _cancel_trailing_tasks([answered])
                         return _with_pass_facts(refused, state)
-                    return _with_pass_facts(await _with_composite_preview(answered, state), state)
+                    previewed = await _with_composite_preview(answered, state)
+                    return _with_pass_facts(_stating_noted_words(previewed, state), state)
                 if state.capped_shapes and state.scope is not None and not scoped:
                     reads.enter_context(scoped_reads(state.scope.provenances))
                     scoped = True
