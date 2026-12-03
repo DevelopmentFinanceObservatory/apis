@@ -810,6 +810,9 @@ def _reads_as_party(region: RegionResult, contested: ContestedOrganisation) -> b
     return bound or normalise_source_text(contested.entity) in refused_on
 
 
+_UNBOUND_AXES: tuple[RoleAxis, ...] = ("origin", "destination")
+
+
 def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ...]:
     """The flow axes on which `spec`'s data counts one of `parties`, code-index parties
     (`CodeIndex.parties`), in axis order. A dataset serving `spec` (`served_datasets`) must
@@ -819,10 +822,13 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
     which holds IDA and IBRD, the World Bank's donor rows. The party's class is that of each
     kind it takes in the dataset (`PartyRow.kinds_over`, which reads a composite as its
     tables), and a marker with a year window holds only where the years `spec`'s data serve
-    meet it (`_marker_holds`). An axis `spec` binds no party on, or binds only other parties
-    or totals without a marker that holds, counts none, since the index cannot show the
-    party is among what it reads. An entity the answer's read plan serves no point at on its
-    role (`ResolvedSpec.unserved_entities`) binds nothing the data count."""
+    meet it (`_marker_holds`). An axis `spec` binds only other parties or totals without a
+    marker that holds counts none, since the index cannot show the party is among what it
+    reads. An axis `spec` leaves open (`identity.open_roles`: "ODA to Nigeria by donor") or
+    binds nothing on reads every party there, so it counts one of `parties` wherever a
+    dataset serving `spec` publishes it on that axis. An entity the answer's read plan
+    serves no point at on its role (`ResolvedSpec.unserved_entities`) binds nothing the data
+    count."""
     index = get_index()
     datasets = served_datasets(spec)
     unserved = frozenset(spec.resolved.unserved_entities)
@@ -832,8 +838,18 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
             continue
         if (axis := role_key_axis(entity.role)) is not None:
             bound.setdefault(axis, []).append(entity.ref)
-    counted: list[RoleAxis] = []
+    counted: list[RoleAxis] = [
+        axis
+        for axis in _UNBOUND_AXES
+        if (axis in (spec.definition.identity.open_roles or ()) or axis not in bound)
+        and any(
+            (row := index.parties.get(dcid)) is not None and row.publishes(axis, datasets)
+            for dcid in parties
+        )
+    ]
     for axis, refs in bound.items():
+        if axis in counted:
+            continue
         for dcid in parties:
             row = index.parties.get(dcid)
             if row is None or not row.publishes(axis, datasets):

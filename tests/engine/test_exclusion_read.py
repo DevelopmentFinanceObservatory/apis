@@ -381,6 +381,47 @@ def test_a_stretch_is_judged_on_the_words_its_blank_removed(query, left_out, run
     } == runs
 
 
+def test_a_stretch_judges_only_the_items_inside_its_phrase():
+    """A source item written past the phrase is none of the stretch's words, so the stretch
+    is judged on the items inside it."""
+    query = "ODA to Kenya excluding humanitarian aid from the CRS"
+    read = ExclusionRead(
+        exclusions=[
+            Exclusion(
+                phrase="excluding humanitarian aid",
+                items=[
+                    *_items("humanitarian aid"),
+                    ExcludedItem(span="CRS", text="CRS", kind="source", publisher=True),
+                ],
+            )
+        ]
+    )
+    reading = admit_exclusions(query, read)
+    (requirements,) = exclusion_requirements([list(reading.left_out)], variables=["ODA"])
+
+    assert [s.things for s in reading.left_out] == [("humanitarian aid",)]
+    assert {
+        (excluded_run(r.rule), getattr(r.rule, "property_dcid", None) or r.rule.code.property_dcid)
+        for r in requirements
+    } == {("humanitarian aid", "crsPurpose")}
+
+
+def test_an_item_outside_every_occurrence_of_its_phrase_counts_once():
+    """`outside` counts each item the read places outside its phrase once, however often the
+    query writes the phrase."""
+    query = "ODA excluding data and OOF excluding data from the CRS"
+    read = ExclusionRead(
+        exclusions=[
+            Exclusion(
+                phrase="excluding data",
+                items=[ExcludedItem(span="CRS", text="CRS", kind="source", publisher=True)],
+            )
+        ]
+    )
+
+    assert admit_exclusions(query, read).outside == 1
+
+
 def test_one_stretch_written_in_two_cases_is_one_record():
     """A phrase the query writes twice in two cases leaves out one stretch, quoted as first
     written, with a blank at each occurrence."""

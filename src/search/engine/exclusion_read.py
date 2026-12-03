@@ -256,11 +256,7 @@ async def read_exclusions(
             admit_exclusions(query, sample, sources=sources) for sample in (read, second)
         )
         if first.outside:
-            logger.info(
-                "Exclusion read places %d item(s) outside their phrase; the read is served "
-                "unstored",
-                first.outside,
-            )
+            # The door logs the count where it serves the read (`entry.raw_text`).
             return False
         if first.compiled() != other.compiled():
             logger.info("Exclusion read samples disagree; the read is served unstored")
@@ -489,13 +485,14 @@ class _Located:
     written: bool
     outside: bool = False
     named_as: tuple[str, ...] = ()
+    before: bool = False
 
     @property
     def counts(self) -> bool:
         """Whether the item counts toward what its phrase's stretch leaves out: all but an
-        item the read calls other that the query writes only outside the phrase, which is
-        disclosed on its own."""
-        return not (self.outside and self.item.kind == "other")
+        item written only outside the phrase that the read calls other, or that the query
+        writes only before the phrase, which is disclosed on its own."""
+        return not (self.outside and (self.item.kind == "other" or self.before))
 
 
 def _locate(
@@ -507,13 +504,19 @@ def _locate(
     those within the phrase ("grants to Kenya" read from "excluding grants" judges
     "grants"). A source or organisation item names its source from every occurrence of its
     span the query writes as a source name can be written (`source_scan.written_as_source`),
-    wherever it lies: "UN" read from "sauf un financement de l'UN" names the UN by "l'UN",
-    past the French article. Nothing outside the phrase is blanked."""
+    wherever it lies "UN" read from "sauf un financement de l'UN" names the UN by "l'UN",
+    past the French article, from the phrase's start on: an item the query writes only
+    before the phrase ("CRS" in "CRS data on ODA to Kenya excluding loans") names none and is
+    disclosed on its own. Nothing outside the phrase is blanked."""
     start, end = phrase
     words = fold(item.span)
     found = _find(words, text) if words else []
     named_as = (
-        tuple(dict.fromkeys(text[s:e] for s, e in found if written_as_source(text[s:e])))
+        tuple(
+            dict.fromkeys(
+                text[s:e] for s, e in found if s >= start and written_as_source(text[s:e])
+            )
+        )
         if item.kind != "other"
         else ()
     )
@@ -523,7 +526,15 @@ def _locate(
         return _Located(
             item, clipped, text[clipped[0] : clipped[1]], written=True, named_as=named_as
         )
-    return _Located(item, None, words, written=bool(found), outside=bool(found), named_as=named_as)
+    return _Located(
+        item,
+        None,
+        words,
+        written=bool(found),
+        outside=bool(found),
+        named_as=named_as,
+        before=bool(found) and first is None,
+    )
 
 
 def _excluded_sources(
@@ -668,22 +679,28 @@ def admit_exclusions(
                     [_Located(item, None, base.fold(item.span), False) for item in exclusion.items],
                 )
             ]
+        # An item outside its phrase at every occurrence counts once.
+        outside += sum(
+            all(located[index].outside for _, located in readings)
+            for index in range(len(exclusion.items))
+        )
+        for index in range(len(exclusion.items)):
+            if not any(located[index].counts for _, located in readings):
+                # Counted at no occurrence, and extraction reads its words, so it cannot be
+                # left out: disclosed alone.
+                words = readings[0][1][index].words
+                key = words.casefold()
+                quoted.setdefault(key, words)
+                shown.setdefault(key, words)
+                things.setdefault(key, []).append(words)
+                held.setdefault(key, [])
         for occurrence, located in readings:
             text = phrase if occurrence is None else normal[slice(*occurrence)]
             origin = 0 if occurrence is None else occurrence[0]
-            outside += sum(item.outside for item in located)
-            for item in located:
-                if not item.counts:
-                    # Extraction reads its words, so it cannot be left out: disclosed alone.
-                    key = item.words.casefold()
-                    quoted.setdefault(key, item.words)
-                    shown.setdefault(key, item.words)
-                    things.setdefault(key, []).append(item.words)
-                    held.setdefault(key, [])
-            # An item the query writes only outside the stretch is none of its words.
-            spans = list(
-                dict.fromkeys(item.words for item in located if item.counts and item.words)
-            )
+            # The stretch's words are those of the items inside the phrase, or that the query
+            # writes nowhere; an item outside the phrase is none of them.
+            inside = [item for item in located if item.counts and not item.outside]
+            spans = list(dict.fromkeys(item.words for item in inside if item.words))
             left_words = frozenset(
                 token.text.casefold() for words in spans for token in word_tokens(words)
             )
@@ -693,8 +710,13 @@ def admit_exclusions(
                 key = stretch.casefold()
                 quoted.setdefault(key, stretch)
                 words = shown.setdefault(key, text[slice(*piece.shown)])
+                own = [item for item in inside if _piece_of(item, origin, pieces) == index]
                 things.setdefault(key, []).extend(
-                    _left_out_words(spans, words, whole=piece.blank == (0, len(text)))
+                    _left_out_words(
+                        list(dict.fromkeys(item.words for item in own if item.words)),
+                        words,
+                        whole=piece.blank == (0, len(text)),
+                    )
                 )
                 held.setdefault(key, []).extend(
                     item

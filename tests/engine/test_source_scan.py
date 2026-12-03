@@ -2325,6 +2325,16 @@ _SHORT_STRETCHES = [
         [_in("DAC"), _out("the CRS")],
         id="a-collection-less-one-member",
     ),
+    # A source item the query writes only before the phrase is disclosed on its own.
+    pytest.param(
+        "CRS data on ODA to Kenya excluding loans",
+        "excluding loans",
+        [_other("loans"), _src("CRS")],
+        "CRS data on ODA to Kenya ;",
+        ["CRS", "excluding loans"],
+        [_in("CRS")],
+        id="a-source-written-before-the-phrase",
+    ),
     # An item the read calls other, written only past the phrase, is disclosed on its own.
     pytest.param(
         "ODA to Kenya excluding, in 2020, loans",
@@ -2336,6 +2346,28 @@ _SHORT_STRETCHES = [
         id="another-item-past-the-phrase",
     ),
 ]
+
+
+def test_an_include_the_exclusion_drops_still_covers_its_entity_words(
+    dictionary: SourceDictionary,
+):
+    """An include the stretch's exclusion drops is no mention, and its words still name a
+    source, so the entity extraction read there leaves the entities."""
+    query = "ODA to Nigeria excluding data from the World Bank"
+    reading = _left_out(
+        query, "excluding data", items=[_org("World Bank", publisher=True)], sources=dictionary
+    )
+    scan = scan_sources(
+        reading.text,
+        dictionary=dictionary,
+        measures=["ODA"],
+        entity_spans=["Nigeria", "World Bank"],
+        index=get_index(),
+        left_out=reading.left_out,
+    )
+
+    assert list(scan.per_measure[0]) == [_out("World Bank")]
+    assert scan.source_entities == {"World Bank"}
 
 
 def test_a_later_clause_keeps_the_source_a_stretch_leaves_out_of_another_measure(
@@ -2773,16 +2805,22 @@ _IDA = "InternationalDevelopmentAssociation"
 _OFFICIAL_DONORS = "DACOfficialDonors"
 
 
-def _reading(index: int, table: str, donor: str) -> tuple[Spec, str]:
-    """A reading of ODA to Nigeria from `table` with `donor` bound as its origin, and the
-    table, which serves it."""
+def _reading(index: int, table: str, donor: str | None) -> tuple[Spec, str]:
+    """A reading of ODA to Nigeria from `table` with `donor` bound as its origin, else with
+    the origin left open ("by donor"), and the table, which serves it."""
     spec = conjoin_spec(_PERSON_SHAPE, f"reading{index}", sv_dcid=f"sv{index}")
     entities = [
         ResolvedEntity(ref="country/NGA", role="destination"),
-        ResolvedEntity(ref=donor, role="origin"),
+        *([ResolvedEntity(ref=donor, role="origin")] if donor is not None else []),
     ]
     resolved = spec.resolved.model_copy(update={"entities": entities})
-    return spec.model_copy(update={"resolved": resolved}), table
+    spec = spec.model_copy(update={"resolved": resolved})
+    if donor is None:
+        identity = spec.definition.identity.model_copy(update={"open_roles": ["origin"]})
+        spec = spec.model_copy(
+            update={"definition": spec.definition.model_copy(update={"identity": identity})}
+        )
+    return spec, table
 
 
 def _read(*entries: tuple[str, Sequence[ExcludedItem]]) -> ExclusionRead:
@@ -2852,6 +2890,18 @@ _DOOR_ROWS = [
         [],
         [],
         id="counted-only-past-the-cap",
+    ),
+    # An answer that leaves the donor axis open counts every donor DAC2a publishes.
+    pytest.param(
+        "ODA to Nigeria by donor excluding the World Bank",
+        _read(("excluding the World Bank", [_WB])),
+        ["Nigeria"],
+        [_out("World Bank")],
+        [(_DAC2A_TABLE, None)],
+        6,
+        [(0, ["World Bank"])],
+        [],
+        id="the-donor-axis-open",
     ),
     # A stretch the part reports as not applied raises no organisation warning beside it.
     pytest.param(

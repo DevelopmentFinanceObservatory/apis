@@ -764,7 +764,8 @@ async def _read_and_extract(
         reading = admit_exclusions(query, read, sources=sources)
         if reading.outside:
             logger.info(
-                "Exclusion read places %d item(s) outside their phrase; served", reading.outside
+                "Exclusion read places %d item(s) outside their phrase; served unstored",
+                reading.outside,
             )
         if reading.text == query:
             result, usage, timing_extract = await speculative

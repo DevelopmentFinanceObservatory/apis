@@ -976,35 +976,57 @@ def test_a_part_excluding_a_source_that_publishes_none_of_its_shapes_answers_and
 
 _IDA = "InternationalDevelopmentAssociation"
 _IBRD = "InternationalBankForReconstructionAndDevelopment"
+_NIGERIA = ("destination", "country/NGA")
 
 
 @pytest.mark.parametrize(
-    ("served", "bound", "unserved", "counted"),
+    ("served", "bound", "unserved", "open_roles", "counted"),
     [
-        pytest.param(_DAC2A, [("origin", "DACOfficialDonors")], (), ("origin",), id="whole-total"),
-        pytest.param(_DAC2A, [("origin", _IDA)], (), ("origin",), id="the-party"),
-        pytest.param(_DAC2A, [("origin", "country/FRA")], (), (), id="another-donor"),
-        pytest.param(_DAC2A, [("destination", "country/NGA")], (), (), id="no-donor-bound"),
-        pytest.param(_CRS, [("origin", "DACOfficialDonors")], (), (), id="no-marker-there"),
         pytest.param(
             _DAC2A,
-            [("origin", "country/FRA"), ("origin", _IDA)],
+            [("origin", "DACOfficialDonors"), _NIGERIA],
+            (),
+            None,
+            ("origin",),
+            id="whole-total",
+        ),
+        pytest.param(_DAC2A, [("origin", _IDA), _NIGERIA], (), None, ("origin",), id="the-party"),
+        pytest.param(
+            _DAC2A, [("origin", "country/FRA"), _NIGERIA], (), None, (), id="another-donor"
+        ),
+        # An axis bound to nothing, or left open, reads every party the dataset publishes.
+        pytest.param(_DAC2A, [_NIGERIA], (), None, ("origin",), id="no-donor-bound"),
+        pytest.param(
+            _DAC2A,
+            [_NIGERIA],
+            (),
+            ["origin"],
+            ("origin",),
+            id="the-donor-axis-open",
+        ),
+        pytest.param(
+            _CRS, [("origin", "DACOfficialDonors"), _NIGERIA], (), None, (), id="no-marker-there"
+        ),
+        pytest.param(
+            _DAC2A,
+            [("origin", "country/FRA"), ("origin", _IDA), _NIGERIA],
             (("origin", _IDA),),
+            None,
             (),
             id="the-party-unserved",
         ),
     ],
 )
 def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
-    monkeypatch, served, bound, unserved, counted
+    monkeypatch, served, bound, unserved, open_roles, counted
 ):
     """ "ODA to Nigeria excluding the World Bank" leaves out the World Bank's datasets, and
     the World Bank's donor rows, IDA and IBRD, stay in DAC2a. An answer counts them where it
     binds one of them that its read plan serves, or a whole total whose marker in its dataset
-    covers them, on the axis the dataset publishes them on, and then it warns
+    covers them, or that binds no donor or leaves the donor axis open, so that it reads every
+    donor the dataset publishes, on the axis the dataset publishes them on, and then it warns
     `query_qualifier_dropped`, with no `measure_not_applied` departure. An answer that binds
-    another donor, no donor, or IDA with no data served for it counts neither and says
-    nothing."""
+    another donor, or IDA with no data served for it, counts neither and says nothing."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
     monkeypatch.setattr(
         raw_text,
@@ -1013,6 +1035,7 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     )
     spec = SimpleNamespace(
         spec_id="spec_a",
+        definition=SimpleNamespace(identity=SimpleNamespace(open_roles=open_roles)),
         resolved=SimpleNamespace(
             entities=[SimpleNamespace(role=role, ref=ref) for role, ref in bound],
             unserved_entities=unserved,
@@ -1134,6 +1157,7 @@ def test_a_windowed_whole_total_counts_a_party_only_in_its_years(monkeypatch, se
     date_range = None if served is None else SimpleNamespace(start=served[0], end=served[1])
     spec = SimpleNamespace(
         spec_id="spec_a",
+        definition=SimpleNamespace(identity=SimpleNamespace(open_roles=None)),
         resolved=SimpleNamespace(
             entities=[SimpleNamespace(role="destination", ref="DACAllRecipients")],
             unserved_entities=(),

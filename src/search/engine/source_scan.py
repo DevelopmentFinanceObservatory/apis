@@ -630,6 +630,8 @@ def scan_sources(
     order = sorted(range(len(hits)), key=lambda i: hits[i].start)
     attached: list[dict[tuple[str, str], SourceMention]] = [{} for _ in measures]
     read: list[SourceHit] = []
+    # The spans of the includes the exclusions dropped whole, which no measure reads.
+    covered: list[SourceHit] = []
     hit_mentions: list[dict[int, int]] = []
     # Each source of a stretch that a measure's mentions could not hold, by the stretch it
     # came from and the words the query writes for it, with the measures that dropped it.
@@ -644,6 +646,8 @@ def scan_sources(
                 target for target in hit.targets if not (refs and refs <= left_out_refs[target])
             )
             if not kept:
+                # Its words still name a source, so they cover the entity spans they lie on.
+                covered.append(hit)
                 continue
             hit = replace(hit, targets=kept)
         disclosed = i in owners and left_out[owners[i]].sources_alone
@@ -667,7 +671,8 @@ def scan_sources(
     source_entities = frozenset(
         phrase
         for phrase, spans in occurrences.items()
-        if spans and all(any(s < hit.end and hit.start < e for hit in read) for s, e in spans)
+        if spans
+        and all(any(s < hit.end and hit.start < e for hit in (*read, *covered)) for s, e in spans)
     )
     return SourceScan(
         per_measure=[tuple(bucket.values()) for bucket in attached],
