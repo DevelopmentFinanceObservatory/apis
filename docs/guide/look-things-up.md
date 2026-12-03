@@ -90,11 +90,17 @@ curl -fsS "$DFO_API/api/v1/graph/node/africa/members?relation=countries&limit=3"
 
 `GET /api/v1/graph/roots` lists the code systems, groups, regions, and sources to start from.
 
-`GET /api/v1/graph/variables` lists every StatVar DFO Search serves, the set the search catalogue counts as `indicators`, one item per StatVar as `{ref, label, origins, datasets}`. `origin` (`dfo`, `data_commons`, or `un`), `source`, and `dataset` narrow it, and `limit` takes up to 5,000 a page. Follow `next_cursor` until it is `null`; the last page of a whole list says `complete: true`, and `total` counts the list. A `dataset=` filter on a base Data Commons Dataset lists the StatVars with data at the catalogue's scan places.
+`GET /api/v1/graph/variables` lists every StatVar DFO Search serves, the set the search catalogue counts as `indicators`, one item per StatVar as `{ref, label, origins, datasets, sources}`. `origin` (`dfo`, `data_commons`, or `un`), `source`, and `dataset` narrow it, and `limit` takes up to 5,000 a page. Follow `next_cursor` until it is `null`; the last page of a whole list says `complete: true`, and `total` counts the list. A `dataset=` filter on a base Data Commons Dataset lists the StatVars with data at the catalogue's scan places.
 
 ```bash
 curl -fsS "$DFO_API/api/v1/graph/variables?origin=dfo&limit=3" \
   | jq '{total, next_cursor, items: [.items[] | {ref, label}]}'
+```
+
+To read the whole list at once, take the Parquet table. `GET /api/v1/graph/variables/table` redirects to `/api/graph/variables/table/{digest}`, a file named by the sha256 of its bytes that never changes, with one row per StatVar and the columns `stat_var`, `name`, `origins`, `datasets`, and `sources`. Filter it yourself. A digest from an older build answers `404`; follow the redirect again.
+
+```bash
+curl -fsSL --compressed -o variables.parquet "$DFO_API/api/v1/graph/variables/table"
 ```
 
 ## Inspect a source

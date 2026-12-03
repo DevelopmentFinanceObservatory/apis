@@ -1,9 +1,10 @@
 """Serve public JSON with ETags, either pre-encoded or generated per request.
 
-`freeze_public_json` is for process-wide, unauthenticated content. Use `dynamic_public_json`
-for changing payloads. Both support conditional requests and vary on encoding and origin.
-`gapped_public_json` serves a payload whose gaps are permanent as public and one with a
-transient gap as `no-store`.
+`freeze_public_json` is for process-wide, unauthenticated content, and `freeze_public_body`
+for such content in any other media type. Use `dynamic_public_json` for changing payloads.
+Each supports conditional requests and varies on encoding and origin. `gapped_public_json`
+serves a payload whose gaps are permanent as public and one with a transient gap as
+`no-store`.
 """
 
 from __future__ import annotations
@@ -59,8 +60,9 @@ def _conditional_response(
     etag: str,
     cache_control: str,
     content_encoding: str | None,
+    media_type: str = "application/json",
 ) -> Response:
-    """Serve a representation with conditional request handling.
+    """Serve a representation of `media_type` with conditional request handling.
 
     Return 304 for matching `If-None-Match` tokens, including `*`. Otherwise return 200.
     The ETag check accepts weak `W/` entries. `Vary` includes `Accept-Encoding` because gzip
@@ -82,12 +84,12 @@ def _conditional_response(
 
     if content_encoding is not None:
         headers["Content-Encoding"] = content_encoding
-    return Response(content=body, media_type="application/json", headers=headers)
+    return Response(content=body, media_type=media_type, headers=headers)
 
 
 @dataclass(frozen=True, slots=True)
-class FrozenJSON:
-    """Pre-encoded representations for one JSON document.
+class FrozenBody:
+    """Pre-encoded representations for one document of `media_type`.
 
     `gzip` and `etag_gzip` are set when compression saves bytes. Otherwise `respond` uses
     `identity`."""
@@ -97,6 +99,7 @@ class FrozenJSON:
     etag_identity: str
     etag_gzip: str | None
     cache_control: str
+    media_type: str = "application/json"
 
     def __post_init__(self) -> None:
         """Require `gzip` and `etag_gzip` to be both set or both absent."""
@@ -122,7 +125,12 @@ class FrozenJSON:
             etag=etag,
             cache_control=self.cache_control,
             content_encoding="gzip" if use_gzip else None,
+            media_type=self.media_type,
         )
+
+
+FrozenJSON = FrozenBody
+"""A `FrozenBody` of JSON, as `freeze_public_json` builds it."""
 
 
 def freeze_public_json(payload: Any, *, max_age: int) -> FrozenJSON:
@@ -130,15 +138,28 @@ def freeze_public_json(payload: Any, *, max_age: int) -> FrozenJSON:
 
     Keep gzip only when smaller than identity. `mtime=0` gives identical gzip bytes and ETags
     across processes serving the same payload."""
-    identity = bytes(JSONResponse(payload).body)
-    gzip_candidate = gzip.compress(identity, compresslevel=6, mtime=0)
-    gzip_body = gzip_candidate if len(gzip_candidate) < len(identity) else None
-    return FrozenJSON(
-        identity=identity,
-        gzip=gzip_body,
-        etag_identity=_strong_etag(identity),
-        etag_gzip=_strong_etag(gzip_body) if gzip_body is not None else None,
+    return freeze_public_body(
+        bytes(JSONResponse(payload).body),
+        media_type="application/json",
         cache_control=f"public, max-age={max_age}",
+    )
+
+
+def freeze_public_body(body: bytes, *, media_type: str, cache_control: str) -> FrozenBody:
+    """Prepare public response representations of `body`, already encoded as `media_type`,
+    each answered with `cache_control`.
+
+    Gzip at level 6 is kept only when smaller than identity. `mtime=0` gives identical gzip
+    bytes and ETags across processes serving the same body."""
+    gzip_candidate = gzip.compress(body, compresslevel=6, mtime=0)
+    gzip_body = gzip_candidate if len(gzip_candidate) < len(body) else None
+    return FrozenBody(
+        identity=body,
+        gzip=gzip_body,
+        etag_identity=_strong_etag(body),
+        etag_gzip=_strong_etag(gzip_body) if gzip_body is not None else None,
+        cache_control=cache_control,
+        media_type=media_type,
     )
 
 

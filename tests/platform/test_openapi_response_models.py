@@ -42,9 +42,11 @@ def _schema_path(path: str) -> str:
     return _CONVERTER_SUFFIX_RE.sub(r"{\1}", path)
 
 
-# Operations allowed to omit a 2xx response. The Datasets download and export links answer 302.
+# Operations allowed to omit a 2xx response. The Datasets download and export links answer 302,
+# and the Graph variables table link 303.
 _NO_2XX_EXEMPT: frozenset[tuple[str, str]] = frozenset(
     {
+        ("/api/graph/variables/table", "get"),
         ("/api/datasets/exports/{export_id}", "get"),
         ("/api/datasets/{id}/{content_version}/file", "get"),
         ("/api/datasets/{id}/{content_version}/files/{digest}", "get"),

@@ -30,6 +30,10 @@ provenance) that hold it:
   appear among the rows naming it;
 - the admitted provenance of each coverage facet holding it, where its group serves it.
 
+`sources` names, sorted and once each, the sources the caller lists any of those entries under
+(`dataset_sources`), so a row names a source exactly when the source's entries and the row's
+share one.
+
 `label` is the `dc_graph.display_name` of the variable's `name` arcs, read from memory as
 `graph_api.origin_usage` reads them: `UnVariable.arcs` for a UN variable, else
 `Catalogue.held_arcs`, the bound graph release's arcs for a DFO variable it holds and the arc
@@ -37,6 +41,10 @@ tables' for a base variable. A variable neither holds, such as a build's DFO var
 release does not hold or a coverage variable no table holds, has a null label and counts in
 `VariableRows.unlabelled`, since only a graph read could name it. A held variable with no name
 has a null label and does not count there.
+
+The rows share their `origins`, `datasets` and `sources` tuples: one tuple object per distinct
+value, so the 207,678 rows of the dfo-dev build hold a few hundred tuples, and a writer can
+encode each distinct value once.
 """
 
 from __future__ import annotations
@@ -71,12 +79,13 @@ GROUP_OF: Final[Mapping[OriginId, OriginGroup]] = {
 @dataclass(frozen=True, slots=True)
 class VariableRow:
     """One served StatVar: its dcid, its label (`None` where memory holds no name), the groups
-    serving it and the source-index entries holding it."""
+    serving it, the source-index entries holding it and the sources listing those entries."""
 
     ref: str
     label: str | None
     origins: tuple[OriginGroup, ...]
     datasets: tuple[str, ...]
+    sources: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,51 +105,111 @@ def served_variables(
     return _served(catalogue, _covered_provenances(catalogue, coverage))
 
 
+# Each subset of `ORIGIN_GROUPS` by bit mask, bit `i` standing for `ORIGIN_GROUPS[i]`.
+_ORIGIN_SUBSETS: Final[tuple[tuple[OriginGroup, ...], ...]] = tuple(
+    tuple(group for bit, group in enumerate(ORIGIN_GROUPS) if mask >> bit & 1)
+    for mask in range(1 << len(ORIGIN_GROUPS))
+)
+
+
 def variable_rows(
-    *, catalogue: CatalogueSnapshot, coverage: CoverageIndex, index: CodeIndex
+    *,
+    catalogue: CatalogueSnapshot,
+    coverage: CoverageIndex,
+    index: CodeIndex,
+    dataset_sources: Mapping[str, Iterable[str]],
 ) -> VariableRows:
-    """One row per StatVar `served_variables` serves, sorted by dcid, with its label, origins
-    and datasets. `index` is the code index of the release `coverage` comes from. Reads the
-    bound graph release (`Catalogue.held_arcs`), and raises
+    """One row per StatVar `served_variables` serves, sorted by dcid, with its label, origins,
+    datasets and sources. `index` is the code index of the release `coverage` comes from.
+    `dataset_sources` maps a source-index entry to the sources listing it; an entry it does not
+    map adds no source. Reads the bound graph release (`Catalogue.held_arcs`), and raises
     `graph_release.context.ReleaseNotBound` with none bound."""
     covered = _covered_provenances(catalogue, coverage)
     served = _served(catalogue, covered)
-    datasets: dict[str, set[str]] = defaultdict(set)
-    for dcid, variable in catalogue.tables.base_variables.items():
-        datasets[dcid].update(_entries(catalogue, variable.provenances))
-    for dcid, refs in _un_datasets(catalogue).items():
-        datasets[dcid].update(refs)
-    for dataset, dcids in index.variables_by_provenance.items():
-        refs = _entries(catalogue, index.provenances_of(dataset)) or {dataset}
-        for dcid in dcids:
-            datasets[dcid].update(refs)
-    tables = catalogue.tables
-    for dcid, provenances in covered.items():
-        for provenance in provenances:
-            row = tables.provenances[provenance]
-            if dcid in served[GROUP_OF[row.data_commons.id]]:
-                datasets[dcid].add(entry_ref(row))
+    datasets = _variable_datasets(catalogue, index, covered, served)
 
+    dfo, data_commons, un = (served[group] for group in ORIGIN_GROUPS)
+    un_variables = catalogue.un.mirror.variables if catalogue.un_system_enabled else {}
+    held_arcs = catalogue.held_arcs
+    # One sorted tuple, and one tuple of its sources, per distinct set of entries.
+    entries_of: dict[frozenset[str], tuple[str, ...]] = {frozenset(): ()}
+    sources_of: dict[tuple[str, ...], tuple[str, ...]] = {(): ()}
+    no_entries: frozenset[str] = frozenset()
     rows: list[VariableRow] = []
     unlabelled = 0
-    for dcid in sorted(set().union(*served.values())):
-        un = catalogue.un_variable(dcid)
-        arcs = un.arcs if un is not None else catalogue.held_arcs(dcid)
+    for dcid in sorted(dfo | data_commons | un):
+        un_variable = un_variables.get(dcid)
+        arcs = un_variable.arcs if un_variable is not None else held_arcs(dcid)
         if arcs is None:
             unlabelled += 1
+            label = None
+        else:
+            label = display_name(
+                [arc.value for arc in arcs if arc.property == "name" and arc.value], dcid
+            )
+        found = datasets.get(dcid, no_entries)
+        entries = entries_of.get(found)
+        if entries is None:
+            entries = entries_of[found] = tuple(sorted(found))
+        sources = sources_of.get(entries)
+        if sources is None:
+            sources = sources_of[entries] = tuple(
+                sorted({source for entry in entries for source in dataset_sources.get(entry, ())})
+            )
         rows.append(
             VariableRow(
                 ref=dcid,
-                label=None
-                if arcs is None
-                else display_name(
-                    (arc.value for arc in arcs if arc.property == "name" and arc.value), dcid
-                ),
-                origins=tuple(group for group in ORIGIN_GROUPS if dcid in served[group]),
-                datasets=tuple(sorted(datasets.get(dcid, ()))),
+                label=label,
+                origins=_ORIGIN_SUBSETS[
+                    (dcid in dfo) | (dcid in data_commons) << 1 | (dcid in un) << 2
+                ],
+                datasets=entries,
+                sources=sources,
             )
         )
     return VariableRows(rows=tuple(rows), unlabelled=unlabelled)
+
+
+def _variable_datasets(
+    catalogue: CatalogueSnapshot,
+    index: CodeIndex,
+    covered: Mapping[str, Iterable[str]],
+    served: Mapping[OriginGroup, frozenset[str]],
+) -> dict[str, frozenset[str]]:
+    """Each variable's source-index entries. The variables of one base provenance tuple, one
+    UN segment or one code index dataset share one frozenset, so a variable named once costs
+    no set of its own."""
+    found: dict[str, frozenset[str]] = {}
+
+    def hold(dcid: str, refs: frozenset[str]) -> None:
+        held = found.get(dcid)
+        if held is None:
+            found[dcid] = refs
+        elif not refs <= held:
+            found[dcid] = held | refs
+
+    by_provenances: dict[tuple[str, ...], frozenset[str]] = {}
+    for dcid, variable in catalogue.tables.base_variables.items():
+        refs = by_provenances.get(variable.provenances)
+        if refs is None:
+            refs = by_provenances[variable.provenances] = _entries(catalogue, variable.provenances)
+        hold(dcid, refs)
+    for dcid, refs in _un_datasets(catalogue).items():
+        hold(dcid, refs)
+    for dataset, dcids in index.variables_by_provenance.items():
+        refs = _entries(catalogue, index.provenances_of(dataset)) or frozenset((dataset,))
+        for dcid in dcids:
+            hold(dcid, refs)
+    provenances = catalogue.tables.provenances
+    for dcid, held_by in covered.items():
+        refs = frozenset(
+            entry_ref(row)
+            for provenance in held_by
+            if dcid in served[GROUP_OF[(row := provenances[provenance]).data_commons.id]]
+        )
+        if refs:
+            hold(dcid, refs)
+    return found
 
 
 def _covered_provenances(
@@ -181,23 +250,23 @@ def _served(
     return {group: frozenset(by_group[group]) for group in ORIGIN_GROUPS}
 
 
-def _entries(catalogue: CatalogueSnapshot, provenances: Iterable[str]) -> set[str]:
+def _entries(catalogue: CatalogueSnapshot, provenances: Iterable[str]) -> frozenset[str]:
     """The source-index entries of the admitted provenances among `provenances`."""
-    return {
+    return frozenset(
         entry_ref(row)
         for provenance in provenances
         if catalogue.is_admitted(provenance)
         and (row := catalogue.provenance(provenance)) is not None
-    }
+    )
 
 
-def _un_datasets(catalogue: CatalogueSnapshot) -> dict[str, set[str]]:
+def _un_datasets(catalogue: CatalogueSnapshot) -> dict[str, frozenset[str]]:
     """Each UN variable's entries. `variable_provenances` scans every provenance row and
     answers alike for every variable of one id segment, so it is read once per segment."""
     if not catalogue.un_system_enabled:
         return {}
-    by_segment: dict[str, set[str]] = {}
-    found: dict[str, set[str]] = {}
+    by_segment: dict[str, frozenset[str]] = {}
+    found: dict[str, frozenset[str]] = {}
     for dcid in catalogue.un.mirror.variables:
         segment = dcid.removeprefix(UN_ID_PREFIX).split("/", 1)[0]
         refs = by_segment.get(segment)

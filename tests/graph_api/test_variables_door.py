@@ -1,15 +1,30 @@
-"""`GET /api/graph/variables` over the origin catalogue sample build and the coverage fixture:
-a paged walk of the whole list, each filter, the total against the catalogue counts, the cursor's
-binding to the filters, the gaps and the refusals."""
+"""`GET /api/graph/variables` and its Parquet table over the origin catalogue sample build and
+the coverage fixture: a paged walk of the whole list, each filter, the total against the catalogue
+counts, the cursor's binding to the filters, the gaps and the refusals; the table's redirect,
+digest, columns and rows, its bytes in a second process, and one build per key shared by the
+startup warm-up and concurrent first requests."""
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -22,11 +37,11 @@ from graph_api.deps import GRAPH_DEPS_SLOT, DcpReadExecutor, GraphDeps, new_chec
 from graph_api.doors import members, variables
 from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
-from graph_api.doors.variables import build_variables_door
+from graph_api.doors.variables import build_variables_door, warm_variables
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from graph_generation import UNKNOWN_GENERATION
 from origin_catalogue import Catalogue, CatalogueSnapshot, bound_catalogue
-from origin_catalogue.catalogue import UnTables
+from origin_catalogue.catalogue import UnTables, entry_ref
 from search.catalogue.counts import catalogue_counts
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import CoverageManifest
@@ -199,15 +214,23 @@ def test_a_paged_walk_holds_the_whole_list_once_in_dcid_order(client):
     assert {page["total"] for page in pages} == {len(refs)}
 
 
-def test_each_item_carries_its_label_origins_and_datasets(client):
+def test_each_item_carries_its_label_origins_datasets_and_sources(client, snapshot):
     items = {item["ref"]: item for item in _page(client)["items"]}
+    sources = sorted(
+        row.source.ref
+        for dataset in (EUROSTAT_GDP, WDI_DATASET)
+        for row in snapshot.provenance_rows()
+        if entry_ref(row) == dataset
+    )
 
     assert items[GDP] == {
         "ref": GDP,
         "label": "Gross domestic product",
         "origins": ["data_commons"],
         "datasets": [EUROSTAT_GDP, WDI_DATASET],
+        "sources": sources,
     }
+    assert len(sources) == 2
     assert items[POPULATION]["origins"] == ["dfo", "data_commons"]
     assert items[UN_VARIABLE]["label"] == "Under-five mortality rate"
 
@@ -295,9 +318,14 @@ def test_a_member_provenance_is_refused_naming_its_dataset(client):
     assert WDI_DATASET in response.json()["detail"]
 
 
-def test_a_catalogue_holding_no_tables_is_refused_as_not_served(serve):
+@pytest.mark.parametrize(
+    "path",
+    ["/api/graph/variables", "/api/graph/variables/table", "/api/graph/variables/table/0"],
+    ids=["page", "table", "table-digest"],
+)
+def test_a_catalogue_holding_no_tables_is_refused_as_not_served(serve, path):
     with serve(FakeCatalogue()) as client:
-        response = _get(client)
+        response = client.get(path, follow_redirects=False)
 
     _assert_refused(response, 404, "not_found", None)
     assert response.json()["cause"]["code"] == "origin_not_served"
@@ -371,3 +399,220 @@ def test_the_rows_are_built_once_per_key(client, monkeypatch):
     _page(client, origin="dfo")
 
     assert len(built) == 1
+
+
+# --- the Parquet table -----------------------------------------------------------------------
+
+_TABLE = "/api/graph/variables/table"
+
+_COLUMNS = [
+    ("stat_var", pa.string()),
+    ("name", pa.string()),
+    ("origins", pa.list_(pa.field("element", pa.string(), nullable=False))),
+    ("datasets", pa.list_(pa.field("element", pa.string(), nullable=False))),
+    ("sources", pa.list_(pa.field("element", pa.string(), nullable=False))),
+]
+
+# Re-encodes the rows on stdin with `encode_table`, each distinct list one shared tuple as the
+# row builder gives them, and prints the sha256 of the bytes.
+_ENCODE_IN_CHILD = """
+import hashlib, json, sys
+from graph_api.variables_table import encode_table
+from series_coverage.served_variables import VariableRow
+sent = json.load(sys.stdin)
+shared = {}
+def one(values):
+    value = tuple(values)
+    return shared.setdefault(value, value)
+rows = [
+    VariableRow(ref=r, label=n, origins=one(o), datasets=one(d), sources=one(s))
+    for r, n, o, d, s in sent["rows"]
+]
+body = encode_table(rows, built_from=sent["built_from"], gaps=sent["gaps"])
+print(hashlib.sha256(body).hexdigest())
+"""
+
+
+def _table(client: TestClient) -> tuple[str, Any]:
+    """The digest the redirect names, and the response serving it identity-encoded."""
+    redirect = client.get(_TABLE, follow_redirects=False)
+    assert redirect.status_code == 303, redirect.text
+    location = redirect.headers["location"]
+    assert location.startswith(f"{_TABLE}/")
+    return location.removeprefix(f"{_TABLE}/"), client.get(
+        location, headers={"accept-encoding": "identity"}
+    )
+
+
+def test_the_redirect_names_the_sha256_of_the_table_it_serves(client):
+    redirect = client.get(_TABLE, follow_redirects=False)
+    digest, response = _table(client)
+
+    assert redirect.headers["cache-control"] == "public, max-age=60"
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/vnd.apache.parquet"
+    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert hashlib.sha256(response.content).hexdigest() == digest
+    etag = response.headers["etag"]
+    assert not etag.startswith("W/")
+    revalidated = client.get(
+        f"{_TABLE}/{digest}", headers={"accept-encoding": "identity", "if-none-match": etag}
+    )
+    assert revalidated.status_code == 304
+
+
+def test_the_table_answers_gzip_for_a_client_that_takes_it(client):
+    digest, identity = _table(client)
+
+    response = client.get(f"{_TABLE}/{digest}", headers={"accept-encoding": "gzip"})
+
+    assert response.headers["content-encoding"] == "gzip"
+    assert response.headers["etag"] != identity.headers["etag"]
+    assert response.content == identity.content
+
+
+def test_a_digest_the_instance_does_not_hold_is_not_found(client):
+    digest, _ = _table(client)
+    other = hashlib.sha256(digest.encode()).hexdigest()
+
+    _assert_refused(client.get(f"{_TABLE}/{other}"), 404, "not_found", None)
+
+
+def test_the_table_holds_the_json_route_s_whole_list(client):
+    _, pages = _walk(client, limit=3)
+    items = [item for page in pages for item in page["items"]]
+    _, response = _table(client)
+
+    table = pq.read_table(io.BytesIO(response.content))
+
+    assert [(field.name, field.type) for field in table.schema] == _COLUMNS
+    assert table.schema.field("name").nullable
+    assert table.to_pylist() == [
+        {
+            "stat_var": item["ref"],
+            "name": item["label"],
+            "origins": item["origins"],
+            "datasets": item["datasets"],
+            "sources": item["sources"],
+        }
+        for item in items
+    ]
+    metadata = table.schema.metadata
+    assert json.loads(metadata[b"built_from"]) == pages[-1]["built_from"]
+    assert json.loads(metadata[b"gaps"]) == pages[-1]["gaps"] == ["labels_not_held"]
+    assert metadata[b"complete"] == b"true"
+
+
+def test_a_row_names_each_source_listing_one_of_its_datasets(client, snapshot):
+    """A row names a source exactly when the source index lists one of the row's datasets under
+    it, so the table's `sources` and the route's `source` filter keep the same rows."""
+    with bound_catalogue(snapshot):
+        datasets_by_source = members._catalogue_lists(snapshot.build_id).datasets_by_source
+    _, response = _table(client)
+    rows = pq.read_table(io.BytesIO(response.content)).to_pylist()
+
+    held = {
+        source: {
+            row["stat_var"]
+            for row in rows
+            if not {dataset.ref for dataset in datasets}.isdisjoint(row["datasets"])
+        }
+        for source, datasets in datasets_by_source.items()
+    }
+    named = {
+        source: {row["stat_var"] for row in rows if source in row["sources"]}
+        for source in datasets_by_source
+    }
+    walked = {source: set(_walk(client, source=source)[0]) for source, refs in held.items() if refs}
+
+    assert sum(map(bool, held.values())) >= 2
+    assert named == held
+    assert walked == {source: held[source] for source in walked}
+
+
+def test_the_table_bytes_are_the_same_in_another_process(client):
+    """The second interpreter takes a few seconds to import, which this test pays once."""
+    digest, response = _table(client)
+    table = pq.read_table(io.BytesIO(response.content))
+    sent = {
+        "rows": [list(row.values()) for row in table.to_pylist()],
+        "built_from": json.loads(table.schema.metadata[b"built_from"]),
+        "gaps": json.loads(table.schema.metadata[b"gaps"]),
+    }
+
+    child = subprocess.run(
+        [sys.executable, "-c", _ENCODE_IN_CHILD],
+        input=json.dumps(sent),
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONHASHSEED": "4321"},
+        check=True,
+        timeout=120,
+    )
+
+    assert child.stdout.strip() == digest
+
+
+def test_the_warm_up_builds_once_for_every_route(client, snapshot, monkeypatch):
+    built: list[int] = []
+    build = variables._build
+
+    def counted(*args: Any) -> Any:
+        built.append(1)
+        return build(*args)
+
+    monkeypatch.setattr(variables, "_build", counted)
+    with bound_catalogue(snapshot):
+        asyncio.run(warm_variables(_StaticCoverage(build_test_index())))
+    assert built == [1]
+
+    _table(client)
+    _page(client, limit=5000)
+
+    assert built == [1]
+
+
+def test_concurrent_first_requests_share_one_build(client, monkeypatch):
+    built: list[int] = []
+    build = variables._build
+    started = threading.Event()
+
+    def slow(*args: Any) -> Any:
+        built.append(1)
+        started.set()
+        # Long enough for every request to arrive while the build runs.
+        time.sleep(0.3)
+        return build(*args)
+
+    monkeypatch.setattr(variables, "_build", slow)
+    paths = [_TABLE, "/api/graph/variables"] * 4
+    # Each request carries the bound release in its own copy of this context.
+    contexts = [contextvars.copy_context() for _ in paths]
+
+    def get(at: int) -> Any:
+        return contexts[at].run(client.get, paths[at], follow_redirects=False)
+
+    with ThreadPoolExecutor(len(paths)) as pool:
+        responses = list(pool.map(get, range(len(paths))))
+
+    assert started.is_set()
+    assert built == [1]
+    assert {response.status_code for response in responses} == {200, 303}
+    assert len({response.headers["location"] for response in responses[::2]}) == 1
+
+
+def test_a_failed_build_is_not_kept(client, monkeypatch):
+    build = variables._build
+    calls: list[int] = []
+
+    def failing_once(*args: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("build failed")
+        return build(*args)
+
+    monkeypatch.setattr(variables, "_build", failing_once)
+
+    assert client.get(_TABLE, follow_redirects=False).status_code == 500
+    assert client.get(_TABLE, follow_redirects=False).status_code == 303
+    assert len(calls) == 2

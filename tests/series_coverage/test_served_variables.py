@@ -1,6 +1,6 @@
 """`served_variables` and `variable_rows` over the origin catalogue sample build and the coverage
-fixture: the served set agrees with the catalogue counts, each row's label, origins and
-datasets, and each Dataset's rows hold what the members route lists for it."""
+fixture: the served set agrees with the catalogue counts, each row's label, origins, datasets
+and sources, and each Dataset's rows hold what the members route lists for it."""
 
 from __future__ import annotations
 
@@ -80,7 +80,9 @@ def test_the_rows_serve_what_the_catalogue_counts(tmp_path, catalogue_of, covera
         catalogue=catalogue, coverage=coverage, datasets=set(), parties={}
     ).counts
 
-    rows = variable_rows(catalogue=catalogue, coverage=coverage, index=get_index()).rows
+    rows = variable_rows(
+        catalogue=catalogue, coverage=coverage, index=get_index(), dataset_sources={}
+    ).rows
 
     assert len(rows) == counts.indicators
     by_group = {group: {row.ref for row in rows if group in row.origins} for group in ORIGIN_GROUPS}
@@ -92,9 +94,16 @@ def test_the_rows_serve_what_the_catalogue_counts(tmp_path, catalogue_of, covera
     ]
 
 
-def test_each_row_carries_its_label_origins_and_datasets(tmp_path):
+_SOURCE_A = "dc/s/SourceA"
+_SOURCE_B = "dc/s/SourceB"
+
+
+def test_each_row_carries_its_label_origins_datasets_and_sources(tmp_path):
     out = variable_rows(
-        catalogue=_snapshot(tmp_path), coverage=build_test_index(), index=get_index()
+        catalogue=_snapshot(tmp_path),
+        coverage=build_test_index(),
+        index=get_index(),
+        dataset_sources={EUROSTAT_GDP: [_SOURCE_B, _SOURCE_A], WDI_DATASET: [_SOURCE_B]},
     )
 
     assert out.rows == (
@@ -104,17 +113,22 @@ def test_each_row_carries_its_label_origins_and_datasets(tmp_path):
             label="Gross domestic product",
             origins=("data_commons",),
             datasets=(EUROSTAT_GDP, WDI_DATASET),
+            sources=(_SOURCE_A, _SOURCE_B),
         ),
         # A DFO variable the bound release does not hold, and the code index lists under no
         # dataset.
-        VariableRow(ref=CRS_VARIABLE, label=None, origins=("dfo",), datasets=()),
+        VariableRow(ref=CRS_VARIABLE, label=None, origins=("dfo",), datasets=(), sources=()),
         # Held and empty: no name, though no graph read could give one.
         VariableRow(
-            ref=POPULATION, label=None, origins=("dfo", "data_commons"), datasets=(WDI_DATASET,)
+            ref=POPULATION,
+            label=None,
+            origins=("dfo", "data_commons"),
+            datasets=(WDI_DATASET,),
+            sources=(_SOURCE_B,),
         ),
         # Coverage variables on the CRS facets, which no arc table holds.
         *(
-            VariableRow(ref=dcid, label=None, origins=("dfo",), datasets=(CRS,))
+            VariableRow(ref=dcid, label=None, origins=("dfo",), datasets=(CRS,), sources=())
             for dcid in sorted((V1, V2, V3, V5))
         ),
         VariableRow(
@@ -122,12 +136,14 @@ def test_each_row_carries_its_label_origins_and_datasets(tmp_path):
             label="Under-five mortality rate",
             origins=("un",),
             datasets=(UN_WHO,),
+            sources=(),
         ),
         VariableRow(
             ref=UN_VARIABLE_FEMALE,
             label="Under-five mortality rate [Sex=Female]",
             origins=("un",),
             datasets=(UN_WHO,),
+            sources=(),
         ),
     )
     # The CRS variable and the four coverage variables.
@@ -143,7 +159,10 @@ def test_a_dfo_variable_the_release_holds_takes_the_release_s_name(tmp_path):
     }
     with bound_release(origin_release(released)):
         out = variable_rows(
-            catalogue=_snapshot(tmp_path), coverage=build_test_index(), index=get_index()
+            catalogue=_snapshot(tmp_path),
+            coverage=build_test_index(),
+            index=get_index(),
+            dataset_sources={},
         )
 
     row = next(row for row in out.rows if row.ref == CRS_VARIABLE)
@@ -157,7 +176,9 @@ def test_a_withheld_coverage_variable_has_no_row(tmp_path):
     withheld = snapshot.tables.withheld_variables | {V1}
     catalogue = replace(snapshot, tables=replace(snapshot.tables, withheld_variables=withheld))
 
-    out = variable_rows(catalogue=catalogue, coverage=build_test_index(), index=get_index())
+    out = variable_rows(
+        catalogue=catalogue, coverage=build_test_index(), index=get_index(), dataset_sources={}
+    )
 
     assert V1 not in {row.ref for row in out.rows}
 
@@ -234,7 +255,9 @@ def test_each_dataset_s_rows_hold_what_the_members_route_lists(tmp_path):
     catalogue = _ledger_catalogue(tmp_path, index)
 
     with bound_catalogue(catalogue):
-        out = variable_rows(catalogue=catalogue, coverage=build_test_index(), index=index)
+        out = variable_rows(
+            catalogue=catalogue, coverage=build_test_index(), index=index, dataset_sources={}
+        )
         # Each source-index entry, and each code index dataset the catalogue holds no row of.
         datasets = {
             *members._catalogue_lists(catalogue.build_id).provenances_by_dataset,

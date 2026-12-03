@@ -1,4 +1,5 @@
-"""Tests frozen and dynamic JSON responses, including compression, ETags, and cache headers."""
+"""Tests frozen and dynamic JSON responses, and frozen bodies of other media types, including
+compression, ETags, and cache headers."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from dfo_platform.static_response import (
     accepts_gzip,
     dynamic_public_json,
     encode_json_body,
+    freeze_public_body,
     freeze_public_json,
     gapped_public_json,
     serve_encoded_json,
@@ -23,13 +25,21 @@ from dfo_platform.static_response import (
 
 _COMPRESSIBLE_PAYLOAD = {"items": ["repeat-me"] * 500}
 _TINY_PAYLOAD = {"a": 1}
+_BODY = b"repeat-me" * 500
+_BODY_MEDIA_TYPE = "application/vnd.apache.parquet"
+_BODY_CACHE_CONTROL = "public, max-age=31536000, immutable"
 
 
 def _make_app() -> FastAPI:
     compressible = freeze_public_json(_COMPRESSIBLE_PAYLOAD, max_age=3600)
     tiny = freeze_public_json(_TINY_PAYLOAD, max_age=60)
+    body = freeze_public_body(_BODY, media_type=_BODY_MEDIA_TYPE, cache_control=_BODY_CACHE_CONTROL)
 
     app = FastAPI()
+
+    @app.get("/body")
+    async def get_body(request: Request) -> object:
+        return body.respond(request)
 
     @app.get("/compressible")
     async def get_compressible(request: Request) -> object:
@@ -175,6 +185,21 @@ def test_headers_present_on_304():
     assert resp.headers["etag"] == frozen.etag_identity
     assert resp.headers["cache-control"] == "public, max-age=3600"
     assert resp.headers["vary"] == "Accept-Encoding, Origin"
+
+
+@pytest.mark.parametrize(
+    ("accept_encoding", "content_encoding"), [("identity", None), ("gzip", "gzip")]
+)
+def test_a_frozen_body_answers_its_media_type_in_either_encoding(
+    accept_encoding: str, content_encoding: str | None
+):
+    resp = _client().get("/body", headers={"accept-encoding": accept_encoding})
+
+    assert resp.status_code == 200
+    assert resp.content == _BODY
+    assert resp.headers["content-type"] == _BODY_MEDIA_TYPE
+    assert resp.headers["cache-control"] == _BODY_CACHE_CONTROL
+    assert resp.headers.get("content-encoding") == content_encoding
 
 
 def test_sequential_requests_do_not_accumulate_headers():

@@ -7,9 +7,10 @@ observation on a facet of an admitted provenance, less the withheld ones. Its un
 is that count for the catalogue build and graph release the request binds.
 
 Each item, from `series_coverage.served_variables.variable_rows`, holds the StatVar's dcid
-(`ref`), its `label`, the origin groups serving it (`origins`: `dfo`, `data_commons`, `un`) and
-the source-index entries holding it (`datasets`), each a ref `GET /api/graph/sources` lists and
-`dataset=` accepts. Labels come from memory, with no graph read: the UN tables' names for a UN
+(`ref`), its `label`, the origin groups serving it (`origins`: `dfo`, `data_commons`, `un`), the
+source-index entries holding it (`datasets`), each a ref `GET /api/graph/sources` lists and
+`dataset=` accepts, and the sources `GET /api/graph/sources` lists those entries under
+(`sources`), each a value `source=` accepts. Labels come from memory, with no graph read: the UN tables' names for a UN
 variable, else the bound release's or the arc tables' (`Catalogue.held_arcs`). A label is
 `null` where its owner holds no name, and where no in-memory table holds the variable, such as
 a coverage variable no arc table names. The second kind adds the permanent gap
@@ -20,8 +21,8 @@ Three filters narrow the list, and combine:
 - `origin`: one origin group, `dfo`, `data_commons` or `un`. With the UN origin off,
   `origin=un` answers no items with `complete: false`, `total: null` and the gap
   `origin_not_served`, since Search would serve UN variables with it on.
-- `source`: a source dcid `GET /api/graph/sources` lists; keeps the variables held by any of
-  its Datasets.
+- `source`: a source dcid `GET /api/graph/sources` lists; keeps the variables naming it in
+  `sources`, those held by any of its Datasets.
 - `dataset`: a source-index entry; keeps the variables naming it. A base Data Commons Dataset
   holds the variables with data at the catalogue's scan places, which can be fewer than the
   graph holds for that Dataset. A DFO Dataset holds the variables
@@ -29,7 +30,10 @@ Three filters narrow the list, and combine:
   variables on its facets.
 
 The rows are built once per catalogue build, graph release, coverage build, code index and UN
-switch, on a worker thread, and kept until any of them changes. A page holds `VARIABLES_PAGE_DEFAULT`
+switch, on a worker thread, and kept until any of them changes. Concurrent requests under one
+key share one build, and only the build holds a thread (`_Latest`). A live surface builds the
+rows of the stamp it binds at startup (`warm_variables`); a later stamp builds on its first
+request. A page holds `VARIABLES_PAGE_DEFAULT`
 items unless `limit` asks for up to `VARIABLES_PAGE_MAX`, in dcid order. The cursor
 (`graph_api.cursor`) is bound to the filters and continues after the last item's dcid, so a
 page read after a rebuild repeats no item and skips none present in both builds; `built_from`
@@ -47,17 +51,36 @@ entry the catalogue does not list. A deployment whose catalogue is not a loaded
 
 Every page answers `public, max-age=300` with an `ETag` (`gapped_public_json`), since each of
 its gaps is permanent.
+
+The whole unfiltered list is also one Parquet file (`graph_api.variables_table`), built with the
+rows and held in memory beside them, gzip-encoded where gzip saves bytes:
+
+- `GET /api/graph/variables/table` answers 303 to `/api/graph/variables/table/{digest}`, the
+  sha256 hex of the identity Parquet bytes, with `public, max-age=60`, so a client learns a new
+  build within a minute.
+- `GET /api/graph/variables/table/{digest}` answers the file as `application/vnd.apache.parquet`
+  with `public, max-age=31536000, immutable` and a strong `ETag`, as each digest names one body
+  for good. A digest this instance does not hold, such as one a superseded build gave, answers
+  404 `not_found`; a client then follows the 303 again for the current digest. Identical rows
+  give identical bytes on every instance of one image, so a digest one instance gave serves on
+  another bound to the same builds.
+
+Clients filter the table themselves: `origins`, `datasets` and `sources` hold what `origin`,
+`dataset` and `source` match on the JSON route.
 """
 
 from __future__ import annotations
 
 import asyncio
 import bisect
+import contextvars
+import hashlib
 import logging
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Annotated, NamedTuple
 
@@ -69,21 +92,22 @@ from code_index.shared import get_index
 from dfo_platform import ProblemSpec
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
 from dfo_platform.problem import Cause
-from dfo_platform.static_response import gapped_public_json
+from dfo_platform.static_response import FrozenBody, freeze_public_body, gapped_public_json
 from dfo_platform.wire import ResponseModel
 from graph_api import cursor
 from graph_api.deps import GraphDepsDep
 from graph_api.doors.members import ListRequestInvalid, _catalogue_lists
 from graph_api.node_models import BuiltFromTable
+from graph_api.variables_table import TABLE_MEDIA_TYPE, encode_table
 from graph_release.context import served_origin_key
 from origin_catalogue import CatalogueSnapshot, current_catalogue, entry_ref
-from series_coverage.index import CoverageIndex
 from series_coverage.served_variables import (
     ORIGIN_GROUPS,
     OriginGroup,
     VariableRow,
     variable_rows,
 )
+from series_coverage.shared import CoverageSnapshot, ServedCoverage
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +115,9 @@ VARIABLES_PAGE_MAX = 5000
 VARIABLES_PAGE_DEFAULT = 1000
 
 _PATH = "/api/graph/variables"
+_TABLE_PATH = "/api/graph/variables/table"
+_TABLE_REDIRECT_CACHE = "public, max-age=60"
+_TABLE_CACHE = "public, max-age=31536000, immutable"
 _ORIGIN_NOT_SERVED = "origin_not_served"
 _LABELS_NOT_HELD = "labels_not_held"
 _SELECTIONS_KEPT = 64
@@ -108,6 +135,9 @@ class VariableItem(ResponseModel):
     origins: list[OriginGroup] = Field(description="the origin groups serving the StatVar")
     datasets: list[str] = Field(
         description="the source-index entries holding the StatVar, each a value `dataset` takes"
+    )
+    sources: list[str] = Field(
+        description="the sources listing any of the StatVar's datasets, each a value `source` takes"
     )
 
 
@@ -136,6 +166,18 @@ class VariablesNotServed(Exception):
         super().__init__("this deployment holds no origin catalogue to list StatVars from")
 
 
+class TableNotHeld(Exception):
+    """A table digest names no body this instance holds, such as one a superseded build gave.
+    The door refuses 404 `not_found`; the client follows `GET /api/graph/variables/table` again
+    for the current digest."""
+
+    def __init__(self, digest: str) -> None:
+        super().__init__(
+            f"this instance holds no variables table {digest!r}; "
+            f"GET {_TABLE_PATH} redirects to the current one"
+        )
+
+
 class FilterNotHeld(Exception):
     """A `source` or `dataset` filter names nothing the catalogue lists. The door refuses 404
     `node_not_held` at `pointer`."""
@@ -156,18 +198,21 @@ class _ListingKey(NamedTuple):
     un_system_enabled: bool
 
 
-type _Filters = tuple[OriginGroup | None, frozenset[str] | None, str | None]
+type _Filters = tuple[OriginGroup | None, str | None, str | None]
 
 
 @dataclass(slots=True)
 class _Variables:
     """Every served StatVar's row in dcid order, the rows of each origin group and dataset,
-    the dcids whose label no in-memory table holds, and the filtered lists asked for so far."""
+    the dcids whose label no in-memory table holds, the Parquet table of every row and the
+    sha256 hex of its identity bytes, and the filtered lists asked for so far."""
 
     rows: tuple[VariableRow, ...]
     by_group: dict[OriginGroup, tuple[VariableRow, ...]]
     by_dataset: dict[str, tuple[VariableRow, ...]]
     unlabelled: frozenset[str]
+    table: FrozenBody
+    digest: str
     selections: dict[_Filters, tuple[VariableRow, ...]] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -180,7 +225,7 @@ class _Variables:
         """The rows `filters` keep, in dcid order, kept for the next page of the same walk."""
         if (found := self.kept(filters)) is not None:
             return found
-        origin, source_datasets, dataset = filters
+        origin, source, dataset = filters
         if dataset is not None:
             rows = self.by_dataset.get(dataset, ())
         elif origin is not None:
@@ -189,8 +234,8 @@ class _Variables:
             rows = self.rows
         if dataset is not None and origin is not None:
             rows = tuple(row for row in rows if origin in row.origins)
-        if source_datasets is not None:
-            rows = tuple(row for row in rows if not source_datasets.isdisjoint(row.datasets))
+        if source is not None:
+            rows = tuple(row for row in rows if source in row.sources)
         with self.lock:
             if len(self.selections) >= _SELECTIONS_KEPT:
                 self.selections.clear()
@@ -198,9 +243,63 @@ class _Variables:
         return rows
 
 
-def _build(catalogue: CatalogueSnapshot, coverage: CoverageIndex, index: CodeIndex) -> _Variables:
+@dataclass(frozen=True, slots=True)
+class _Bound:
+    """What one request binds: the catalogue, coverage and code index the rows read, the key
+    naming them, and the builds `built_from` names."""
+
+    catalogue: CatalogueSnapshot
+    coverage: CoverageSnapshot
+    index: CodeIndex
+    key: _ListingKey
+    built_from: dict[BuiltFromTable, str]
+
+
+def _bind(served: ServedCoverage) -> _Bound:
+    """The builds the request binds, its coverage from `served`. Refuses `VariablesNotServed`
+    where the catalogue is no loaded `CatalogueSnapshot`."""
+    catalogue = current_catalogue()
+    if not isinstance(catalogue, CatalogueSnapshot):
+        raise VariablesNotServed()
+    index = get_index()
+    coverage = served.snapshot()
+    return _Bound(
+        catalogue=catalogue,
+        coverage=coverage,
+        index=index,
+        key=_ListingKey(
+            catalogue=catalogue.build_id,
+            release=served_origin_key(),
+            coverage=coverage.manifest.build_id,
+            code_index=index.stamp.content_hash,
+            un_system_enabled=catalogue.un_system_enabled,
+        ),
+        built_from={
+            "origin_catalogue": catalogue.build_id,
+            "coverage_index": coverage.manifest.build_id,
+            "code_index": index.stamp.content_hash,
+        },
+    )
+
+
+def _dataset_sources(catalogue: CatalogueSnapshot) -> dict[str, list[str]]:
+    """The sources `GET /api/graph/sources` lists each source-index entry under."""
+    found: dict[str, list[str]] = {}
+    for source, datasets in _catalogue_lists(catalogue.build_id).datasets_by_source.items():
+        for dataset in datasets:
+            found.setdefault(dataset.ref, []).append(source)
+    return found
+
+
+def _build(bound: _Bound, dataset_sources: Mapping[str, list[str]]) -> _Variables:
     started = time.monotonic()
-    built = variable_rows(catalogue=catalogue, coverage=coverage, index=index)
+    catalogue = bound.catalogue
+    built = variable_rows(
+        catalogue=catalogue,
+        coverage=bound.coverage.index,
+        index=bound.index,
+        dataset_sources=dataset_sources,
+    )
     by_group: dict[OriginGroup, list[VariableRow]] = {group: [] for group in ORIGIN_GROUPS}
     by_dataset: dict[str, list[VariableRow]] = defaultdict(list)
     unlabelled: set[str] = set()
@@ -216,47 +315,120 @@ def _build(catalogue: CatalogueSnapshot, coverage: CoverageIndex, index: CodeInd
             and catalogue.held_arcs(row.ref) is None
         ):
             unlabelled.add(row.ref)
+    rows_built = time.monotonic()
+    body = encode_table(
+        built.rows,
+        built_from=bound.built_from,
+        gaps=(_LABELS_NOT_HELD,) if unlabelled else (),
+    )
+    table = freeze_public_body(body, media_type=TABLE_MEDIA_TYPE, cache_control=_TABLE_CACHE)
     logger.info(
-        "served variables under catalogue %s took %d ms: %d rows, %d unlabelled",
+        "served variables under catalogue %s took %d ms: %d rows, %d unlabelled, rows %d ms, "
+        "table %d ms, %d bytes, %d gzip",
         catalogue.build_id,
         round((time.monotonic() - started) * 1_000),
         len(built.rows),
         len(unlabelled),
+        round((rows_built - started) * 1_000),
+        round((time.monotonic() - rows_built) * 1_000),
+        len(body),
+        len(table.gzip) if table.gzip is not None else len(body),
     )
     return _Variables(
         rows=built.rows,
         by_group={group: tuple(rows) for group, rows in by_group.items()},
         by_dataset={dataset: tuple(rows) for dataset, rows in by_dataset.items()},
         unlabelled=frozenset(unlabelled),
+        table=table,
+        digest=hashlib.sha256(body).hexdigest(),
     )
 
 
 class _Latest:
-    """The rows of the last key asked for. A miss builds under the lock, so concurrent misses
-    share one build."""
+    """The rows of the last key asked for, or the build making them. The first request under a
+    key starts the build on a worker thread; every request under the key awaits the same
+    future, so concurrent requests share one build and only the build holds a thread. A failed
+    build is not kept: the next request under its key builds again."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._entry: tuple[_ListingKey, _Variables] | None = None
+        self._entry: tuple[_ListingKey, Future[_Variables]] | None = None
 
     def peek(self, key: _ListingKey) -> _Variables | None:
+        """The rows built under `key`, where its build has finished."""
         entry = self._entry
-        return entry[1] if entry is not None and entry[0] == key else None
+        if entry is None or entry[0] != key or not entry[1].done():
+            return None
+        future = entry[1]
+        return None if future.exception() is not None else future.result()
 
-    def get(self, key: _ListingKey, build: Callable[[], _Variables]) -> _Variables:
+    async def get(self, key: _ListingKey, build: Callable[[], _Variables]) -> _Variables:
+        """The rows built under `key`, joining its build or starting one."""
         with self._lock:
-            if (found := self.peek(key)) is not None:
-                return found
-            built = build()
-            self._entry = (key, built)
-            return built
+            entry = self._entry
+            joined = (
+                entry is not None
+                and entry[0] == key
+                and not (entry[1].done() and entry[1].exception() is not None)
+            )
+            if joined:
+                assert entry is not None
+                future = entry[1]
+            else:
+                future = Future()
+                # A running future refuses `cancel`, so a request that goes away while it waits
+                # leaves the build to the others.
+                future.set_running_or_notify_cancel()
+                self._entry = (key, future)
+        if not joined:
+            context = contextvars.copy_context()
+            # The thread completes the future whatever becomes of this request.
+            threading.Thread(
+                target=context.run,
+                args=(_complete, future, build),
+                name="graph-variables-build",
+                daemon=True,
+            ).start()
+        return await asyncio.wrap_future(future)
 
     def clear(self) -> None:
         with self._lock:
             self._entry = None
 
 
+def _complete(future: Future[_Variables], build: Callable[[], _Variables]) -> None:
+    try:
+        future.set_result(build())
+    except BaseException as exc:
+        future.set_exception(exc)
+
+
 _LATEST = _Latest()
+
+
+async def _variables(bound: _Bound) -> _Variables:
+    """The rows and table of the builds `bound` names, built once per key."""
+    found = _LATEST.peek(bound.key)
+    if found is not None:
+        return found
+    # Read here, where the request binds its catalogue.
+    dataset_sources = _dataset_sources(bound.catalogue)
+    return await _LATEST.get(bound.key, lambda: _build(bound, dataset_sources))
+
+
+async def warm_variables(coverage: ServedCoverage) -> None:
+    """Build the rows and table of the builds the caller binds, with `coverage` the surface
+    serves, so the first request finds them. A request that arrives during the build joins
+    it. A failure logs, and the first request builds again."""
+    started = time.monotonic()
+    try:
+        await _variables(_bind(coverage))
+    except VariablesNotServed:
+        return
+    except Exception:
+        logger.warning("Graph variables warm-up failed", exc_info=True)
+    else:
+        logger.info("Graph variables warm-up built in %.2f s", time.monotonic() - started)
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,13 +447,10 @@ def _origin(value: str | None) -> OriginGroup | None:
     raise ListRequestInvalid("/origin", f"origin must be one of {', '.join(ORIGIN_GROUPS)}")
 
 
-def _source_datasets(catalogue: CatalogueSnapshot, source: str | None) -> frozenset[str] | None:
-    if source is None:
-        return None
-    datasets = _catalogue_lists(catalogue.build_id).datasets_by_source.get(source)
-    if datasets is None:
+def _check_source(catalogue: CatalogueSnapshot, source: str) -> None:
+    """Refuse a `source` the source index does not list, 404."""
+    if source not in _catalogue_lists(catalogue.build_id).datasets_by_source:
         raise FilterNotHeld("/source", source)
-    return frozenset(item.ref for item in datasets)
 
 
 def _check_dataset(catalogue: CatalogueSnapshot, variables: _Variables, dataset: str) -> None:
@@ -320,7 +489,11 @@ def _page(
 
 def _item(row: VariableRow) -> VariableItem:
     return VariableItem(
-        ref=row.ref, label=row.label, origins=list(row.origins), datasets=list(row.datasets)
+        ref=row.ref,
+        label=row.label,
+        origins=list(row.origins),
+        datasets=list(row.datasets),
+        sources=list(row.sources),
     )
 
 
@@ -347,25 +520,14 @@ async def list_variables(
     # Checked here, as a query-parameter bound would refuse without a pointer.
     if not 1 <= limit <= VARIABLES_PAGE_MAX:
         raise ListRequestInvalid("/limit", f"limit must be between 1 and {VARIABLES_PAGE_MAX}")
-    catalogue = current_catalogue()
-    if not isinstance(catalogue, CatalogueSnapshot):
-        raise VariablesNotServed()
-    source_datasets = _source_datasets(catalogue, source)
-    index = get_index()
-    coverage = deps.coverage.snapshot()
-    key = _ListingKey(
-        catalogue=catalogue.build_id,
-        release=served_origin_key(),
-        coverage=coverage.manifest.build_id,
-        code_index=index.stamp.content_hash,
-        un_system_enabled=catalogue.un_system_enabled,
-    )
-    variables = _LATEST.peek(key) or await asyncio.to_thread(
-        _LATEST.get, key, lambda: _build(catalogue, coverage.index, index)
-    )
+    bound = _bind(deps.coverage)
+    catalogue = bound.catalogue
+    if source is not None:
+        _check_source(catalogue, source)
+    variables = await _variables(bound)
     if dataset is not None:
         _check_dataset(catalogue, variables, dataset)
-    filters: _Filters = (group, source_datasets, dataset)
+    filters: _Filters = (group, source, dataset)
     if group == "un" and not catalogue.un_system_enabled:
         listing = _Listing(rows=(), gaps=(_ORIGIN_NOT_SERVED,), whole=False)
     else:
@@ -392,13 +554,31 @@ async def list_variables(
         complete=next_cursor is None and listing.whole,
         total=len(listing.rows) if listing.whole else None,
         gaps=list(listing.gaps),
-        built_from={
-            "origin_catalogue": catalogue.build_id,
-            "coverage_index": coverage.manifest.build_id,
-            "code_index": index.stamp.content_hash,
-        },
+        built_from=bound.built_from,
     )
     return gapped_public_json(page.model_dump(mode="json"), request, transient_gap=False)
+
+
+async def get_variables_table(deps: GraphDepsDep) -> Response:
+    """Redirect to the Parquet table of every StatVar Search serves, named by its digest."""
+    variables = await _variables(_bind(deps.coverage))
+    return Response(
+        status_code=303,
+        headers={
+            "Location": f"{_TABLE_PATH}/{variables.digest}",
+            "Cache-Control": _TABLE_REDIRECT_CACHE,
+        },
+    )
+
+
+async def get_variables_table_file(digest: str, request: Request, deps: GraphDepsDep) -> Response:
+    """The Parquet table `digest` names, while it is the one this instance holds. Any other
+    digest refuses 404 `not_found`: the client follows `GET /api/graph/variables/table` again
+    for the current one."""
+    variables = await _variables(_bind(deps.coverage))
+    if digest != variables.digest:
+        raise TableNotHeld(digest)
+    return variables.table.respond(request)
 
 
 def classify_variables_exception(exc: BaseException) -> ProblemSpec | None:
@@ -418,6 +598,8 @@ def classify_variables_exception(exc: BaseException) -> ProblemSpec | None:
             pointer=exc.pointer,
             retryable=False,
         )
+    if isinstance(exc, TableNotHeld):
+        return ProblemSpec(status=404, code="not_found", detail=str(exc), retryable=False)
     if isinstance(exc, VariablesNotServed):
         return ProblemSpec(
             status=404,
@@ -429,20 +611,56 @@ def classify_variables_exception(exc: BaseException) -> ProblemSpec | None:
     return None
 
 
+_TABLE_REDIRECT_RESPONSE = {
+    "description": "a redirect to the current table, named by the sha256 of its bytes",
+    "headers": {
+        "Location": {
+            "description": "`/api/graph/variables/table/{digest}`",
+            "schema": {"type": "string"},
+        }
+    },
+}
+
+_TABLE_RESPONSE = {
+    "description": (
+        "the Parquet table of every StatVar Search serves: stat_var, name, origins, datasets "
+        "and sources"
+    ),
+    "content": {TABLE_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
+}
+
+
 def build_variables_door() -> DoorContribution:
-    """The variables route. Its literal path sits apart from the node route's."""
+    """The variables routes. Their literal paths sit apart from the node route's. The table
+    routes refuse only `not_found`, a platform code, so they bind no registry endpoint."""
     router = APIRouter()
     # `response_model` documents the response body in OpenAPI. The handler's response passes
     # through.
     router.add_api_route(_PATH, list_variables, methods=["GET"], response_model=VariablesPage)
+    router.add_api_route(
+        _TABLE_PATH,
+        get_variables_table,
+        methods=["GET"],
+        status_code=303,
+        response_class=Response,
+        responses={303: _TABLE_REDIRECT_RESPONSE},
+    )
+    router.add_api_route(
+        f"{_TABLE_PATH}/{{digest}}",
+        get_variables_table_file,
+        methods=["GET"],
+        response_class=Response,
+        responses={200: _TABLE_RESPONSE},
+    )
     return DoorContribution(
         router=router,
         registry_endpoints=path_registry_endpoints(router, {_PATH: "graph.variables"}),
         classify=classify_variables_exception,
-        exception_types=(ListRequestInvalid, FilterNotHeld, VariablesNotServed),
+        exception_types=(ListRequestInvalid, FilterNotHeld, VariablesNotServed, TableNotHeld),
         exception_exemplars=(
             ListRequestInvalid("/cursor", "exemplar"),
             FilterNotHeld("/source", "exemplar/dcid"),
             VariablesNotServed(),
+            TableNotHeld("exemplar"),
         ),
     )

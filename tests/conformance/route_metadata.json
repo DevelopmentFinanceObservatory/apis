@@ -783,6 +783,24 @@
     "surface": "graph"
   },
   {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_variables_table",
+    "operation_id": "graph_get_variables_table",
+    "path": "/api/graph/variables/table",
+    "summary": "Get Variables Table",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_variables_table_file",
+    "operation_id": "graph_get_variables_table_file",
+    "path": "/api/graph/variables/table/{digest}",
+    "summary": "Get Variables Table File",
+    "surface": "graph"
+  },
+  {
     "has_description": false,
     "method": "GET",
     "name": "get_capabilities",

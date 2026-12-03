@@ -7,7 +7,7 @@ The surface mounts at `/api/graph` and operates as an independent composition ro
 ```
  POST /resolve        GET /node/{dcid}      GET /node/{dcid}/members     GET /documentation/{dcid}
                       POST /nodes           GET /roots                   GET /sources
-                      GET /variables
+                      GET /variables  GET /variables/table  GET /variables/table/{digest}
                       GET /schema  GET /schema/terms  GET /schema/usage  POST /schema/check
                       GET /schema/terms/un_system
                       GET /schema/usage/base  GET /schema/usage/un_system
@@ -662,12 +662,12 @@ The example keeps the first entry of each list. The response comes from the app 
 
 ### GET /api/graph/variables
 
-Lists every StatVar DFO Search serves, one item per StatVar in dcid order: the set `GET /api/search/catalogue` counts as `indicators` (`series_coverage.served_variables.served_variables`). It holds the variables the origin catalogue lists under the DFO, base Data Commons and UN System origins, and the coverage variables with an observation on a facet of an admitted provenance, less the withheld ones. The unfiltered `total` equals that count for the catalogue build and graph release the request binds. The route reads no graph: it builds every row once per catalogue build, graph release, coverage build, code index and UN switch (`series_coverage.served_variables.variable_rows`), on a worker thread, and keeps them until one of them changes.
+Lists every StatVar DFO Search serves, one item per StatVar in dcid order: the set `GET /api/search/catalogue` counts as `indicators` (`series_coverage.served_variables.served_variables`). It holds the variables the origin catalogue lists under the DFO, base Data Commons and UN System origins, and the coverage variables with an observation on a facet of an admitted provenance, less the withheld ones. The unfiltered `total` equals that count for the catalogue build and graph release the request binds. The route reads no graph: it builds every row once per catalogue build, graph release, coverage build, code index and UN switch (`series_coverage.served_variables.variable_rows`), on a worker thread, and keeps them until one of them changes. Concurrent requests under one set of builds share one build. A live surface builds the rows of the builds it binds at startup (`warm_variables`); a later build makes its rows on its first request. On the dfo-dev build of 207,678 StatVars the rows and the Parquet table below build in about 1 s on a laptop and hold about 34 MB.
 
 #### Parameters
 
 - `origin`: one of `dfo`, `data_commons` or `un`; keeps that origin group's StatVars. Any other value is refused at `/origin`.
-- `source`: a source dcid `GET /api/graph/sources` lists; keeps the StatVars any of its Datasets holds.
+- `source`: a source dcid `GET /api/graph/sources` lists; keeps the StatVars naming it in `sources`, those any of its Datasets holds.
 - `dataset`: a source-index entry, a Dataset or a Provenance with no Dataset, as `GET /api/graph/sources` and the members route's `datasets` list name it; keeps the StatVars naming it. A base Data Commons Dataset holds the StatVars with data at the catalogue's scan places, which can be fewer than the graph holds for it. A DFO Dataset holds what `GET /api/graph/node/{dcid}/members?relation=variables` lists for it, and the coverage variables on its facets.
 - `limit`: items per page, 1 to 5000 (`VARIABLES_PAGE_MAX`); default 1000 (`VARIABLES_PAGE_DEFAULT`).
 - `cursor`: the `next_cursor` of the previous page, bound to the filters and continuing after the last item's dcid. A page read after a rebuild repeats no item and skips none present in both builds; compare `built_from` across pages to tell a list read across two builds.
@@ -676,7 +676,7 @@ The filters combine.
 
 #### Page
 
-`items` holds the page, each `{ref, label, origins, datasets}`: the StatVar's dcid, its name, the origin groups serving it, and the sorted source-index entries holding it, each a value `dataset` takes. `label` comes from memory: the UN tables' names for a UN variable, else the bound release's or the arc tables' arcs (`Catalogue.held_arcs`). It is `null` where its owner holds no name, and where no in-memory table holds the variable. `next_cursor`, `complete`, `total`, `gaps` and `built_from` (`origin_catalogue`, `coverage_index`, `code_index`) read as on the members route.
+`items` holds the page, each `{ref, label, origins, datasets, sources}`: the StatVar's dcid, its name, the origin groups serving it, the sorted source-index entries holding it, each a value `dataset` takes, and the sorted sources `GET /api/graph/sources` lists those entries under, each a value `source` takes. `label` comes from memory: the UN tables' names for a UN variable, else the bound release's or the arc tables' arcs (`Catalogue.held_arcs`). It is `null` where its owner holds no name, and where no in-memory table holds the variable. `next_cursor`, `complete`, `total`, `gaps` and `built_from` (`origin_catalogue`, `coverage_index`, `code_index`) read as on the members route.
 
 Gaps:
 
@@ -702,7 +702,8 @@ The response comes from the app `tests/graph_api/test_variables_door.py` builds 
       "ref": "undata/who/MORT_U5_RATE",
       "label": "Under-five mortality rate",
       "origins": ["un"],
-      "datasets": ["undata/p/WHO"]
+      "datasets": ["undata/p/WHO"],
+      "sources": ["undata/p/WHO"]
     }
   ],
   "next_cursor": "eyJiIjoiZTI0NTlhNjdiMzIyNGVkOSIsImsiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSIsImQiOiJ1bmRhdGEvd2hvL01PUlRfVTVfUkFURSJ9",
@@ -716,6 +717,31 @@ The response comes from the app `tests/graph_api/test_variables_door.py` builds 
   }
 }
 ```
+
+---
+
+### GET /api/graph/variables/table
+
+Redirects to the whole unfiltered list of `GET /api/graph/variables` as one Parquet file: `303` with `Location: /api/graph/variables/table/{digest}` and `Cache-Control: public, max-age=60`, where `digest` is the sha256 hex of the file's identity bytes. A client that already holds the file under that digest reads nothing more. The redirect is cached for a minute, so a client sees a new build within one.
+
+### GET /api/graph/variables/table/{digest}
+
+Answers the file `digest` names as `application/vnd.apache.parquet` with `Cache-Control: public, max-age=31536000, immutable` and a strong `ETag`, gzip-encoded for a client that accepts gzip. The file is built with the rows, from the same builds, and held in memory beside them (`graph_api.variables_table`). One row per StatVar in dcid order, the rows the JSON route pages:
+
+| Column | Type | Holds |
+|---|---|---|
+| `stat_var` | string | the item's `ref` |
+| `name` | string, nullable | the item's `label` |
+| `origins` | list<string> | the item's `origins` |
+| `datasets` | list<string> | the item's `datasets` |
+| `sources` | list<string> | the item's `sources` |
+
+The key-value metadata holds `built_from` (a JSON object, as on the JSON route), `gaps` (a JSON array: `labels_not_held` where a row's label is `null` because no in-memory table names it) and `complete` (`true`). The table is unfiltered: a client filters `origins`, `datasets` and `sources` itself, which keeps the rows the JSON route's `origin`, `dataset` and `source` keep. The file is snappy-compressed with dictionary-encoded columns, which hyparquet and pyarrow both read; on the dfo-dev build it is 5.1 MB, 3.5 MB with gzip. Every writer option is pinned, so every instance of one image writes identical bytes for identical rows and a digest one instance gave serves on another bound to the same builds.
+
+#### Refusals
+
+- `404 not_found` for a digest this instance does not hold, such as one a superseded build gave. The client follows `GET /api/graph/variables/table` again for the current digest.
+- `404 not_found` with `cause.code` `origin_not_served`, on both routes, where the deployment's catalogue is not a loaded `CatalogueSnapshot`.
 
 ---
 
