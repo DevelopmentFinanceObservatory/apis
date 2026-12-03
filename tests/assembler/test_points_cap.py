@@ -14,6 +14,7 @@ from assembler.fakes import FakeReleaseRegistry
 from assembler.limits import COMPONENT_SERIES_LIMIT
 from assembler.pipeline import write_component
 from assembler.ports import FrameRef
+from assembler.rolling import ROLLING_WINDOW_INVERTED
 from assembler.testing import build_resolved_frame
 
 from ._catalogue import with_line_chart_cap
@@ -65,10 +66,10 @@ def _write_line_chart(*, frame, select, frame_store, revision_store, release_reg
     ("count", "limit_name"),
     [
         pytest.param(lambda cap: cap + 1, "MAX_LINE_CHART_SERIES", id="one-over"),
-        # An estimate over MAX_SERIES_PER_COMPONENT names the limit the estimate tests.
+        # Past MAX_SERIES_PER_COMPONENT too, the write is held to the line chart's cap.
         pytest.param(
             lambda _cap: COMPONENT_SERIES_LIMIT.cap + 1,
-            "MAX_SERIES_PER_COMPONENT",
+            "MAX_LINE_CHART_SERIES",
             id="over-the-component-cap",
         ),
     ],
@@ -86,6 +87,122 @@ def test_a_line_chart_with_an_unbound_dimension_over_the_cap_refuses(
         )
     assert excinfo.value.pointer == "/select"
     assert excinfo.value.limit_name == limit_name
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        pytest.param(None, id="no-window"),
+        # The relative window counts back from the latest period the selected series hold,
+        # so the series are resolved first while its periods resolve.
+        pytest.param(
+            {"start": {"anchor": "latest", "offset": -1}, "end": {"anchor": "latest", "offset": 0}},
+            id="relative-window",
+        ),
+    ],
+)
+def test_a_line_chart_past_the_component_limit_is_advised_to_its_own_cap_and_the_advice_draws(
+    frame_store, revision_store, release, release_registry, window
+):
+    """30 recipients left unbound resolve 30 series. The write is held to the line chart's
+    cap, so the refusal advises listing at most that many recipients, offers no other type,
+    since neither draws past `MAX_SERIES_PER_COMPONENT`, and the advised select draws."""
+    cap = release.line_chart_max_series
+    frame = _recipients_frame(count=30)
+    frame_store.put(resolved_frame=frame)
+
+    def write(select):
+        intent = {
+            "type": "line_chart",
+            "frame_ref": {
+                "spec_id": frame.frame_ref.spec_id,
+                "content_version": frame.frame_ref.content_version,
+            },
+            "select": select,
+        }
+        if window is not None:
+            intent["window"] = window
+        return write_component(
+            intent=intent,
+            frame_store=frame_store,
+            revision_store=revision_store,
+            release_registry=release_registry,
+        )
+
+    with pytest.raises(ResourceExhausted) as excinfo:
+        write({"stat_var": "dcid:X"})
+    assert (excinfo.value.pointer, excinfo.value.limit_name) == ("/select", "MAX_LINE_CHART_SERIES")
+    assert excinfo.value.detail == (
+        f"the selection resolves to 30 series, over the maximum of {cap}; recipient (30 values) "
+        f"is the series dimension; bind it to at most {cap} values"
+    )
+
+    written = write({"stat_var": "dcid:X", "recipient": [f"country/C{i:02d}" for i in range(cap)]})
+
+    assert len(written.resolved_payload["component"]["series"]) == cap
+
+
+@pytest.mark.parametrize(
+    ("periods", "window", "offered"),
+    [
+        # Over two years a bar chart draws neither one period nor one series, so the table
+        # alone is offered.
+        pytest.param(
+            ("2020", "2021"),
+            {"start": {"anchor": "latest", "offset": -1}, "end": {"anchor": "latest", "offset": 0}},
+            True,
+            id="table-draws",
+        ),
+        # The window resolves to 2018..2019, where no recipient holds a row, so the table's
+        # own write refuses it and nothing is offered.
+        pytest.param(
+            ("2015", "2021"),
+            {
+                "start": {"anchor": "latest", "offset": -3},
+                "end": {"anchor": "latest", "offset": -2},
+            },
+            False,
+            id="window-in-a-gap",
+        ),
+    ],
+)
+def test_a_line_chart_with_a_relative_window_over_its_cap_offers_what_draws(
+    frame_store, revision_store, release, release_registry, periods, window, offered
+):
+    """Its relative window resolves from the selected series, which refuse there at the line
+    chart's cap. The refusal offers a table only where the table's write of the same intent
+    draws."""
+    over = release.line_chart_max_series + 1
+    frame = _recipients_frame(count=over, periods=periods)
+    frame_store.put(resolved_frame=frame)
+    intent = {
+        "frame_ref": {
+            "spec_id": frame.frame_ref.spec_id,
+            "content_version": frame.frame_ref.content_version,
+        },
+        "select": {"stat_var": "dcid:X"},
+        "window": window,
+    }
+    stores = {
+        "frame_store": frame_store,
+        "revision_store": revision_store,
+        "release_registry": release_registry,
+    }
+    with pytest.raises(ResourceExhausted) as excinfo:
+        write_component(intent={"type": "line_chart", **intent}, **stores)
+    assert excinfo.value.limit_name == "MAX_LINE_CHART_SERIES"
+    offer = f", or draw the same select as a table, which draws all {over} series"
+    assert excinfo.value.detail.endswith(offer) is offered
+
+    if offered:
+        written = write_component(intent={"type": "table", **intent}, **stores)
+        component = cast("Mapping[str, object]", written.resolved_payload["component"])
+        assert component["type"] == "table"
+    else:
+        with pytest.raises(BindingInvalid) as refused:
+            write_component(intent={"type": "table", **intent}, **stores)
+        assert refused.value.pointer == "/window"
+        assert "draw the same select" not in excinfo.value.detail
 
 
 def _sector_frame(*, recipients, sectors, periods=("2020", "2021")):
@@ -376,18 +493,17 @@ def test_a_line_chart_refusal_offers_no_type_whose_own_write_refuses(
 @pytest.mark.parametrize(
     ("count", "refusal", "limit_name"),
     [
-        # The exact count runs after the span check, so the span refusal names the bar chart.
-        pytest.param(
-            lambda cap: cap + 1, BindingInvalid, None, id="over-the-cap-under-the-estimate"
-        ),
-        # The estimate runs while the span check resolves the select, so it wins. A span
-        # frame's line chart never draws, so it names the component limit of the bar chart
-        # the span refusal points to.
+        # The line chart's cap runs after the span check, so the span refusal names the bar
+        # chart.
+        pytest.param(lambda cap: cap + 1, BindingInvalid, None, id="over-the-line-chart-cap"),
+        # The component limit runs while the span check resolves the select, so it wins. A
+        # span frame's line chart never draws, so it names the component limit of the bar
+        # chart the span refusal points to.
         pytest.param(
             lambda _cap: COMPONENT_SERIES_LIMIT.cap + 1,
             ResourceExhausted,
             "MAX_SERIES_PER_COMPONENT",
-            id="over-the-estimate",
+            id="over-the-component-limit",
         ),
     ],
 )
@@ -407,10 +523,10 @@ def test_a_span_frame_line_chart_over_the_cap_refuses_by_which_check_runs_first(
     assert getattr(excinfo.value, "limit_name", None) == limit_name
 
 
-def test_a_span_frame_estimate_refusal_advises_what_the_bar_chart_draws(
+def test_a_span_frame_series_refusal_advises_what_the_bar_chart_draws(
     frame_store, revision_store, release_registry
 ):
-    """A span frame's line chart never draws, so its estimate refusal names the
+    """A span frame's line chart never draws, so its series refusal names the
     `MAX_SERIES_PER_COMPONENT` series a bar chart draws, and a bar chart listing that many of
     them draws."""
     frame = _recipients_frame(count=COMPONENT_SERIES_LIMIT.cap + 1, periods=("2018/2022",))
@@ -874,6 +990,62 @@ def test_a_window_finer_than_the_frame_s_grain_refuses_binding_invalid(
             release_registry=release_registry,
         )
     assert excinfo.value.pointer == "/window"
+
+
+@pytest.mark.parametrize(
+    ("window", "code", "detail"),
+    [
+        pytest.param(
+            {"start": "2023", "end": "2021"},
+            ROLLING_WINDOW_INVERTED,
+            "the window ends before it starts: it starts at 2023 and ends at 2021",
+            id="stated",
+        ),
+        # The omitted end runs to the frame's last period, 2021, so the window lies past the
+        # data rather than inverted as stated.
+        pytest.param(
+            {"start": "2023"},
+            None,
+            "window 2023..2021 holds no observation for any selected series",
+            id="completed",
+        ),
+        # A relative end resolves on the frame's latest period, 2021.
+        pytest.param(
+            {"start": "2023", "end": {"anchor": "latest", "offset": 0}},
+            ROLLING_WINDOW_INVERTED,
+            "the window resolves to 2023..2021, which starts after it ends",
+            id="relative",
+        ),
+    ],
+)
+def test_a_window_that_starts_after_it_ends_refuses_as_an_inverted_window(
+    frame_store, revision_store, release_registry, window, code, detail
+):
+    """A window starting after it ends as stated refuses with one code, before its periods
+    are counted, worded for an absolute window or for the window a relative one resolves
+    to. One stating a side past the frame's coverage holds no observation."""
+    rf = _recipients_frame(count=1, periods=("2020", "2021"))
+    frame_store.put(resolved_frame=rf)
+    with pytest.raises(BindingInvalid) as excinfo:
+        write_component(
+            intent={
+                "type": "line_chart",
+                "frame_ref": {
+                    "spec_id": rf.frame_ref.spec_id,
+                    "content_version": rf.frame_ref.content_version,
+                },
+                "select": {"recipient": "country/C00"},
+                "window": window,
+            },
+            frame_store=frame_store,
+            revision_store=revision_store,
+            release_registry=release_registry,
+        )
+    assert (getattr(excinfo.value, "code", None), excinfo.value.pointer, excinfo.value.detail) == (
+        code,
+        "/window",
+        detail,
+    )
 
 
 def test_window_at_exactly_the_points_cap_passes(frame_store, revision_store, release_registry):

@@ -673,7 +673,15 @@ class FrameDimensionSummary(BaseModel):
 
     name: str = Field(description="this dimension's own column name")
     values: list[str] = Field(description="this dimension's own values, capped")
-    total_count: int = Field(description="this dimension's own value count before capping")
+    total_count: int = Field(
+        description=(
+            "this dimension's own count of non-null values before capping; a null is no "
+            "value, so where `holds_null` is true and a select leaves this dimension unbound, "
+            "the rows holding a null resolve one series more than `total_count`, unless the "
+            "dimension is a facet (`unit`, `measurementMethod`, `provenance`): an unbound "
+            "facet never splits a series, so its null adds none"
+        )
+    )
     truncated: bool = Field(description="whether this dimension's values list was capped")
     plural: bool = Field(
         description=(
@@ -681,6 +689,9 @@ class FrameDimensionSummary(BaseModel):
             "counting as one; the estimates continuing a series hold its method, so they "
             "leave measurementMethod not plural"
         )
+    )
+    holds_null: bool = Field(
+        description="whether any row of this frame holds a null in this dimension's column"
     )
 
 
@@ -711,6 +722,15 @@ class FrameStructuralViewResponse(BaseModel):
         description="this frame's own [start, end] period coverage, null if it has none"
     )
     series_count: int = Field(description="how many distinct series this frame resolves")
+    selects_per_period: bool = Field(
+        description=(
+            "whether this frame keeps a selection of entities in each period, as a rank over "
+            "each period with a limit upstream keeps each period's top or bottom entities; "
+            "a table over such a frame lists only the rows each period kept, plus a missing "
+            "row per series in a period the frame holds no row in, and its row count must "
+            "be read from the frame's rows"
+        )
+    )
 
 
 class FrameDimensionValuesResponse(BaseModel):
@@ -807,10 +827,9 @@ class ReleaseLimits(BaseModel):
         gt=0,
         description="series any component may resolve, the assembler's policy; a release "
         "builds only when its `line_chart` and `bar_chart` component schemas hold at least "
-        "this many `series`. It is checked against an estimate before any frame row is "
-        "grouped: over each coordinate dimension, the length of a bound list, 1 for a bound "
-        "value or an unbound facet, and the frame-wide count of any other unbound dimension, "
-        "multiplied",
+        "this many `series`. It counts the series a select resolves, one per distinct key "
+        "among the frame rows its bindings match, checked once every binding resolves on "
+        "every write and render but a line chart's write held to MAX_LINE_CHART_SERIES",
     )
     MAX_TABLE_ROWS: StrictInt = Field(
         gt=0,

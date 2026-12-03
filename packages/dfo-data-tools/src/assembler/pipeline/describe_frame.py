@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import cast
 
+from assembler.bind import selects_per_period
 from assembler.errors import BindingInvalid
 from assembler.frame_view import dimension_columns, hashable_cell
 from assembler.ports import FrameRef, FrameStore, ResolvedFrame, StructuralView
@@ -30,10 +31,17 @@ def get_frame_view(
         return _dimension_values(resolved_frame=resolved_frame, dimension=dimension, query=query)
     if query is not None:
         return _structural_view_filtered(resolved_frame=resolved_frame, query=query)
-    return _structural_view_payload(view=resolved_frame.structural_view)
+    return _structural_view_payload(
+        view=resolved_frame.structural_view,
+        selects_per_period=selects_per_period(resolved_frame=resolved_frame),
+    )
 
 
-def _structural_view_payload(*, view: StructuralView) -> dict[str, object]:
+def _structural_view_payload(
+    *, view: StructuralView, selects_per_period: bool
+) -> dict[str, object]:
+    """`view` as the frames door serves it, with whether the frame keeps a selection of
+    entities in each period (`assembler.bind.selects_per_period`)."""
     return {
         "dimensions": [
             {
@@ -42,12 +50,14 @@ def _structural_view_payload(*, view: StructuralView) -> dict[str, object]:
                 "total_count": one.total_count,
                 "truncated": one.truncated,
                 "plural": one.plural,
+                "holds_null": one.holds_null,
             }
             for one in view.dimensions
         ],
         "period_grain": view.period_grain,
         "coverage": list(view.coverage) if view.coverage else None,
         "series_count": view.series_count,
+        "selects_per_period": selects_per_period,
     }
 
 

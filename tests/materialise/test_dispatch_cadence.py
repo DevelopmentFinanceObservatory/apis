@@ -15,8 +15,8 @@ from dataclasses import replace
 
 import httpx
 import pytest
+from dfo_frame_grammar import count_periods
 
-from assembler.bind import count_periods
 from assembler.frame_view import compute_structural_view
 from dc_sdmx import SdmxClient
 from materialise import MaterialisationRequest, generation, materialise_group

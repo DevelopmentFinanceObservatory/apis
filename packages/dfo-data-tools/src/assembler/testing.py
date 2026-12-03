@@ -6,8 +6,10 @@ catalogue's worked line-chart fixture."""
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 from collections.abc import Iterable, Mapping, Sequence
+from typing import cast
 
 from dfo_frame_grammar import Frame
 
@@ -22,6 +24,7 @@ __all__ = [
     "malaria_ethiopia_frame_ref",
     "malaria_ethiopia_resolved_frame",
     "malaria_ethiopia_rows",
+    "with_null_cells",
 ]
 
 # The `retrieved_on` every fixture frame carries unless a test names its
@@ -67,6 +70,26 @@ def build_resolved_frame(
         retrieved_on=retrieved_on,
         input_records=input_records,
         continuation=continuation,
+    )
+
+
+def with_null_cells(resolved_frame: ResolvedFrame, *, column: str, value: str) -> ResolvedFrame:
+    """`resolved_frame` with each `column` cell holding `value` set to null, its structural
+    view computed again. `Frame.build` refuses a null role cell, which a frame read from a
+    stored table can hold."""
+    frame = resolved_frame.frame
+    index = list(cast("Sequence[str]", frame["columns"])).index(column)
+    rows = [
+        [None if position == index and cell == value else cell for position, cell in enumerate(row)]
+        for row in cast("Sequence[Sequence[object]]", frame["rows"])
+    ]
+    doc = {**frame, "rows": rows}
+    return dataclasses.replace(
+        resolved_frame,
+        frame=doc,
+        structural_view=compute_structural_view(
+            frame=doc, continuation=resolved_frame.continuation
+        ),
     )
 
 
