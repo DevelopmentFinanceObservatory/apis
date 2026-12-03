@@ -1,11 +1,11 @@
 [
   {
-    "has_description": false,
+    "has_description": true,
     "method": "POST",
     "name": "mint",
     "operation_id": "datasets_mint",
     "path": "/api/datasets",
-    "summary": "Mint",
+    "summary": "Mint a dataset",
     "surface": "datasets"
   },
   {
@@ -14,7 +14,7 @@
     "name": "post_analysis",
     "operation_id": "datasets_post_analysis",
     "path": "/api/datasets/analysis",
-    "summary": "Post Analysis",
+    "summary": "Run an analysis",
     "surface": "datasets"
   },
   {
@@ -23,16 +23,16 @@
     "name": "post_analysis_anchor",
     "operation_id": "datasets_post_analysis_anchor",
     "path": "/api/datasets/analysis/anchor",
-    "summary": "Post Analysis Anchor",
+    "summary": "Find the latest common period",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_capabilities",
     "operation_id": "datasets_get_capabilities",
     "path": "/api/datasets/capabilities",
-    "summary": "Get Capabilities",
+    "summary": "Get the Datasets capabilities",
     "surface": "datasets"
   },
   {
@@ -41,7 +41,7 @@
     "name": "get_derived",
     "operation_id": "datasets_get_derived",
     "path": "/api/datasets/derived/{id}/{content_version}",
-    "summary": "Get Derived",
+    "summary": "Get a derived frame's manifest",
     "surface": "datasets"
   },
   {
@@ -50,7 +50,7 @@
     "name": "get_derived_file",
     "operation_id": "datasets_get_derived_file",
     "path": "/api/datasets/derived/{id}/{content_version}/file",
-    "summary": "Get Derived File",
+    "summary": "Render a derived frame as a file",
     "surface": "datasets"
   },
   {
@@ -59,7 +59,7 @@
     "name": "get_derived_link",
     "operation_id": "datasets_get_derived_link",
     "path": "/api/datasets/derived/{id}/{content_version}/files/{digest}",
-    "summary": "Get Derived Link",
+    "summary": "Download a derived frame's file",
     "surface": "datasets"
   },
   {
@@ -68,7 +68,7 @@
     "name": "post_export",
     "operation_id": "datasets_post_export",
     "path": "/api/datasets/exports",
-    "summary": "Post Export",
+    "summary": "Prepare a dataset export",
     "surface": "datasets"
   },
   {
@@ -77,7 +77,7 @@
     "name": "get_export",
     "operation_id": "datasets_get_export",
     "path": "/api/datasets/exports/{export_id}",
-    "summary": "Get Export",
+    "summary": "Download an export",
     "surface": "datasets"
   },
   {
@@ -86,7 +86,7 @@
     "name": "post_publish",
     "operation_id": "datasets_post_publish",
     "path": "/api/datasets/frames/publish",
-    "summary": "Post Publish",
+    "summary": "Publish a derived frame",
     "surface": "datasets"
   },
   {
@@ -95,79 +95,79 @@
     "name": "refresh_frame",
     "operation_id": "datasets_refresh_frame",
     "path": "/api/datasets/frames/refresh",
-    "summary": "Refresh Frame",
+    "summary": "Refresh a dataset frame",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_recipe",
     "operation_id": "datasets_get_recipe",
     "path": "/api/datasets/frames/{spec_id}/{content_version}/recipe",
-    "summary": "Get Recipe",
+    "summary": "Read a published frame's recipe",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "PUT",
     "name": "put_recipe",
     "operation_id": "datasets_put_recipe",
     "path": "/api/datasets/frames/{spec_id}/{content_version}/recipe",
-    "summary": "Put Recipe",
+    "summary": "Store a published frame's recipe",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "read_heads",
     "operation_id": "datasets_read_heads",
     "path": "/api/datasets/heads",
-    "summary": "Read Heads",
+    "summary": "Check the stored version of datasets",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_health",
     "operation_id": "datasets_get_health",
     "path": "/api/datasets/healthz",
-    "summary": "Get Health",
+    "summary": "Check the Datasets API is up",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_json_schema",
     "operation_id": "datasets_get_json_schema",
     "path": "/api/datasets/json-schema",
-    "summary": "Get Json Schema",
+    "summary": "Get the Datasets JSON Schema",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_operation",
     "operation_id": "datasets_get_operation",
     "path": "/api/datasets/operations/{operation_id}",
-    "summary": "Get Operation",
+    "summary": "Poll a background operation",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_replay",
     "operation_id": "datasets_get_replay",
     "path": "/api/datasets/recipes/replays/{replay_key}",
-    "summary": "Get Replay",
+    "summary": "Find a frame by its replay key",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "POST",
     "name": "register",
     "operation_id": "datasets_register",
     "path": "/api/datasets/register",
-    "summary": "Register",
+    "summary": "Register a dataset definition",
     "surface": "datasets"
   },
   {
@@ -180,12 +180,12 @@
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_definition",
     "operation_id": "datasets_get_definition",
     "path": "/api/datasets/{id}",
-    "summary": "Get Definition",
+    "summary": "Get a dataset",
     "surface": "datasets"
   },
   {
@@ -248,7 +248,7 @@
     "name": "post_definition_members",
     "operation_id": "datasets_post_definition_members",
     "path": "/api/datasets/{id}/members",
-    "summary": "Post Definition Members",
+    "summary": "List a dataset's members",
     "surface": "datasets"
   },
   {
@@ -266,7 +266,7 @@
     "name": "get_definition_options",
     "operation_id": "datasets_get_definition_options",
     "path": "/api/datasets/{id}/options",
-    "summary": "Get Definition Options",
+    "summary": "List a dataset's output options",
     "surface": "datasets"
   },
   {
@@ -311,7 +311,7 @@
     "name": "post_definition_options",
     "operation_id": "datasets_post_definition_options",
     "path": "/api/datasets/{id}/options",
-    "summary": "Post Definition Options",
+    "summary": "List the output options of an unregistered dataset",
     "surface": "datasets"
   },
   {
@@ -333,21 +333,21 @@
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_rendering_name",
     "operation_id": "datasets_get_rendering_name",
     "path": "/api/datasets/{id}/renderings/{content_version}",
-    "summary": "Get Rendering Name",
+    "summary": "Look up a frame's rendering name",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "list_versions",
     "operation_id": "datasets_list_versions",
     "path": "/api/datasets/{id}/versions",
-    "summary": "List Versions",
+    "summary": "List a dataset's versions",
     "surface": "datasets"
   },
   {
@@ -360,12 +360,12 @@
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_snapshot",
     "operation_id": "datasets_get_snapshot",
     "path": "/api/datasets/{id}/{content_version}",
-    "summary": "Get Snapshot",
+    "summary": "Get a version's manifest",
     "surface": "datasets"
   },
   {
@@ -423,21 +423,21 @@
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_description",
     "operation_id": "datasets_get_description",
     "path": "/api/datasets/{id}/{content_version}/description",
-    "summary": "Get Description",
+    "summary": "Describe a dataset version",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_description_values",
     "operation_id": "datasets_get_description_values",
     "path": "/api/datasets/{id}/{content_version}/description/values",
-    "summary": "Get Description Values",
+    "summary": "List the values of a description's dimension",
     "surface": "datasets"
   },
   {
@@ -446,16 +446,16 @@
     "name": "get_version_file",
     "operation_id": "datasets_get_version_file",
     "path": "/api/datasets/{id}/{content_version}/file",
-    "summary": "Get Version File",
+    "summary": "Select a file of a dataset version",
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_file",
     "operation_id": "datasets_get_file",
     "path": "/api/datasets/{id}/{content_version}/files/{digest}",
-    "summary": "Get File",
+    "summary": "Download a dataset file",
     "surface": "datasets"
   },
   {
@@ -468,12 +468,12 @@
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_observations",
     "operation_id": "datasets_get_observations",
     "path": "/api/datasets/{id}/{content_version}/observations",
-    "summary": "Get Observations",
+    "summary": "Preview a version's observations",
     "surface": "datasets"
   },
   {
@@ -581,7 +581,7 @@
     "name": "post_pin",
     "operation_id": "datasets_post_pin",
     "path": "/api/datasets/{id}/{content_version}/pin",
-    "summary": "Post Pin",
+    "summary": "Pin a version's artifact",
     "surface": "datasets"
   },
   {
@@ -603,174 +603,174 @@
     "surface": "datasets"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_capabilities",
     "operation_id": "graph_get_capabilities",
     "path": "/api/graph/capabilities",
-    "summary": "Get Capabilities",
+    "summary": "List the graph service's limits and routes",
     "surface": "graph"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_documentation",
     "operation_id": "graph_get_documentation",
     "path": "/api/graph/documentation/{dcid}",
-    "summary": "Get Documentation",
+    "summary": "Get a source's documentation",
     "surface": "graph"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_health",
     "operation_id": "graph_get_health",
     "path": "/api/graph/healthz",
-    "summary": "Get Health",
+    "summary": "Check that the graph service is running",
     "surface": "graph"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_json_schema",
     "operation_id": "graph_get_json_schema",
     "path": "/api/graph/json-schema",
-    "summary": "Get Json Schema",
+    "summary": "Get the JSON Schema of every graph body",
     "surface": "graph"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_node",
     "operation_id": "graph_get_node",
     "path": "/api/graph/node/{dcid}",
-    "summary": "Get Node",
+    "summary": "Get a graph node",
     "surface": "graph"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "list_members",
     "operation_id": "graph_list_members",
     "path": "/api/graph/node/{dcid}/members",
-    "summary": "List Members",
+    "summary": "List what belongs to a node",
     "surface": "graph"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "POST",
     "name": "get_nodes",
     "operation_id": "graph_get_nodes",
     "path": "/api/graph/nodes",
-    "summary": "Get Nodes",
+    "summary": "Get several graph nodes",
     "surface": "graph"
   },
   {
-    "has_description": false,
-    "method": "GET",
-    "name": "get_schema",
-    "operation_id": "graph_get_schema",
-    "path": "/api/graph/schema",
-    "summary": "Get Schema",
-    "surface": "graph"
-  },
-  {
-    "has_description": false,
-    "method": "POST",
-    "name": "post_schema_check",
-    "operation_id": "graph_post_schema_check",
-    "path": "/api/graph/schema/check",
-    "summary": "Post Schema Check",
-    "surface": "graph"
-  },
-  {
-    "has_description": false,
-    "method": "GET",
-    "name": "get_schema_node",
-    "operation_id": "graph_get_schema_node",
-    "path": "/api/graph/schema/node/{dcid}",
-    "summary": "Get Schema Node",
-    "surface": "graph"
-  },
-  {
-    "has_description": false,
-    "method": "GET",
-    "name": "get_schema_search",
-    "operation_id": "graph_get_schema_search",
-    "path": "/api/graph/schema/search",
-    "summary": "Get Schema Search",
-    "surface": "graph"
-  },
-  {
-    "has_description": false,
-    "method": "GET",
-    "name": "get_schema_terms",
-    "operation_id": "graph_get_schema_terms",
-    "path": "/api/graph/schema/terms",
-    "summary": "Get Schema Terms",
-    "surface": "graph"
-  },
-  {
-    "has_description": false,
-    "method": "GET",
-    "name": "get_un_schema_terms",
-    "operation_id": "graph_get_un_schema_terms",
-    "path": "/api/graph/schema/terms/un_system",
-    "summary": "Get Un Schema Terms",
-    "surface": "graph"
-  },
-  {
-    "has_description": false,
-    "method": "GET",
-    "name": "get_schema_usage",
-    "operation_id": "graph_get_schema_usage",
-    "path": "/api/graph/schema/usage",
-    "summary": "Get Schema Usage",
-    "surface": "graph"
-  },
-  {
-    "has_description": false,
-    "method": "GET",
-    "name": "get_schema_usage_base",
-    "operation_id": "graph_get_schema_usage_base",
-    "path": "/api/graph/schema/usage/base",
-    "summary": "Get Schema Usage Base",
-    "surface": "graph"
-  },
-  {
-    "has_description": false,
-    "method": "GET",
-    "name": "get_schema_usage_un_system",
-    "operation_id": "graph_get_schema_usage_un_system",
-    "path": "/api/graph/schema/usage/un_system",
-    "summary": "Get Schema Usage Un System",
-    "surface": "graph"
-  },
-  {
-    "has_description": false,
+    "has_description": true,
     "method": "POST",
     "name": "resolve",
     "operation_id": "graph_resolve",
     "path": "/api/graph/resolve",
-    "summary": "Resolve",
+    "summary": "Resolve names to graph entities",
     "surface": "graph"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "list_roots",
     "operation_id": "graph_list_roots",
     "path": "/api/graph/roots",
-    "summary": "List Roots",
+    "summary": "List the places to start listing from",
     "surface": "graph"
   },
   {
-    "has_description": false,
+    "has_description": true,
+    "method": "GET",
+    "name": "get_schema",
+    "operation_id": "graph_get_schema",
+    "path": "/api/graph/schema",
+    "summary": "Get the graph's model",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "POST",
+    "name": "post_schema_check",
+    "operation_id": "graph_post_schema_check",
+    "path": "/api/graph/schema/check",
+    "summary": "Check candidate StatVar definitions",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_schema_node",
+    "operation_id": "graph_get_schema_node",
+    "path": "/api/graph/schema/node/{dcid}",
+    "summary": "Get a node with its schema neighbours",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_schema_search",
+    "operation_id": "graph_get_schema_search",
+    "path": "/api/graph/schema/search",
+    "summary": "Search the graph's nodes",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_schema_terms",
+    "operation_id": "graph_get_schema_terms",
+    "path": "/api/graph/schema/terms",
+    "summary": "List the model's Classes and Properties",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_un_schema_terms",
+    "operation_id": "graph_get_un_schema_terms",
+    "path": "/api/graph/schema/terms/un_system",
+    "summary": "List the UN System model's Classes and Properties",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_schema_usage",
+    "operation_id": "graph_get_schema_usage",
+    "path": "/api/graph/schema/usage",
+    "summary": "Show how each DFO dataset uses the model",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_schema_usage_base",
+    "operation_id": "graph_get_schema_usage_base",
+    "path": "/api/graph/schema/usage/base",
+    "summary": "Show how each base dataset uses the model",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
+    "method": "GET",
+    "name": "get_schema_usage_un_system",
+    "operation_id": "graph_get_schema_usage_un_system",
+    "path": "/api/graph/schema/usage/un_system",
+    "summary": "Show how each UN System dataset uses the model",
+    "surface": "graph"
+  },
+  {
+    "has_description": true,
     "method": "GET",
     "name": "list_sources",
     "operation_id": "graph_list_sources",
     "path": "/api/graph/sources",
-    "summary": "List Sources",
+    "summary": "List the sources and their datasets",
     "surface": "graph"
   },
   {
@@ -783,39 +783,39 @@
     "surface": "presentation"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "POST",
     "name": "create_component",
     "operation_id": "presentation_create_component",
     "path": "/api/presentation/components",
-    "summary": "Create Component",
+    "summary": "Create a card",
     "surface": "presentation"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "read_component",
     "operation_id": "presentation_read_component",
     "path": "/api/presentation/components/{component_id}",
-    "summary": "Read Component",
+    "summary": "Read a card",
     "surface": "presentation"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "PATCH",
     "name": "revise_component",
     "operation_id": "presentation_revise_component",
     "path": "/api/presentation/components/{component_id}",
-    "summary": "Revise Component",
+    "summary": "Revise a card",
     "surface": "presentation"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "read_component_data",
     "operation_id": "presentation_read_component_data",
     "path": "/api/presentation/components/{component_id}/revisions/{revision}/data",
-    "summary": "Read Component Data",
+    "summary": "Download a card's data",
     "surface": "presentation"
   },
   {
@@ -824,7 +824,7 @@
     "name": "render_component_revision",
     "operation_id": "presentation_render_component_revision",
     "path": "/api/presentation/components/{component_id}/revisions/{revision}/render",
-    "summary": "Render Component Revision",
+    "summary": "Draw a card on another frame",
     "surface": "presentation"
   },
   {
@@ -833,7 +833,7 @@
     "name": "read_rendered_component_data",
     "operation_id": "presentation_read_rendered_component_data",
     "path": "/api/presentation/components/{component_id}/revisions/{revision}/render/data",
-    "summary": "Read Rendered Component Data",
+    "summary": "Download a card's data on another frame",
     "surface": "presentation"
   },
   {
@@ -878,7 +878,7 @@
     "name": "read_share_sample",
     "operation_id": "presentation_read_share_sample",
     "path": "/api/presentation/share-sample",
-    "summary": "Read Share Sample",
+    "summary": "Sample shares",
     "surface": "presentation"
   },
   {
@@ -887,7 +887,7 @@
     "name": "create_share",
     "operation_id": "presentation_create_share",
     "path": "/api/presentation/shares",
-    "summary": "Create Share",
+    "summary": "Publish a share",
     "surface": "presentation"
   },
   {
@@ -896,7 +896,7 @@
     "name": "delete_share",
     "operation_id": "presentation_delete_share",
     "path": "/api/presentation/shares/{share_id}",
-    "summary": "Delete Share",
+    "summary": "Delete a share",
     "surface": "presentation"
   },
   {
@@ -905,7 +905,7 @@
     "name": "read_share",
     "operation_id": "presentation_read_share",
     "path": "/api/presentation/shares/{share_id}",
-    "summary": "Read Share",
+    "summary": "Read a share",
     "surface": "presentation"
   },
   {
@@ -914,7 +914,7 @@
     "name": "replace_share",
     "operation_id": "presentation_replace_share",
     "path": "/api/presentation/shares/{share_id}",
-    "summary": "Replace Share",
+    "summary": "Replace a share's cards",
     "surface": "presentation"
   },
   {
@@ -923,7 +923,7 @@
     "name": "read_share_history",
     "operation_id": "presentation_read_share_history",
     "path": "/api/presentation/shares/{share_id}/history",
-    "summary": "Read Share History",
+    "summary": "List the frames a share's slots served",
     "surface": "presentation"
   },
   {
@@ -932,7 +932,7 @@
     "name": "put_share_import",
     "operation_id": "presentation_put_share_import",
     "path": "/api/presentation/shares/{share_id}/import",
-    "summary": "Put Share Import",
+    "summary": "Import a share",
     "surface": "presentation"
   },
   {
@@ -941,7 +941,7 @@
     "name": "read_share_slot_card",
     "operation_id": "presentation_read_share_slot_card",
     "path": "/api/presentation/shares/{share_id}/slots/{slot}",
-    "summary": "Read Share Slot Card",
+    "summary": "Read a share's card",
     "surface": "presentation"
   },
   {
@@ -950,7 +950,7 @@
     "name": "read_share_slot_data",
     "operation_id": "presentation_read_share_slot_data",
     "path": "/api/presentation/shares/{share_id}/slots/{slot}/data",
-    "summary": "Read Share Slot Data",
+    "summary": "Download a share's data",
     "surface": "presentation"
   },
   {
@@ -959,16 +959,16 @@
     "name": "post_share_snapshot",
     "operation_id": "presentation_post_share_snapshot",
     "path": "/api/presentation/shares/{share_id}/snapshot",
-    "summary": "Post Share Snapshot",
+    "summary": "Turn a share into a snapshot",
     "surface": "presentation"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_capabilities",
     "operation_id": "search_get_capabilities",
     "path": "/api/search/capabilities",
-    "summary": "Get Capabilities",
+    "summary": "Get what this deployment of Search serves",
     "surface": "search"
   },
   {
@@ -977,25 +977,25 @@
     "name": "get_catalogue",
     "operation_id": "search_get_catalogue",
     "path": "/api/search/catalogue",
-    "summary": "Get Catalogue",
+    "summary": "Get what DFO holds and example questions",
     "surface": "search"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_health",
     "operation_id": "search_get_health",
     "path": "/api/search/healthz",
-    "summary": "Get Health",
+    "summary": "Check that Search is running",
     "surface": "search"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "GET",
     "name": "get_json_schema",
     "operation_id": "search_get_json_schema",
     "path": "/api/search/json-schema",
-    "summary": "Get Json Schema",
+    "summary": "Get the JSON Schema of the resolve request and response",
     "surface": "search"
   },
   {
@@ -1004,16 +1004,16 @@
     "name": "list_options",
     "operation_id": "search_list_options",
     "path": "/api/search/options",
-    "summary": "List Options",
+    "summary": "List the options for one role of a definition",
     "surface": "search"
   },
   {
-    "has_description": false,
+    "has_description": true,
     "method": "POST",
     "name": "resolve",
     "operation_id": "search_resolve",
     "path": "/api/search/resolve",
-    "summary": "Resolve",
+    "summary": "Resolve a question into dataset definitions",
     "surface": "search"
   },
   {
@@ -1022,7 +1022,7 @@
     "name": "read_stated_scopes",
     "operation_id": "search_read_stated_scopes",
     "path": "/api/search/stated-scope",
-    "summary": "Read Stated Scopes",
+    "summary": "Read the scope a text states",
     "surface": "search"
   },
   {
