@@ -46,9 +46,9 @@ from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import cast
+from typing import Annotated, cast
 
-from fastapi import APIRouter, FastAPI, Header, Query, Request
+from fastapi import APIRouter, FastAPI, Header, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -109,6 +109,7 @@ from presentation_api.config import (
 from presentation_api.doors.component_data import (
     COMPONENT_DATA_EXCEPTION_EXEMPLARS,
     COMPONENT_DATA_EXCEPTION_TYPES,
+    COMPONENT_ID_DESCRIPTION,
     add_component_data_route,
     classify_component_data_exception,
 )
@@ -162,6 +163,15 @@ from spec_registry.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 WRITE_TOKEN_HEADER = "x-dfo-write-token"
 
 
+_WRITE_TOKEN_DESCRIPTION = (
+    "the card's write token, the `write_token` its create returned, which grants revising it"
+)
+_CREATE_WRITE_TOKEN_DESCRIPTION = (
+    "the write token of the composition named by `composition_id`, needed to add a card to an "
+    "existing composition. Leave it out when the composition is `new` or the card joins none"
+)
+
+
 class PresentationBackpressure(Exception):
     """Raised when the shared components semaphore is full."""
 
@@ -209,25 +219,36 @@ DRAW_EXEMPLARS: tuple[BaseException, ...] = (
 
 
 class ComponentBody(BaseModel):
-    """The create and revise routes' shared request body. `extra="forbid"`
-    is what refuses a body carrying `session`/`caller`. An undeclared
-    field fails pydantic validation, which
-    `presentation_api.refusals.request_validation_spec` classifies as
-    `request_invalid` with no door-level code needed, `retryable` false. A
-    revise's `composition_id` is passed straight through to
-    `write_component`, which refuses it (composition membership is
-    create-only); this model does not distinguish the two routes.
-    """
+    """The body of a component write: the card's intent, and the composition it joins."""
 
+    # `extra="forbid"` refuses an undeclared field, such as `session` or `caller`, as
+    # `request_invalid` through `presentation_api.refusals.request_validation_spec`. A revise's
+    # `composition_id` passes straight to `write_component`, which refuses it, since composition
+    # membership is create-only; this model does not tell the two routes apart.
     model_config = ConfigDict(extra="forbid")
 
-    intent: dict[str, object]
-    composition_id: str | None = None
+    intent: dict[str, object] = Field(
+        description="the card's intent: a `type` (`stat_card`, `line_chart`, `bar_chart`, "
+        "`table`, `note` or `source_card`) and the fields that type takes, among them a "
+        "`frame_ref` of `spec_id` and `content_version` and a `select`. A create takes the "
+        "whole intent, and a `frame_ref` of `spec_id` alone draws on that dataset's newest "
+        "frame. A revise takes only the fields to change, and keeps the card's frame. At most "
+        "65,536 bytes as JSON"
+    )
+    composition_id: str | None = Field(
+        default=None,
+        description="a create's composition: `new` starts one, and the id of an existing "
+        "composition adds the card to it, which needs that composition's write token in "
+        "`x-dfo-write-token`. Null leaves the card outside any composition. A revise refuses "
+        "it as `request_invalid`, since a card's composition is set when it is created",
+    )
 
 
 class CreateComponentBody(ComponentBody):
-    """The create route's body. `write_token` is checked by `write_component`, which refuses a
-    malformed token, or one sent with `composition_id` "new", as `request_invalid`."""
+    """The body of a component create."""
+
+    # `write_component` refuses a malformed `write_token`, or one sent with `composition_id`
+    # "new", as `request_invalid`.
 
     write_token: str | None = Field(
         default=None,
@@ -604,12 +625,43 @@ def build_components_door(
     @router.post(
         COMPONENTS_PATH,
         status_code=201,
+        summary="Create a card",
+        description=(
+            "Create a card from an intent and return its first revision: the resolved "
+            "payload, a summary of the facts it shows, and the `write_token` that grants "
+            "revising it. The reply states how long the frame the card draws can still be "
+            "fetched in `retention`.\n\n"
+            "Use `PATCH /api/presentation/components/{component_id}` to change a card that "
+            "exists, and `POST /api/presentation/shares` to publish cards.\n\n"
+            "A `frame_ref` that names a `spec_id` alone draws on that dataset's newest frame. "
+            "The intent is at most 65,536 bytes, and a write that takes longer than 30 seconds "
+            "answers `504`. Each create spends one unit of the caller's daily card allowance, "
+            "except a retry of an earlier create under the same `write_token`, which spends "
+            "none. A caller holding the publish grant spends none.\n\n"
+            "Errors to handle:\n\n"
+            "- An intent that breaks the catalogue schema answers `400` with code "
+            "`schema_invalid`, a value the frame cannot bind `400` with `binding_invalid`, and "
+            "a combination the card cannot draw `400` with `constraint_violation`.\n"
+            "- An intent over a limit answers `400` with code `resource_exhausted`.\n"
+            "- A `composition_id` whose write token is missing or wrong answers `403` with "
+            "code `write_refused`.\n"
+            "- An unknown composition answers `404` with code `not_found`, and a frame DFO no "
+            "longer holds `404` with `frame_unavailable`.\n"
+            "- A spent allowance answers `429` with code `allowance_exhausted` and a "
+            "`Retry-After` header.\n"
+            "- A catalogue release this deployment lacks answers `503` with code "
+            "`release_mismatch`, and a frame still being prepared `503` with "
+            "`service_unavailable`; both can succeed on retry."
+        ),
+        response_description="The new card's first revision and its write token.",
         responses={201: {"model": CreateReplyResponse}},
     )
     async def create_component(
         body: CreateComponentBody,
         request: Request,
-        write_token: str | None = Header(None, alias=WRITE_TOKEN_HEADER),
+        write_token: str | None = Header(
+            None, alias=WRITE_TOKEN_HEADER, description=_CREATE_WRITE_TOKEN_DESCRIPTION
+        ),
     ) -> JSONResponse:
         spender = _card_spender(request)
 
@@ -653,13 +705,41 @@ def build_components_door(
 
     @router.patch(
         COMPONENT_PATH,
+        summary="Revise a card",
+        description=(
+            "Change a card's intent and return its next revision. The body's `intent` holds "
+            "only the fields to change, and the card keeps its frame. A patch that changes "
+            "nothing returns the current revision with `changed` empty and adds none. Needs the "
+            "card's write token in `x-dfo-write-token`.\n\n"
+            "Use `POST /api/presentation/components` to make a new card, and `GET "
+            "/api/presentation/components/{component_id}` to read one without changing it.\n\n"
+            "The intent is at most 65,536 bytes, and a write that takes longer than 30 seconds "
+            "answers `504`. Each revise spends one unit of the caller's daily card allowance, "
+            "and a caller holding the publish grant spends none.\n\n"
+            "Errors to handle:\n\n"
+            "- A missing or wrong write token answers `403` with code `write_refused`.\n"
+            "- An unknown card answers `404` with code `not_found`.\n"
+            "- A `composition_id` in the body answers `400` with code `request_invalid`.\n"
+            "- An intent that breaks the catalogue schema answers `400` with code "
+            "`schema_invalid`, a value the frame cannot bind `400` with `binding_invalid`, and "
+            "a combination the card cannot draw `400` with `constraint_violation`.\n"
+            "- A write that raced another revise of the card answers `409` with code "
+            "`edit_conflict`; read the card and send the patch again.\n"
+            "- A spent allowance answers `429` with code `allowance_exhausted` and a "
+            "`Retry-After` header.\n"
+            "- A card minted under a newer catalogue release than this deployment holds "
+            "answers `503` with code `release_mismatch`."
+        ),
+        response_description="The card's next revision.",
         responses={200: {"model": WriteReplyResponse}},
     )
     async def revise_component(
-        component_id: str,
+        component_id: Annotated[str, Path(description=COMPONENT_ID_DESCRIPTION)],
         body: ComponentBody,
         request: Request,
-        write_token: str | None = Header(None, alias=WRITE_TOKEN_HEADER),
+        write_token: str | None = Header(
+            None, alias=WRITE_TOKEN_HEADER, description=_WRITE_TOKEN_DESCRIPTION
+        ),
     ) -> JSONResponse:
         require_component_id(component_id)
         spender = _card_spender(request)
@@ -682,11 +762,29 @@ def build_components_door(
 
     @router.get(
         COMPONENT_PATH,
+        summary="Read a card",
+        description=(
+            "Return a card's revision as stored: the intent as minted, the resolved payload, "
+            "and a summary of the facts it shows. The newest revision answers when `revision` "
+            "is left out. The reply states how long the card's frame can still be fetched in "
+            "`retention`.\n\n"
+            "Use `GET /api/presentation/components/{component_id}/revisions/{revision}/data` "
+            "for the rows behind the card. Reading changes nothing and needs no write token.\n\n"
+            "Errors to handle:\n\n"
+            "- An unknown card or revision answers `404` with code `not_found`.\n"
+            "- A card minted under a newer catalogue release than this deployment holds "
+            "answers `503` with code `release_mismatch`."
+        ),
+        response_description="The card's revision as stored.",
         responses={200: {"model": ComponentReadResponse}},
     )
     async def read_component(
-        component_id: str,
-        revision: int | None = Query(None, ge=1),
+        component_id: Annotated[str, Path(description=COMPONENT_ID_DESCRIPTION)],
+        revision: int | None = Query(
+            None,
+            ge=1,
+            description="the revision to read, from 1. The newest revision when left out",
+        ),
     ) -> JSONResponse:
         require_component_id(component_id)
 

@@ -60,11 +60,11 @@ would answer `correct_and_retry`. A refusal of the render request itself, its bo
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Literal, cast
 
 from fastapi import APIRouter, Path, Query
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from assembler.pipeline import ComponentHoldsNoFrame, render_component
 from assembler.pipeline.export_component import export_component_data
@@ -87,7 +87,11 @@ from datasets_api.recipe_store import RecipeReader
 from dfo_platform import ProblemSpec, refused
 from dfo_platform.codes import bound_endpoint
 from presentation_api.codes import replay_retryable, retryable_for
-from presentation_api.doors.component_data import COMPONENT_DATA_MEDIA_TYPES
+from presentation_api.doors.component_data import (
+    COMPONENT_DATA_MEDIA_TYPES,
+    COMPONENT_ID_DESCRIPTION,
+    REVISION_DESCRIPTION,
+)
 from presentation_api.models import ComponentReadResponse
 from presentation_api.path_params import (
     require_component_id,
@@ -166,18 +170,22 @@ RENDER_EXCEPTION_EXEMPLARS: tuple[BaseException, ...] = (
 
 
 class RenderFrame(BaseModel):
+    """A frame, named by its dataset and version."""
+
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
-    content_version: str
+    spec_id: str = Field(description="the dataset's `spec_` id, or the `ops_` id of a derived one")
+    content_version: str = Field(
+        description="the frame's content version, as a read of the card states it"
+    )
 
 
 class RenderBody(BaseModel):
-    """The frame to draw the revision on."""
+    """The frame to draw a card revision on."""
 
     model_config = ConfigDict(extra="forbid")
 
-    frame: RenderFrame
+    frame: RenderFrame = Field(description="the frame to draw the revision on")
 
 
 def _target_frame(*, spec_id: str, content_version: str) -> FrameRef:
@@ -306,9 +314,35 @@ def build_render_router(
         _accept_target(record=record, target=target, deps=deps)
         return record
 
-    @router.post(RENDER_PATH, responses={200: {"model": ComponentReadResponse}})
+    @router.post(
+        RENDER_PATH,
+        summary="Draw a card on another frame",
+        description=(
+            "Draw a stored card revision on the frame the body names, and return it as a read "
+            "does, with `retention` stating how long that frame can be fetched. Nothing is "
+            "stored: the card gains no revision and its stored intent is unchanged. The frame "
+            "must be the card's own, another version of the same dataset in the same "
+            "rendering, or, for a derived dataset, a frame of the same recipe.\n\n"
+            "Use `GET /api/presentation/components/{component_id}` to read the card on its own "
+            "frame. This route admits the live-refresh principal alone, in the principal "
+            "header; every other caller is refused. The reply is not cached.\n\n"
+            "Errors to handle:\n\n"
+            "- A caller that is not the live-refresh principal, or a deployment without one, "
+            "answers `403` with code `refresh_not_permitted`.\n"
+            "- An unknown card or revision answers `404` with code `not_found`.\n"
+            "- A frame that may not stand in for the card's own, or a card that draws no frame, "
+            "answers `409` with code `render_target_mismatch`.\n"
+            "- A frame DFO no longer holds answers `409` with code `frame_unavailable`.\n"
+            "- A frame the card cannot be drawn on answers `422` with code `binding_invalid` "
+            "or `constraint_violation`."
+        ),
+        response_description="The card revision drawn on the named frame.",
+        responses={200: {"model": ComponentReadResponse}},
+    )
     async def render_component_revision(
-        component_id: str, body: RenderBody, revision: int = Path(ge=1)
+        component_id: Annotated[str, Path(description=COMPONENT_ID_DESCRIPTION)],
+        body: RenderBody,
+        revision: Annotated[int, Path(ge=1, description=REVISION_DESCRIPTION)],
     ) -> JSONResponse:
         """Draw one stored revision on the frame the body names. Appends no revision."""
         require_component_id(component_id)
@@ -342,6 +376,26 @@ def build_render_router(
     @router.get(
         RENDER_DATA_PATH,
         response_class=Response,
+        summary="Download a card's data on another frame",
+        description=(
+            "Return the rows behind every value a stored card revision shows when it is drawn "
+            "on the frame the query names, as `GET "
+            "/api/presentation/components/{component_id}/revisions/{revision}/data` returns a "
+            "revision's own. Nothing is stored. The file is a CSV, Excel or Parquet file, in a "
+            "zip with the codes, a data package descriptor, the citation and the sources "
+            "unless `bundle=false`.\n\n"
+            "This route admits the live-refresh principal alone, in the principal header. The "
+            "reply is not cached.\n\n"
+            "Errors to handle:\n\n"
+            "- A caller that is not the live-refresh principal, or a deployment without one, "
+            "answers `403` with code `refresh_not_permitted`.\n"
+            "- An unknown card or revision answers `404` with code `not_found`.\n"
+            "- A frame that may not stand in for the card's own answers `409` with code "
+            "`render_target_mismatch`.\n"
+            "- A frame DFO no longer holds answers `409` with code `frame_unavailable`."
+        ),
+        response_description="The card's data file on the named frame, zipped unless "
+        "`bundle=false`.",
         responses={
             200: {
                 "description": "The rows behind every value the revision shows when drawn on "
@@ -351,12 +405,31 @@ def build_render_router(
         },
     )
     async def read_rendered_component_data(
-        component_id: str,
-        spec_id: str,
-        content_version: str,
-        revision: int = Path(ge=1),
-        format_: Literal["csv", "xlsx", "parquet"] = Query("csv", alias="format"),
-        bundle: bool = Query(True),
+        component_id: Annotated[str, Path(description=COMPONENT_ID_DESCRIPTION)],
+        spec_id: Annotated[
+            str,
+            Query(
+                description="the `spec_` id of the dataset the frame belongs to, or the `ops_` id of a derived one"
+            ),
+        ],
+        content_version: Annotated[
+            str, Query(description="the content version of the frame to draw the card on")
+        ],
+        revision: Annotated[int, Path(ge=1, description=REVISION_DESCRIPTION)],
+        format_: Annotated[
+            Literal["csv", "xlsx", "parquet"],
+            Query(
+                alias="format",
+                description="the file format: `csv`, `xlsx` or `parquet`. `csv` when left out",
+            ),
+        ] = "csv",
+        bundle: Annotated[
+            bool,
+            Query(
+                description="true to wrap the file in a zip with the codes, data package "
+                "descriptor, citation and sources, false for the bare file. True when left out"
+            ),
+        ] = True,
     ) -> Response:
         """The data export of one stored revision drawn on the frame the query names."""
         require_component_id(component_id)
