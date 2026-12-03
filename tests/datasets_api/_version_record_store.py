@@ -58,6 +58,8 @@ CREATE TABLE datasets.version_record (
     labels_incomplete TEXT,
     frame_sha256 TEXT,
     frame_summed INTEGER,
+    reporter_policy_key TEXT,
+    missing_year TEXT,
     PRIMARY KEY (subject_id, content_version)
 );
 CREATE TABLE datasets.version_artifact (
@@ -300,6 +302,24 @@ _JSONB_EQUALS = re.compile(r"(\w+(?: -> '\w+')?) = %s::jsonb")
 """A JSONB column, or one key of it, compared with a parameter in a `WHERE` clause."""
 
 
+_JSONB_CONTAINS = re.compile(r"COALESCE\((\w+), '\[\]'::jsonb\) @> %s::jsonb")
+"""A JSONB array column, NULL read as empty, tested for containing a parameter, SQLite's
+`jsonb_contains` (`_jsonb_contains`)."""
+
+
+def _jsonb_contains(held: str | None, wanted: str) -> bool:
+    """Postgres's `@>` for a JSON array of objects: whether every object of `wanted` has its
+    keys and values in some object of `held`, NULL held as an empty array."""
+    items = json.loads(held) if held is not None else []
+    return all(
+        any(
+            isinstance(item, dict) and all(item.get(key) == value for key, value in want.items())
+            for item in items
+        )
+        for want in json.loads(wanted)
+    )
+
+
 _JSONB_REMOVE = re.compile(r"(\w+) - '(\w+)' AS \1")
 """A JSONB column read without one top-level key, SQLite's `json_remove`."""
 
@@ -311,6 +331,7 @@ def _to_sqlite(sql: str) -> str:
     sql = _JSONB_REPLACE.sub(r"json_replace(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_SET.sub(r"json_set(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_TYPEOF.sub(r"json_type(\1)", sql)
+    sql = _JSONB_CONTAINS.sub(r"jsonb_contains(\1, %s)", sql)
     # A JSONB comparison compares values; `json` minifies both texts alike.
     head, where, condition = sql.partition(" WHERE ")
     sql = head + where + _JSONB_EQUALS.sub(r"json(\1) = json(%s)", condition)
@@ -335,6 +356,7 @@ _JSON_COLUMNS = frozenset(
         "immutable_body",
         "definition",
         "coverage",
+        "missing_year",
         "citation",
         "trace",
         "warnings",
@@ -342,6 +364,7 @@ _JSON_COLUMNS = frozenset(
         "summed_reporters",
         "output_profile",
         "body_profile",
+        "body_warnings",
         "role_columns",
         "series_conversions",
         "input_content_versions",
@@ -473,6 +496,7 @@ class FakeVersionRecordDatasetStore:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.create_function("lease_end", 2, _lease_end, deterministic=True)
         self._conn.create_function("role_columns", 1, _role_columns, deterministic=True)
+        self._conn.create_function("jsonb_contains", 2, _jsonb_contains, deterministic=True)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")
         self._conn.executescript(_VERSION_RECORD_SCHEMA)
         self._conn.executescript(_OPERATION_SCHEMA)

@@ -60,7 +60,7 @@ from dfo_analysis_engine.steps import (
     step_unit,
     window_params,
 )
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, growth_unit
 
 __all__ = ["COVERAGE_MEMBERS", "VERB_POLICIES", "call_step", "shed_coverage"]
 
@@ -223,7 +223,7 @@ def _growth(op_spec: GrowthOpSpec, result: GrowthResult, *, trace: _CallTrace, r
             ),
             *left_out_from_exclusions(result.exclusions, row_reasons=("unit_unbound",)),
         ],
-        unit=step_unit(result.resolved_unit if result.change == "absolute" else None, ratio=ratio),
+        unit=step_unit(growth_unit(result.change, result.resolved_unit), ratio=ratio),
     )
 
 

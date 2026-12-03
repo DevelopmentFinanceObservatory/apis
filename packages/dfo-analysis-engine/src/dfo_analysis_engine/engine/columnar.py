@@ -348,17 +348,24 @@ def unit_column(table: pa.Table, *, count: int) -> pa.ChunkedArray:
     return table.column(UNIT_COLUMN).take(pa.array([0] * count, type=pa.int64()))
 
 
-# Within the engine a `reporting_organisation` cell carries two things about its value: the
+# Within the engine a `reporting_organisation` cell carries three things about its value: the
 # member it shows, the one reporter every row it reads shares (null where they differ, a null
-# counting as one), and, when a run names overlapping reporters, the overlapping reporters whose
+# counting as one); when a run names overlapping reporters, the overlapping reporters whose
 # figures it adds: those every row of a sum, mean, maximum or minimum read, and those the
 # numerator of a ratio, the left side of a difference or the current period of a growth rate
-# read. A cell whose read reporters are at most the one it shows is that reporter alone,
-# as a root's cell is. Any other cell is the shown member (empty for null), `READ_SEPARATOR`, and
-# the read reporters, sorted and joined by `REPORTER_SEPARATOR`. `reported` turns the cells of a
-# verb's output into the visible column.
+# read; and the other overlapping reporters whose figures it is read beside, those the
+# denominator, the right side or the prior period read, which it adds none of but sets side by
+# side with its own. A cell whose read reporters are at most the one it shows is that reporter
+# alone, as a root's cell is. Any other cell is the shown member (empty for null), then
+# `READ_SEPARATOR` and the reporters it adds where it adds any beyond the one it shows, then
+# `FRAMED_SEPARATOR` and the reporters it is read beside where there are any beyond those, each
+# list sorted and joined by `REPORTER_SEPARATOR`. The added reporters are the `reporters_summed`
+# evidence; every reporter a cell names is what `named_reporters` counts for
+# `reporters_combined`, so a later step keeping the row, and a filter, still count both sides
+# behind it. `reported` turns the cells of a verb's output into the visible column.
 REPORTER_SEPARATOR = "\x1f"
 READ_SEPARATOR = "\x1e"
+FRAMED_SEPARATOR = "\x1d"
 
 
 def no_sets() -> pa.Array:
@@ -478,9 +485,13 @@ def _arange(count: int) -> pa.Array:
 
 
 def _shown(cells: pa.Array) -> pa.Array:
-    """The member each of `cells` shows: its text before `READ_SEPARATOR`, null when empty."""
+    """The member each of `cells` shows: its text before `READ_SEPARATOR` or `FRAMED_SEPARATOR`,
+    null when empty."""
     shown = array_kernel(
-        "replace_substring_regex", cells, pattern=f"{READ_SEPARATOR}.*", replacement=""
+        "replace_substring_regex",
+        cells,
+        pattern=f"[{READ_SEPARATOR}{FRAMED_SEPARATOR}].*",
+        replacement="",
     )
     return array_kernel(
         "if_else",
@@ -491,9 +502,110 @@ def _shown(cells: pa.Array) -> pa.Array:
 
 
 def _carries_reads(cells: pa.Array) -> bool:
-    """Whether some cell of `cells` names read reporters beside the member it shows."""
-    found = array_kernel("match_substring", cells, pattern=READ_SEPARATOR)
+    """Whether some cell of `cells` names reporters beside the member it shows, read or
+    read beside."""
+    found = array_kernel(
+        "match_substring_regex", cells, pattern=f"[{READ_SEPARATOR}{FRAMED_SEPARATOR}]"
+    )
     return bool(scalar_kernel("any", found).as_py())
+
+
+def _section(cells: pa.Array, separator: str) -> pa.Array:
+    """The reporters each of `cells` names in its `separator` section, as a list per cell,
+    empty where it has none (`READ_SEPARATOR`, `FRAMED_SEPARATOR`)."""
+    after = array_kernel(
+        "replace_substring_regex",
+        cells,
+        pattern=f"^[^{separator}]*({separator}|$)",
+        replacement="",
+    )
+    text = array_kernel(
+        "replace_substring_regex",
+        after,
+        pattern=f"[{READ_SEPARATOR}{FRAMED_SEPARATOR}].*",
+        replacement="",
+    )
+    return array_kernel(
+        "split_pattern",
+        array_kernel("fill_null", text, pa.scalar("", pa.string())),
+        pattern=REPORTER_SEPARATOR,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _DistinctCells:
+    """Reporter cells read once per distinct value: `values`, each distinct cell, and
+    `indices`, per cell the position of its value in `values`, null for a null cell. A frame of
+    millions of rows holds a few thousand distinct cells, so each cell's text is parsed on
+    `values` and taken back to the cells (`per_cell`). `reads` says whether some cell names
+    reporters beside the member it shows (`_carries_reads`)."""
+
+    values: pa.Array
+    indices: pa.Array
+    reads: bool
+
+    @classmethod
+    def of(cls, cells: pa.Array) -> _DistinctCells:
+        encoded = cast(
+            "pa.DictionaryArray",
+            cells if pa.types.is_dictionary(cells.type) else cells.dictionary_encode(),
+        )
+        values = encoded.dictionary
+        if not pa.types.is_string(values.type):
+            values = array_kernel("cast", values, pa.string())
+        return cls(values=values, indices=encoded.indices, reads=_carries_reads(values))
+
+    def per_cell(self, parsed: pa.Array, *, where: pa.Array | None = None) -> pa.Array:
+        """`parsed`, one entry per distinct value, as one entry per cell, of the cells `where`
+        marks when given."""
+        return parsed.take(self.indices if where is None else self.indices.filter(where))
+
+
+def _owned_names(owners: pa.Array, names: pa.Array) -> tuple[pa.Array, pa.Array]:
+    """`names`, a list per cell, flattened, beside the owner of the cell each came from, empty
+    names dropped."""
+    flat = array_kernel("list_flatten", names)
+    owned = owners.take(array_kernel("list_parent_indices", names))
+    keep = array_kernel("not_equal", flat, pa.scalar("", pa.string()))
+    return owned.filter(keep), flat.filter(keep)
+
+
+def _joined_per_owner(owners: pa.Array, names: pa.Array, count: int) -> tuple[pa.Array, pa.Array]:
+    """The distinct `names` of each of `count` owners, sorted and joined by
+    `REPORTER_SEPARATOR`, and how many each holds."""
+    pairs = (
+        pa.table({"owner": owners, "name": names})
+        .group_by(["owner", "name"], use_threads=False)
+        .aggregate([])
+    )
+    return _joined_pairs(pairs, count)
+
+
+def _joined_pairs(pairs: pa.Table, count: int) -> tuple[pa.Array, pa.Array]:
+    """The names of each of `count` owners in `pairs`, distinct `owner` and `name` rows,
+    sorted and joined by `REPORTER_SEPARATOR`, and how many each holds."""
+    pairs = pairs.sort_by([("owner", "ascending"), ("name", "ascending")])
+    per_owner = pairs.group_by("owner", use_threads=False).aggregate([("name", "count")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    counts = array_kernel(
+        "fill_null",
+        per_owner.column("name_count")
+        .combine_chunks()
+        .take(
+            array_kernel(
+                "index_in", _arange(count), value_set=per_owner.column("owner").combine_chunks()
+            )
+        ),
+        pa.scalar(0, pa.int64()),
+    )
+    offsets = pa.concat_arrays(
+        [pa.array([0], type=pa.int64()), array_kernel("cumulative_sum", counts)]
+    ).cast(pa.int32())
+    joined = array_kernel(
+        "binary_join",
+        pa.ListArray.from_arrays(offsets, pairs.column("name").combine_chunks()),  # ty: ignore[no-matching-overload]  # pyarrow-stubs
+        REPORTER_SEPARATOR,
+    )
+    return joined, counts
 
 
 def _combined(
@@ -513,8 +625,9 @@ def _combined(
     zeros = pa.repeat(pa.scalar(0, pa.int64()), count)
     if not count:
         return GroupCells(cells=pa.array([], type=pa.string()), reporters=zeros)
-    reads = _carries_reads(cells)
-    shown = _shown(cells) if reads else cells
+    distinct_cells = _DistinctCells.of(cells)
+    reads = distinct_cells.reads
+    shown = distinct_cells.per_cell(_shown(distinct_cells.values)) if reads else cells
     distinct = (
         pa.table({"owner": owners, "shown": shown})
         .group_by("owner", use_threads=False)
@@ -535,13 +648,17 @@ def _combined(
     # Each value's read reporters: those a cell names after `READ_SEPARATOR`, and the member a
     # cell naming none shows, where it overlaps.
     plain = (
-        array_kernel("invert", array_kernel("match_substring", cells, pattern=READ_SEPARATOR))
+        distinct_cells.per_cell(
+            array_kernel(
+                "invert",
+                array_kernel("match_substring", distinct_cells.values, pattern=READ_SEPARATOR),
+            )
+        )
         if reads
         else pa.repeat(pa.scalar(True), len(cells))
     )
-    implicit = array_kernel(
-        "and", array_kernel("fill_null", plain, True), _in_set(shown, overlapping)
-    )
+    overlapping_shown = _in_set(shown, overlapping)
+    implicit = array_kernel("and", array_kernel("fill_null", plain, True), overlapping_shown)
     if reading is not None:
         implicit = array_kernel("and", implicit, reading)
     owner_parts = [owners.filter(implicit)]
@@ -550,66 +667,120 @@ def _combined(
         carried = array_kernel("invert", array_kernel("fill_null", plain, True))
         if reading is not None:
             carried = array_kernel("and", carried, reading)
-        names = array_kernel(
-            "split_pattern",
-            array_kernel(
-                "replace_substring_regex",
-                cells.filter(carried),
-                pattern=f"^[^{READ_SEPARATOR}]*{READ_SEPARATOR}",
-                replacement="",
-            ),
-            pattern=REPORTER_SEPARATOR,
+        read_owners, read_names = _owned_names(
+            owners.filter(carried),
+            distinct_cells.per_cell(_section(distinct_cells.values, READ_SEPARATOR), where=carried),
         )
-        owner_parts.append(owners.filter(carried).take(array_kernel("list_parent_indices", names)))
-        member_parts.append(array_kernel("list_flatten", names))
-    pairs = (
-        pa.table({"owner": pa.concat_arrays(owner_parts), "name": pa.concat_arrays(member_parts)})
-        .group_by(["owner", "name"], use_threads=False)
-        .aggregate([])
-        .sort_by([("owner", "ascending"), ("name", "ascending")])
-    )
-    per_owner = pairs.group_by("owner", use_threads=False).aggregate([("name", "count")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
-    read_counts = array_kernel(
-        "fill_null",
-        per_owner.column("name_count")
-        .combine_chunks()
-        .take(
-            array_kernel(
-                "index_in", _arange(count), value_set=per_owner.column("owner").combine_chunks()
-            )
-        ),
-        pa.scalar(0, pa.int64()),
-    )
-    offsets = pa.concat_arrays(
-        [pa.array([0], type=pa.int64()), array_kernel("cumulative_sum", read_counts)]
-    ).cast(pa.int32())
-    sets = array_kernel(
-        "binary_join",
-        pa.ListArray.from_arrays(offsets, pairs.column("name").combine_chunks()),  # ty: ignore[no-matching-overload]  # pyarrow-stubs
-        REPORTER_SEPARATOR,
-    )
+        owner_parts.append(read_owners)
+        member_parts.append(read_names)
+    read_owner_column = pa.concat_arrays(owner_parts)
+    read_name_column = pa.concat_arrays(member_parts)
+    sets, read_counts = _joined_per_owner(read_owner_column, read_name_column, count)
     beyond_shown = array_kernel(
         "greater",
         read_counts,
         array_kernel("cast", _in_set(out_shown, overlapping), target_type=pa.int64()),
     )
+    added = array_kernel(
+        "if_else",
+        beyond_shown,
+        array_kernel(
+            "binary_join_element_wise",
+            array_kernel("fill_null", out_shown, pa.scalar("", pa.string())),
+            sets,
+            READ_SEPARATOR,
+        ),
+        out_shown,
+    )
+    if not reads and reading is None:
+        # Every member a plain cell names is the one it shows, which `known` holds when every
+        # cell is read, so no value is read beside another reporter.
+        return GroupCells(
+            cells=added,
+            reporters=zeros
+            if adding is None
+            else array_kernel("if_else", adding, read_counts, pa.scalar(0, pa.int64())),
+            sets=sets,
+        )
+    framed, framed_counts = _framed(
+        owners,
+        distinct_cells,
+        shown=shown,
+        overlapping_shown=overlapping_shown,
+        known=pa.table(
+            {
+                "owner": pa.concat_arrays(
+                    [read_owner_column, _arange(count).filter(_in_set(out_shown, overlapping))]
+                ),
+                "name": pa.concat_arrays(
+                    [read_name_column, out_shown.filter(_in_set(out_shown, overlapping))]
+                ),
+            }
+        ),
+        count=count,
+    )
     return GroupCells(
         cells=array_kernel(
             "if_else",
-            beyond_shown,
+            array_kernel("greater", framed_counts, pa.scalar(0, pa.int64())),
             array_kernel(
                 "binary_join_element_wise",
-                array_kernel("fill_null", out_shown, pa.scalar("", pa.string())),
-                sets,
-                READ_SEPARATOR,
+                array_kernel("fill_null", added, pa.scalar("", pa.string())),
+                framed,
+                FRAMED_SEPARATOR,
             ),
-            out_shown,
+            added,
         ),
         reporters=zeros
         if adding is None
         else array_kernel("if_else", adding, read_counts, pa.scalar(0, pa.int64())),
         sets=sets,
     )
+
+
+def _framed(
+    owners: pa.Array,
+    cells: _DistinctCells,
+    *,
+    shown: pa.Array,
+    overlapping_shown: pa.Array,
+    known: pa.Table,
+    count: int,
+) -> tuple[pa.Array, pa.Array]:
+    """The overlapping reporters each of `count` values is read beside beyond those `known`
+    already names for it (its added reporters and the member it shows), sorted and joined by
+    `REPORTER_SEPARATOR`, and how many: every overlapping reporter any of its cells names,
+    whether the value adds it or not (`FRAMED_SEPARATOR`)."""
+    owner_parts = [owners.filter(overlapping_shown)]
+    name_parts = [shown.filter(overlapping_shown)]
+    if cells.reads:
+        for separator in (READ_SEPARATOR, FRAMED_SEPARATOR):
+            named_owners, named = _owned_names(
+                owners, cells.per_cell(_section(cells.values, separator))
+            )
+            owner_parts.append(named_owners)
+            name_parts.append(named)
+    named = sum(len(part) for part in owner_parts)
+    # One pass over the names each value is known by and those it names: a pair any known row
+    # holds is left out.
+    pairs = (
+        pa.table(
+            {
+                "owner": pa.concat_arrays([*owner_parts, known.column("owner").combine_chunks()]),
+                "name": pa.concat_arrays([*name_parts, known.column("name").combine_chunks()]),
+                "known": pa.concat_arrays(
+                    [
+                        pa.repeat(pa.scalar(False), named),
+                        pa.repeat(pa.scalar(True), known.num_rows),
+                    ]
+                ),
+            }
+        )
+        .group_by(["owner", "name"], use_threads=False)
+        .aggregate([("known", "any")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    )
+    beyond = pairs.filter(array_kernel("invert", pairs.column("known_any").combine_chunks()))
+    return _joined_pairs(beyond.select(["owner", "name"]), count)
 
 
 def reporters_summed(counts: pa.Array | None) -> int:
@@ -620,6 +791,30 @@ def reporters_summed(counts: pa.Array | None) -> int:
         return 0
     most = cast("int | None", scalar_kernel("max", counts).as_py()) or 0
     return most if most >= 2 else 0
+
+
+def named_reporters(
+    cells: pa.Array | pa.ChunkedArray | None, overlapping: frozenset[str]
+) -> frozenset[str]:
+    """The members of `overlapping` that `cells`, `reporting_organisation` cells, name: each
+    cell's member, the reporters it adds and those it is read beside (`READ_SEPARATOR`,
+    `FRAMED_SEPARATOR`, `REPORTER_SEPARATOR`). Rows
+    whose cells name two or more set the figures of that many reporting organisations side by
+    side, the count the `reporters_combined` warning states. Empty when `cells` is None."""
+    if cells is None or not overlapping or not len(cells):
+        return frozenset()
+    column = pa.concat_arrays(cells.chunks) if isinstance(cells, pa.ChunkedArray) else cells
+    if pa.types.is_dictionary(column.type):
+        column = array_kernel("cast", column, pa.string())
+    # Distinct cells first: a frame of millions of rows names a few thousand reporters.
+    parts = array_kernel(
+        "split_pattern_regex",
+        array_kernel("unique", column),
+        pattern=f"[{READ_SEPARATOR}{FRAMED_SEPARATOR}{REPORTER_SEPARATOR}]",
+    )
+    named = array_kernel("unique", array_kernel("list_flatten", parts)).drop_null()
+    held = array_kernel("is_in", named, value_set=pa.array(sorted(overlapping), type=pa.string()))
+    return frozenset(cast("list[str]", named.filter(held).to_pylist()))
 
 
 def cells_of(found: GroupCells | None) -> pa.Array | None:

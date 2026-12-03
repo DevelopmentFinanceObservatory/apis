@@ -33,6 +33,7 @@ from datasets_api.mint_models import (
     without_party_totals_field,
 )
 from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_platform.wire import is_none
 
 UNREADABLE_BODY: tuple[type[Exception], ...] = (
     LookupError,
@@ -102,14 +103,35 @@ class RootRendering(BaseModel):
         )
 
 
+ARTIFACT_DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
+
+
+def artifact_digest_field() -> Any:
+    """A root's `artifact_digest`: the frame-layout file its version links for the rendering
+    it names, pinned. Left out of every dump when unset, so an unpinned root's form states
+    only its pair and rendering."""
+    return Field(
+        default=None,
+        pattern=ARTIFACT_DIGEST_PATTERN,
+        exclude_if=is_none,
+        description="the digest of the frame-layout file the root's version links for the "
+        "rendering the root names, the file data-mcp names its frame by. While that link "
+        "holds it, the root reads, whatever file the run reads its rows from; once the link "
+        "names another file or none that is served, the root refuses `artifact_expired`. "
+        "Left out, the root reads whatever its version links",
+    )
+
+
 class DatasetRoot(BaseModel):
-    """A dataset version, as a ref member names it."""
+    """A dataset version, as a ref member names it. `artifact_digest` pins the file its
+    version links for its rendering (`artifact_digest_field`)."""
 
     model_config = ConfigDict(extra="forbid")
 
     spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
     content_version: str = Field(pattern=r"^cv_[0-9a-f]{32}$")
     rendering: RootRendering = Field(default_factory=RootRendering)
+    artifact_digest: str | None = artifact_digest_field()
 
 
 def record_rendering(record: object) -> RootRendering | None:

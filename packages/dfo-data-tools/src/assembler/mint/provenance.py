@@ -70,6 +70,9 @@ _WARNING_KIND_BY_CODE: Mapping[str, str] = {
     # The total adds accounts several reporting organisations file, which can count a flow
     # between two of them twice.
     "reporters_summed": "comparability_break",
+    # The frame sets figures of several reporting organisations whose accounts overlap side by
+    # side, so adding them can count a flow between two of them twice.
+    "reporters_combined": "comparability_break",
     # Every facet for a series sits under a provenance the origin registry does not admit.
     "withheld_by_registry": "coverage_gap",
     # The origin catalogue that admitted the frame's sources is past its staleness limit.

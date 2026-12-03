@@ -362,7 +362,8 @@ def test_live_writer_round_trips_base_content_version_and_frame_sha256_off_their
     version_store, frame_summed
 ):
     """`base_content_version`, `frame_sha256` and `frame_summed` persist in their own columns
-    and read back from them. The body holds no `frame_sha256`."""
+    and read back from them, as does `reporter_policy_key`, which the backfill selects on. The
+    body holds no `frame_sha256`."""
     writer = LiveVersionRecordWriter(
         store=version_store, now=lambda: datetime(2026, 1, 1, tzinfo=UTC)
     )
@@ -377,6 +378,7 @@ def test_live_writer_round_trips_base_content_version_and_frame_sha256_off_their
             base_content_version="cv_base",
             frame_sha256="a" * 64,
             frame_summed=frame_summed,
+            reporter_policy_key="b" * 64,
         )
     )
 
@@ -387,6 +389,7 @@ def test_live_writer_round_trips_base_content_version_and_frame_sha256_off_their
         )
     assert record_row["base_content_version"] == "cv_base"
     assert record_row["frame_sha256"] == "a" * 64
+    assert record_row["reporter_policy_key"] == "b" * 64
     assert "frame_sha256" not in record_row["immutable_body"]
 
     stored = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW).read_version(

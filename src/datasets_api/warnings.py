@@ -5,20 +5,28 @@ version hashes this catalogue, so wording and severity changes affect it.
 
 A new manifest raises `enrichment_unavailable`, `withheld_by_registry`, `un_system_unavailable`,
 `currency_unmapped_omitted` and `deflator_missing_omitted` (the last two from `materialise`), and
-a group-by collapse summing rows of several reporting organisations raises `reporters_summed`
-(`datasets_api.groupby.ReporterCheck`).
+a group-by collapse summing rows of several reporting organisations raises `reporters_summed`,
+and a frame whose rows set those of two or more of them side by side with no value adding two
+raises `reporters_combined`, counted once over the frame's rows as the mint or collapse writes
+them (`datasets_api.reporter_counts`, `datasets_api.groupby.ReporterCheck`).
 `origin_catalogue_stale` goes to the manifest's `diagnostics`. `facet_default_selected`,
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`datasets_api.description_record`), and nothing raises `revision_unavailable`. Those
 four stay catalogued because stored manifests serve them: a snapshot read replays the warnings
 a version was minted with. `reporters_summed` stays a warning, and the description of the
 version also states it as a caveat on the step that summed (`Step.reporters_summed`).
+`reporters_combined` stays a warning too, and a read of the description states it as a caveat
+naming the whole frame, with the count the stored warning holds
+(`datasets_api.description_record.served_record`). A version minted before versions counted
+their reporters gets the warning from `datasets-maintenance backfill-reporters-combined`.
 
 The `materialise` package keeps its warning catalogue independent, except that
 `enrichment_unavailable` takes its title and detail from `materialise.reshape`, which raises it.
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
 
 from materialise.reshape import RESHAPE_CODE_CATALOGUE
 
@@ -31,13 +39,65 @@ organisations of a dataset declaring `members_report_overlapping_accounts` filed
 def reporters_summed_message() -> str:
     """The `REPORTERS_SUMMED` message, which a reader of the message alone can act on. It
     states that a figure adds the rows of several reporting organisations, the fact a reader
-    acts on, and gives no count, since an Analysis run reads only the warning's presence on
-    a root version (`analysis_roots.root_reporters_summed`)."""
+    acts on, and gives no count: the warning carries it in `reporting_organisation_count`
+    where it is known, and an Analysis run reads only the warning's presence on a root
+    version (`analysis_roots.root_reporters_summed`)."""
     return (
         "This figure adds up transactions that several reporting organisations each report "
         "in their own accounts. Money one of them passes to another can be counted twice: "
         "once when the first reports disbursing it and again when the second reports "
         "spending it."
+    )
+
+
+REPORTERS_COMBINED = "reporters_combined"
+"""The warning a frame raises when its rows set those of two or more reporting
+organisations of a dataset declaring `members_report_overlapping_accounts` side by side and no
+value adds the rows of two of them, which `REPORTERS_SUMMED` would state
+(`datasets_api.reporter_counts`, `datasets_api.groupby.ReporterCheck`,
+`datasets_api.analysis.framed_reporters`)."""
+
+
+REPORTER_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
+"""The reporter warnings, of which a frame raises at most one: `REPORTERS_SUMMED` already says
+the frame holds the rows of several reporting organisations."""
+
+
+def with_verdict_in_place(
+    warnings: Sequence[Mapping[str, object]], verdict: Sequence[Mapping[str, object]]
+) -> list[Mapping[str, object]]:
+    """Stored `warnings` with their reporter warning, of which a version holds at most one,
+    replaced by `verdict` in its place, or `verdict` last where they hold none: the write of a
+    verdict counted again over a stored version (`maintenance`, `version_store`)."""
+    held = [warning.get("code") in REPORTER_CODES for warning in warnings]
+    if not any(held):
+        return [*warnings, *verdict]
+    at = held.index(True)
+    kept = [warning for warning, reporter in zip(warnings, held, strict=True) if not reporter]
+    return [*kept[:at], *verdict, *kept[at:]]
+
+
+def served_reporter_verdict(
+    warnings: Sequence[Mapping[str, object]],
+) -> list[Mapping[str, object]]:
+    """Stored `warnings` as a read serves them, holding at most one reporter warning: a
+    `REPORTERS_COMBINED` beside a `REPORTERS_SUMMED` is left out, wherever either sits.
+    `REPORTERS_SUMMED` says a value of the frame adds several reporting organisations, which
+    `REPORTERS_COMBINED` says no value does, so the sum's verdict holds. An older revision's
+    collapse stores both when it copies its base version's `REPORTERS_COMBINED` beside the
+    `REPORTERS_SUMMED` its own sum raises (`manifest.collapsed_head_manifest`)."""
+    if not any(warning.get("code") == REPORTERS_SUMMED for warning in warnings):
+        return list(warnings)
+    return [warning for warning in warnings if warning.get("code") != REPORTERS_COMBINED]
+
+
+def reporters_combined_message(count: int) -> str:
+    """The `REPORTERS_COMBINED` message for a frame holding the rows of `count` reporting
+    organisations, the figure its `reporting_organisation_count` states."""
+    return (
+        f"This frame sets figures from {count} reporting organisations side by side; their "
+        "accounts overlap, so do not add them together. Money one of them passes to another "
+        "can appear in the figures of both."
     )
 
 
@@ -102,6 +162,13 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
         "The figure sums transactions that several reporting organisations each report, so "
         "money one organisation passes to another can be counted again when the second "
         "reports spending it.",
+        "warn",
+    ),
+    REPORTERS_COMBINED: (
+        "Reporters Combined",
+        "The frame sets figures from two or more reporting organisations side by side whose "
+        "accounts overlap, so money one organisation passes to another can appear in the "
+        "figures of both, and adding the figures together can count it twice.",
         "warn",
     ),
     "origin_catalogue_stale": (

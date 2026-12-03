@@ -18,6 +18,7 @@ from search.engine.extract import ExtractedDate
 from search.engine.frame import Frame
 from search.models import (
     Departure,
+    Headline,
     PartSource,
     PipelineStepName,
     ResolveResponse,
@@ -457,6 +458,16 @@ class ObservationsEvent(BaseModel):
         description=(
             "the same payload shape Spec.resolved.observations carries on the buffered path"
         )
+    )
+    headline: Headline | None = Field(
+        default=None,
+        description=(
+            "the Spec's headline restated, when the preview of a `latest` read found no row "
+            "in the year the response's headline states and served the newest period across "
+            "the read: that year, its series and role counts, and the three years ending at "
+            "it. A client replaces the Spec's `resolved.headline` with it, as the buffered "
+            "path states it. Absent otherwise"
+        ),
     )
     # Whether the read behind this preview swallowed a read (`degraded_reads`), so the answer
     # it completes stands on less than a later request may read. The stream reports such an

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
@@ -16,7 +18,7 @@ from dataset_store import ConnectionPool, LiveDatasetStore, warning_formats
 from dataset_store.snapshot import ManifestFacts
 from dataset_store.warning_formats import OLD_FORMATS, count_old_format_rows
 from datasets_api.maintenance import run_rewrite_warnings
-from datasets_api.version_store import _fill_year_coverage
+from datasets_api.version_store import _fill_year_coverage, _refresh_reporter_verdict
 from dfo_platform.store_errors import extract_sqlstate
 from tests.dataset_store._warning_refs import (
     COVERAGE_DETAIL,
@@ -384,3 +386,81 @@ def test_a_count_past_its_timeout_is_cancelled_before_the_socket_gives_up(live_s
 
     assert extract_sqlstate(cancelled.value) == "57014"
     assert counted == 1
+
+
+_COMBINED_TWO: StoredWarning = {
+    "code": "reporters_combined",
+    "severity": "warn",
+    "message": "Two reporters side by side.",
+    "reporting_organisation_count": 2,
+}
+
+
+def _wait_for_a_lock_wait(live_store, *, seconds: float = 30.0) -> None:
+    """Return once a backend of this test's database waits on a lock, or fail after
+    `seconds`."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        with live_store.transaction() as tx:
+            waiting = tx.fetch_one(
+                "SELECT count(*) AS waiting FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                (),
+            )
+        if waiting is not None and cast(int, waiting["waiting"]) > 0:
+            return
+        time.sleep(0.05)
+    pytest.fail("no backend waited on a lock")
+
+
+def test_a_reporter_verdict_refresh_keeps_a_warning_rewrite_committed_under_it(live_store):
+    """A rewrite of a row's warnings holds the row while a mint's `_refresh_reporter_verdict`
+    reads it. The refresh waits for the rewrite to commit and reads the rewritten warnings, so
+    it writes its verdict beside the rewrite in the column and the body, and the rewrite is
+    kept."""
+    subject = f"spec_verdict_{uuid4().hex}"
+    _insert(live_store, subject, warnings=[_OLD_WITHHELD])
+    rewritten = [new_withheld("Rate", ONE_WITHHELD)]
+    record = SimpleNamespace(
+        subject_id=subject,
+        content_version="cv1",
+        reporter_policy_key="b" * 64,
+        facts=ManifestFacts(
+            prepared_at=datetime(2026, 10, 20, tzinfo=UTC),
+            definition={},
+            coverage={},
+            citation={},
+            trace={},
+            warnings=[_COMBINED_TWO],
+        ),
+    )
+    failures: list[BaseException] = []
+
+    def refresh() -> None:
+        try:
+            with live_store.transaction() as tx:
+                _refresh_reporter_verdict(tx, record)
+        except BaseException as exc:  # Carried to the test thread, which asserts on it.
+            failures.append(exc)
+
+    pool = _pool(size=1)
+    try:
+        rewriting = LiveDatasetStore(connections=pool)
+        with rewriting.transaction() as held:
+            held.execute(
+                "UPDATE datasets.version_record SET warnings = %s::jsonb, "
+                "immutable_body = jsonb_set(immutable_body, '{warnings}', %s::jsonb) "
+                "WHERE subject_id = %s",
+                (json.dumps(rewritten), json.dumps(rewritten), subject),
+            )
+            refreshing = threading.Thread(target=refresh)
+            refreshing.start()
+            _wait_for_a_lock_wait(live_store)
+        refreshing.join(timeout=30)
+    finally:
+        pool.close_all()
+
+    assert not refreshing.is_alive() and failures == []
+    ((_xmin, column, body),) = _rows(live_store, [subject]).values()
+    assert column == [*rewritten, _COMBINED_TWO]
+    assert cast(dict, body)["warnings"] == [*rewritten, _COMBINED_TWO]

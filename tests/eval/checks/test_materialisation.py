@@ -370,15 +370,16 @@ def test_materialisation_exact_sums_series_and_counts_nothing_where_the_source_i
     ("stat_vars", "window", "observed"),
     [
         pytest.param(("sv1",), (2022, 2023), 1, id="ethiopia-ends-before-the-statvar"),
-        pytest.param(("sv1", "sv2"), (2022, 2023), 2, id="each-statvar-its-own-period"),
+        pytest.param(("sv1", "sv2"), (2022, 2023), 1, id="one-period-across-statvars"),
         pytest.param(("sv1",), (2022, 2022), 0, id="window-leaves-out-the-latest-period"),
     ],
 )
 def test_materialisation_exact_latest_counts_the_series_reaching_their_statvars_period(
     stat_vars: tuple[str, ...], window: tuple[int, int], observed: int
 ):
-    """Under `latest` each StatVar serves its newest stated period, one point from each
-    series reaching it: sv1 reaches 2023 at Kenya alone, and sv2 reaches 2022 at Ethiopia."""
+    """Under `latest` the read serves the newest stated period across its StatVars, one
+    point from each series reaching it: sv1 reaches 2023 at Kenya alone, so sv2, which
+    reaches 2022 at Ethiopia, serves nothing."""
     facets = {
         _KEN: [
             _facet("f-wdi", range(2000, 2024)),
@@ -856,16 +857,17 @@ _IDS_SV_B = "Amount_FinancialPosition_AmountOutstanding_ByCreditor_Concessional"
     ("stat_vars", "observed"),
     [
         pytest.param((_IDS_SV,), 1, id="france-ends-before-the-statvar"),
-        pytest.param((_IDS_SV, _IDS_SV_B), 2, id="each-statvar-its-own-period"),
+        pytest.param((_IDS_SV, _IDS_SV_B), 1, id="one-year-across-statvars"),
     ],
 )
 def test_materialisation_role_bearing_latest_counts_the_tuples_reaching_their_statvars_period(
     stat_vars: tuple[str, ...], observed: int
 ):
-    """Under `latest` each StatVar serves its own latest year from the role tuples reaching
-    it: China's claims on Kenya reach 2024 and France's end in 2020, while the second
-    StatVar's China tuple ends in 2020 and still serves its own 2020. The answer's window,
-    2020 to 2024, holds every tuple's latest year."""
+    """Under `latest` the read serves the one year the index elects over the pooled role
+    tuples of every StatVar: China's claims on Kenya reach 2024 and France's end in 2020,
+    and the second StatVar's China tuple ends in 2020, so 2024 is elected and only China's
+    first tuple serves. The answer's window, 2020 to 2024, holds every tuple's latest
+    year."""
     rows = (
         (_IDS_SV, _IDS_FACET, "country/CHN", "country/KEN", range(1983, 2025)),
         (_IDS_SV, _IDS_FACET, "country/FRA", "country/KEN", range(2009, 2021)),

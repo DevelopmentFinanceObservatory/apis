@@ -769,7 +769,9 @@ async def _preview_events(
     projected = _deflator_projected_warning(spec_id, observations)
     if projected is not None:
         warnings.append(projected)
-    event = ObservationsEvent(spec_id=spec_id, observations=observations)
+    event = ObservationsEvent(
+        spec_id=spec_id, observations=observations, headline=observations.headline
+    )
     return (event.stating_degraded(lost.degraded),), tuple(warnings)
 
 
