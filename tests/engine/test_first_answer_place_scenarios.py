@@ -1668,3 +1668,35 @@ def test_an_index_sourced_shape_the_answer_does_not_rest_on_leaves_the_answer_st
 
     assert answer == _stored(scenario_id, "baseline_answer", _RECORD_BASELINE_ENV)
     assert any("takes no default scope" in record.getMessage() for record in caplog.records)
+
+
+def test_a_slow_consulted_scope_costs_the_request_one_window(monkeypatch) -> None:
+    """The re-elected sibling's availability read runs past every window. Its presence is read
+    at the election and topped up by each later read of the request, and the request waits
+    its window for that read once, taking its countries thereafter."""
+    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.05)
+    release = threading.Event()
+    every_place = place_scope._every_place
+
+    def slow(stat_var, reader, *, deadline):
+        if stat_var == _MORT_EST:
+            assert release.wait(timeout=30)
+        return every_place(stat_var, reader, deadline=deadline)
+
+    windows: list[str] = []
+    wait_for = place_scope._await
+
+    def counting(waiting, **kwargs):
+        outcomes = wait_for(waiting, **kwargs)
+        windows.extend(sv for sv, flight in waiting.items() if not flight.done())
+        return outcomes
+
+    monkeypatch.setattr(place_scope, "_every_place", slow)
+    monkeypatch.setattr(place_scope, "_await", counting)
+    try:
+        result = _resolve(_SCENARIOS["placeless-reelect-one-of-two-siblings"])
+    finally:
+        release.set()
+
+    assert result.status == "definite"
+    assert windows == [_MORT_EST]

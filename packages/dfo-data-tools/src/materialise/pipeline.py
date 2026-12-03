@@ -27,6 +27,7 @@ from materialise.facets import (
     FacetSelection,
     MemberProbe,
     admitted_candidates,
+    binds_no_place,
     probe_facets,
 )
 from materialise.finish import (
@@ -54,6 +55,7 @@ from materialise.graph import Facet, GraphReader
 from materialise.group_facets import group_breadth, group_variable_breadth, select_group_facets
 from materialise.held_runs import HeldRun
 from materialise.member_conversion import decide_member_conversion, refuse_if_every_row_omitted
+from materialise.place_scope import read_default_presence
 from materialise.profile import MeasuredProfile
 from materialise.progress import RowProgress
 from materialise.rate_tables import RateTableCache
@@ -512,6 +514,7 @@ def decide_member_unit(
     coverage: CoverageIndex,
     settle: bool,
     deadline: float | None = None,
+    on_unsettled_scope: Callable[[str], None] | None = None,
 ) -> Mapping[str, FacetSelection]:
     """The single-member form of `decide_group_unit`: the facets and conversion decision a
     mint of `request` alone would use, over its own probe. One member always serves."""
@@ -523,6 +526,7 @@ def decide_member_unit(
         coverage=coverage,
         settle=settle,
         deadline=deadline,
+        on_unsettled_scope=on_unsettled_scope,
     )
     assert selections is not None  # A member's own election serves it or refuses.
     return selections
@@ -537,6 +541,7 @@ def decide_group_unit(
     coverage: CoverageIndex,
     settle: bool,
     deadline: float | None = None,
+    on_unsettled_scope: Callable[[str], None] | None = None,
 ) -> tuple[Mapping[str, FacetSelection] | None, ...]:
     """Return the facets each member of `requests` dispatches under, in request order, and
     check each served member's conversion, as a mint of the group would decide them
@@ -552,12 +557,34 @@ def decide_group_unit(
     counts (`group_breadth`) with a tie broken on their whole variables
     (`group_variable_breadth`), as `generation._plan_group_members` elects it. Each served
     member's conversion is then decided under the one selection (`decide_member_conversion`).
+    The call passes `on_unsettled_scope` the bare StatVar of each member it probed at a
+    default scope that is a countries fallback this request alone took
+    (`facets.MemberProbe.settled`), since the decision rests on it.
 
     Role-bearing requests require `coverage` or raise `MaterialisationUsageError` before
     probing. Selection can raise `DefaultFacetUndefinedError` or `FacetNotAvailableError`.
     Request-form units can raise `RateCoverageGapError`, `NonCurrencyUnitError` or
     `RecipeNotDeclaredError`. Ref and unbound bindings return selected facets only.
     """
+    # Every member the call probes at its default scope has that scope read in one call, so
+    # the request waits one window for all of them.
+    unbound = [
+        bare_stat_var_ref(request.stat_var)
+        for request, probe in zip(requests, probes, strict=True)
+        if probe is None and binds_no_place(request.role_bindings, request.declared_roles)
+    ]
+    presence = (
+        read_default_presence(
+            graph=graph,
+            availability=sdmx,
+            stat_vars=unbound,
+            consulted=unbound if settle else (),
+            deadline=deadline,
+            settle=settle,
+        )
+        if unbound
+        else None
+    )
     probed = [
         probe
         if probe is not None
@@ -572,9 +599,14 @@ def decide_group_unit(
             coverage=coverage,
             window=request.window,
             deadline=deadline,
+            presence=presence,
         )
         for request, probe in zip(requests, probes, strict=True)
     ]
+    if on_unsettled_scope is not None:
+        for request, given, probe in zip(requests, probes, probed, strict=True):
+            if given is None and not probe.settled:
+                on_unsettled_scope(bare_stat_var_ref(request.stat_var))
     # A decision fetches no rows, so its candidates need no place admission.
     candidates = [
         admitted_candidates(probe.candidates, request.candidate_filter)

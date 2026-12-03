@@ -11,6 +11,7 @@ query that names no place takes the default place scope the datasets mint takes
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -23,6 +24,7 @@ from materialise.place_scope import (
     DefaultScopeUnknownError,
     PlaceScopeReadError,
     is_worldwide,
+    union_of_scopes,
 )
 from search.engine.degraded_reads import note_unsettled_scope
 from search.engine.errors import GraphReadFailure
@@ -30,6 +32,8 @@ from search.engine.errors import GraphReadFailure
 if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient
     from search.engine.clients.sdmx import EngineSdmxClient
+
+logger = logging.getLogger(__name__)
 
 # The graph type every member of a region's `countries` projection has.
 REGION_MEMBER_TYPE = "Country"
@@ -93,11 +97,13 @@ class ConsultedPresence:
     reads it.
 
     A decision reads a StatVar's scope only through `consulted_scope`, `consulted_union` and
-    `consulted_any_places`, which note a scope that is a countries fallback this request
-    alone took (`degraded_reads.note_unsettled_scope`), so the answer the decision shapes
-    stays out of the response cache. A cache warm reads through `warming_places`, which
-    notes nothing, and `covers` reads no scope. A presence no decision consults notes
-    nothing. The read itself stays private, so Search cannot read a scope around them."""
+    `consulted_any_places`, which note a scope that is a countries fallback this request alone took
+    (`degraded_reads.note_unsettled_scope`), so the answer the decision shapes stays out of the
+    response cache. They note nothing for a StatVar whose read has since settled at the scope the
+    request took (`DefaultPresence.current_scope`), as a read that settles to its countries after
+    the request's window does. A cache warm reads through `warming_places`, which notes nothing, and
+    `covers` reads no scope. A presence no decision consults notes nothing. The read itself stays
+    private, so Search cannot read a scope around them."""
 
     __slots__ = ("_presence",)
 
@@ -119,35 +125,46 @@ class ConsultedPresence:
         graph: EngineGraphClient,
         sdmx: EngineSdmxClient,
         stat_vars: Iterable[str],
+        consulted: Iterable[str],
         deadline: float | None,
     ) -> ConsultedPresence:
-        """This presence topped up with the scopes of `stat_vars` it lacks
+        """This presence topped up with the scopes of `consulted` and `stat_vars` it lacks
         (`read_default_presence`), this one itself when the read adds nothing."""
         presence = _read_presence(
-            graph=graph, sdmx=sdmx, stat_vars=stat_vars, known=self._presence, deadline=deadline
+            graph=graph,
+            sdmx=sdmx,
+            stat_vars=stat_vars,
+            consulted=consulted,
+            known=self._presence,
+            deadline=deadline,
         )
         return self if presence is self._presence else ConsultedPresence(presence)
 
     def consulted_scope(self, stat_var: str) -> DefaultPlaceScope:
-        """The default scope of `stat_var`, for a decision that reads it."""
-        scope = self._presence.scope(stat_var)
+        """The default scope of `stat_var` (`DefaultPresence.current_scope`), for a decision
+        that reads it. An unsettled scope whose read took `stat_var` as a probe logs a debug
+        line, since the read that covered it did not wait for it as a consulted StatVar."""
+        scope = self._presence.current_scope(stat_var)
         if not scope.settled:
+            if stat_var in self._presence.probed:
+                logger.debug(
+                    "The default scope of %r is consulted unsettled after its presence read "
+                    "took it as a probe",
+                    stat_var,
+                )
             note_unsettled_scope(stat_var)
         return scope
 
     def consulted_union(self, stat_vars: Iterable[str]) -> DefaultPlaceScope:
-        """The union of the default scopes of `stat_vars` (`DefaultPresence.union_scope`), each
-        read through `consulted_scope`."""
-        stat_vars = list(dict.fromkeys(stat_vars))
-        for stat_var in stat_vars:
-            self.consulted_scope(stat_var)
-        return self._presence.union_scope(stat_vars)
+        """The union of the default scopes of `stat_vars` (`place_scope.union_of_scopes`),
+        each read through `consulted_scope`."""
+        return union_of_scopes(self.consulted_scope(sv) for sv in dict.fromkeys(stat_vars))
 
     def consulted_any_places(self, stat_vars: Iterable[str]) -> bool:
         """Whether the default scope of any of `stat_vars` holds a place. A settled scope
         holding one answers alone; otherwise the answer rests on every unsettled scope, each
         consulted. Neither the answer nor the note depends on the order of `stat_vars`."""
-        scopes = {sv: self._presence.scope(sv) for sv in stat_vars}
+        scopes = {sv: self._presence.current_scope(sv) for sv in stat_vars}
         if any(scope.places for scope in scopes.values() if scope.settled):
             return True
         unsettled = [sv for sv, scope in scopes.items() if not scope.settled]
@@ -157,6 +174,15 @@ class ConsultedPresence:
     def covers(self, stat_var: str) -> bool:
         """Whether the read holds a default scope for `stat_var`."""
         return stat_var in self._presence.scopes
+
+    def lacks(self, stat_var: str, *, consulted: bool) -> bool:
+        """Whether a presence read for a caller that consults `stat_var`, or only probes it,
+        has `stat_var` to read: the read holds no scope for it, or the caller consults it and
+        the read holds it unsettled (`DefaultPresence.current_scope`), which a consulted read
+        reads again (`place_scope.read_default_presence`)."""
+        return not self.covers(stat_var) or (
+            consulted and not self._presence.current_scope(stat_var).settled
+        )
 
     def warming_places(
         self, members: Iterable[str], *, own: Collection[str]
@@ -177,24 +203,40 @@ def read_default_presence(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: Iterable[str],
+    consulted: Iterable[str],
     known: ConsultedPresence | None = None,
     deadline: float | None = None,
 ) -> ConsultedPresence:
     """The default place scopes (`materialise.place_scope.read_default_presence`) of
-    `stat_vars` over Search's graph client, under the request's `deadline`. `sdmx` reads our
-    variables' availability; `graph` reads the UN deployment's.
+    `consulted` and `stat_vars` over Search's graph client, under the request's `deadline`.
+    `sdmx` reads our variables' availability; `graph` reads the UN deployment's.
+
+    `consulted` names the StatVars whose scopes the caller's answer takes, such as the members an
+    elected shape serves, and `stat_vars` those it probes. The read waits for
+    every consulted StatVar's read and for probe reads up to the request's cap, so a top-up that
+    brings a served member waits for it however many probes earlier reads spent.
 
     An availability error the countries fallback does not cover
-    (`place_scope.PlaceScopeReadError`), and a listing of Earth that names no country, raise
-    `GraphReadFailure` with the upstream status, so Search refuses either as a retryable
-    infrastructure failure. The read may be one the datasets door's
-    reader started, so the error carries no SDMX client's type. A read the deadline
+    (`place_scope.PlaceScopeReadError`) on a consulted StatVar, and a listing of Earth that
+    names no country, raise `GraphReadFailure` with the upstream status, so Search refuses
+    either as a retryable infrastructure failure; a probe whose read fails is left unsettled.
+    The read may be one the datasets door's reader started, so the error carries no SDMX
+    client's type. A read the deadline
     ends raises `place_scope.PlaceScopeDeadlineError`, a `TimeoutError`, which Search refuses
     as a timeout. A `known` read is topped up with what it lacks (`ConsultedPresence.read_more`)."""
     if known is not None:
-        return known.read_more(graph=graph, sdmx=sdmx, stat_vars=stat_vars, deadline=deadline)
+        return known.read_more(
+            graph=graph, sdmx=sdmx, stat_vars=stat_vars, consulted=consulted, deadline=deadline
+        )
     return ConsultedPresence(
-        _read_presence(graph=graph, sdmx=sdmx, stat_vars=stat_vars, known=None, deadline=deadline)
+        _read_presence(
+            graph=graph,
+            sdmx=sdmx,
+            stat_vars=stat_vars,
+            consulted=consulted,
+            known=None,
+            deadline=deadline,
+        )
     )
 
 
@@ -203,6 +245,7 @@ def _read_presence(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: Iterable[str],
+    consulted: Iterable[str],
     known: DefaultPresence | None,
     deadline: float | None,
 ) -> DefaultPresence:
@@ -210,7 +253,12 @@ def _read_presence(
     `GraphReadFailure` (`read_default_presence`)."""
     try:
         return place_scope.read_default_presence(
-            graph=graph, availability=sdmx, stat_vars=stat_vars, known=known, deadline=deadline
+            graph=graph,
+            availability=sdmx,
+            stat_vars=stat_vars,
+            consulted=consulted,
+            known=known,
+            deadline=deadline,
         )
     except (DefaultScopeUnknownError, PlaceScopeReadError) as exc:
         raise GraphReadFailure(str(exc), upstream_status=exc.upstream_status) from exc

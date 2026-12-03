@@ -39,7 +39,7 @@ from dfo_platform.trace import (
 )
 from entity_resolution import Admission, EntityResolver, acquire_shared, release_shared
 from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from materialise import GraphReader
+from materialise import GraphReader, place_scope
 from materialise.rate_tables import RateTableCache
 from origin_catalogue import STALE_AFTER, current_catalogue
 from origin_catalogue.service import CatalogueSettings
@@ -589,6 +589,7 @@ async def resolve_events(
         async with scoped_concurrency():
             with (
                 held_family_memo(),
+                place_scope.waiting_once(),
                 recording_fallbacks() as fallbacks,
                 recording_degraded_reads() as request_reads,
                 tallying_reads() as graph_reads,

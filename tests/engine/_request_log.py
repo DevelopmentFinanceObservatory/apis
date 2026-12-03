@@ -6,7 +6,9 @@ one test and records each outermost call with its bound arguments, in call order
 inside the arguments are sorted, because several callers build their dcid lists from sets and
 string hashing varies their order between processes. At teardown it compares the calls with the
 list stored under the test's node id in `tests/fixtures/requests/<test module>.json`, in order
-unless the test is marked `unordered_requests`, and a test with no stored list fails. With
+unless the test is marked `unordered_requests`, and a test with no stored list fails. A test
+marked `unordered_runs(*names)` keeps the order but compares each run of consecutive calls
+named in `names` in any order. With
 `SEARCH_RECORD_REQUESTS=1` it stores the list instead. Recording refuses to run under xdist,
 so one process writes each file.
 
@@ -142,7 +144,9 @@ def checked_requests(
 
     The calls must match in order. A test marked `unordered_requests` resolves parts
     concurrently, so their interleaving and how often concurrent parts repeat a read vary
-    between runs; its distinct calls must match. A test marked `unrecorded_requests` races a
+    between runs; its distinct calls must match. A test marked `unordered_runs(*names)` makes
+    calls of those names at once, so each run of them is compared sorted and the rest in
+    order. A test marked `unrecorded_requests` races a
     cancellation against its reads, so which reads run depends on timing, and it is not
     checked.
     """
@@ -181,8 +185,27 @@ def checked_requests(
             pytest.fail(
                 f"distinct requests differ from {path.name}: {_set_difference(expected, actual)}"
             )
-    elif expected != actual:
-        pytest.fail(f"requests differ from {path.name}: {_first_difference(expected, actual)}")
+    else:
+        if (runs := request.node.get_closest_marker("unordered_runs")) is not None:
+            expected = _sorted_runs(expected, frozenset(runs.args))
+            actual = _sorted_runs(actual, frozenset(runs.args))
+        if expected != actual:
+            pytest.fail(f"requests differ from {path.name}: {_first_difference(expected, actual)}")
+
+
+def _sorted_runs(calls: list[Any], names: frozenset[str]) -> list[Any]:
+    """`calls` with each run of consecutive calls named in `names` sorted."""
+    result: list[Any] = []
+    run: list[Any] = []
+    for call in [*calls, None]:
+        if call is not None and call[0] in names:
+            run.append(call)
+            continue
+        result.extend(sorted(run, key=json.dumps))
+        run = []
+        if call is not None:
+            result.append(call)
+    return result
 
 
 def _join_related_reads(before: set[threading.Thread]) -> None:

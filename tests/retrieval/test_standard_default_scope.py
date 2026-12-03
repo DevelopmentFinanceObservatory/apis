@@ -20,6 +20,7 @@ from materialise.place_scope import (
     DefaultPresence,
     scope_of_places,
 )
+from search.engine import place
 from search.engine.bind import SlotBindingDraft
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.extract import DateRequest
@@ -392,9 +393,7 @@ def test_a_scope_settling_on_a_place_the_batch_did_not_read_raises(monkeypatch) 
     presence = _presence({_FEMALE: [_KEN]})
     graph = _BatchRecordingGraph(_at(_FEMALE, _KEN))
     assert _resolve(_shape(_FEMALE), graph, presence).default_scope == _countries(_KEN)
-    monkeypatch.setattr(
-        DefaultPresence, "union_scope", lambda self, stat_vars: _countries(_KEN, _TZA)
-    )
+    monkeypatch.setattr(place, "union_of_scopes", lambda scopes: _countries(_KEN, _TZA))
 
     with pytest.raises(AssertionError, match="did not cover"):
         _resolve(_shape(_FEMALE), graph, presence)
