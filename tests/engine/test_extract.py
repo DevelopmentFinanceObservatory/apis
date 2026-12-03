@@ -485,38 +485,72 @@ def test_ground_roles_logs_query_text_only_at_debug_level(caplog):
 
 
 @pytest.mark.parametrize(
-    ("query", "entity", "expected"),
+    ("query", "entities", "variables", "expected"),
     [
         pytest.param(
             "aid to Kenya",
-            _entity("Kenya", "Kenya", "recipient", "to", variables=[0]),
-            {"model_role": "recipient", "cue_present": True, "cue_held": True},
+            [_entity("Kenya", "Kenya", "recipient", "to", variables=[0])],
+            ["aid"],
+            [{"model_role": "recipient", "cue_present": True, "cue_held": True}],
             id="role-and-cue",
         ),
         pytest.param(
             "ODA Kenya Norway",
-            _entity("Norway", "Norway", "source", variables=[0]),
-            {"model_role": "source", "cue_present": False, "cue_held": False},
+            [_entity("Norway", "Norway", "source", variables=[0])],
+            ["ODA"],
+            [{"model_role": "source", "cue_present": False, "cue_held": False}],
             id="role-without-cue",
         ),
         pytest.param(
             "ODA Kenya Norway",
-            _entity("Norway", "Norway", variables=[0]),
-            {"model_role": None, "cue_present": False, "cue_held": False},
+            [_entity("Norway", "Norway", variables=[0])],
+            ["ODA"],
+            [{"model_role": None, "cue_present": False, "cue_held": False}],
             id="no-role",
         ),
         pytest.param(
             "Togo aid",
-            _entity("Togo", "Togo", "recipient", "to", variables=[0]),
-            {"model_role": "recipient", "cue_present": True, "cue_held": False},
+            [_entity("Togo", "Togo", "recipient", "to", variables=[0])],
+            ["aid"],
+            [{"model_role": "recipient", "cue_present": True, "cue_held": False}],
             id="role-with-a-cue-the-query-does-not-hold",
+        ),
+        pytest.param(
+            "IMF credit outstanding Argentina",
+            [_entity("IMF", "IMF", variables=[0])],
+            ["credit outstanding"],
+            [
+                {
+                    "model_role": None,
+                    "cue_present": False,
+                    "cue_held": False,
+                    "final_role": "source",
+                }
+            ],
+            id="organisation-read-as-lender",
+        ),
+        pytest.param(
+            "aid from Norway to Kenya",
+            [
+                _entity("Norway", "Norway", "source", "from", variables=[0]),
+                _entity("Kenya", "Kenya", variables=[0]),
+            ],
+            ["aid"],
+            [
+                {"model_role": "source", "cue_present": True, "cue_held": True},
+                {"model_role": None, "cue_present": False, "cue_held": False},
+            ],
+            id="two-entities",
         ),
     ],
 )
-def test_ground_roles_logs_how_each_entity_role_settled(caplog, query, entity, expected):
+@pytest.mark.parametrize("origin", ["model", "named_organisation"])
+def test_ground_roles_logs_how_each_entity_role_settled(
+    caplog, query, entities, variables, expected, origin
+):
     with caplog.at_level(logging.INFO, logger="search.engine.extract"):
-        (grounded,) = _ground_roles(query, [entity], ["aid"])
-    (fields,) = [
+        grounded = _ground_roles(query, entities, variables, origin=origin)
+    lines = [
         r.json_fields
         for r in caplog.records
         if getattr(r, "json_fields", {}).get("event") == "extract_entity_role"
@@ -524,15 +558,20 @@ def test_ground_roles_logs_how_each_entity_role_settled(caplog, query, entity, e
     assert all(
         entity.text not in r.getMessage() and entity.text not in str(getattr(r, "json_fields", ""))
         for r in caplog.records
+        for entity in entities
     )
-    assert fields == {
-        "event": "extract_entity_role",
-        "entity_index": 0,
-        "entity_count": 1,
-        "variables": [0],
-        "final_role": grounded.role,
-        **expected,
-    }
+    assert lines == [
+        {
+            "event": "extract_entity_role",
+            "origin": origin,
+            "origin_index": i,
+            "origin_count": len(entities),
+            "variables": [0],
+            "final_role": kept.role,
+            **fields,
+        }
+        for i, (kept, fields) in enumerate(zip(grounded, expected, strict=True))
+    ]
 
 
 @pytest.mark.parametrize(
@@ -3101,3 +3140,22 @@ def test_extract_replays_one_recorded_reading_in_any_year_and_resolves_its_span_
         first.extraction
     )
     assert first.warnings == second.warnings == ()
+
+
+def test_an_organisation_the_raw_text_pass_adds_logs_its_origin(caplog):
+    from search.engine.entry.raw_text import _with_organisations
+
+    extraction = Extraction(kind="resolution", variables=["disbursements"], entities=[])
+    with caplog.at_level(logging.INFO, logger="search.engine.extract"):
+        _with_organisations(
+            extraction,
+            [("Global Fund", (0,))],
+            query="Global Fund disbursements to Kenya",
+            unique=["disbursements"],
+        )
+    (fields,) = [
+        r.json_fields
+        for r in caplog.records
+        if getattr(r, "json_fields", {}).get("event") == "extract_entity_role"
+    ]
+    assert (fields["origin"], fields["final_role"]) == ("named_organisation", "source")

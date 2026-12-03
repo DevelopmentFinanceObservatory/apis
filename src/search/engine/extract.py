@@ -750,8 +750,15 @@ def cue_is_its_span(entity: ExtractedEntity) -> bool:
     return bool(entity.span and entity.cue) and _normalize(entity.cue) == _normalize(entity.span)
 
 
+type EntityOrigin = Literal["model", "named_organisation"]
+
+
 def _ground_roles(
-    query: str, entities: list[ExtractedEntity], variables: list[str]
+    query: str,
+    entities: list[ExtractedEntity],
+    variables: list[str],
+    *,
+    origin: EntityOrigin = "model",
 ) -> list[ExtractedEntity]:
     """`entities` with each lender's role supplied (`_lends_the_measure`) and each role
     with a null or blank cue dropped.
@@ -763,7 +770,10 @@ def _ground_roles(
     stays, read off the measure: the model misquotes the cue of a role the query states
     ("to" for China in "how much does Kenya owe China"). The warning log carries the trace
     id alone. Query-derived text appears only in the matching debug log. Each entity also
-    logs one INFO line of its own words and how its role settled (`_log_entity_role`).
+    logs one INFO line, with no query text, of how its role settled (`_log_entity_role`).
+    `origin` says who produced `entities`: the extraction model (`model`), or the raw-text
+    pass that adds the organisations the query names and the model did not
+    (`named_organisation`, `raw_text._with_organisations`).
     """
     normalized_query = _normalize(query)
     folded_query = _grounding_form(query)
@@ -787,7 +797,14 @@ def _ground_roles(
                 entity.cue,
             )
             kept = entity.model_copy(update={"role": None, "cue": None})
-        _log_entity_role(entity, kept, index=index, count=len(entities), folded_query=folded_query)
+        _log_entity_role(
+            entity,
+            kept,
+            origin=origin,
+            index=index,
+            count=len(entities),
+            folded_query=folded_query,
+        )
         grounded.append(kept)
     return grounded
 
@@ -796,26 +813,34 @@ def _log_entity_role(
     returned: ExtractedEntity,
     kept: ExtractedEntity,
     *,
+    origin: EntityOrigin,
     index: int,
     count: int,
     folded_query: str,
 ) -> None:
     """Log one INFO line for an entity `_ground_roles` settled, as `json_fields` an
-    operator reads in Cloud Logging (`event` is `extract_entity_role`).
+    operator reads in Cloud Logging (`event` is `extract_entity_role`). The line holds no
+    query text.
 
-    The line holds the entity's position among the request's entities (`entity_index` of
-    `entity_count`) and no query text, the role the model returned
-    (`model_role`, null when none), whether it cited a cue (`cue_present`) and the query
-    holds it (`cue_held`, `cue_grounded_in_form`), the positions of the measures it
-    scopes (`variables`) and the role it keeps (`final_role`, null when none). The three
-    ways a place loses its direction read off it: no `model_role`, a `model_role` with no
-    `cue_present`, and a `model_role` whose `final_role` is null for either. A
+    `origin` is `model` for an entity the extraction model returned and
+    `named_organisation` for one the raw-text pass added, which the model never returned,
+    so a count of model omissions filters on `origin="model"`. `origin_index` and
+    `origin_count` are the entity's position and the number of entities in the one
+    `_ground_roles` call, which holds the entities of that origin alone. `variables`
+    lists the entity's measures as positions in the call's `variables`: the model's
+    variables clamped to the admitted ones for `model`, the extraction's variables for
+    `named_organisation`. `model_role` is the role the entity came with (null when none),
+    `cue_present` whether it cites a cue, `cue_held` whether the query holds that cue
+    (`cue_grounded_in_form`), and `final_role` the role it keeps (null when none). The
+    three ways a place loses its direction read off it: no `model_role`, a `model_role`
+    with no `cue_present`, and a `model_role` whose `final_role` is null for either. A
     `cue_present` role with no `cue_held` keeps its role, read off the measure.
     """
     cue_present = bool((returned.cue or "").strip())
     logger.info(
-        "extract: entity role entity_index=%d entity_count=%d model_role=%s "
+        "extract: entity role origin=%s origin_index=%d origin_count=%d model_role=%s "
         "cue_present=%s final_role=%s",
+        origin,
         index,
         count,
         returned.role,
@@ -824,12 +849,13 @@ def _log_entity_role(
         extra={
             "json_fields": {
                 "event": "extract_entity_role",
-                "entity_index": index,
-                "entity_count": count,
+                "origin": origin,
+                "origin_index": index,
+                "origin_count": count,
                 "model_role": returned.role,
                 "cue_present": cue_present,
                 "cue_held": cue_present and cue_grounded_in_form(returned, folded_query),
-                "variables": returned.variables,
+                "variables": list(returned.variables),
                 "final_role": kept.role,
             }
         },
