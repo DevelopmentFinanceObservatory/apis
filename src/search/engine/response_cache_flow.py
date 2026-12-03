@@ -14,7 +14,7 @@ from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequenc
 from contextlib import aclosing
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from code_index.shared import get_index, get_measure_index
@@ -45,6 +45,7 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache import Lease, ResponseCache
 from search.engine.response_cache_keys import (
+    KeyedExclusion,
     StoredBundle,
     from_bundle,
     from_entry,
@@ -82,9 +83,6 @@ from search.models import (
 )
 from search.scope.state import ScopeIntake
 from series_coverage.shared import CoverageSnapshot
-
-if TYPE_CHECKING:
-    from search.engine.exclusion_read import LeftOut
 
 logger = logging.getLogger(__name__)
 
@@ -495,7 +493,7 @@ class CacheScope:
         operations: Sequence[tuple[Operation, ...]],
         query: str,
         text: str | None = None,
-        exclusions: Sequence[tuple[LeftOut, tuple[int, ...]]] = (),
+        exclusions: Sequence[KeyedExclusion] = (),
         entity_roles: Sequence[Mapping[str, Sequence[DoorRole]]],
         sources: Sequence[tuple[SourceMention, ...]],
         query_text: str | None,
@@ -529,8 +527,9 @@ class CacheScope:
         `sources_alone` holds, for a request of several parts whose text names sources and
         nothing else, the text's own words for each part's tables; its key states them, so
         no wording of the extraction with other words serves it or is served its entry.
-        `exclusions` are those stretches that a part judges or discloses, each with the
-        positions in `variables` of the parts it qualifies. This lookup
+        `exclusions` are the stretches blanked or disclosed, each with the positions in
+        `variables` of the parts it qualifies and whether the response can quote it
+        (`KeyedExclusion`). This lookup
         never waits on a layer-1 lease. The first miss owns the layer-2 lease (`_acquire`).
         A binder that reads the query's own text looks up nothing here (`CacheScope`).
 

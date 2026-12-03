@@ -194,6 +194,7 @@ def test_every_check_name_is_registered():
         "refusal",
         "warnings",
         "assumptions",
+        "exclusions",
         "candidates",
         "parts",
     }

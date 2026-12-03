@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pyarrow as pa
 import pytest
+from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 import graph_release.service as service_module
@@ -33,6 +34,8 @@ from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
+from dfo_platform.app import Surface, create_app
+from dfo_platform.heap import FREEZE_HEAP_ENV, freeze_heap, unfreeze_heap
 from graph_api.app import graph_surface
 from graph_release.context import ReleaseNotBound, bound_release, current_release
 from graph_release.format import (
@@ -114,6 +117,19 @@ def _service(
     )
 
 
+def _prepare_pack(release: object) -> None:
+    """A `before_serve` callback with a stable qualified name."""
+
+
+def test_repeated_before_serve_callback_names_get_an_index_suffix():
+    first, second = (lambda release: None), (lambda release: None)
+
+    names = service_module._callback_names([first, second, _prepare_pack])
+
+    assert names[1] == f"{names[0]}#2"
+    assert names[2] == f"{_prepare_pack.__module__}.{_prepare_pack.__qualname__}"
+
+
 def _recheck(service: ReleaseService, clock: _Clock) -> Release:
     """Moves the clock past the interval, runs the recheck it starts, and
     returns the release served after it."""
@@ -121,6 +137,20 @@ def _recheck(service: ReleaseService, clock: _Clock) -> Release:
     service.snapshot()
     service.close()
     return service.snapshot()
+
+
+class _CachedEntry:
+    """A cache entry in a reference cycle, as a member group or page may form."""
+
+    def __init__(self) -> None:
+        self.cycle = self
+
+
+def _heap_frozen() -> bool:
+    """Whether the heap is frozen: the frozen generation outnumbers the tracked objects the
+    collector still walks. A collection moves immortal objects into the frozen generation on
+    Python 3.12, so a count above zero does not tell."""
+    return gc.get_freeze_count() > len(gc.get_objects())
 
 
 def _files(manifest: Manifest) -> set[str]:
@@ -348,6 +378,94 @@ class TestService:
         _recheck(service, clock)
         assert handed_back[1:] == ["graph-release-recheck"]
 
+    def test_a_swap_collects_a_frozen_cycle_holding_the_replaced_release(
+        self, root: str, local_dir: Path
+    ):
+        """Under a frozen heap (`dfo_platform.heap.freeze_heap`), a reference cycle that
+        holds the replaced release is collected by its swap, and the new heap is frozen."""
+        build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        served = service.snapshot()
+        # A cycle through the release, as a view or cache it holds may form.
+        object.__setattr__(served, "probe_cycle", [served])
+        replaced = weakref.ref(served)
+        del served
+        build_test_release(root, tables=_other_tables())
+        freeze_heap()
+        try:
+            _recheck(service, clock)
+
+            assert replaced() is None
+            assert _heap_frozen()
+        finally:
+            unfreeze_heap()
+
+    def test_a_swap_collects_a_frozen_cache_its_swap_callback_drops(
+        self, root: str, local_dir: Path
+    ):
+        """The refreeze runs after the `on_swap` callbacks, as the member enumerator's drop
+        of its groups, so a cyclic entry a callback drops is collected rather than frozen
+        again."""
+        build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        cache = {"entry": _CachedEntry()}
+        dropped = weakref.ref(cache["entry"])
+        service.on_swap(lambda _release: cache.clear())
+        build_test_release(root, tables=_other_tables())
+        freeze_heap()
+        try:
+            _recheck(service, clock)
+
+            assert dropped() is None
+        finally:
+            unfreeze_heap()
+
+    def test_a_platform_app_serves_across_a_swap_and_refreezes_without_the_old_release(
+        self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """With the startup freeze on, a request starts the recheck that swaps the release.
+        The replaced release, frozen at startup and in a reference cycle, is collected, and
+        the heap is frozen again after the swap."""
+        monkeypatch.setenv(FREEZE_HEAP_ENV, "true")
+        build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        router = APIRouter()
+
+        @router.get("/api/probe/release")
+        def served() -> dict[str, str]:
+            return {"release_id": service.snapshot().release_id}
+
+        app = create_app(
+            [
+                Surface(
+                    name="probe",
+                    prefix="/api/probe",
+                    router=router,
+                    capability_version="v1",
+                    codes={},
+                )
+            ]
+        )
+        with TestClient(app) as client:
+            first = service.snapshot()
+            assert client.get("/api/probe/release").json() == {"release_id": first.release_id}
+            # A cycle through the release, as a view or cache it holds may form.
+            object.__setattr__(first, "probe_cycle", [first])
+            replaced = weakref.ref(first)
+            del first
+            second = build_test_release(root, tables=_other_tables())
+
+            clock.now += _RECHECK
+            assert client.get("/api/probe/release").status_code == 200
+            service.close()
+            assert client.get("/api/probe/release").json() == {"release_id": second.release_id}
+
+            assert replaced() is None
+            assert _heap_frozen()
+
     def test_a_release_never_unlinks_the_file_of_a_part_its_loader_skipped(
         self, root: str, local_dir: Path
     ):
@@ -527,11 +645,21 @@ class TestRefusal:
             yield
 
         service.register_swap_guard(slow_drain)
+        service.before_serve(_prepare_pack)
         second = build_test_release(root, tables=_other_tables())
 
         assert _recheck(service, clock).release_id == second.release_id
 
         [swapped] = _events(caplog, "graph_release_swapped")
+        # Views are stubbed in this class, so the steps left are the origin view and the callback.
+        build_ms = swapped["build_ms_by_view"]
+        assert isinstance(build_ms, dict)
+        assert set(build_ms) == {
+            "origin",
+            f"before_serve:{_prepare_pack.__module__}.{_prepare_pack.__qualname__}",
+        }
+        assert isinstance(swapped["build_cpu_seconds"], float)
+        assert isinstance(swapped["build_thread_cpu_seconds"], float)
         assert swapped["from_release_id"] == first.release_id
         assert swapped["to_release_id"] == second.release_id
         assert isinstance(swapped["drain_seconds"], float) and swapped["drain_seconds"] >= 0.3
@@ -549,12 +677,26 @@ class TestRefusal:
 
 class TestViews:
     def test_the_views_and_the_origin_view_are_built_as_a_release_opens(
-        self, root: str, local_dir: Path
+        self, root: str, local_dir: Path, caplog: pytest.LogCaptureFixture
     ):
         manifest = build_view_release(root)
 
+        caplog.set_level(logging.INFO, logger=service_module.__name__)
         release = _service(root, local_dir, clock=_Clock()).snapshot()
 
+        [opened] = _events(caplog, "graph_release_opened")
+        assert opened["release_id"] == manifest.release_id
+        assert isinstance(opened["build_ms_by_view"], dict)
+        assert set(opened["build_ms_by_view"]) == {
+            "code_and_measure_index",
+            "coverage",
+            "entities",
+            "population_check",
+            "origin",
+        }
+        assert isinstance(opened["build_cpu_seconds"], float)
+        assert isinstance(opened["build_thread_cpu_seconds"], float)
+        assert isinstance(opened["peak_rss_bytes"], int)
         assert release.views.code_index.stamp.coverage_build == manifest.release_id
         assert release.views.measure_index.axes
         assert release.views.coverage.num_rows > 0

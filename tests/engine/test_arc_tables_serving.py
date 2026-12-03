@@ -60,6 +60,7 @@ from search.engine.region.phase_place_materialise import (
     _cover_unbound,
     _group_stat_vars,
     _lacks_presence,
+    _place_contexts,
     _read_taker_stat_vars,
     _stand_in_members,
 )
@@ -79,6 +80,7 @@ from search.engine.region.state import (
     EngineOptions,
     ResolveState,
     _elected_stat_vars,
+    presence_stat_vars,
 )
 from search.engine.retrieval import bound_values
 from search.engine.retrieval.bound_values import (
@@ -92,6 +94,7 @@ from search.engine.retrieval.bound_values import (
     held_family_exact,
     held_family_memo,
     narrowed_to,
+    read_held_families,
     shape_member_facts,
     shape_query,
 )
@@ -850,6 +853,13 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             [_IMF_GG],
             id="stand-in-members",
         ),
+        # The members the answer serves lead the presence read, ahead of the recalled
+        # member the availability check probes, so the read waits for them first.
+        pytest.param(
+            lambda shape: presence_stat_vars(shape, [_imf()], RoleKeys()),
+            [_IMF_GG, _BONDS],
+            id="presence-read-served-first",
+        ),
         pytest.param(_sibling_walk_seeds, [(_BONDS,)], id="sibling-walk-seeds-recalled"),
         pytest.param(
             lambda shape: [
@@ -1490,6 +1500,59 @@ def test_an_alternate_whose_bindings_no_member_holds_together_is_dropped_unread(
     )
 
     assert (read.candidates, read.blocking) == ([], None)
+
+
+@pytest.mark.parametrize(
+    ("group", "consulted"),
+    [
+        pytest.param([], [_IMF_GG, _TOTAL], id="takers-alone"),
+        pytest.param([0], [_IMF_GG, _TOTAL, _BONDS], id="with-an-alternate"),
+    ],
+)
+def test_the_election_read_consults_every_stat_var_a_decision_can_read(
+    client: LiveGraphClient,
+    bind_catalogue,
+    monkeypatch: pytest.MonkeyPatch,
+    group: list[int],
+    consulted: list[str],
+) -> None:
+    """Two takers of the held debt family, one bound to the IMF and one binding nothing. The
+    presence read consults the members each serves. It probes the recalled bondholder member,
+    which no decision over the takers reads, unless the shape recalled through it stands as
+    an alternate beside them, whose D the status rule reads over its recalled members."""
+    shape = _held_debt_shape(client, bind_catalogue)
+    roles = cast("PlaceAssignment", SimpleNamespace(sets={}, role_keys=RoleKeys()))
+    takers = [(shape, [_imf()], roles), (shape, [], roles)]
+    reads: list[dict[str, object]] = []
+
+    def read_default_presence(**kwargs: object) -> ConsultedPresence:
+        reads.append({name: list(kwargs[name]) for name in ("consulted", "stat_vars")})
+        return _presence_of([])
+
+    async def no_places(*_args: object) -> list[object]:
+        return []
+
+    monkeypatch.setattr(phase_place_materialise, "read_default_presence", read_default_presence)
+    monkeypatch.setattr(phase_place_materialise, "_unsettled_places", no_places)
+    state = SimpleNamespace(
+        capped_shapes=[shape],
+        taker_stat_vars={},
+        default_presence=None,
+        countries_listing=None,
+        graph=None,
+        sdmx=None,
+        deadline=None,
+    )
+
+    async def elect() -> None:
+        # The phases read held families off the event loop before electing.
+        await read_held_families([shape])
+        await _place_contexts(cast("ResolveState", state), takers, group=group)
+
+    with held_family_memo():
+        asyncio.run(elect())
+
+    assert reads == [{"consulted": consulted, "stat_vars": [_IMF_GG, _BONDS, _TOTAL]}]
 
 
 def test_each_default_scope_taker_is_elected_once_off_the_event_loop(

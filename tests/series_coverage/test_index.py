@@ -20,6 +20,7 @@ from series_coverage.index import (
     BoundRoles,
     CoverageIndex,
     Estimate,
+    FamilyLatest,
     KeptFacets,
     LatestRead,
     PairRows,
@@ -619,6 +620,39 @@ def _donor_rows(
     ]
 
 
+def family(
+    idx: CoverageIndex,
+    variables: Sequence[str],
+    *,
+    served: Sequence[tuple[str, str, str | None, str | None]] | None = None,
+) -> FamilyLatest | None:
+    """`CoverageIndex.family_latest` of one selection of `variables`."""
+    return idx.family_latest(selections=[SeriesSelection(variables=variables, served=served)])
+
+
+def _elected(
+    idx: CoverageIndex,
+    *,
+    variables: Sequence[str],
+    bound: Mapping[str, frozenset[str]] | None = None,
+    served: Sequence[tuple[str, str, str | None, str | None]] | None = None,
+    excluded: Sequence[tuple[str, str, str]] = (),
+    admits: Any = None,
+    include: frozenset[str] = frozenset(),
+) -> dict[str, int]:
+    """The year a `latest` read of each of `variables` alone serves it
+    (`CoverageIndex.elected_family_year`), for each that elects one."""
+    elected: dict[str, int] = {}
+    for variable in variables:
+        selection = SeriesSelection(
+            variables=[variable], bound=dict(bound or {}), served=served, excluded=excluded
+        )
+        year = idx.elected_family_year(selections=[selection], admits=admits, include=include)
+        if year is not None:
+            elected[variable] = year
+    return elected
+
+
 def _election_index(
     rows: list[tuple[str, str, str, str, list[int]]],
     facet_metadata: Mapping[str, FacetMetadata] | None = None,
@@ -642,7 +676,7 @@ def test_a_latest_read_serves_and_heads_the_year_elected_over_the_series_it_hold
     count takes the year elected over all eleven."""
     idx = _election_index(_donor_rows(_WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}))
 
-    elected = idx.elected_years(variables=[_WINDOW_SV])
+    elected = _elected(idx, variables=[_WINDOW_SV])
     served = idx.series_years(variables=[_WINDOW_SV], latest=elected)
     headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
 
@@ -663,8 +697,10 @@ def test_a_latest_read_serves_and_heads_the_year_elected_over_the_series_it_hold
         (2024, 9, {"donor": 9, "recipient": 1}),
         (2023, 11, {"donor": 11, "recipient": 1}),
     ]
+    assert family(idx, [_WINDOW_SV]) == FamilyLatest(year=2024, series=9)
     survivors = [(_WINDOW_SV, _WINDOW_FACET, KEN, _donor(i)) for i in range(9)]
-    assert idx.elected_years(variables=[_WINDOW_SV], served=survivors) == {_WINDOW_SV: 2025}
+    assert _elected(idx, variables=[_WINDOW_SV], served=survivors) == {_WINDOW_SV: 2025}
+    assert family(idx, [_WINDOW_SV], served=survivors) == FamilyLatest(year=2025, series=5)
     by_year = idx.series_by_year(variables=[_WINDOW_SV], first_year=2022, last_year=2025)
     assert by_year == {2022: 0, **{c.year: c.series for c in headline.recent_years}}
     assert idx.series_by_year(
@@ -690,7 +726,7 @@ def test_a_latest_read_elects_no_year_after_the_one_the_index_was_built_in() -> 
     idx = _election_index(rows, build_year=2026)
     variables = [_WINDOW_SV, _SECOND_SV]
 
-    elected = idx.elected_years(variables=variables)
+    elected = _elected(idx, variables=variables)
     headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
     both = idx.headline(variables=variables, elected=elected)
     alone = idx.headline(variables=[_SECOND_SV], elected=elected)
@@ -704,6 +740,8 @@ def test_a_latest_read_elects_no_year_after_the_one_the_index_was_built_in() -> 
     assert both is not None and alone is not None
     assert (both.year, both.series, both.recent_years) == (2024, 3, headline.recent_years)
     assert (alone.year, alone.series) == (2030, 3)
+    assert family(idx, variables) == FamilyLatest(year=2024, series=3)
+    assert family(idx, [_SECOND_SV]) is None
     assert projected is not None
     epoch = idx.horizon.epoch_year
     assert set(projected.year_bits()) == {1 << (2030 - epoch)}
@@ -713,13 +751,13 @@ def test_a_latest_read_elects_no_year_after_the_one_the_index_was_built_in() -> 
         6,
         [2030, 2029, 2028],
     )
-    assert _election_index(rows).elected_years(variables=variables) == {
+    assert _elected(_election_index(rows), variables=variables) == {
         _WINDOW_SV: 2030,
         _SECOND_SV: 2030,
     }
 
 
-def test_elected_years_count_the_series_the_read_selects() -> None:
+def test_a_latest_election_counts_the_series_the_read_selects() -> None:
     """Two donors hold 2025 and eight 2024 in one facet, and two more hold 2025 in
     another. Both facets elect 2025, four of eight, and the first alone 2024, as do both
     without one of the 2025 donors and both at four donors of whom one holds 2025."""
@@ -731,24 +769,24 @@ def test_elected_years_count_the_series_the_read_selects() -> None:
         ]
     )
 
-    assert idx.elected_years(variables=[_WINDOW_SV]) == {_WINDOW_SV: 2025}
-    assert idx.elected_years(
-        variables=[_WINDOW_SV], admits=lambda _variable, facet: facet == _WINDOW_FACET
+    assert _elected(idx, variables=[_WINDOW_SV]) == {_WINDOW_SV: 2025}
+    assert _elected(
+        idx, variables=[_WINDOW_SV], admits=lambda _variable, facet: facet == _WINDOW_FACET
     ) == {_WINDOW_SV: 2024}
-    assert idx.elected_years(
-        variables=[_WINDOW_SV], served=[(_WINDOW_SV, _WINDOW_FACET, None, None)]
+    assert _elected(
+        idx, variables=[_WINDOW_SV], served=[(_WINDOW_SV, _WINDOW_FACET, None, None)]
     ) == {_WINDOW_SV: 2024}
-    assert idx.elected_years(
-        variables=[_WINDOW_SV], excluded=[(_WINDOW_SV, "donor", _donor(0))]
-    ) == {_WINDOW_SV: 2024}
+    assert _elected(idx, variables=[_WINDOW_SV], excluded=[(_WINDOW_SV, "donor", _donor(0))]) == {
+        _WINDOW_SV: 2024
+    }
     assert idx.series_by_year(
         variables=[_WINDOW_SV],
         excluded=[(_WINDOW_SV, "donor", _donor(0))],
         first_year=2024,
         last_year=2025,
     ) == {2024: 7, 2025: 3}
-    assert idx.elected_years(
-        variables=[_WINDOW_SV], bound={"donor": frozenset(map(_donor, (0, 5, 6, 7)))}
+    assert _elected(
+        idx, variables=[_WINDOW_SV], bound={"donor": frozenset(map(_donor, (0, 5, 6, 7)))}
     ) == {_WINDOW_SV: 2024}
 
 
@@ -785,11 +823,11 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
     unmarked = {_IDS_PROVENANCE: {"lastDataRefreshDate": ("2026-10-29",)}}
 
     with bound_catalogue(documenting({**crs, **unmarked})):
-        elected = idx.elected_years(variables=variables)
+        elected = _elected(idx, variables=variables)
         headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
         extent = idx.served_extent(variables=variables, first_year=2020, last_year=2030)
         opted = {
-            kind: idx.elected_years(variables=variables, include=frozenset({kind}))
+            kind: _elected(idx, variables=variables, include=frozenset({kind}))
             for kind in ("partial", "projected")
         }
         opted_headline = idx.headline(
@@ -909,7 +947,7 @@ def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_va
     )
     variables = [_WINDOW_SV, _SECOND_SV]
 
-    elected = idx.elected_years(variables=variables)
+    elected = _elected(idx, variables=variables)
     headline = idx.headline(variables=variables, elected=elected)
     extent = idx.served_extent(variables=variables, latest=elected)
 
@@ -925,6 +963,13 @@ def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_va
         (2024, 11, {"donor": 6, "recipient": 1}),
     ]
     assert extent == ServedExtent(rows=10, series=10, first_year=2024, last_year=2025)
+    # Pooled, 2024's eleven series outweigh 2025's five, so the read serves 2024 and its
+    # headline, every variable electing it, counts the eleven.
+    pooled_headline = idx.headline(variables=variables, elected=dict.fromkeys(variables, 2024))
+    assert pooled_headline is not None
+    assert family(idx, variables) == FamilyLatest(year=2024, series=pooled_headline.series)
+    assert pooled_headline.series == 11
+    assert family(idx, ["Unknown"]) is None
 
 
 def test_a_latest_headline_states_the_series_without_its_year_and_their_latest_years() -> None:
@@ -940,7 +985,7 @@ def test_a_latest_headline_states_the_series_without_its_year_and_their_latest_y
     ]
     idx = _election_index(rows)
 
-    elected = idx.elected_years(variables=[_WINDOW_SV])
+    elected = _elected(idx, variables=[_WINDOW_SV])
     headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
 
     assert elected == {_WINDOW_SV: 2024}

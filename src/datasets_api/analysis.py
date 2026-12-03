@@ -686,9 +686,16 @@ PIN_ADVICE: dict[PinAdvice, str] = {
 """The message each `PinAdvice` gives, beside the `fix` that names it."""
 
 
-def pin_fix(spec_id: str, advice: PinAdvice) -> dict[str, Any]:
-    """The `fix` of a refused root of `spec_id` that pins a file: a fetch naming `advice`."""
-    return {"call": "fetch", "advice": advice, "spec_id": spec_id}
+def pin_fix(spec_id: str, content_version: str, advice: PinAdvice) -> dict[str, Any]:
+    """The `fix` of a refused root of `spec_id` at `content_version` that pins a file: a fetch
+    naming `advice`. `content_version` is the version the refusal names, so a request that pins
+    two versions of one dataset can tell which one refused."""
+    return {
+        "call": "fetch",
+        "advice": advice,
+        "spec_id": spec_id,
+        "content_version": content_version,
+    }
 
 
 class FrameUnavailable(Refusal):
@@ -700,7 +707,8 @@ class FrameUnavailable(Refusal):
     `latest_clears` speaks for a root that pins no file. A root that pins one (`pin`) clears
     with no `latest`, which holds the same pin, and its mode is `correct_and_retry`. Its
     `pin_advice` decides both its message (`PIN_ADVICE`) and its `fix`, which names it as
-    `advice`: here `newest`, `{"call": "fetch", "advice": "newest", "spec_id"}`, so the caller
+    `advice`: here `newest`, `{"call": "fetch", "advice": "newest", "spec_id",
+    "content_version"}`, with the version the refusal names, so the caller
     fetches the dataset's newest version and pins the file that fetch names. A link moved under
     the version a root posts advises `same_version` (`PinnedFileReplaced`)."""
 
@@ -727,7 +735,7 @@ class FrameUnavailable(Refusal):
     @property
     def fix(self) -> dict[str, Any]:
         if self.pin is not None:
-            return pin_fix(self.pin.spec_id, self.pin_advice)
+            return pin_fix(self.pin.spec_id, self.content_version, self.pin_advice)
         if not self.latest_clears:
             return {}
         return {"spec_id": self.spec_id, "content_version": self.content_version, "latest": True}
@@ -780,8 +788,7 @@ class PinnedFileReplaced(RootExpired):
     def fix(self) -> dict[str, Any]:
         pin = cast(RootPin, self.pin)
         return {
-            **pin_fix(pin.spec_id, self.pin_advice),
-            "content_version": pin.content_version,
+            **pin_fix(pin.spec_id, pin.content_version, self.pin_advice),
             "artifact_digest": pin.artifact_digest,
             "linked": self.linked,
         }
@@ -804,7 +811,7 @@ class PinnedRootRevoked(SnapshotRevoked):
 
     @property
     def fix(self) -> dict[str, Any]:
-        return pin_fix(self.id, "newest")
+        return pin_fix(self.id, self.content_version, "newest")
 
 
 class HeadFrameUnreadable(RootExpired):
@@ -1147,7 +1154,8 @@ class ResolvedRoot:
     version records it, `None` where the reader has none. `source` is the reader's own handle.
     `summed_count` is how many StatVars a groupby summed into the frame, 0 where it sums none,
     and `stat_vars_summed` names them as bare dcids as far as its version's trace does. `sum_refused` is the `{axis, precondition}` of the `rollup_not_summable`
-    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
+    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`), and
+    `sum_refused_by` the `by` that sum was implied with, which the line logging it names.
     `carried` is what the move facts of its rendering state about its measure and periods
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
     as every fact unknown. `reporters_summed` is whether the version's own sum warns
@@ -1196,6 +1204,7 @@ class ResolvedRoot:
         return {**read, "base_content_version": base}
 
     sum_refused: Mapping[str, str] | None = None
+    sum_refused_by: tuple[str, ...] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -3550,8 +3559,9 @@ def merged_roots[R: ResolvedRoot](
     words is planned twice (`_Plan.root`), and reads one frame when the words imply the same
     rendering, as they do for a root of one StatVar, so the recipe, its ids and the rows read
     are those of a tree naming the root once. Two request roots that resolve alike stay two.
-    A merged root keeps the first `sum_refused` among those it merges, and names `stat_var`
-    when any of them did (`ResolvedRoot.stat_var_named`)."""
+    A merged root keeps the first `sum_refused` among those it merges, with the `by` it is
+    logged with (`sum_refused_by`), and names `stat_var` when any of them did
+    (`ResolvedRoot.stat_var_named`)."""
     index: dict[int, int] = {}
     kept: list[R] = []
     first: dict[tuple[str, bytes], int] = {}
@@ -3565,6 +3575,7 @@ def merged_roots[R: ResolvedRoot](
             kept[first[key]] = replace(
                 held,
                 sum_refused=held.sum_refused or root.sum_refused,
+                sum_refused_by=held.sum_refused_by or root.sum_refused_by,
                 stat_var_named=held.stat_var_named or root.stat_var_named,
             )
         index[at] = first[key]
@@ -4681,7 +4692,9 @@ class UnavailableRoot:
                 content_version=refused.content_version,
                 code=refused.code,
                 reason=str(refused),
-                fix=None if pinned is None else pin_fix(refused.id, "newest"),
+                fix=None
+                if pinned is None
+                else pin_fix(refused.id, refused.content_version, "newest"),
                 pinned=pinned,
             )
         return cls(

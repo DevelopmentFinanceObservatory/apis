@@ -5,16 +5,18 @@ from __future__ import annotations
 
 import contextvars
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 import httpx
 import pytest
 
+from artifact_publication.jobs import Ingestion
 from dc_graph import (
     ArcSubject,
     ArcSubjectPage,
@@ -27,7 +29,7 @@ from dc_graph import (
     parse_arcs,
 )
 from graph_generation import FakeGeneration
-from graph_release.context import bound_release
+from graph_release.context import bound_release, current_release
 from materialise.arc_memo import MemoGraphReader
 from materialise.graph import GraphReader
 from origin_catalogue import (
@@ -47,7 +49,7 @@ from origin_catalogue import (
     unit_held_reads,
     unit_lifted_reads,
 )
-from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables
+from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables, WalkPage, WalkPages
 from origin_catalogue.graph import (
     DUPLICATE_LONE_NODE_READS_ENV,
     UN_DUPLICATE_LONE_NODE_READS_ENV,
@@ -56,10 +58,17 @@ from origin_catalogue.graph import (
     build_graph_client,
     is_un_dcid,
 )
+from origin_catalogue.schema import WalkRequest
 from origin_catalogue.topic_walk import walk_topics
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.retrieval.facet_policy import read_declared_policies
-from statvar_members.enumerate import _candidate_properties
+from statvar_members.enumerate import (
+    DEFAULT_MEMBER_CAP,
+    MultiValuedConstraint,
+    _candidate_properties,
+    _enumerate_resolved,
+)
+from statvar_members.types import EMPTY_READINGS, FiveTuple
 from tests.dc_graph.lone_name_mixer import wire_nodes
 from tests.graph_release.support import origin_release
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue, un_mirror, un_variable
@@ -1035,6 +1044,248 @@ def test_our_topic_walks_to_its_table_leaves_with_no_request(
     assert walked == {_OUR_TOPIC: [_GDP, _POPULATION, _UNLISTED]}
     assert admitted == {_OUR_TOPIC: [_GDP, _POPULATION]}
     assert graph.requests == []
+
+
+# -- the walk table --
+
+_COUNT = "count"
+_WALK_FILTERS = {"statType": "measuredValue", "populationType": "Person"}
+_WALK_FEMALE = "Count_Person_Female_Walked"
+_WALK_RACES = "Count_Person_AsianAlone_WhiteAlone"
+
+
+def _walked(constraint: str, *values: str) -> dict:
+    return {
+        "typeOf": {"nodes": [_STATVAR]},
+        "populationType": {"nodes": [{"dcid": "Person", "types": ["Class"]}]},
+        "measuredProperty": {"nodes": [{"dcid": _COUNT, "types": ["Property"]}]},
+        "statType": {"nodes": [{"dcid": "measuredValue", "types": ["Property"]}]},
+        "constraintProperties": {"nodes": [{"dcid": constraint, "types": ["Property"]}]},
+        constraint: {"nodes": [{"dcid": value} for value in values]},
+    }
+
+
+_WALK_ARCS = build_arc_tables(
+    dfo={},
+    base={_POPULATION: None},
+    schema={},
+    walk={
+        _WALK_FEMALE: _walked("gender", "Female"),
+        _WALK_RACES: _walked("race", "AsianAlone", "WhiteAlone"),
+    },
+)
+"""The population variable held empty in the base table, and two unlisted members of its
+family in the walk table, one asserting two `race` values as two provenances can."""
+
+
+def _walk_catalogue(
+    *, truncated: bool = True, ingestion: str | None = "bound", build_id: str = "walk-build"
+) -> CatalogueSnapshot:
+    """`_catalogue` with `_WALK_ARCS` and one stored page, the population family's unfiltered
+    reverse read capped at 3, whose walk pages record the bound release's ingestion, another
+    one, or none."""
+    execution = (
+        current_release().manifest.import_execution_id if ingestion == "bound" else ingestion
+    )
+    page = WalkPage(subjects=(_POPULATION, _WALK_FEMALE, _WALK_RACES), truncated=truncated, cap=3)
+    return replace(
+        _catalogue(arcs=_WALK_ARCS, build_id=build_id),
+        walk_pages=WalkPages(
+            pages={
+                WalkRequest.of(_COUNT, property="measuredProperty", filters=_WALK_FILTERS): page
+            },
+            ingestion=None
+            if execution is None
+            else Ingestion(workflow_execution_id=execution, creation_timestamp="2026-12-02"),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("truncated", "max_results", "subjects", "page_truncated"),
+    [
+        (True, 3, (_POPULATION, _WALK_FEMALE, _WALK_RACES), True),
+        (True, 2, (_POPULATION, _WALK_FEMALE), True),
+        (False, 3, (_POPULATION, _WALK_FEMALE, _WALK_RACES), False),
+        (False, 2, (_POPULATION, _WALK_FEMALE), True),
+    ],
+)
+def test_a_stored_walk_page_answers_its_exact_request_as_a_prefix_with_no_request(
+    graph: _Graph,
+    client: OriginGraphClient,
+    bind_catalogue,
+    truncated: bool,
+    max_results: int,
+    subjects: tuple[str, ...],
+    page_truncated: bool,
+) -> None:
+    """The filters match in any order, and a page shorter than the stored one is truncated."""
+    bind_catalogue(_walk_catalogue(truncated=truncated))
+
+    page = client.node_subjects(
+        _COUNT,
+        property="measuredProperty",
+        filters=dict(reversed(_WALK_FILTERS.items())),
+        max_results=max_results,
+    )
+
+    assert page == SubjectPage(dcids=subjects, truncated=page_truncated)
+    assert graph.requests == []
+
+
+@pytest.mark.parametrize(
+    ("dcid", "prop", "filters", "max_results"),
+    [
+        pytest.param(_COUNT, "measuredProperty", _WALK_FILTERS, 4, id="past-the-cap"),
+        pytest.param(
+            _COUNT, "measuredProperty", {**_WALK_FILTERS, "gender": "Female"}, 3, id="value-filter"
+        ),
+        pytest.param(
+            _COUNT, "measuredProperty", {"populationType": "Person"}, 3, id="fewer-filters"
+        ),
+        pytest.param(_COUNT, "measuredProperty", None, 3, id="no-filters"),
+        pytest.param(_COUNT, "populationType", _WALK_FILTERS, 3, id="another-property"),
+        pytest.param("age", "measuredProperty", _WALK_FILTERS, 3, id="another-dcid"),
+    ],
+)
+def test_a_reverse_read_the_walk_table_does_not_store_goes_to_our_mixer(
+    graph: _Graph,
+    client: OriginGraphClient,
+    bind_catalogue,
+    dcid: str,
+    prop: str,
+    filters: dict[str, str] | None,
+    max_results: int,
+) -> None:
+    bind_catalogue(_walk_catalogue(truncated=False))
+
+    client.node_subjects(dcid, property=prop, filters=filters, max_results=max_results)
+
+    assert graph.dcids_sent(_OURS_HOST) == [dcid]
+    assert graph.on(_UN_HOST) == []
+
+
+def test_walk_rows_answer_arc_reads_after_the_release_and_never_as_held_arcs(
+    graph: _Graph, client: OriginGraphClient, bind_catalogue
+) -> None:
+    """Every reader of a node's arcs serves the walk rows with no request, every value of a
+    constraint arc kept in order, and `arcs_complete` says so. `held_arcs` and the readers of
+    names, labels and types read them live. A release holding the node wins."""
+    catalogue = _walk_catalogue()
+    bind_catalogue(catalogue)
+    properties = ["gender", "race", "measuredProperty"]
+
+    arcs = client.node_arcs_many([_WALK_FEMALE, _WALK_RACES], properties=properties)
+    batch = client.node_arcs_batch([_WALK_RACES])
+    found = client.exists_batch([_WALK_FEMALE, _WALK_RACES])
+    complete = [client.arcs_complete(dcid) for dcid in (_WALK_FEMALE, _WALK_RACES, _UNLISTED)]
+
+    assert arcs == {
+        _WALK_FEMALE: {"gender": ("Female",), "race": (), "measuredProperty": (_COUNT,)},
+        _WALK_RACES: {
+            "gender": (),
+            "race": ("AsianAlone", "WhiteAlone"),
+            "measuredProperty": (_COUNT,),
+        },
+    }
+    assert [node["dcid"] for node in (batch[_WALK_RACES] or {})["race"]["nodes"]] == [
+        "AsianAlone",
+        "WhiteAlone",
+    ]
+    assert found == {_WALK_FEMALE, _WALK_RACES}
+    assert complete == [True, True, False]
+    assert graph.requests == []
+    assert catalogue.held_arcs(_WALK_RACES) is None
+    assert catalogue.arcs.arcs(_WALK_RACES) is None
+
+    client.node_labels_batch([_WALK_RACES])
+    assert graph.dcids_sent(_OURS_HOST) == [_WALK_RACES]
+
+    released = {**_walked("gender", "Male"), "name": {"nodes": [{"value": "Men"}]}}
+    with bound_release(origin_release({_WALK_FEMALE: released})):
+        assert client.node_arcs_many([_WALK_FEMALE], properties=["gender"]) == {
+            _WALK_FEMALE: {"gender": ("Male",)}
+        }
+    assert graph.dcids_sent(_OURS_HOST) == [_WALK_RACES]
+
+
+def test_walk_rows_answer_outside_the_catalogue_memo_of_answers(
+    client: OriginGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A walk reads each subject once, so its rows never enter the catalogue's memo of
+    answers, where they would evict the held families' answers a bind decodes next."""
+    catalogue = _walk_catalogue()
+    bind_catalogue(catalogue)
+    memoised: list[str] = []
+    answer = catalogue.arc_answers.answer
+
+    def spy(dcid, rows):
+        memoised.append(dcid)
+        return answer(dcid, rows)
+
+    monkeypatch.setattr(catalogue.arc_answers, "answer", spy)
+
+    arcs = client.node_arcs_many([_WALK_FEMALE, _WALK_RACES], properties=["gender"])
+
+    assert arcs == {_WALK_FEMALE: {"gender": ("Female",)}, _WALK_RACES: {"gender": ()}}
+    assert memoised == []
+
+
+def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
+    graph: _Graph, client: OriginGraphClient, bind_catalogue
+) -> None:
+    """The walk reads its page and its members' arcs from the table and refuses the member
+    whose `race` arc names two values, as it does over the graph's read."""
+    bind_catalogue(_walk_catalogue())
+
+    with pytest.raises(MultiValuedConstraint) as refused:
+        _enumerate_resolved(
+            FiveTuple(
+                population_type="Person", measured_property=_COUNT, stat_type="measuredValue"
+            ),
+            slots={"gender": ("unbound",), "race": ("unbound",)},
+            graph=client,
+            readings=EMPTY_READINGS,
+            member_cap=DEFAULT_MEMBER_CAP,
+            candidate_cap=3,
+        )
+
+    assert (refused.value.stat_var, refused.value.property, refused.value.values) == (
+        _WALK_RACES,
+        "race",
+        ("AsianAlone", "WhiteAlone"),
+    )
+    assert graph.requests == []
+
+
+@pytest.mark.parametrize(
+    ("ingestion", "stale_lines"), [("import-other", 1), (None, 1)], ids=["another", "none"]
+)
+def test_a_walk_table_of_another_ingestion_sends_every_walk_read_to_our_mixer(
+    graph: _Graph,
+    client: OriginGraphClient,
+    bind_catalogue,
+    caplog: pytest.LogCaptureFixture,
+    ingestion: str | None,
+    stale_lines: int,
+) -> None:
+    """A page lists the DFO variables of its build's ingestion, so under a release of another
+    one, or a build recording none, the walk table answers nothing, and says so once per build
+    and release."""
+    caplog.set_level(logging.WARNING, logger="origin_catalogue.catalogue")
+    bind_catalogue(_walk_catalogue(ingestion=ingestion, build_id=f"walk-build-{ingestion}"))
+
+    for _ in range(2):
+        client.node_subjects(
+            _COUNT, property="measuredProperty", filters=_WALK_FILTERS, max_results=3
+        )
+        client.node_arcs_many([_WALK_RACES], properties=["race"])
+    complete = client.arcs_complete(_WALK_RACES)
+
+    assert graph.dcids_sent(_OURS_HOST) == [_COUNT, _WALK_RACES] * 2
+    assert not complete
+    stale = [r for r in caplog.records if r.getMessage().startswith("origin_catalogue_walk_stale ")]
+    assert len(stale) == stale_lines
 
 
 # -- admission and the domain filter --

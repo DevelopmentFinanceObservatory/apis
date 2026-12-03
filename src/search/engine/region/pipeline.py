@@ -18,6 +18,7 @@ from code_index.shared import get_index
 from code_index.types import PartyWord
 from dc_sdmx import SdmxCapExceededError
 from entity_resolution import Admission, EntityResolver, Resolution
+from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader
 from origin_catalogue import (
     UnitHold,
@@ -32,7 +33,12 @@ from search.engine.asked import named_measure_values
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient, late_families_of
-from search.engine.clients.llm import SupportsLLM, recording_llm_usage, sum_usage
+from search.engine.clients.llm import (
+    SupportsLLM,
+    note_spent_usage,
+    recording_llm_usage,
+    sum_usage,
+)
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import continuation_semaphore
 from search.engine.deadline import _cancel_trailing_tasks
@@ -96,7 +102,9 @@ from search.engine.region.phase_rank_bind import (
     _admitted_qualifier_phrases,
     _phase_bind,
     _phase_prune_and_rank,
+    drop_quantity_read,
     exclusion_records,
+    start_quantity_read,
 )
 from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
@@ -470,9 +478,13 @@ async def resolve_variable(
         # stands (`_run_phases`), and for the withheld warning.
         allowed = None if source_scope is None else source_scope.provenances
         lost = DegradedReads()
+        # The early read's usage joins the answer, or, when the attempt raises and no answer
+        # carries it, the enclosing `recording_llm_usage` record.
+        early_usage = None
         try:
             with (
                 held_family_memo(),
+                place_scope.waiting_once(),
                 recording_degraded_reads() as lost,
                 scoped_reads(_read_scope(source_scope, source_code)),
                 unit_held_reads(_unit_hold(source_code)),
@@ -480,10 +492,13 @@ async def resolve_variable(
                 if carried is not None:
                     carry(carried, consulted=carried_consulted)
                 with recording_un_blocked_places() as un_blocked:
-                    enter_phase("recall")
-                    with scoped_reads(allowed):
-                        await _phase_recall(state)
+                    # The quantity read runs beside recall and the shape step, and the
+                    # part's own read takes its answer when it asks the same request.
+                    start_quantity_read(state)
                     try:
+                        enter_phase("recall")
+                        with scoped_reads(allowed):
+                            await _phase_recall(state)
                         result = _within_source_code(
                             _excluded_from_the_place(await _run_phases(state), state), state
                         )
@@ -523,8 +538,13 @@ async def resolve_variable(
                                 started=default_pass,
                             )
                     finally:
+                        early_usage = await drop_quantity_read(state)
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
+                if early_usage is not None:
+                    result = dataclasses.replace(
+                        result, llm_usage=sum_usage(result.llm_usage, early_usage)
+                    )
                 result = with_un_unavailable_warning(result, un_blocked)
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
                 # only a subject-only no-data answer (`withheld.elected_series`). A party
@@ -537,8 +557,10 @@ async def resolve_variable(
                             result, state.graph, deadline=state.deadline
                         )
         except PartyReadingWithdrawn as exc:
+            note_spent_usage(early_usage)
             raise PartyReadingWithdrawn(lost=lost) from exc
         except Exception as exc:
+            note_spent_usage(early_usage)
             # A party reading that fails or refuses is withdrawn, whatever the cause: the
             # resolution without party words makes the reads and elections the base makes,
             # and fails or refuses as it does. Only a failed read marks the part degraded,
@@ -1575,7 +1597,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
             for phase in _PHASES:
                 # Every `_PHASES` entry is a plain function, but `Callable` hides its `__name__`.
                 name = phase.__name__.removeprefix("_phase_")  # ty: ignore[unresolved-attribute]
-                enter_phase(f"{state.pool}:{name}")
+                enter_phase(name, pool=state.pool)
                 t0, booked_before = now_ms(), booked_ms(state)
                 try:
                     result = await phase(state)
@@ -1666,7 +1688,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
         raise AssertionError("_phase_outcome is terminal")
     finally:
         _cancel_queued_reads(state)
-        enter_phase(f"{state.pool}:end_related_reads")
+        enter_phase("end_related_reads", pool=state.pool)
         await _end_related_reads(state)
 
 

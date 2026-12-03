@@ -6,7 +6,7 @@ import asyncio
 import dataclasses
 import time
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -22,6 +22,9 @@ from search.engine.place import ConsultedPresence, read_default_presence
 from search.engine.region import RegionResult
 from search.engine.region.phase_place_materialise import _carry_readings
 from search.engine.region.result import any_degraded
+from search.engine.region.state import TakerStatVars, presence_covering
+from search.engine.retrieval.bound_values import RoleKeys
+from search.engine.shape import ShapeDraft
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -162,7 +165,7 @@ def test_an_unsettled_presence_read_no_answer_uses_notes_nothing() -> None:
         patch("search.engine.place.place_scope.read_default_presence", return_value=presence),
         recording_degraded_reads() as lost,
     ):
-        read_default_presence(graph=FakeGraph(), sdmx=FakeSdmxClient(), stat_vars=[])
+        read_default_presence(graph=FakeGraph(), sdmx=FakeSdmxClient(), stat_vars=[], consulted=[])
 
     assert lost.degraded is False
 
@@ -189,15 +192,23 @@ def test_a_decision_consulting_an_unsettled_scope_is_a_lost_read(
     assert lost.degraded is degraded
 
 
-def test_a_later_read_that_settled_a_stat_var_leaves_the_answer_cacheable() -> None:
+@pytest.mark.parametrize("settled_first", [True, False], ids=["settled-merges", "settled-merged"])
+def test_a_read_that_settled_a_stat_var_leaves_the_answer_cacheable(settled_first: bool) -> None:
+    """A settled scope wins over an unsettled one for the same StatVar, whichever presence
+    holds it."""
     scope = DefaultPlaceScope(places=("country/KEN",), every_place=False)
-    settled = DefaultPresence(countries=("country/KEN",), scopes={_SERVED: scope})
-    later = DefaultPresence(
-        countries=("country/KEN",), scopes={_SERVED: scope}, unsettled=frozenset({_SERVED})
+    settled = ConsultedPresence(
+        DefaultPresence(countries=("country/KEN",), scopes={_SERVED: scope})
     )
+    unsettled = ConsultedPresence(
+        DefaultPresence(
+            countries=("country/KEN",), scopes={_SERVED: scope}, unsettled=frozenset({_SERVED})
+        )
+    )
+    merged = settled.merged(unsettled) if settled_first else unsettled.merged(settled)
 
     with recording_degraded_reads() as lost:
-        ConsultedPresence(settled).merged(ConsultedPresence(later)).consulted_scope(_SERVED)
+        merged.consulted_scope(_SERVED)
 
     assert lost.degraded is False
 
@@ -228,6 +239,50 @@ def test_whether_any_scope_holds_a_place_reads_settled_scopes_first(
         answer = ConsultedPresence(presence).consulted_any_places(order)
 
     assert (answer, lost.degraded) == (has_places, degraded)
+
+
+@pytest.mark.parametrize(
+    ("unsettled", "read"),
+    [
+        pytest.param(_SERVED, ([_SERVED], [_SERVED]), id="consulted-unsettled-reads-again"),
+        pytest.param(_READ_ONLY, None, id="probe-unsettled-reads-nothing"),
+    ],
+)
+def test_an_unbinding_top_up_reads_a_consulted_stat_var_held_unsettled(
+    unsettled: str, read: tuple[list[str], list[str]] | None
+) -> None:
+    """The presence holds both StatVars, one unsettled. The top-up reads `_SERVED` again,
+    consulting it, when the unsettled one is `_SERVED`, which the resolve serves."""
+    scope = DefaultPlaceScope(places=("country/KEN",), every_place=False)
+    presence = ConsultedPresence(
+        DefaultPresence(
+            countries=("country/KEN",),
+            scopes=dict.fromkeys(_BOTH, scope),
+            unsettled=frozenset({unsettled}),
+        )
+    )
+    taken = TakerStatVars(served=(_SERVED,), covered=_BOTH)
+    with (
+        patch("search.engine.region.state.taker_stat_vars", return_value=taken),
+        patch("search.engine.region.state.read_default_presence") as top_up,
+    ):
+        answer = presence_covering(
+            presence,
+            cast("ShapeDraft", None),
+            (),
+            cast("RoleKeys", None),
+            graph=FakeGraph(),
+            sdmx=FakeSdmxClient(),
+            deadline=None,
+        )
+
+    if read is None:
+        assert answer is presence
+        top_up.assert_not_called()
+    else:
+        assert answer is top_up.return_value
+        call = top_up.call_args.kwargs
+        assert (call["stat_vars"], call["consulted"]) == read
 
 
 def test_a_cache_warm_over_an_unsettled_scope_notes_nothing() -> None:
