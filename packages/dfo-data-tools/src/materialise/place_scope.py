@@ -37,7 +37,8 @@ The rule, per StatVar:
    claim (`dc_sdmx.GetClaim`) whose flag says whether a call waits on the read, set as calls
    join and leave and read when the GET asks for its slot, so Search's GET slots
    (`dc_sdmx.ClaimedSlots`) apply the same rule: a GET no call waits on takes a slot only
-   within the reserve of the ordinary slots, a GET a call waits on may take the reserve's
+   within the reserve of the ordinary slots (`AWAITED_RESERVE`, or fewer where `total_slots`
+   sizes it down), a GET a call waits on may take the reserve's
    slots above those that GETs no call waits on hold, and a read no call waits on starts no GET
    past its first, ending unsettled. A read runs for at most
    `SETTLE_SECONDS` from when it holds its GET slot, capped at `MAX_EVERY_PLACE` values and
@@ -186,7 +187,8 @@ checks their countries for the request. On dev it reads GDP's 1,996 places in 0.
 
 AVAILABILITY_WORKERS: Final = 16
 """The settle pool's threads, so the most availability reads running at once in the process.
-It matches Search's SDMX GET cap (`SDMX_TOTAL_SEMAPHORE`). On dev 100 light reads take 1.7 s
+It equals the ordinary slots of Search's SDMX GET cap at the default total of 20
+(`SDMX_TOTAL_SEMAPHORE`, 20 less a reserve of 4). On dev 100 light reads take 1.7 s
 16 at once and 2.9 to 3.4 s 8 at once."""
 
 MAX_QUEUED_SETTLES: Final = 1_000

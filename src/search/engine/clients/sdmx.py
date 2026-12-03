@@ -542,7 +542,7 @@ reloads. Tests can replace this attribute. ``threading.BoundedSemaphore``
 has no resize method.
 
 ``SEARCH_SDMX_TOTAL_CONCURRENCY`` is the most GETs in flight, the reserve included: an
-explicit 16 means 16 in flight, where it once allowed 20. A default place scope read
+explicit 16 means 16 in flight. A default place scope read
 (``materialise.place_scope``) runs its GET under a claim (``dc_sdmx.ClaimedSlots``); see
 ``total_slots`` for what each kind of GET is admitted to.
 """

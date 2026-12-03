@@ -29,7 +29,7 @@ from dc_graph import (
     parse_arcs,
 )
 from graph_generation import FakeGeneration
-from graph_release.context import bound_release, current_release
+from graph_release.context import ReleaseNotBound, bound_release, current_release
 from materialise.arc_memo import MemoGraphReader
 from materialise.graph import GraphReader
 from origin_catalogue import (
@@ -1319,6 +1319,16 @@ def test_a_walk_table_older_than_the_freshness_limit_sends_walk_reads_to_our_mix
     assert "walk-build-expired" in stale[0].getMessage()
     assert old.isoformat() in stale[0].getMessage()
     assert f'"stale_after_days": {STALE_AFTER.days}' in stale[0].getMessage()
+
+
+def test_an_unbound_release_raises_for_a_walk_table_past_the_freshness_limit() -> None:
+    """The release check runs before the age check, so a stale build that recorded an ingestion
+    still raises `ReleaseNotBound` with no release bound."""
+    old = datetime.now(UTC) - STALE_AFTER - timedelta(days=1)
+    catalogue = _walk_catalogue(built_at=old, build_id="walk-build-expired-unbound")
+
+    with pytest.raises(ReleaseNotBound):
+        contextvars.Context().run(catalogue.walk_current)
 
 
 # -- admission and the domain filter --

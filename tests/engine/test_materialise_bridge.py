@@ -488,10 +488,12 @@ class TestFacetProbeSemaphore:
     [(5, 4), (9, 8), (12, 8), (20, 8), (6, 2), (5, 1)],
     ids=["small", "reserve-1", "mid", "default", "narrow-chunk", "chunk-1"],
 )
-def test_the_sdmx_slots_admit_the_configured_total_at_most(total: int, chunk: int) -> None:
+def test_waited_gets_reach_the_configured_total_once_unwaited_claims_hold_the_ordinary_slots(
+    total: int, chunk: int
+) -> None:
     """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
     reserve past them. The most in flight is the configured total, for the small setting and
-    the default alike, so the guide's cap of 20 holds."""
+    the default alike: the cap is reachable, and no GET is admitted past it."""
     from dc_sdmx import GetClaim, claiming
     from search.engine.clients.sdmx import total_slots
 
