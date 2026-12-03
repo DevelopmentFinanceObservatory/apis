@@ -165,6 +165,7 @@ from .request import (
     _RESUBMIT_MAX_CANDIDATES,  # noqa: F401
     MAX_FORECAST_TARGET_YEAR,
     MAX_ORIGIN_OFFERS,
+    MAX_PLACEHOLDER_WARNINGS,
     DatasetResubmitInput,
     Operation,
     OriginPublisher,
@@ -346,6 +347,7 @@ __all__ = [
     "MAX_FORECAST_TARGET_YEAR",
     "MAX_ORGANISATION_PARTIES",
     "MAX_ORIGIN_OFFERS",
+    "MAX_PLACEHOLDER_WARNINGS",
     "METHOD_REF",
     "NO_DATA_RESOLUTION_ORDER",
     "NULL_REF_FACET_AXES",

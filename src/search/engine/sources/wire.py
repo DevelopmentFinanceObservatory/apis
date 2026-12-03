@@ -32,6 +32,7 @@ from search.engine.envelope import now_ms, with_step_timing
 from search.engine.spec_id import identity_spec_id
 from search.models import (
     _PARSED_MAX_RAW_QUERY_CHARS,
+    MAX_PLACEHOLDER_WARNINGS,
     BaseIdentity,
     CandidatesPart,
     DatasetResubmitInput,
@@ -58,7 +59,6 @@ from search.models import (
     UnsupportedPart,
     dataset_options,
 )
-from search.models.request import MAX_PLACEHOLDER_WARNINGS
 from search.scope.composite import composite_exclusions
 from series_coverage.shared import CoverageSnapshot
 
