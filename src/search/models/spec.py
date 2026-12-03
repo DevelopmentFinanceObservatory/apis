@@ -234,7 +234,7 @@ class MeasureAxisValue(StrictModel):
 
     axis: str = Field(
         description=(
-            "the declared measure-axis identifier (code_index.types.MeasureAxis.axis), "
+            "the measure-axis identifier the code index declares, "
             "e.g. 'measuredProperty' or a constraint-property dcid such as "
             "'financialFlowType'"
         )
@@ -757,8 +757,7 @@ class ResolvedSpec(StrictModel):
         default=None,
         description=(
             "the coverage artifact's own data-version stamp this Spec's role-bearing "
-            "population and headline were confirmed against (series_coverage.CoverageManifest"
-            ".stamp); None for a non-role-bearing Spec, which never consults coverage. "
+            "population and headline were confirmed against; None for a non-role-bearing Spec, which never consults coverage. "
             "The graph-derived analogue of this stamp (graph_generation) is not itself a "
             "wire field; this is coverage's own, published because coverage is a second, "
             "independently-versioned data source an answer can be stale against"
@@ -951,8 +950,8 @@ class ResolvedSpec(StrictModel):
     measure_label_axes: list[str] = Field(
         default_factory=list,
         description=(
-            "the declared measure-axis identifiers (code_index.types.MeasureAxis.axis, "
-            "e.g. 'measuredProperty', 'measurementQualifier', or a constraint-property "
+            "the measure-axis identifiers the code index declares (e.g. "
+            "'measuredProperty', 'measurementQualifier', or a constraint-property "
             "dcid such as a financial-flow-type or netting-basis axis) that measure_label "
             "was composed from. Every axis the served partition carries a value on is "
             "included here, whether or not its value appears in measure_label's own "
@@ -1460,8 +1459,8 @@ class Spec(StrictModel):
             "identity}, the same shape Unsupported.definition uses. definition.identity "
             "is the identity-core projection this spec_id was minted from, serialised "
             "once and never re-derived; hashing it reproduces spec_id by construction. "
-            "Post definition.identity back byte-for-byte as ResubmitIdentityPayload.identity "
-            "to edit this Spec. Directional entities remain nested in identity.entities."
+            "Post definition.identity back byte-for-byte as a dataset_resubmit entry's "
+            "identity to edit this Spec. Directional entities remain nested in identity.entities."
         )
     )
     resolved: ResolvedSpec = Field(

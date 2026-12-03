@@ -3,21 +3,23 @@
 For each surface in `PROSE_ENFORCED`, every operation needs a summary and a description set on its
 route, every parameter a description, every field of every schema those operations reach a
 description, and a response for each status the code registry binds codes to on its endpoint,
-listing those codes. No description, summary or tag text names an internal: a Python module path, an
-environment variable, an internal package, or a backticked identifier or call that the document
-does not expose. `docs/api-prose.md` sets out how to write each.
+listing those codes. No description, summary or tag text names an internal: a Python module, class or function, an
+environment variable, an internal package, a repository file path, a deployment host, bucket or
+service, or a route outside the published API. `docs/api-prose.md` sets out how to write each.
 """
 
 from __future__ import annotations
 
+import ast
 import inspect
-import os
 import re
-import sys
 from collections.abc import Iterator
 from functools import cache
+from pathlib import Path
 from typing import Any
 
+import fastapi
+import pydantic
 import pytest
 from dfo_spec_kit.registry import REGISTRY
 from fastapi import FastAPI
@@ -70,10 +72,11 @@ _GRAPH_ENV_VARS = (
 
 
 @pytest.fixture(scope="module")
-def surfaces() -> list[Surface]:
-    for var in _GRAPH_ENV_VARS:
-        os.environ.pop(var, None)
-    return all_surfaces()
+def surfaces() -> Iterator[list[Surface]]:
+    with pytest.MonkeyPatch.context() as env:
+        for var in _GRAPH_ENV_VARS:
+            env.delenv(var, raising=False)
+        yield all_surfaces()
 
 
 @pytest.fixture(scope="module")
@@ -84,6 +87,11 @@ def app(surfaces: list[Surface]) -> FastAPI:
 @pytest.fixture(scope="module")
 def document(app: FastAPI) -> dict[str, Any]:
     return app.openapi()
+
+
+@pytest.fixture(scope="module")
+def exposed(document: dict[str, Any], surfaces: list[Surface]) -> set[str]:
+    return _exposed_names(document, surfaces)
 
 
 def _in_surface(path: str, prefix: str) -> bool:
@@ -246,38 +254,53 @@ def test_responses_list_every_registry_bound_code(
     assert not faults, "registry codes missing from responses:\n" + "\n".join(faults)
 
 
-# Internal package and component names that mean nothing to an API reader.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+# The roots the repository's importable packages live under.
+_SOURCE_ROOTS = (_REPO_ROOT / "src", *sorted((_REPO_ROOT / "packages").glob("*/src")))
+
+# Distribution and component names that mean nothing to an API reader. Snake-case top-level
+# packages join these through `_project_source`.
 _INTERNAL_NAMES_RE = re.compile(
-    r"(?<![\w-])(?:dfo_spec_kit|dfo-spec-kit|spec-kit|dfo_platform|dfo_data_tools|"
-    r"dfo-data-tools|assembler|presentation_store)(?![\w-])"
+    r"(?<![\w-])(?:dfo-spec-kit|spec-kit|dfo-data-tools|dfo-analysis-engine|dfo-apis|"
+    r"assembler)(?![\w-])"
 )
-_MODULE_PATH_RE = re.compile(r"(?<![\w./-])[a-z][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+(?![\w-])")
+_DOTTED_RE = re.compile(r"(?<![\w./@:-])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+(?![\w-])")
 _ENV_VAR_RE = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![\w-])")
+_SNAKE_RE = re.compile(r"(?<![\w./-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![\w-])")
 _BACKTICKED_RE = re.compile(r"`([^`\n]+)`")
 _CALL_RE = re.compile(r"^[A-Za-z_][\w.]*\(.*\)$")
+_BARE_CALL_RE = re.compile(r"(?<![\w.`])([A-Za-z_][\w.]*)\(\)")
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# A relative path with a source or document extension, or under a repository directory.
+_FILE_PATH_RE = re.compile(
+    r"(?<![\w./-])(?:(?:[\w.-]+/)+[\w.-]+\.(?:py|md|toml|ya?ml|sql|ts|tsx|js|mjs|sh|cfg|ini)"
+    r"|(?:src|docs|tests|packages|deploy|scripts|infra|migrations|\.github)/[\w./-]*)(?![\w-])"
+)
+# A path outside the published `/api/`, `/codes` and `/openapi.json`. It names a route when its
+# first segment is in `_INTERNAL_ROUTE_ROOTS` or starts a route the website does not publish;
+# any other such path is a JSON pointer into a body, such as `/input/entries/0`.
+_UNPUBLISHED_PATH_RE = re.compile(
+    r"(?<![\w.:/}-])/(?!api/|codes\b|openapi\.json)([A-Za-z_][\w-]*)(?:\.\w+)*(?:/[\w{}-]+(?:\.\w+)*)*/?"
+)
+_INTERNAL_ROUTE_ROOTS = frozenset({"internal", "admin", "debug", "metrics", "healthz", "readyz"})
+_HOST_RE = re.compile(
+    r"(?<![\w-])(?:[\w-]+\.)*(?:run\.app|appspot\.com|cloudfunctions\.net|googleapis\.com)"
+    r"(?![\w-])|\blocalhost\b|\b127\.0\.0\.1\b"
+)
+_BUCKET_RE = re.compile(r"\b(?:gs|s3|bq)://\S*")
+_SERVICE_RE = re.compile(
+    r"\b(?:Postgres(?:QL)?|BigQuery|Langfuse|Cloud (?:Run|SQL|Storage|Tasks|Scheduler|Build)|"
+    r"Secret Manager|Pub/Sub|Redis|Firestore|Terraform|GCS|GCP)\b"
+)
+# Deployment resource names, such as Cloud Run services and jobs.
+_RESOURCE_NAME_RE = re.compile(r"(?<![\w-])dfo-(?:dev|prod|staging|stg)(?:-[a-z0-9]+)+(?![\w-])")
 # File extensions and domain endings that follow a dot in prose and name no module.
 _NON_MODULE_SUFFIXES = frozenset(
-    {
-        "json",
-        "csv",
-        "xlsx",
-        "parquet",
-        "zip",
-        "md",
-        "txt",
-        "html",
-        "pdf",
-        "com",
-        "org",
-        "io",
-        "py",
-        "cff",
-    }
+    {"json", "csv", "xlsx", "parquet", "zip", "md", "txt", "html", "pdf", "com", "org", "io", "cff"}
 )
+_CREATE_TABLE_RE = re.compile(r"CREATE TABLE (?:IF NOT EXISTS )?(?:\w+\.)?(\w+)", re.IGNORECASE)
 _PYTHON_LITERALS = frozenset({"None", "True", "False"})
 _PRIVATE_NAME_RE = re.compile(r"(?<![\w`>*<}])_[A-Za-z][\w.]*(?<!_)(?!\w)")
-_DOTTED_RE = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
 _ABBREVIATIONS = frozenset({"e.g", "i.e"})
 _DESCRIPTION_KEYWORDS = frozenset({"description", "summary"})
 
@@ -317,15 +340,17 @@ def _walk_names(node: object, names: set[str]) -> None:
             _walk_names(value, names)
 
 
-def _exposed_names(document: dict[str, Any]) -> set[str]:
+def _exposed_names(document: dict[str, Any], surfaces: list[Surface]) -> set[str]:
     """The names a reader sees in the document or in an error body, so descriptions may cite them."""
     names: set[str] = set()
     _walk_names(document, names)
     for path in document["paths"]:
-        names.update(re.findall(r"[A-Za-z0-9_]+", path))
-    registry = merge_catalogues(PLATFORM_CODE_CATALOGUE, *(s.codes for s in all_surfaces()))
+        if any(_in_surface(path, prefix) for prefix in PUBLISHED_SURFACES.values()):
+            names.update(re.findall(r"[A-Za-z0-9_]+", path))
+    registry = merge_catalogues(PLATFORM_CODE_CATALOGUE, *(s.codes for s in surfaces))
     names.update(registry)
     for entry in REGISTRY.entries:
+        names.add(entry.code)
         for mapping in entry.mappings:
             names.update((mapping.endpoint, mapping.channel))
     return names
@@ -359,44 +384,131 @@ def _described(
             yield from _described(value, schemas, f"{where}.{keyword}", seen)
 
 
-def _names_exposed(dotted: str, exposed: set[str]) -> bool:
-    """Whether a dotted token is an exposed value, or a path through exposed names."""
-    return dotted in exposed or all(part in exposed for part in dotted.split("."))
+class _ProjectSource:
+    """The names the repository's own Python source defines, read from the files so the result
+    does not depend on which modules a test run has imported."""
+
+    def __init__(self) -> None:
+        self.modules: set[str] = set()
+        self.functions: set[str] = set()
+        self.classes: set[str] = set()
+        for root in _SOURCE_ROOTS:
+            for path in root.rglob("*.py"):
+                parts = path.relative_to(root).with_suffix("").parts
+                if parts[-1] == "__init__":
+                    parts = parts[:-1]
+                if parts:
+                    self.modules.add(".".join(parts))
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                        self.functions.add(node.name)
+                    elif isinstance(node, ast.ClassDef):
+                        self.classes.add(node.name)
+        self.module_leaves = {module.rsplit(".", 1)[-1] for module in self.modules}
+        # Snake-case top-level packages and database tables, which prose names bare.
+        self.storage_and_packages = {
+            module for module in self.modules if "." not in module and "_" in module
+        }
+        for root in _SOURCE_ROOTS:
+            for path in root.rglob("*.sql"):
+                self.storage_and_packages.update(
+                    table
+                    for table in _CREATE_TABLE_RE.findall(path.read_text(encoding="utf-8"))
+                    if "_" in table
+                )
+        # Classes of the frameworks a handler is written in, such as `BaseModel`.
+        self.classes.update(
+            name
+            for module in (fastapi, pydantic)
+            for name, value in vars(module).items()
+            if inspect.isclass(value) and name[:1].isupper()
+        )
 
 
-def _is_dotted_literal(code: str, exposed: set[str]) -> bool:
-    """Whether a backticked dotted token is a file name, an upper-case code or an exposed name."""
-    return (
-        code.split(".")[-1] in _NON_MODULE_SUFFIXES
-        or code.isupper()
-        or _names_exposed(code, exposed)
-    )
+@cache
+def _project_source() -> _ProjectSource:
+    return _ProjectSource()
+
+
+def _is_internal_dotted(dotted: str, exposed: set[str]) -> bool:
+    """Whether a dotted token names a module, or a class the document does not expose, rather
+    than a path through exposed fields, a file name or an upper-case code."""
+    if dotted in exposed or dotted in _ABBREVIATIONS or dotted.isupper():
+        return False
+    parts = dotted.split(".")
+    if parts[-1] in _NON_MODULE_SUFFIXES:
+        return False
+    source = _project_source()
+    if any(".".join(parts[:end]) in source.modules for end in range(2, len(parts) + 1)):
+        return True
+    if any(part in source.classes and part not in exposed for part in parts):
+        return True
+    if parts[0] in source.module_leaves and parts[0] not in exposed:
+        return True
+    return not all(part in exposed for part in parts)
 
 
 def _is_python_in_backticks(code: str, exposed: set[str]) -> bool:
-    """Whether backticked `code` is a call, a Python literal, a dotted path the document does
-    not expose, or a Python-looking identifier it does not expose."""
+    """Whether backticked `code` is a call, a Python literal, an internal dotted path, or an
+    identifier the document does not expose that names a project function or class, a private
+    name or an environment-variable-shaped constant. The API's own wire values are snake_case
+    codes, camelCase graph properties and graph class names such as `Source`, so those pass."""
     if _CALL_RE.match(code) or code in _PYTHON_LITERALS:
         return True
-    if _DOTTED_RE.match(code):
-        return not _is_dotted_literal(code, exposed)
-    return bool(_IDENTIFIER_RE.match(code)) and code not in exposed and _looks_like_python(code)
+    if "." in code and _IDENTIFIER_RE.match(code.replace(".", "_")):
+        return _is_internal_dotted(code, exposed)
+    if not _IDENTIFIER_RE.match(code) or code in exposed:
+        return False
+    source = _project_source()
+    return (
+        code.startswith("_")
+        or (code.isupper() and "_" in code)
+        or code in source.classes
+        or ("_" in code and code in source.functions)
+    )
 
 
-def _internal_tokens(text: str, exposed: set[str]) -> Iterator[str]:
-    """Tokens in `text` that name an internal: a module path, environment variable, internal
-    package, or a backticked call or identifier the document does not expose."""
-    for match in _INTERNAL_NAMES_RE.finditer(text):
-        yield match.group()
+def _route_roots(document: dict[str, Any]) -> frozenset[str]:
+    """The first segment of every route the document holds outside the published surfaces."""
+    return _INTERNAL_ROUTE_ROOTS | {
+        path.split("/")[1]
+        for path in document["paths"]
+        if not any(_in_surface(path, prefix) for prefix in PUBLISHED_SURFACES.values())
+    }
+
+
+def _internal_tokens(
+    text: str, exposed: set[str], route_roots: frozenset[str] = _INTERNAL_ROUTE_ROOTS
+) -> Iterator[str]:
+    """Tokens in `text` that name an internal: a module, class or function, an environment
+    variable, an internal package, a repository file path, a deployment host, bucket, service
+    or resource, or a route outside the published API."""
+    for pattern in (
+        _INTERNAL_NAMES_RE,
+        _PRIVATE_NAME_RE,
+        _FILE_PATH_RE,
+        _HOST_RE,
+        _BUCKET_RE,
+        _SERVICE_RE,
+        _RESOURCE_NAME_RE,
+    ):
+        for match in pattern.finditer(text):
+            yield match.group()
+    for match in _UNPUBLISHED_PATH_RE.finditer(text):
+        if match.group(1) in route_roots:
+            yield match.group()
+    for match in _BARE_CALL_RE.finditer(text):
+        if match.group(1) not in exposed:
+            yield match.group()
     for match in _ENV_VAR_RE.finditer(text):
         if match.group() not in exposed:
             yield match.group()
-    for match in _PRIVATE_NAME_RE.finditer(text):
-        yield match.group()
-    for match in _MODULE_PATH_RE.finditer(text):
-        if match.group() in _ABBREVIATIONS or match.group().split(".")[-1] in _NON_MODULE_SUFFIXES:
-            continue
-        if not _names_exposed(match.group(), exposed):
+    internal_names = _project_source().storage_and_packages
+    for match in _SNAKE_RE.finditer(text):
+        if match.group() in internal_names and match.group() not in exposed:
+            yield match.group()
+    for match in _DOTTED_RE.finditer(text):
+        if _is_internal_dotted(match.group(), exposed):
             yield match.group()
     for match in _BACKTICKED_RE.finditer(text):
         code = match.group(1).strip()
@@ -404,34 +516,12 @@ def _internal_tokens(text: str, exposed: set[str]) -> Iterator[str]:
             yield f"`{code}`"
 
 
-def _looks_like_python(identifier: str) -> bool:
-    """A private name, an environment-variable-shaped constant, or the name of a loaded class.
-    The API's own wire values are snake_case codes, camelCase graph properties and graph class
-    names such as `Source`, so those pass."""
-    return (
-        identifier.startswith("_")
-        or (identifier.isupper() and "_" in identifier)
-        or identifier in _class_names()
-    )
-
-
-@cache
-def _class_names() -> frozenset[str]:
-    """Names of the classes in every loaded module outside the standard library."""
-    names: set[str] = set()
-    for module in list(sys.modules.values()):
-        if module is None or module.__name__.split(".")[0] in sys.stdlib_module_names:
-            continue
-        for value in list(vars(module).values()):
-            if inspect.isclass(value) and value.__name__[:1].isupper():
-                names.add(value.__name__)
-    return frozenset(names)
-
-
 @pytest.mark.parametrize("surface", PROSE_ENFORCED)
-def test_published_prose_names_no_internals(document: dict[str, Any], surface: str):
+def test_published_prose_names_no_internals(
+    document: dict[str, Any], exposed: set[str], surface: str
+):
     schemas = document["components"]["schemas"]
-    exposed = _exposed_names(document)
+    route_roots = _route_roots(document)
     operations = list(_operations(document, PUBLISHED_SURFACES[surface]))
     seen: set[str] = set()
     strings: list[tuple[str, str]] = []
@@ -450,7 +540,57 @@ def test_published_prose_names_no_internals(document: dict[str, Any], surface: s
         {
             f"{surface}: {where}: {token}"
             for where, text in strings
-            for token in _internal_tokens(text, exposed)
+            for token in _internal_tokens(text, exposed, route_roots)
         }
     )
     assert not faults, "descriptions that name an internal:\n" + "\n".join(faults)
+
+
+@pytest.mark.parametrize(
+    ("text", "internal"),
+    [
+        ("See src/search/engine/core.py.", True),
+        ("See `src/search/engine/core.py`.", True),
+        ("The rules are in docs/api-prose.md.", True),
+        ("Read from dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app.", True),
+        (
+            "Fetched from https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app/v2/node.",
+            True,
+        ),
+        ("Frames are kept in gs://dfo-prod-frames/snapshots.", True),
+        ("The job calls /internal/refresh.", True),
+        ("The job calls `/internal/refresh`.", True),
+        ("The service health is at /healthz.", True),
+        ("Built by the datasets_api package.", True),
+        ("Built by the graph_api package.", True),
+        ("Served by dfo_apis.", True),
+        ("Kept in the description_record table.", True),
+        ("Kept in Postgres.", True),
+        ("Counted in BigQuery.", True),
+        ("Traced in Langfuse.", True),
+        ("Run by the Cloud Run job dfo-dev-datasets-maintenance.", True),
+        ("Run by dfo-prod-datasets-maintenance.", True),
+        ("Written by `describe_version`.", True),
+        ("Written by describe_version().", True),
+        ("Computed in `search.render.no_data`.", True),
+        ("Computed in search.render.no_data.", True),
+        ("Mirrors skills_index.SkillFrontMatter.", True),
+        ("Set GRAPH_DCP_TOKEN.", True),
+        ("Read through `SearchSettings`.", True),
+        ("Each row carries `content_version`.", False),
+        ("An unknown dataset answers `404` with code `not_found`.", False),
+        ("Pass `limit` to shorten the page.", False),
+        ("Call `GET /api/datasets/{id}/members` for the members.", False),
+        ("See /codes/not_found for the code.", False),
+        ("The refusal points at `/input/entries/0`.", False),
+        ("The site serves the document at /openapi.json.", False),
+        ("Download it from https://developmentfinance.org/descriptions/schema/v1/x.json.", False),
+        ("Returns data/codes.csv, e.g. for a StatVar.", False),
+    ],
+)
+def test_internal_names_are_told_from_public_ones(
+    document: dict[str, Any], exposed: set[str], text: str, internal: bool
+):
+    found = list(_internal_tokens(text, exposed, _route_roots(document)))
+
+    assert bool(found) is internal, found

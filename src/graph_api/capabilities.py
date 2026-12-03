@@ -107,7 +107,7 @@ class DataBuilds(BaseModel):
     graph_generation: str | None = Field(
         default=None,
         description=(
-            "the graph generation token: the graph service's Cloud Run revisions last read, "
+            "the graph generation token: the graph service's serving revisions last read, "
             "joined with +; null while unknown"
         ),
     )

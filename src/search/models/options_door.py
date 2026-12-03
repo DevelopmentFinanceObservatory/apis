@@ -128,10 +128,8 @@ class OptionsResponse(StrictModel):
     entry runs) or returns options -- possibly an empty
     list -- with no definite/candidates/no_data three-way to report on top.
 
-    Omits graph_revision: no revision concept exists anywhere in src/ --
-    nothing tracks the graph the way engine_build tracks the code build -- so
-    stamping one here would assert a graph fact this deployment cannot back.
-    Left out deliberately rather than filled with something untrue.
+    Omits graph_revision: this deployment tracks no graph revision the way
+    engine_build tracks the code build, so it states none.
     """
 
     model_config = ConfigDict(populate_by_name=True)

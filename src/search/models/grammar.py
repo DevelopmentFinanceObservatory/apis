@@ -229,7 +229,7 @@ class Expansion(StrictModel):
     """Codes a hierarchical value/set binding resolved to beyond its own bound
     value(s): the descendant codes admitted by walking the code index's
     `specializationOf` closure for a dimension the index declares
-    `hierarchical` (code_index.query.CodeIndex.descendants).
+    `hierarchical`.
 
     Additive only. Never a substitute for `binding`, and never fed into spec
     identity -- `BindingValue`/`BindingSet` are the sole identity-bearing wire
@@ -528,8 +528,8 @@ class SentenceToken(StrictModel):
         default=None,
         description=(
             "join key correlating this token to its Spec.resolved.slots / SlotOptions "
-            "entry: 'axis:property_dcid', i.e. SlotKey.as_ref() (matching Slot.key "
-            "and SlotOptions.key). "
+            "entry: 'axis:property_dcid', the same form as Slot.key and "
+            "SlotOptions.key. "
             "Set for a slot-backed token, and also for a 'destination' entity-role token "
             "when the shape declares a where slot backing that axis (e.g. "
             "dev-finance) -- see entity_refs for the entity side of that token. "

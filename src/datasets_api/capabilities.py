@@ -154,7 +154,6 @@ class DeploymentFacetPolicy(BaseModel):
     """This deployment's own default-facet policy: what an unbound facet
     axis falls back to when the graph declares no default for that StatVar
     and axis, or declares one no candidate carries (`default_facet_policies_live`).
-    See `docs/datasets-facet-policy.md`.
     """
 
     policy: str = Field(description="the deployment default policy's own id")

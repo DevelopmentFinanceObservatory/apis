@@ -158,7 +158,7 @@ class ObservationSeriesConversion(StrictModel):
     # tables produced it, not what currency it started from -- facet.unit
     # already names the currency the points are actually in.
 
-    recipe_id: str = Field(description="the ConversionRecipe.recipe_id that produced these points")
+    recipe_id: str = Field(description="the id of the conversion recipe that produced these points")
     table_provenance: SeriesFacetRef = Field(
         description=(
             "the Provenance node both the exchange-rate and (when present) deflator "
