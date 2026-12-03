@@ -1308,6 +1308,7 @@ _WARNING_ROWS = [
     ("withheld_by_registry", "caveat", "caveats.coverage_gap"),
     ("un_system_unavailable", "caveat", "caveats.coverage_gap"),
     ("reporters_summed", "caveat", "caveats.reporters_summed"),
+    ("reporters_combined", "caveat", "caveats.reporters_combined"),
     ("coverage_below_scope", "warning", "warnings"),
     ("empty_result", "warning", "warnings"),
     ("enrichment_unavailable", "warning", "warnings"),
@@ -1323,7 +1324,7 @@ def test_each_datasets_warning_code_goes_to_its_destination(
     assert WARNING_DESTINATIONS[code] == (destination, member)
 
 
-def test_the_destinations_cover_the_sixteen_datasets_warning_codes() -> None:
+def test_the_destinations_cover_the_seventeen_datasets_warning_codes() -> None:
     assert set(WARNING_DESTINATIONS) == {code for code, _, _ in _WARNING_ROWS}
 
 

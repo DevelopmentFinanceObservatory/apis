@@ -257,6 +257,10 @@ class VersionRecord:
     # under (`rendering_stamp`), which each link records beside the head it names
     # (`datasets.version_artifact_head.code_index_stamp`). `None` records none.
     code_index_stamp: str | None = None
+    # The key of the overlap policy the version's reporter verdict was counted under
+    # (`reporter_counts.policy_key_of`), stored beside it
+    # (`datasets.version_record.reporter_policy_key`). `None` records none.
+    reporter_policy_key: str | None = None
     # Builds and settles the version's description record in the transaction that writes the
     # version row. `None` writes no record.
     describer: VersionDescriber | None = field(default=None, compare=False)
@@ -774,8 +778,10 @@ class SubjectHead:
     `None` on a head no write has reached since the column was added.
 
     `labels_incomplete` says whether the head's version record holds an output profile whose
-    labels were not read (`ManifestFacts.labels_incomplete`). A head a write returns is read
-    back in the write's transaction, so it states what a later head read states.
+    labels were not read (`ManifestFacts.labels_incomplete`). `mixed_latest_window` says
+    whether that record stores a `latest` applied window (`coverage.window`) whose start and
+    end years differ. A head a write returns is read back in the write's transaction, so it
+    states what a later head read states.
     """
 
     subject_id: str
@@ -786,6 +792,7 @@ class SubjectHead:
     dependencies: Mapping[str, object] | None
     family: RecordedFamily | None = None
     labels_incomplete: bool | None = None
+    mixed_latest_window: bool = False
 
 
 @dataclass(frozen=True)

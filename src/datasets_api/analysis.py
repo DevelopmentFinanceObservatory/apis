@@ -182,7 +182,7 @@ import copy
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from types import MappingProxyType
@@ -298,6 +298,7 @@ from datasets_api.replay_verdict import (
     recorded_roots,
     replay_verdict,
 )
+from datasets_api.reporter_counts import overlap_policy_key, overlapping_reporters
 from datasets_api.root_options import (
     READ_OPTIONS,
     ROOT_MINT_OPTIONS,
@@ -310,14 +311,21 @@ from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from datasets_api.warnings import (
     DATASETS_WARNING_CATALOGUE,
+    REPORTERS_COMBINED,
     REPORTERS_SUMMED,
+    reporters_combined_message,
     reporters_summed_message,
 )
 from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
 from dfo_analysis_engine.calls import CarriedFacts, admit, facts_stand
-from dfo_analysis_engine.engine.columnar import distinct, distinct_sets, no_sets
+from dfo_analysis_engine.engine.columnar import (
+    REPORTER_SEPARATOR,
+    distinct,
+    distinct_sets,
+    no_sets,
+)
 from dfo_analysis_engine.evaluate import (
     EvaluatedStep,
     Evaluation,
@@ -1469,25 +1477,6 @@ def _sentence(evaluation: Evaluation | EvaluationFacts) -> str:
     return f"Computed by DFO: {', then '.join(reversed(verbs))}."
 
 
-def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
-    """The member provenances of every dataset `codes` declares
-    `members_report_overlapping_accounts` for (`reports_overlapping_accounts`, the predicate a
-    Datasets groupby sum reads), the `reporting_organisation` cells whose rows the engine counts
-    when one value adds them (`dfo_analysis_engine.evaluate.Policy.overlapping_reporters`).
-    Empty with no code index. One set spans every such dataset, so a value adding a member of
-    one dataset to a member of another counts both, where a Datasets groupby judges one
-    dataset at a time. The export refuses a code index that declares two such datasets
-    (`code_index.export.verify_one_overlapping_dataset`), so the two readings agree."""
-    if codes is None:
-        return frozenset()
-    return frozenset(
-        provenance
-        for dataset in codes.datasets
-        if reports_overlapping_accounts(codes, dataset)
-        for provenance in codes.provenances_of(dataset)
-    )
-
-
 def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) -> frozenset[str]:
     """The overlapping reporters a request over `resolved` can add: those of the datasets
     declaring overlapping accounts (`overlapping_reporters`) that some root reads rows from
@@ -1508,13 +1497,6 @@ def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) ->
     )
 
 
-def overlap_policy_key(reporters: Iterable[str]) -> str:
-    """The key of an overlap policy: the sha256 of the canonical JSON of `reporters` sorted, the
-    `overlapping_reporters` a run evaluates under. A run's answer (`request_key`) and its
-    warning row (`recipe_store.RunWarnings`) are keyed by it, so the two name one policy."""
-    return hashlib.sha256(rfc8785.dumps(sorted(reporters))).hexdigest()
-
-
 def analysis_warnings(
     evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
 ) -> list[WarningModel]:
@@ -1525,12 +1507,15 @@ def analysis_warnings(
     (`_expand`), so its own sums are among the steps'. The warning states
     `reporting_organisation_count`, the most reporting organisations one value of the top step
     adds, when that step adds two or more: the count the engine's summary does not state, its
-    field being no fact of the bounded summary."""
-    summed = any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
-        root.reporters_summed for root in roots
-    )
-    if not summed:
-        return []
+    field being no fact of the bounded summary.
+
+    Else `reporters_combined` when the frame's own rows set those of two or more reporting
+    organisations side by side, counting them (`framed_reporters`): no step of the tree adds
+    two of them, so the figures stay those of reporters that must not be added together.
+    `reporters_summed` already says the frame holds several, so the tree raises one of the
+    two."""
+    if not _tree_sums_reporters(evaluation, roots):
+        return _combined_warnings(framed_reporters(evaluation))
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
     top = min(evaluation.steps, key=lambda step: step.node, default=None)
     count = top.reporters_summed if top is not None and top.reporters_summed >= 2 else None
@@ -1539,6 +1524,42 @@ def analysis_warnings(
             code=REPORTERS_SUMMED,
             severity=severity,
             message=reporters_summed_message(),
+            reporting_organisation_count=count,
+        )
+    ]
+
+
+def _tree_sums_reporters(
+    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
+) -> bool:
+    """Whether a value of `evaluation` adds the rows of two or more reporting organisations, in
+    a step (`EvaluatedStep.reporters_summed`) or a root version's own sum
+    (`ResolvedRoot.reporters_summed`)."""
+    return any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
+        root.reporters_summed for root in roots
+    )
+
+
+def framed_reporters(evaluation: Evaluation | EvaluationFacts) -> frozenset[str]:
+    """The overlapping reporters the rows of `evaluation`'s frame set side by side: its top
+    step's (`EvaluatedStep.framed_reporters`), counted over the frame's own rows, or over the
+    rows its values read where the frame holds no `reporting_organisation` column."""
+    top = min(evaluation.steps, key=lambda step: step.node, default=None)
+    return frozenset() if top is None else top.framed_reporters
+
+
+def _combined_warnings(reporters: frozenset[str]) -> list[WarningModel]:
+    """`reporters_combined` counting `reporters`, or none when they are fewer than two
+    (`analysis_warnings`)."""
+    count = len(reporters)
+    if count < 2:
+        return []
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_COMBINED]
+    return [
+        WarningModel(
+            code=REPORTERS_COMBINED,
+            severity=severity,
+            message=reporters_combined_message(count),
             reporting_organisation_count=count,
         )
     ]
@@ -1553,7 +1574,10 @@ def summed_evidence(
     more adds together, over every summing step (`EvaluatedStep.summed_reporters`). Any policy
     naming two members of one set warns of that value, so a stored warning row holds under it
     (`derived.frame_warnings`). The row stores them within its budget
-    (`recipe_store.stored_summed_reporters`)."""
+    (`recipe_store.stored_summed_reporters`). A tree raising `reporters_combined` has no step
+    adding two reporters; its row rests on the reporters its frame's rows set side by side as
+    one set (`_run_warnings`, `framed_reporters`), so it warns under a policy naming two of
+    them and under no policy declaring none."""
     if any(root.reporters_summed for root in roots):
         return no_sets()
     return distinct_sets(
@@ -2692,7 +2716,9 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
     value of it adds the rows of two or more reporting organisations of an overlapping-accounts
     dataset: a call's step whose `EvaluatedStep.reporters_summed` is 2 or more, and a root's
     `retrieve` step whose version's own sum warns so (`ResolvedRoot.reporters_summed`), the
-    facts `analysis_warnings` reads. A list over `MAX_STEPS`, or still over
+    facts `analysis_warnings` reads. No step states `reporters_combined`: a read states it on
+    the top step from the frame's serving run row (`description_record.served_record`). A
+    list over `MAX_STEPS`, or still over
     the kit's bounds with no coverage left, or holding a step the engine could not build
     (`EvaluatedStep.step` `None`), is logged and gives `None`, which publishes the frame without
     steps."""
@@ -3268,12 +3294,17 @@ def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
         raise RunWarningsRefused(
             spec_id=ref.spec_id, content_version=ref.content_version, constraint=constraint
         )
+    evidence = (
+        pa.array(
+            [REPORTER_SEPARATOR.join(sorted(framed_reporters(computed.evaluation)))], pa.string()
+        )
+        if warnings[0].code == REPORTERS_COMBINED
+        else summed_evidence(computed.evaluation, computed.roots)
+    )
     return RunWarnings(
         policy_key=overlap_policy_key(computed.overlapping),
         overlapping_reporters=computed.overlapping,
-        summed_reporters=stored_summed_reporters(
-            summed_evidence(computed.evaluation, computed.roots)
-        ),
+        summed_reporters=stored_summed_reporters(evidence),
         warnings=dumped,
     )
 
@@ -4105,8 +4136,14 @@ def compute_analysis(
 # on the frame file's link holds (`derived_facts_stamp`), and a stored body is a hit only while
 # that record stands against the request's roots, so every stored answer misses once and its
 # recompute writes the record. Format 11 carries `warnings` (`analysis_warnings`) and keys the
-# overlap policy of the request's roots (`request_policy`).
-ANSWER_FORMAT = "analysis_answer/11"
+# overlap policy of the request's roots (`request_policy`). Format 12 states a summed rank's
+# `pooled_parties` (`dfo_analysis_engine.engine.rank.RankResult`). Format 13 states
+# `reporters_combined` where the frame sets two or more reporting organisations side by side
+# (`framed_reporters`), which no answer of format 12 states. The format is a member of every
+# request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
+# of every verb, misses once and is computed again, and every derived frame's move facts record
+# is written again under the new stamp.
+ANSWER_FORMAT = "analysis_answer/13"
 
 
 def _keyed_tree(node: object) -> object:

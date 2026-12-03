@@ -51,7 +51,9 @@ with steps lists at least one. `input_content_versions` names the immediate inpu
 different list for a chained derivation, so the steps are not checked against it. A
 `continue_series` step states the fact a continuation is read from, so its `params` must hold
 `method`, a non-empty string, and `periods`, two strings, the first and last period the
-continuing series supplies. The byte bound
+continuing series supplies. A step's `reporters_combined` is dropped, since a read states it
+from the frame's serving run row; the door refuses a posted `reporters_summed` its record would
+store (`doors.publish._refuse_posted_reporters_summed`). The byte bound
 is the kit's own. The count bound is `description.steps.MAX_COMPUTED_STEPS`, the kit's 64 less the
 two steps a card drawn from the frame adds, so the card's description stays within the kit's
 bound. The largest chain the nine
@@ -90,6 +92,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.experimental.missing_sentinel import MISSING
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from datasets_api.models import _require_schema_version_int
@@ -725,6 +728,21 @@ class PublishFrameRequest(BaseModel):
                 posted="",
             )
         return value
+
+    @field_validator("steps", mode="after")
+    @classmethod
+    def _drop_posted_reporters_combined(cls, value: list[Step] | None) -> list[Step] | None:
+        """The steps with no `reporters_combined`, which a read states from the frame's serving
+        run row (`description_record.served_record`), so a stored count is read by nothing.
+        A client republishing the steps a description states may carry it, and is accepted."""
+        if value is None:
+            return value
+        return [
+            step.model_copy(update={"reporters_combined": MISSING})
+            if step.reporters_combined is not MISSING
+            else step
+            for step in value
+        ]
 
     @field_validator("steps", mode="after")
     @classmethod

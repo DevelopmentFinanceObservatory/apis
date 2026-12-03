@@ -1635,6 +1635,7 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
         stored,
         [other],
     )
+    assert recipes.read_run_warnings(spec_id=subject_id, content_version=_STORED_OCV) == [other]
     reads = DerivedReads(
         snapshot_reader=LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW),
         version_writer=LiveVersionRecordWriter(store=live_store),
@@ -1761,6 +1762,7 @@ def test_a_run_warning_row_past_a_check_is_refused_and_stores_nothing(
 
     assert (refused.value.code, refused.value.constraint) == ("internal_error", constraint)
     assert recipes.read_recipe_with_warnings(spec_id=subject_id, content_version="ocv1") is None
+    assert recipes.read_run_warnings(spec_id=subject_id, content_version="ocv1") == []
     with live_store.transaction() as tx:
         assert (
             tx.fetch_all(

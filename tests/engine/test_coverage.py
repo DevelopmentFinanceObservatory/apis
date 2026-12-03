@@ -363,7 +363,9 @@ def test_dateless_counts_the_points_the_joint_dispatch_group_collapses_to() -> N
     assert sources_dim.count == 1
 
 
-def test_latest_spans_each_series_own_latest_point() -> None:
+def test_latest_serves_one_period_across_the_read() -> None:
+    """Two StatVars ending in 2021 and 2023 serve the read's one period, 2023, from the
+    series holding it alone."""
     facets = [
         _facet(obs_count=3, latest="2021", dates=["2019", "2020", "2021"]),
         _facet(obs_count=2, latest="2023", dates=["2022", "2023"]),
@@ -371,8 +373,8 @@ def test_latest_spans_each_series_own_latest_point() -> None:
     req = DateRequest(window=None, latest=True)
     cov = _coverage(_series_each(facets), date_request=req)
     assert isinstance(cov, CoverageExact)
-    assert cov.window == TimeWindow(start_year=2021, end_year=2023)
-    assert cov.observation_count == 2
+    assert cov.window == TimeWindow(start_year=2023, end_year=2023)
+    assert cov.observation_count == 1
 
 
 def test_latest_dimensions_two() -> None:

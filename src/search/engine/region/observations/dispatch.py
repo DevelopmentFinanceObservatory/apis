@@ -3,24 +3,22 @@
 Shared helpers attach warnings, resolved facets, and coverage evidence to buffered results.
 
 A preview reads the plan resolve recorded (`plan`, see `retrieval.read_plan`). Under
-`latest` each StatVar serves one period, on every route, and only the series holding it, as
-a mint of the same Spec does: in the year a role-bearing plan elected for it
-(`ReadPlan.elected_years`), or without one the newest period any of its served series holds
-(`materialise.window.latest_period`). Coverage dates each route the same way
-(`retrieval.coverage`):
+`latest` the read serves one period for every StatVar, on every route, and only the series
+holding it, as a mint of the same Spec does: in the year a role-bearing plan elected over
+the pooled series of every member (`ReadPlan.elected_years`), or without one the newest
+period any of its served series holds (`materialise.window.latest_period`). Coverage dates
+each route the same way (`retrieval.coverage`):
 
-- Named series within the pair cap fetch their latest rows with SDMX `LATEST`, and a
-  StatVar that elected its year the rows in that year when a series ends after it. Once
-  admission and currency omissions have run, Search selects the StatVar's one period
-  across its reads, the newest in the elected year when a read holds a row there and else
-  the newest any read holds, and converts the rows holding it. Coverage dates remain
-  index-derived, and returned points outside those dates are logged
-  (`_served_outside_planned_years`).
-- A bulk role preview, a population above the cap, serves each member its one year alone
-  (`BulkPlan.member_year`), read in that year for a member that elected it and with SDMX
-  `LATEST` for any other. The headline names the newest year any member serves and counts
-  the members serving it. A pair whose read holds no point in its member's year is dropped
-  and logged.
+- Named series within the pair cap fetch their latest rows with SDMX `LATEST`, and the
+  rows in the elected year when a series ends after it. Once admission and currency
+  omissions have run, Search selects the read's one period across its reads, the newest in
+  the elected year when a read holds a row there and else the newest any read holds, and
+  converts the rows holding it. Coverage dates remain index-derived, and returned points
+  outside those dates are logged (`_served_outside_planned_years`).
+- A bulk role preview, a population above the cap, serves every member the read's one year
+  alone (`BulkPlan.member_year`), read in that year when it was elected and with SDMX
+  `LATEST` otherwise. The headline names that year and counts the series holding it. A
+  pair whose read holds no point in the year is dropped and logged.
 
 A scope-defaulted bulk preview (`bulk_scope`) reads each place's latest point of its one
 facet and serves each variable the places holding its one period, so coverage names the span
@@ -122,7 +120,9 @@ def _observations_events(
             years=years,
         )
     # Empty previews carry an omission reason in the payload. The event fires.
-    event = ObservationsEvent(spec_id=spec_id, observations=observations)
+    event = ObservationsEvent(
+        spec_id=spec_id, observations=observations, headline=observations.headline
+    )
     events = (event.stating_degraded(lost.degraded),)
     warns: list[Warning] = []
     if warn is not None:
@@ -343,7 +343,10 @@ def _attach_observations(
     (`facets.answer_facets`), so the preview never changes it. With `include_points=False`,
     attach warnings only and omit the projected-conversion warning. Restamp
     `CoverageExact.evidence` as `observed` only when points are included and at least one
-    series was delivered. Failed or empty previews leave coverage unchanged.
+    series was delivered. Failed or empty previews leave coverage unchanged. A `latest`
+    preview that found no row in the year its plan elected, and served the newest period
+    across the read, restates the headline at that period (`SpecObservations.headline`), as
+    the streamed path's trailing event does (`ObservationsEvent.headline`).
     """
     observations, warn = result
     if warn is not None:
@@ -367,6 +370,10 @@ def _attach_observations(
     ships_observations = include_points
     if ships_observations:
         update["observations"] = observations
+    if observations.headline is not None and spec.resolved.headline is not None:
+        # No read held the year the plan elected, so the preview served the newest period
+        # across the read, as a mint of the Spec does, and the headline states that period.
+        update["headline"] = observations.headline
     if (
         ships_observations
         and observations.series

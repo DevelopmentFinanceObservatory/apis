@@ -2907,9 +2907,10 @@ def test_unit_availability_counts_only_in_window_coverage(monkeypatch):
     assert evidence.confirmed == {_SV}
 
 
-def test_unit_availability_under_latest_confirms_each_member_at_its_own_year(monkeypatch):
-    """A `latest` bulk read serves each StatVar its own latest year, as a mint of it does,
-    so a StatVar whose pairs end in an earlier year than another's is confirmed there."""
+def test_unit_availability_under_latest_confirms_the_members_holding_the_read_year(monkeypatch):
+    """A `latest` bulk read serves every StatVar the one year it elects over their pooled
+    series, 2020, as a mint of them does, so a StatVar whose pairs end in 2015 serves nothing
+    and is not confirmed."""
     sv_b = "TEST/BulkRoleObs_FlowB"
     index = patch_coverage(
         monkeypatch,
@@ -2930,7 +2931,7 @@ def test_unit_availability_under_latest_confirms_each_member_at_its_own_year(mon
         elected=_native_usd_elected((_SV, sv_b)),
         coverage=FakeCoverageService(index).snapshot(),
     )
-    assert evidence.confirmed == {_SV, sv_b}
+    assert evidence.confirmed == {_SV}
 
 
 def test_unit_availability_confirms_only_the_elected_unit(monkeypatch):
