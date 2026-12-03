@@ -1241,13 +1241,15 @@ def _relaxations_presence(
     """The presence the relaxations of a default-scoped answer are probed over: `ctx.presence`
     topped up, in one presence read (`place.read_default_presence`), with what each
     relaxation's resolve, its shape under its relaxed bindings, reads at its own scope and
-    `ctx.presence` lacks (`presence_stat_vars`). A walk can widen a relaxation's family past
-    the members the request's read covered, and a relaxed binding can widen a held family's
-    served members. Off a default scope, or with every member covered, `ctx.presence`
-    itself. A read lost to `degraded_reads.LOST_READ_ERRORS` leaves `ctx.presence`, and a
-    relaxation whose members it lacks yields no suggestion. Any other error propagates."""
+    `ctx.presence` lacks (`TakerStatVars.covered`). A walk can widen a relaxation's family
+    past the members the request's read covered, and a relaxed binding can widen a held
+    family's served members. The read consults the members each relaxation's resolve serves
+    (`TakerStatVars.served`), whose scopes its suggestion's reading takes, and probes the
+    rest. Off a default scope, or with every member covered, `ctx.presence` itself. A read
+    lost to `degraded_reads.LOST_READ_ERRORS` leaves `ctx.presence`, and a relaxation whose
+    members it lacks yields no suggestion. Any other error propagates."""
     from search.engine.place import read_default_presence
-    from search.engine.region.state import presence_stat_vars
+    from search.engine.region.state import taker_stat_vars
 
     presence = ctx.presence
     if presence is None or ctx.place.default_scope is None:
@@ -1255,20 +1257,27 @@ def _relaxations_presence(
     role_keys = entity_role_keys(
         ctx.place.roles.resolved_entities, open_axes=ctx.place.roles.open_axes
     )
+    elected = [
+        taker_stat_vars(relaxation[0], relaxation[1], role_keys)
+        for relaxation in relaxations
+        if relaxation is not None
+    ]
     missing = list(
-        dict.fromkeys(
-            sv
-            for relaxation in relaxations
-            if relaxation is not None
-            for sv in presence_stat_vars(relaxation[0], relaxation[1], role_keys)
-            if not presence.covers(sv)
-        )
+        dict.fromkeys(sv for each in elected for sv in each.covered if not presence.covers(sv))
     )
     if not missing:
         return presence
+    served = list(
+        dict.fromkeys(sv for each in elected for sv in each.served if not presence.covers(sv))
+    )
     with fail_open_reads("nearest-real presence", budget_s=settings().nearest_real_budget_s):
         return read_default_presence(
-            graph=ctx.graph, sdmx=ctx.sdmx, stat_vars=missing, known=presence, deadline=ctx.deadline
+            graph=ctx.graph,
+            sdmx=ctx.sdmx,
+            stat_vars=missing,
+            consulted=served,
+            known=presence,
+            deadline=ctx.deadline,
         )
     return presence
 

@@ -334,7 +334,9 @@ class DefaultPresence:
     can answer differently. `cold_read` names the probed StatVars whose availability read this
     presence's request waited for off the settle pool, started or joined, which `cold_reads` counts
     against `MAX_COLD_READS_PER_REQUEST`. `unsettled_keys` holds the memo key each of `unsettled`
-    was read under, which `current_scope` looks up, and plays no part in equality.
+    was read under, which `current_scope` looks up, and plays no part in equality. `probed`
+    names the StatVars a call read as probes, outside its `consulted`, and plays no part in
+    equality either.
     """
 
     countries: tuple[str, ...]
@@ -342,6 +344,7 @@ class DefaultPresence:
     unsettled: frozenset[str] = field(default_factory=frozenset)
     cold_read: frozenset[str] = field(default_factory=frozenset)
     unsettled_keys: Mapping[str, _MemoKey] = field(default_factory=dict, compare=False, repr=False)
+    probed: frozenset[str] = field(default_factory=frozenset, compare=False, repr=False)
 
     @property
     def cold_reads(self) -> int:
@@ -397,6 +400,7 @@ class DefaultPresence:
                 **{sv: k for sv, k in other.unsettled_keys.items() if sv not in self.scopes},
                 **self.unsettled_keys,
             },
+            probed=self.probed | other.probed.difference(self.scopes),
         )
 
 
@@ -679,6 +683,8 @@ def _read_default_presence(
             **(known.unsettled_keys if known is not None else {}),
             **{sv: keys[sv] for sv in unsettled},
         },
+        probed=(known.probed if known is not None else frozenset())
+        | frozenset(sv for sv in missing if sv not in deciding),
     )
 
 

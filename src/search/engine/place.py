@@ -11,6 +11,7 @@ query that names no place takes the default place scope the datasets mint takes
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -31,6 +32,8 @@ from search.engine.errors import GraphReadFailure
 if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient
     from search.engine.clients.sdmx import EngineSdmxClient
+
+logger = logging.getLogger(__name__)
 
 # The graph type every member of a region's `countries` projection has.
 REGION_MEMBER_TYPE = "Country"
@@ -139,9 +142,16 @@ class ConsultedPresence:
 
     def consulted_scope(self, stat_var: str) -> DefaultPlaceScope:
         """The default scope of `stat_var` (`DefaultPresence.current_scope`), for a decision
-        that reads it."""
+        that reads it. An unsettled scope whose read took `stat_var` as a probe logs a debug
+        line, since the read that covered it did not wait for it as a consulted StatVar."""
         scope = self._presence.current_scope(stat_var)
         if not scope.settled:
+            if stat_var in self._presence.probed:
+                logger.debug(
+                    "The default scope of %r is consulted unsettled after its presence read "
+                    "took it as a probe",
+                    stat_var,
+                )
             note_unsettled_scope(stat_var)
         return scope
 

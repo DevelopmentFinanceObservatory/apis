@@ -1042,10 +1042,30 @@ def _group_stat_vars(
     )
 
 
-def _served_stat_vars(state: ResolveState, takers: Sequence[_Taker]) -> list[str]:
-    """The members a mint serves for each of `takers` (`TakerStatVars.served`), in taker
-    order, deduplicated: the StatVars whose scopes the takers' place contexts take."""
-    return list(dict.fromkeys(sv for taker in takers for sv in _stat_vars_of(state, taker).served))
+def _consulted_stat_vars(
+    state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
+) -> list[str]:
+    """The StatVars of a presence read for `takers` and the capped shapes at `group`'s
+    indices (`_group_stat_vars`) whose scopes a decision of the request can read, in order:
+    the members a mint serves for each taker (`TakerStatVars.served`), which its place context
+    and resolve take, then the group's recalled members (`default_scope_stat_vars`), which
+    the status rule reads D over (`_plan_status`, `availability.has_data_where_asked`) and
+    which become a shape's own once it is answered. A taker's recalled members it does not
+    serve are read by no decision, so the read probes them."""
+    return list(
+        dict.fromkeys(
+            [
+                *(sv for taker in takers for sv in _stat_vars_of(state, taker).served),
+                *default_scope_stat_vars(
+                    [
+                        state.capped_shapes[i]
+                        for i in dict.fromkeys(group)
+                        if 0 <= i < len(state.capped_shapes)
+                    ]
+                ),
+            ]
+        )
+    )
 
 
 def _taker_key(taker: _Taker) -> tuple[int, tuple[str, ...], RoleKeys]:
@@ -1157,8 +1177,8 @@ async def _place_contexts(
     its index. When one does and `state.default_presence` still lacks one of their
     StatVars or of the group's, one presence read off-thread adds those it lacks
     (`read_default_presence`), and the result becomes `state.default_presence`. The read
-    consults every taker's served members (`_served_stat_vars`), whose scopes their place
-    contexts take, and probes the rest (`_group_stat_vars`). Graph errors propagate as
+    consults the StatVars a decision can read (`_consulted_stat_vars`) and probes the rest
+    of `_group_stat_vars`. Graph errors propagate as
     retryable failures.
     """
     takers = [taker for taker in shapes if takes_default_scope(taker[0], taker[2])]
@@ -1172,7 +1192,7 @@ async def _place_contexts(
             graph=state.graph,
             sdmx=state.sdmx,
             stat_vars=_group_stat_vars(state, group, takers),
-            consulted=_served_stat_vars(state, takers),
+            consulted=_consulted_stat_vars(state, group, takers),
             known=state.default_presence,
             deadline=state.deadline,
         )
@@ -2007,7 +2027,7 @@ def _start_alternates_presence_read(
         for i in plan.alt_indices
     ):
         return None
-    return _submit_alternates_presence_read(state, _group_stat_vars(state, plan.alt_indices))
+    return _submit_alternates_presence_read(state, plan.alt_indices)
 
 
 def _submit_alternates_read[T](read: Callable[..., T], /, **kwargs: object) -> Future[T] | None:
@@ -2032,6 +2052,7 @@ def _presence_after_listing(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: list[str],
+    consulted: list[str],
     known: ConsultedPresence | None,
     deadline: float | None,
 ) -> ConsultedPresence:
@@ -2041,23 +2062,30 @@ def _presence_after_listing(
     if known is None and listing is not None:
         known = listing.result()
     return read_default_presence(
-        graph=graph, sdmx=sdmx, stat_vars=stat_vars, known=known, deadline=deadline
+        graph=graph,
+        sdmx=sdmx,
+        stat_vars=stat_vars,
+        consulted=consulted,
+        known=known,
+        deadline=deadline,
     )
 
 
 def _submit_alternates_presence_read(
-    state: ResolveState, stat_vars: list[str]
+    state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> Future[ConsultedPresence] | None:
-    """Submit the presence read of `stat_vars` (`_presence_after_listing`) on
-    `_ALTERNATES_POOL` (`_submit_alternates_read`), or return `None` when none is free. The
-    listing of Earth's countries started on that pool beside the elected shape's walk
-    (`state.alternates_listing`) gives its countries."""
+    """Submit the presence read of `takers` and the capped shapes at `group`'s indices
+    (`_presence_after_listing`, over `_group_stat_vars` and consulting
+    `_consulted_stat_vars`) on `_ALTERNATES_POOL` (`_submit_alternates_read`), or return
+    `None` when none is free. The listing of Earth's countries started on that pool beside
+    the elected shape's walk (`state.alternates_listing`) gives its countries."""
     return _submit_alternates_read(
         _presence_after_listing,
         listing=state.alternates_listing,
         graph=state.graph,
         sdmx=state.sdmx,
-        stat_vars=stat_vars,
+        stat_vars=_group_stat_vars(state, group, takers),
+        consulted=_consulted_stat_vars(state, group, takers),
         known=state.default_presence,
         deadline=state.deadline,
     )
@@ -2128,9 +2156,7 @@ async def _read_alternates_presence(
     if reason is None:
         if not _lacks_presence(state, others, list(takers.values())):
             return {}
-        read = _submit_alternates_presence_read(
-            state, _group_stat_vars(state, others, list(takers.values()))
-        )
+        read = _submit_alternates_presence_read(state, others, list(takers.values()))
         if read is None:
             reason = "no_capacity"
         else:

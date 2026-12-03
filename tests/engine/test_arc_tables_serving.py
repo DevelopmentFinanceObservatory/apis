@@ -94,6 +94,7 @@ from search.engine.retrieval.bound_values import (
     held_family_exact,
     held_family_memo,
     narrowed_to,
+    read_held_families,
     shape_member_facts,
     shape_query,
 )
@@ -1501,12 +1502,24 @@ def test_an_alternate_whose_bindings_no_member_holds_together_is_dropped_unread(
     assert (read.candidates, read.blocking) == ([], None)
 
 
-def test_the_election_read_consults_every_taker_s_served_members(
-    client: LiveGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("group", "consulted"),
+    [
+        pytest.param([], [_IMF_GG, _TOTAL], id="takers-alone"),
+        pytest.param([0], [_IMF_GG, _TOTAL, _BONDS], id="with-an-alternate"),
+    ],
+)
+def test_the_election_read_consults_every_stat_var_a_decision_can_read(
+    client: LiveGraphClient,
+    bind_catalogue,
+    monkeypatch: pytest.MonkeyPatch,
+    group: list[int],
+    consulted: list[str],
 ) -> None:
     """Two takers of the held debt family, one bound to the IMF and one binding nothing. The
-    presence read consults the members each serves, and probes the recalled bondholder member
-    beside them, so the per-request cap never cuts a served member."""
+    presence read consults the members each serves. It probes the recalled bondholder member,
+    which no decision over the takers reads, unless the shape recalled through it stands as
+    an alternate beside them, whose D the status rule reads over its recalled members."""
     shape = _held_debt_shape(client, bind_catalogue)
     roles = cast("PlaceAssignment", SimpleNamespace(sets={}, role_keys=RoleKeys()))
     takers = [(shape, [_imf()], roles), (shape, [], roles)]
@@ -1522,7 +1535,7 @@ def test_the_election_read_consults_every_taker_s_served_members(
     monkeypatch.setattr(phase_place_materialise, "read_default_presence", read_default_presence)
     monkeypatch.setattr(phase_place_materialise, "_unsettled_places", no_places)
     state = SimpleNamespace(
-        capped_shapes=[],
+        capped_shapes=[shape],
         taker_stat_vars={},
         default_presence=None,
         countries_listing=None,
@@ -1531,11 +1544,15 @@ def test_the_election_read_consults_every_taker_s_served_members(
         deadline=None,
     )
 
-    asyncio.run(_place_contexts(cast("ResolveState", state), takers, group=[]))
+    async def elect() -> None:
+        # The phases read held families off the event loop before electing.
+        await read_held_families([shape])
+        await _place_contexts(cast("ResolveState", state), takers, group=group)
 
-    assert reads == [
-        {"consulted": [_IMF_GG, _TOTAL], "stat_vars": [_IMF_GG, _BONDS, _TOTAL]},
-    ]
+    with held_family_memo():
+        asyncio.run(elect())
+
+    assert reads == [{"consulted": consulted, "stat_vars": [_IMF_GG, _BONDS, _TOTAL]}]
 
 
 def test_each_default_scope_taker_is_elected_once_off_the_event_loop(

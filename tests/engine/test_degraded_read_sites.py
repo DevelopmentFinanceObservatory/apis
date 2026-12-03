@@ -166,7 +166,11 @@ def _relaxation_walk(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
 
 
 def _relaxations_presence(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
-    monkeypatch.setattr(region_state, "presence_stat_vars", lambda *_args: ["Count_Person"])
+    monkeypatch.setattr(
+        region_state,
+        "taker_stat_vars",
+        lambda *_args: region_state.TakerStatVars(("Count_Person",), ("Count_Person",)),
+    )
     monkeypatch.setattr(grounding, "entity_role_keys", _no_role_keys)
     monkeypatch.setattr(place, "read_default_presence", _raising(error))
     ctx = _relaxation_ctx()
