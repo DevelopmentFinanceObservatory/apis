@@ -34,6 +34,7 @@ from dataset_store.snapshot import SnapshotRevoked, StoredArtifactLocation
 from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
+from datasets_api.analysis_roots import CarriedReads
 from datasets_api.config import DatasetsBuildSettings, Frame1DecodeSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
@@ -579,6 +580,7 @@ class _CountingOnResolve(FakeRootSource):
         self.on_analysis = threading.Event()
         # What a live source names when keying defers the run to its analysis thread.
         self.versions: dict[str, str] = {}
+        self.carried = CarriedReads()
 
     def resolve(self, root: Any, **kwargs: Any) -> ResolvedRoot:
         if root.spec_id == self.counted and self.ledger is not None:

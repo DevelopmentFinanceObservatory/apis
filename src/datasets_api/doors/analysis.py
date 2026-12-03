@@ -26,10 +26,13 @@
   the runner cannot read (`snapshot_not_found`, `artifact_expired`, `recipe_not_found`,
   `rendering_not_recorded`) carry `retry_mode` and `fix` beside the code, as the engine's
   refusal body (`dfo_analysis_engine.refusal.Refusal.as_json`) does. `snapshot_not_found` and
-  `artifact_expired` name `latest: true` as their fix; `recipe_not_found` and
-  `rendering_not_recorded`, which no version clears, name no fix and `do_not_retry`
-  (`analysis.FrameUnavailable.latest_clears`), and `rendering_not_recorded` names the root the
-  recipe cannot read, a root a version 1 recipe reads under a scope among them. A derived root
+  `artifact_expired` name `latest: true` as their fix, except for a root that pins a file
+  (`artifact_digest`), whose fix is a `fetch` naming its `advice`: `same_version` when the
+  link of the version the root posts moved, `newest` when the pin held and the read failed or
+  the root read the version its dataset resolved to (`analysis.FrameUnavailable.pin_advice`);
+  `recipe_not_found` and `rendering_not_recorded`, which no version clears, name no fix and
+  `do_not_retry` (`analysis.FrameUnavailable.latest_clears`), and `rendering_not_recorded`
+  names the root the recipe cannot read, a root a version 1 recipe reads under a scope among them. A derived root
   whose stored recipe states a `schema_version` other than 2, with
   `analysis_refuse_unmigrated_recipes` on, refuses retryable `recipe_not_migrated` (503) with `retry_mode` `retry_after_delay`, no fix
   and `Retry-After` `analysis.RECIPE_SETTLE_RETRY_AFTER_S`, whose detail says an operator
@@ -55,8 +58,11 @@ computed from cannot be proved. An engine refusal or a cap the computation meets
 frame is stored under the pair compared with. `unavailable_roots` names every root that cannot
 be read at its version, up to the root-row bound (`over_ceiling` then), with its code:
 `artifact_expired` once its stored frame has aged out, `snapshot_revoked` once its version is
-taken down. A root whose rendering's file has aged out is rendered in memory from its stored
-frame. A verification holds at most one ledger reservation at a time and nothing between them:
+taken down. A root that pins a file carries its refusal's `fix` too, `newest` for a version
+taken down, and is named apart from the same root unpinned. A root whose rendering's file has
+aged out is rendered in memory from its stored frame, unless it pins that file, which then
+refuses `artifact_expired`. A verification holds at most one ledger reservation at a time and
+nothing between them:
 one per `stat_var` column it reads, one for its in-memory renderings, root reads and
 computation, and one for a stored frame it reads to compare with (`analysis.verify_analysis`). A
 verification reads no stored answer and writes nothing: no frame, recipe, answer, version
@@ -209,6 +215,7 @@ from datasets_api.analysis import (
     HeadFrameUnreadable,
     HeadsUnsettled,
     Permit,
+    PinnedRootRevoked,
     PlannedRoot,
     PreparedAnalysis,
     RecipeFrozen,
@@ -232,7 +239,7 @@ from datasets_api.analysis import (
     stored_heads,
     verify_analysis,
 )
-from datasets_api.analysis_roots import LiveRootSource, settle_heads
+from datasets_api.analysis_roots import CarriedReads, LiveRootSource, settle_heads
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes import CODE_CATALOG
 from datasets_api.codes_analysis import ANALYSIS_STATUSES
@@ -271,6 +278,7 @@ from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.doors import DoorContribution, route_registry_endpoints
 from dfo_platform.problem import Envelope, Refusal, log_problem
 from dfo_platform.trace import get_trace_id
+from dfo_platform.wire import is_none
 
 logger = logging.getLogger(__name__)
 
@@ -439,6 +447,15 @@ class UnavailableRootBody(BaseModel):
     content_version: str
     code: str = Field(description="the Datasets code a run refuses the root with")
     reason: str
+    fix: dict[str, JsonValue] | None = Field(
+        default=None,
+        exclude_if=is_none,
+        description="for a root that pins a file, the call that clears the refusal, a fetch "
+        "naming its `advice`: `same_version`, a fetch of the version the pin names, with the "
+        "pinned and the linked digests, when the link of the version the root posts moved; "
+        "`newest`, a fetch of the dataset's newest version, when the pin held and the read "
+        "failed or the root read the version its dataset resolved to",
+    )
 
 
 class AnalysisVerified(BaseModel):
@@ -522,7 +539,7 @@ def _refused(exc: Exception) -> JSONResponse:
     elif isinstance(exc, RecipeNotMigrated):
         # The same request answers once an operator settles the recipe, so nothing is fixed.
         retry_mode, fix = RetryMode.RETRY_AFTER_DELAY.value, {}
-    elif isinstance(exc, FrameUnavailable):
+    elif isinstance(exc, FrameUnavailable | PinnedRootRevoked):
         retry_mode, fix = exc.retry_mode.value, exc.fix
     else:
         assert isinstance(exc, SeveralMembers)
@@ -820,6 +837,7 @@ def _key_job(
     body: AnalysisRequest,
     trace_id: str | None,
     settled: Mapping[str, str],
+    carried: CarriedReads,
 ) -> _Keyed:
     """Key `body` (`analysis.prepare_analysis`) from records alone and read the answer stored
     under its key. Its roots resolve with renders deferred (`LiveRootSource` `defer_renders`),
@@ -838,7 +856,14 @@ def _key_job(
     that needs a render is."""
     with keying_holds_no_bytes():
         if body.latest != STORED:
-            return _keyed(deps=deps, current=current, body=body, trace_id=trace_id, settled=settled)
+            return _keyed(
+                deps=deps,
+                current=current,
+                body=body,
+                trace_id=trace_id,
+                settled=settled,
+                carried=carried,
+            )
         reads = SharedVersionReads(stamped_reader(current.snapshot_reader, deps.facts_stamp))
         try:
             return _keyed(
@@ -847,6 +872,7 @@ def _key_job(
                 body=body,
                 trace_id=trace_id,
                 settled=settled,
+                carried=carried,
             )
         finally:
             reads.close()
@@ -859,10 +885,15 @@ def _keyed(
     body: AnalysisRequest,
     trace_id: str | None,
     settled: Mapping[str, str],
+    carried: CarriedReads,
 ) -> _Keyed:
-    """`_key_job` over the stores `deps` and `current` read."""
+    """`_key_job` over the stores `deps` and `current` read, marking reads in `carried`."""
     source = LiveRootSource(
-        deps=deps, recipes=current.recipe_store, defer_renders=True, settled=settled
+        deps=deps,
+        recipes=current.recipe_store,
+        defer_renders=True,
+        settled=settled,
+        carried=carried,
     )
     try:
         prepared = prepare_analysis(
@@ -878,7 +909,13 @@ def _keyed(
             unsettled=unsettled.heads,
         )
     except (RenderNeeded, SlotWhileKeying):
-        return _Keyed(body=body, source=None, prepared=None, answer=None, versions=source.versions)
+        return _Keyed(
+            body=body,
+            source=None,
+            prepared=None,
+            answer=None,
+            versions=source.versions,
+        )
     answer = stored_answered(
         prepared,
         stores=analysis_stores(current, deps=deps),
@@ -889,6 +926,7 @@ def _keyed(
         body=body,
         source=source,
         prepared=prepared,
+        versions=source.versions,
         answer=None
         if answer is None
         else _ready(
@@ -904,15 +942,28 @@ def _analysis_job(
     keyed: _Keyed,
     trace_id: str | None,
     running: RunningAnalyses,
+    carried: CarriedReads,
 ) -> dict[str, Any]:
     """Compute and store the keyed run, joining a run of its key this process is computing.
     The answer stored under the key since it was keyed answers in its place. A run keying
     could not prepare from records is prepared here, rendering what its roots need, its newest
-    roots reading the versions keying read (`_Keyed.versions`), so it reads no head."""
+    roots reading the versions keying read (`_Keyed.versions`), so it reads no head, and
+    marking its reads in the request's `carried`, so it marks no read keying marked. A run
+    with a root that pins a file is prepared here again even when keying prepared it, so each
+    pin is checked against the link the run reads (`LiveRootSource._check_pin`) and a link
+    replaced since keying refuses (`PinnedFileReplaced`). It reads the versions keying read
+    and the StatVars any earlier source of the request read (`CarriedReads.stat_vars`), so
+    its unpinned roots read no head and no stored frame again."""
     stores = analysis_stores(current, deps=deps)
     body, source, prepared = keyed.body, keyed.source, keyed.prepared
-    if prepared is None or source is None:
-        source = LiveRootSource(deps=deps, recipes=current.recipe_store, settled=keyed.versions)
+    if (
+        prepared is None
+        or source is None
+        or any(root.pinned is not None for root in prepared.resolved)
+    ):
+        source = LiveRootSource(
+            deps=deps, recipes=current.recipe_store, settled=keyed.versions, carried=carried
+        )
         prepared = prepare_analysis(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
@@ -959,13 +1010,19 @@ def _anchor_key_job(
     body: AnchorRequest,
     trace_id: str | None,
     settled: Mapping[str, str],
+    carried: CarriedReads,
 ) -> _AnchorKeyed:
     """Resolve `body`'s roots from records, as `_key_job` resolves a run's, for the version
     each newest dataset reads and the heads that need settling first. A root that needs a
     frame read to resolve, or reaches a ledger slot (`admission.keying_holds_no_bytes`), is
-    resolved on the anchor's analysis thread."""
+    resolved on the anchor's analysis thread. Its reads are marked in the request's
+    `carried`."""
     source = LiveRootSource(
-        deps=deps, recipes=current.recipe_store, defer_renders=True, settled=settled
+        deps=deps,
+        recipes=current.recipe_store,
+        defer_renders=True,
+        settled=settled,
+        carried=carried,
     )
     try:
         with keying_holds_no_bytes():
@@ -989,12 +1046,15 @@ def _anchor_job(
     body: AnchorRequest,
     trace_id: str | None,
     versions: Mapping[str, str],
+    carried: CarriedReads,
 ) -> dict[str, Any]:
     """The anchor of `body`, its newest roots reading the versions keying read (`versions`),
-    so it reads no head."""
+    so it reads no head, marking its reads in the request's `carried`."""
     anchor, roots = run_anchor(
         body,
-        source=LiveRootSource(deps=deps, recipes=current.recipe_store, settled=versions),
+        source=LiveRootSource(
+            deps=deps, recipes=current.recipe_store, settled=versions, carried=carried
+        ),
         bounds=analysis_bounds(current),
         permit=analysis_permit(current, deps),
         ledger=current.materialise_ledger,
@@ -1015,6 +1075,7 @@ _REFUSED = (
     AnalysisRefused,
     SeveralMembers,
     FrameUnavailable,
+    PinnedRootRevoked,
     AnalysisTooLarge,
     RecipeFrozen,
     RecipeNotMigrated,
@@ -1302,6 +1363,7 @@ class _AnalysisRoutes:
         body: AnalysisRequest | AnchorRequest,
         trace_id: str | None,
         settled: Mapping[str, str],
+        carried: CarriedReads,
     ) -> K:
         """Key `body` on a thread of the analysis key executor (`_key_job`, or
         `_anchor_key_job` for an anchor), waiting for one as the module docstring says. The
@@ -1329,6 +1391,7 @@ class _AnalysisRoutes:
                 body=body,
                 trace_id=trace_id,
                 settled=settled,
+                carried=carried,
             )
         finally:
             self._keying -= 1
@@ -1343,14 +1406,15 @@ class _AnalysisRoutes:
         caller: str,
         body: AnalysisRequest | AnchorRequest,
         trace_id: str | None,
+        carried: CarriedReads,
         unusable: Mapping[str, str] | None = None,
     ) -> K:
         """Key `body` with `job` on the analysis key executor, settle the newest heads it
         names in one job on the work executor (`_settle`), and key it once more over the
         versions settled. `unusable` maps a served id to a stored frame of its head's version a
         run found unreadable (`HeadFrameUnreadable`), and those heads are settled too, the
-        frame named, whatever keying named. The caller holds one of its keying share across
-        the three stages.
+        frame named, whatever keying named. Both keyings mark their reads in the request's
+        `carried`. The caller holds one of its keying share across the three stages.
 
         Raises:
             CallerOverShare: `caller` already holds its keying share.
@@ -1372,6 +1436,7 @@ class _AnalysisRoutes:
             timings=timings,
             body=body,
             trace_id=trace_id,
+            carried=carried,
         )
         with self._keying_shares.hold(caller, share=share, timings=timings):
             keyed = await key(settled={})
@@ -1449,6 +1514,9 @@ class _AnalysisRoutes:
             current: Deps, deps: DefinitionDeps, timings: PhaseTimings, caller: str
         ) -> dict[str, Any]:
             trace_id = get_trace_id()
+            # Every source of the request, across a run again on an unreadable frame, marks
+            # each read once.
+            carried = CarriedReads()
 
             async def run(unusable: Mapping[str, str] | None) -> dict[str, Any]:
                 keyed = await self._settled(
@@ -1459,6 +1527,7 @@ class _AnalysisRoutes:
                     caller=caller,
                     body=body,
                     trace_id=trace_id,
+                    carried=carried,
                     unusable=unusable,
                 )
                 if keyed.answer is not None:
@@ -1471,6 +1540,7 @@ class _AnalysisRoutes:
                     caller=caller,
                     keyed=keyed,
                     trace_id=trace_id,
+                    carried=carried,
                 )
 
             return await _once_more_if_unreadable(run)
@@ -1480,7 +1550,7 @@ class _AnalysisRoutes:
     async def post_analysis(self, body: AnalysisRequest, request: Request) -> JSONResponse:
         """Compute a recipe tree and store its frame. Answers the stored frame's format 2 ref,
         `pending` while a root builds, or the refusal with its fix. With `verify`, compute it
-        again at its pinned versions, storing nothing, for the `verify` grant's holder."""
+        again at the versions its roots name, storing nothing, for the `verify` grant's holder."""
         if body.verify:
             _admit_verify(request, self._cell.get().settings)
             return await self._run(
@@ -1505,6 +1575,7 @@ class _AnalysisRoutes:
         ) -> dict[str, Any]:
             trace_id = get_trace_id()
             parsed_populations(body)
+            carried = CarriedReads()
 
             async def run(unusable: Mapping[str, str] | None) -> dict[str, Any]:
                 versions: Mapping[str, str] = {}
@@ -1517,6 +1588,7 @@ class _AnalysisRoutes:
                         caller=caller,
                         body=body,
                         trace_id=trace_id,
+                        carried=carried,
                         unusable=unusable,
                     )
                     versions = keyed.versions
@@ -1530,6 +1602,7 @@ class _AnalysisRoutes:
                     body=body,
                     trace_id=trace_id,
                     versions=versions,
+                    carried=carried,
                 )
 
             return await _once_more_if_unreadable(run)
