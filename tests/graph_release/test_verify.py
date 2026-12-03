@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from artifact_publication.uri import join_uri, write_uri_bytes
 from graph_release import job, verify
 from graph_release.declarations import WITHHOLD_DATASETS_ENV
 from graph_release.format import Manifest
@@ -32,14 +33,9 @@ def _build_declarations_hash(withhold: str = "") -> str:
     return job.release_declarations(settings).declarations_hash()
 
 
-def _image_release(root: str, **options: object) -> Manifest:
+def _image_release(root: str) -> Manifest:
     """A release whose views build, built from this image's inputs with nothing withheld."""
-    return build_view_release(
-        root,
-        builder_code_hash=job.builder_code_hash(),
-        declarations_hash=_build_declarations_hash(),
-        **options,
-    )
+    return build_view_release(root, **_image_inputs())
 
 
 @pytest.fixture(autouse=True)
@@ -87,6 +83,16 @@ def test_verify_opens_the_pointers_release_with_its_views(
         assert logged["error"] == "ViewRefused"
 
 
+def test_verify_reports_no_pointer_whatever_the_withhold_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("GRAPH_RELEASE_URI", (tmp_path / "releases").as_uri())
+    monkeypatch.setenv(WITHHOLD_DATASETS_ENV, "no-such-dataset")
+
+    assert verify.main() == verify.NO_POINTER
+    assert _logged(capsys)["outcome"] == "no_pointer"
+
+
 def test_verify_refuses_without_a_uri(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
@@ -96,30 +102,27 @@ def test_verify_refuses_without_a_uri(
     assert _logged(capsys)["outcome"] == "no_uri"
 
 
-@pytest.mark.parametrize(
-    ("built_from", "stale"),
-    [
-        ({"declarations_hash": _build_declarations_hash("IATI")}, "declarations_hash"),
-        ({"builder_code_hash": "another-builder"}, "builder_code_hash"),
-    ],
-    ids=["declarations", "builder-code"],
-)
+def _image_inputs() -> dict[str, str]:
+    """The builder code and declarations hashes this image builds from with nothing withheld."""
+    return {
+        "builder_code_hash": job.builder_code_hash(),
+        "declarations_hash": _build_declarations_hash(),
+    }
+
+
+@pytest.mark.parametrize("stale", ["declarations_hash", "builder_code_hash"])
 def test_verify_refuses_a_release_built_from_other_inputs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    built_from: dict[str, str],
     stale: str,
 ):
+    other = {
+        "declarations_hash": _build_declarations_hash("IATI"),
+        "builder_code_hash": "another-builder",
+    }
     root = (tmp_path / "releases").as_uri()
-    published = build_view_release(
-        root,
-        **{
-            "builder_code_hash": job.builder_code_hash(),
-            "declarations_hash": _build_declarations_hash(),
-            **built_from,
-        },
-    )
+    published = build_view_release(root, **{**_image_inputs(), stale: other[stale]})
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
 
     assert verify.main() == verify.STALE_INPUTS
@@ -132,6 +135,55 @@ def test_verify_refuses_a_release_built_from_other_inputs(
         if logged["release_inputs"][key] != value
     }
     assert differing == {stale}
+    assert logged["override"] == f"python -m graph_release.hold set {published.release_id}"
+
+
+@pytest.mark.parametrize(
+    ("record", "status", "outcome"),
+    [
+        (
+            lambda release_id, image: {"last_built": {"release_id": release_id, "inputs": image}},
+            verify.OPENED,
+            "opened",
+        ),
+        (
+            lambda _release_id, image: {"last_built": {"release_id": "another", "inputs": image}},
+            verify.STALE_INPUTS,
+            "stale_inputs",
+        ),
+        (
+            lambda release_id, image: {
+                "last_built": {
+                    "release_id": release_id,
+                    "inputs": {"builder_code_hash": image["builder_code_hash"]},
+                }
+            },
+            verify.STALE_INPUTS,
+            "stale_inputs",
+        ),
+        (lambda _release_id, _image: None, verify.STALE_INPUTS, "stale_inputs"),
+        (lambda _release_id, _image: [], verify.REFUSED, "refused"),
+    ],
+    ids=["records-this-release", "records-another-release", "one-hash", "no-state", "not-object"],
+)
+def test_verify_reads_the_state_files_record_of_the_release(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    record: Callable[[str, dict[str, str]], object],
+    status: int,
+    outcome: str,
+):
+    # The manifest holds other inputs, as after a build whose release id equals the serving one.
+    root = (tmp_path / "releases").as_uri()
+    published = build_view_release(root)
+    state = record(published.release_id, _image_inputs())
+    if state is not None:
+        write_uri_bytes(join_uri(root, job.STATE_FILE), json.dumps(state).encode())
+    monkeypatch.setenv("GRAPH_RELEASE_URI", root)
+
+    assert verify.main() == status
+    assert _logged(capsys)["outcome"] == outcome
 
 
 @pytest.mark.parametrize(
