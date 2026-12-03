@@ -152,6 +152,7 @@ from search.engine.retrieval.bound_values import (
     entity_role_keys,
     identity_dataset,
     identity_query,
+    index_member_rows,
     part_datasets,
     part_source,
     refuse_source_outside_family,
@@ -975,16 +976,30 @@ def test_a_code_only_the_second_dataset_carries_elects_it_at_every_door(index):
 
 
 @pytest.mark.parametrize(
-    ("named", "refused"),
-    [(_DONORS, True), (_DETAIL, False)],
-    ids=["named-table-without-the-code", "named-table-with-the-code"],
+    ("named", "member_name", "refused"),
+    [(_DONORS, None, True), (_DETAIL, None, False), (_DONORS, "K1 aid", True)],
+    ids=[
+        "named-table-without-the-code",
+        "named-table-with-the-code",
+        "named-table-without-the-code-whose-members-name-it",
+    ],
 )
-def test_a_named_part_refuses_a_code_its_table_does_not_carry(index, named, refused):
+def test_a_named_part_refuses_a_code_its_table_does_not_carry(index, named, member_name, refused):
     """`channel` K1 is a code only `_DETAIL`'s rows of `_SHARED` carry. The part naming
     `_DONORS` keeps the shared shape, whose slot keys are the whole five-tuple's, yet its
     table holds no `channel` code, so the term is unavailable on it and the part refuses
-    `qualifier_not_bound` once bound. The part naming `_DETAIL` can bind it."""
+    `qualifier_not_bound` once bound. The part naming `_DETAIL` can bind it. Member names
+    cover only a term in a code system the shape declares no slot for, so `_DONORS` still
+    refuses K1 when every member's name holds it."""
     (shape,) = _dataset_candidates([_derived_shape(_SHARED)], part_scope(named))
+    if member_name is not None:
+        shape = dataclasses.replace(
+            shape,
+            sv_arc_facts={
+                row.dcid: {"name": {"nodes": [{"value": member_name}]}}
+                for row in index_member_rows(shape, index)
+            },
+        )
     measure_index = MeasureIndex(axes=(), values=(), partition_labels=())
     vocabulary = shape_vocabulary(shape)
     reading = read_text("K1 aid", index, measure_index, vocabularies=[vocabulary])

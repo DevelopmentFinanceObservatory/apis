@@ -2685,6 +2685,39 @@ _GNI_READ = DenominatorRead(
 )
 
 
+def _named_members_shape(
+    pop_type: str,
+    measured_property: str,
+    denominator: str | None,
+    names: Sequence[str | None],
+) -> ShapeDraft:
+    """A shape the index does not carry and that declares no slot. It stands for one member
+    per entry of `names`, each named by its entry, or unnamed where the entry is None."""
+    return ShapeDraft(
+        shape_id=f"{pop_type}_{measured_property}".casefold(),
+        label=next(name for name in names if name),
+        pop_type_dcid=pop_type,
+        meas_prop_dcid=measured_property,
+        stat_type_dcid="measuredValue",
+        meas_qual_dcid=None,
+        meas_denom_dcid=denominator,
+        slot_keys=(),
+        sv_arc_facts={
+            f"sv_{position}": {"name": {"nodes": [{"value": name}]}} if name else {}
+            for position, name in enumerate(names)
+        },
+    )
+
+
+_DENSITY_SHAPE = _named_members_shape(
+    "Person", "count", "area", ["Population Density", "Rural Population Density"]
+)
+_ENERGY_SHAPE = _named_members_shape(
+    "Energy", "consumption", None, ["Energy consumption", "Energy consumption: renewable"]
+)
+_HALF_NAMED_SHAPE = _named_members_shape("Person", "count", "area", ["Population Density", None])
+
+
 @pytest.mark.parametrize(
     ("variable", "shape", "denominators", "refused"),
     [
@@ -2698,8 +2731,22 @@ _GNI_READ = DenominatorRead(
             {"Amount_EconomicActivity_GrossNationalIncome_Nominal": _GNI_READ},
             [],
         ),
+        ("population density", _DENSITY_SHAPE, {}, []),
+        ("energy consumption", _ENERGY_SHAPE, {}, []),
+        ("population density for police", _DENSITY_SHAPE, {}, ["police"]),
+        ("population density", _HALF_NAMED_SHAPE, {}, ["population"]),
     ],
-    ids=["acronym", "expansion", "other-words", "named-only-in-the-label", "the-shape-s-base"],
+    ids=[
+        "acronym",
+        "expansion",
+        "other-words",
+        "named-only-in-the-label",
+        "the-shape-s-base",
+        "member-name-words-person-count",
+        "member-name-words-other-measure",
+        "a-word-no-member-name-holds",
+        "one-member-unnamed",
+    ],
 )
 def test_a_term_naming_the_elected_measure_is_no_unread_qualifier(
     variable, shape, denominators, refused
@@ -2710,7 +2757,13 @@ def test_a_term_naming_the_elected_measure_is_no_unread_qualifier(
     part refuses on, and so does "GNI" on a disbursement shape whose label alone names
     gross national income: its pairs hold a declared measure, so its label names none. Once
     the denominator read names the StatVar it divides by gross national income, "GNI" is
-    its base and read."""
+    its base and read.
+
+    On a shape the index does not carry, the words every member's name holds are the
+    measure. "population" names `CRSTypeOfFinance4` and "energy" `CRSPurposeCode230`, but
+    every member's name holds the word, so the term is the measure. "police" names a
+    purpose no member's name holds, so it stays refused. "population" is refused too where
+    one member of the shape has no name, since that member may lack the word."""
     spans = read_text(variable, _REAL_INDEX, get_measure_index()).everywhere.spans
     state = _part_state(variable, [shape])
     state.denominator_reads = denominators
