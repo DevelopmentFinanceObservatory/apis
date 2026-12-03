@@ -640,6 +640,169 @@ def test_the_jev_quantity_read_is_its_own_request():
     assert output == assemble_quantity(_GOLDEN.answers, _GOLDEN.denominators)
 
 
+_PART_QUANTITY = dataclasses.replace(_QUANTITY, part=0, pool="ours")
+
+
+def _quantity_sent(request: QuantityRequest) -> tuple[object, dict]:
+    """The Jev request `request` sends, as `FakeAsk` records it."""
+    state, questions = quantity_request(
+        request.variable,
+        request.denominators,
+        bind_variable=request.bind_variable,
+        query=request.query_text,
+    )
+    return state, dict(questions)
+
+
+class _FirstRequestAsk(FakeAsk):
+    """`FakeAsk` whose first request answers, times out, or waits until it is cancelled,
+    as `first` says, and that answers every later request."""
+
+    def __init__(self, first: str) -> None:
+        super().__init__()
+        self.first = first
+        self.cancelled = False
+
+    async def __call__(self, state, questions, *, settings):
+        if not self.requests and self.first == "fails":
+            self.requests.append((state, dict(questions)))
+            raise JevError(None, "timeout")
+        if not self.requests and self.first == "hangs":
+            self.requests.append((state, dict(questions)))
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                self.cancelled = True
+                raise
+        return await super().__call__(state, questions, settings=settings)
+
+
+_OTHER_QUANTITY = dataclasses.replace(_PART_QUANTITY, denominators=[])
+
+
+@pytest.mark.parametrize(
+    ("early", "first", "outcome", "booked"),
+    [
+        (_PART_QUANTITY, "answers", "served", 1),
+        (_OTHER_QUANTITY, "answers", "differs", 2),
+        (_OTHER_QUANTITY, "hangs", "differs", 1),
+        (_OTHER_QUANTITY, "fails", "failed", 1),
+    ],
+    ids=["equal", "differs-answered", "differs-running", "differs-failed"],
+)
+def test_an_early_quantity_read_serves_only_an_equal_request(early, first, outcome, booked, caplog):
+    """A part's own quantity read takes the answer of its early read
+    (`FallbackBinder.start_quantity`) when it asks an equal request, and sends no request of
+    its own. An early read of another request is discarded. One Jev answered books its
+    usage with the part's read, so each request Jev answered is booked once, one
+    running is cancelled and awaited, and one that failed logs ``failed``. The part's
+    ``binder_part`` line reports the request that answered."""
+    caplog.set_level(logging.INFO, logger="search.engine.binders")
+    ask = _FirstRequestAsk(first)
+    gemini = _GeminiDouble(_ELECTS_FIRST)
+    binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=gemini)
+
+    async def read():
+        binder.start_quantity(early)
+        task = binder._early[0].task
+        for _ in range(100):
+            if ask.requests:
+                break
+            await asyncio.sleep(0)
+        answer = await binder.read_quantity(_PART_QUANTITY, llm=None)
+        return answer, task.done()
+
+    (_output, usage), settled = asyncio.run(read())
+
+    served = outcome == "served"
+    sent = [_quantity_sent(early)] + ([] if served else [_quantity_sent(_PART_QUANTITY)])
+    assert ask.requests == sent
+    assert (gemini.quantity_calls, ask.cancelled, settled) == (0, first == "hangs", True)
+    one = JevCall(ms=0, input_tokens=120, output_tokens=4).usage
+    assert usage == {key: count * booked for key, count in one.items()}
+    (line,) = _binder_parts(caplog)
+    assert (_fields(line)["served_by"], _fields(line)["fallback"]) == ("jev", "-")
+    (early_line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("early")]
+    assert _fields(early_line)["outcome"] == outcome
+
+
+def test_a_failed_early_quantity_read_falls_back_without_a_second_jev_request(caplog):
+    """An early read of the part's own request that failed is the part's failed Jev call:
+    the part's read falls back to Gemini on its failure without another Jev request, and
+    later calls of the part inherit it."""
+    caplog.set_level(logging.INFO, logger="search.engine.binders")
+    ask = _FirstRequestAsk("fails")
+    gemini = _GeminiDouble(_ELECTS_FIRST)
+    binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=gemini)
+
+    async def read():
+        binder.start_quantity(_PART_QUANTITY)
+        return await binder.read_quantity(_PART_QUANTITY, llm=None)
+
+    with recording_fallbacks() as fallbacks:
+        answer = asyncio.run(read())
+
+    assert answer == (_GEMINI_QUANTITY, _GEMINI_USAGE)
+    assert (len(ask.requests), gemini.quantity_calls) == (1, 1)
+    assert fallbacks.reasons == ["timeout"]
+    (line,) = _binder_parts(caplog)
+    assert {k: _fields(line)[k] for k in ("served_by", "jev_error")} == {
+        "served_by": "gemini",
+        "jev_error": "timeout",
+    }
+    (early_line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("early")]
+    assert _fields(early_line)["outcome"] == "failed"
+
+
+def test_an_answered_early_read_a_raising_read_meets_books_into_the_record():
+    """A part's read that raises after its early read of another request was answered
+    books the early read's usage once, in the enclosing `recording_llm_usage` record."""
+
+    class _AnswersOnceAsk(FakeAsk):
+        async def __call__(self, state, questions, *, settings):
+            if self.requests:
+                raise JevError(None, "timeout")
+            return await super().__call__(state, questions, settings=settings)
+
+    class _RaisingGemini(_GeminiDouble):
+        async def read_quantity(self, request, *, llm):
+            raise LLMInfraError("gemini down")
+
+    binder = FallbackBinder(
+        primary=JevBinder(ask=_AnswersOnceAsk()), fallback=_RaisingGemini(_ELECTS_FIRST)
+    )
+
+    async def read():
+        binder.start_quantity(_OTHER_QUANTITY)
+        await binder._early[0].task
+        with pytest.raises(LLMInfraError):
+            await binder.read_quantity(_PART_QUANTITY, llm=None)
+
+    with llm_client.recording_llm_usage() as spent:
+        asyncio.run(read())
+
+    assert spent.calls == [JevCall(ms=0, input_tokens=120, output_tokens=4).usage]
+
+
+def test_an_early_quantity_read_no_read_takes_is_cancelled():
+    """An early read its part never takes is cancelled when the part drops it
+    (`FallbackBinder.drop_quantity`)."""
+    ask = _FirstRequestAsk("hangs")
+    binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=_GeminiDouble(_ELECTS_FIRST))
+
+    async def drop():
+        binder.start_quantity(_PART_QUANTITY)
+        for _ in range(100):
+            if ask.requests:
+                break
+            await asyncio.sleep(0)
+        await binder.drop_quantity(0)
+
+    asyncio.run(drop())
+
+    assert (len(ask.requests), ask.cancelled) == (1, True)
+
+
 def _electing(item: GoldenItem) -> GoldenItem:
     """`item` with no ``none`` share in ``electq``, so a part whose stored share declines
     (`jev_assemble._declines`) elects."""
@@ -1241,7 +1404,7 @@ class _TwiceGemini(_GeminiDouble):
     async def bind(self, request, *, llm):
         self.llms.append(llm)
         output = self._outputs.pop(0)
-        llm_client._note_spent(_GEMINI_USAGE)
+        llm_client.note_spent_usage(_GEMINI_USAGE)
         await asyncio.sleep(0)
         # `FixedBinder.bind` reads `_output` without awaiting, so the two calls never mix.
         self._output = output

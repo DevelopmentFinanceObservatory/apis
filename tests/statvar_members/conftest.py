@@ -27,8 +27,10 @@ class FakeMemberArcReader:
         *,
         arcs: Mapping[str, Mapping[str, tuple[str, ...]]],
         force_truncated: bool = False,
+        source_key: str = "fake",
     ) -> None:
         self._arcs = arcs
+        self._source_key = source_key
         self._force_truncated = force_truncated
         self.calls: dict[str, int] = {
             "node_subjects": 0,
@@ -39,6 +41,9 @@ class FakeMemberArcReader:
     def generation_stamp(self) -> GenerationStamp:
         """An unknown generation, for a caller that walks through the shared enumerator."""
         return GenerationStamp(token=None)
+
+    def source_key(self) -> str:
+        return self._source_key
 
     def node_subjects(
         self,
