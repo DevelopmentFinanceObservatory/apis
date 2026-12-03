@@ -93,7 +93,7 @@ def elected_year(series_by_year: Mapping[int, int]) -> int | None:
     each year: of the three calendar years ending at the newest year any series holds, the
     newest one held by at least `ANCHOR_SHARE` of the series the fullest of the three
     holds. A year `series_by_year` omits holds none. None when no series holds a year. A
-    caller leaves out the years it does not elect among, as `CoverageIndex.elected_years`
+    caller leaves out the years it does not elect among, as `CoverageIndex.elected_family_year`
     leaves out those after the index's build year.
 
     The counts are of the series a read holds before any `latest` reduction. The series
@@ -673,30 +673,6 @@ class _SeriesRead:
     firsts: np.ndarray
 
 
-@dataclass(frozen=True, slots=True)
-class _ElectedRuns:
-    """The variables of a series read (`_SeriesRead`), one run of its series each, in
-    order (`CoverageIndex._elected_runs`): each run's variable `names`, each series' run
-    (`run_of`), each run's `held` year masks, whether it holds a year up to `build_year`
-    (`electing`), and the year it elects (`years`), -1 where it elects none."""
-
-    names: list[str]
-    run_of: np.ndarray
-    held: np.ndarray
-    electing: np.ndarray
-    years: np.ndarray
-
-    def elected(self) -> dict[str, int]:
-        """Each electing variable's year (`CoverageIndex.elected_years`)."""
-        return {
-            name: year
-            for name, year, electing in zip(
-                self.names, self.years.tolist(), self.electing.tolist(), strict=True
-            )
-            if electing
-        }
-
-
 type SeriesKeyTuple = tuple[str, str, str]
 """One series' `(variable, recipient, donor)` key, `ABSENT_ENTITY` for a role it does not
 bind (`SeriesYears.keys`)."""
@@ -1068,7 +1044,7 @@ class CoverageIndex:
         pair's year masks into one (`_pair_year_masks`), which `years_held` reads.
 
         `build_year` is the calendar year the coverage was read in, the last year a
-        `latest` read elects (`elected_years`). None sets no last year.
+        `latest` read elects (`elected_family_year`). None sets no last year.
 
         Raises `ValueError` if mask columns differ from `horizon` or a
         `(variable, facet_id, donor, recipient)` key repeats.
@@ -1120,7 +1096,7 @@ class CoverageIndex:
     def build_year(self) -> int | None:
         """The calendar year the coverage was read in, from the release manifest's read
         timestamp, or None for an index built without one. A `latest` read elects no later year
-        (`elected_years`), since a year after it holds projections."""
+        (`elected_family_year`), since a year after it holds projections."""
         return self._build_year
 
     def _to_build_year(self, masks: np.ndarray) -> np.ndarray:
@@ -1989,7 +1965,7 @@ class CoverageIndex:
         when nothing survives `bound` and the window.
 
         `elected` is set for a `latest` read, which passes no window, and holds the year
-        each variable elected (`elected_years`). Each variable then serves that year, or
+        each variable elected (`elected_family_year`). Each variable then serves that year, or
         its own latest year when `elected` omits it. The headline's year is the newest any
         variable heads: the year it elected or, absent from `elected`, its latest year up
         to `build_year`, so a projection after `build_year` heads nothing. It is counted
@@ -2217,75 +2193,6 @@ class CoverageIndex:
         a row holding no observation in `year`, and for a year outside the horizon."""
         return _year_only_words(masks, year, self._horizon)
 
-    def elected_years(
-        self,
-        *,
-        variables: Sequence[str],
-        bound: BoundRoles = _NO_BINDING,
-        served: Iterable[tuple[str, str, str | None, str | None]] | None = None,
-        excluded: Iterable[tuple[str, Role, str]] = (),
-        admits: Callable[[str, str], bool] | None = None,
-        include: frozenset[str] = frozenset(),
-    ) -> dict[str, int]:
-        """The year a `latest` read of `variables` under `bound` serves each variable
-        (`elected_year`), counted over the series `served`, `excluded` and `admits` select
-        as they do for `series_years`, across their whole history up to `build_year`, less
-        the years a read opting in to `include` holds back (`series_years`).
-
-        Those series are the ones the read holds before it reduces any to one year: every
-        series of the facets it reads, less the rows it leaves out. Every count, reduction
-        and headline of one read takes its years from one call.
-
-        A variable elects no year, and is absent, when the index holds no selected row of
-        it or when none of its selected series holds a year up to `build_year`. Such a
-        variable serves its own latest period."""
-        read = self._series_read(
-            variables=variables,
-            bound=bound,
-            served=served,
-            excluded=excluded,
-            admits=admits,
-            first_year=None,
-            last_year=None,
-            include=include,
-        )
-        if read is None:
-            return {}
-        return self._elected_runs(read).elected()
-
-    def _elected_runs(self, read: _SeriesRead) -> _ElectedRuns:
-        """`elected_year` of every variable of `read` at once (`_ElectedRuns`). A variable's
-        series form one run of the read, so each variable's newest year and its series
-        holding each of the three years ending there are reductions over runs."""
-        codes = _codes(read.rows[VARIABLE_COLUMN])[read.firsts]
-        changes = np.r_[True, codes[1:] != codes[:-1]]
-        starts = np.flatnonzero(changes)
-        run_of = np.cumsum(changes) - 1
-        held = np.bitwise_or.reduceat(read.masks, starts)
-        built = self._to_build_year(held)
-        electing = _holds_any(built)
-        newest = np.full(len(starts), self._horizon.epoch_year, dtype=np.int64)
-        newest[electing] = _year_bounds(built[electing], self._horizon)[1]
-        series = np.arange(len(codes))
-        counts = np.zeros((len(starts), _HEADLINE_YEARS), dtype=np.int64)
-        for back in range(_HEADLINE_YEARS):
-            # A year before the horizon's first is held by no series.
-            offsets = newest - back - self._horizon.epoch_year
-            word, bit = np.divmod(np.maximum(offsets, 0)[run_of], MASK_WORD_BITS)
-            holds = (read.masks[series, word] >> bit.astype(np.uint64)) & np.uint64(1)
-            counts[:, back] = np.add.reduceat(holds.astype(np.int64), starts) * (offsets >= 0)
-        floor = ANCHOR_SHARE * counts.max(axis=1)
-        # The newest of the three years at least `floor` series hold (`elected_year`).
-        years = np.where(electing, newest - (counts >= floor[:, None]).argmax(axis=1), -1)
-        dictionary = cast("pa.DictionaryArray", read.rows[VARIABLE_COLUMN].chunk(0)).dictionary
-        return _ElectedRuns(
-            names=_decode(dictionary, codes[starts]),
-            run_of=run_of,
-            held=held,
-            electing=electing,
-            years=years,
-        )
-
     def elected_family_year(
         self,
         *,
@@ -2294,17 +2201,17 @@ class CoverageIndex:
         include: frozenset[str] = frozenset(),
     ) -> int | None:
         """The one year a `latest` read of several variables serves every one of them: the
-        year `elected_year` elects over the pooled series of every selection, counted as
-        `elected_years` counts one variable's, up to `build_year` and less the years a read
-        opting in to `include` holds back. A series is a `(variable, recipient, donor)`
+        year `elected_year` elects over the pooled series of every selection, up to
+        `build_year` and less the years a read opting in to `include` holds back. A series is a `(variable, recipient, donor)`
         key, so the selections' series are disjoint when their variables are. None when no
         selected series holds a year up to `build_year`.
 
         A `latest` read serves one period for the whole read: the year the coverage index
         elects over the pooled series of every member, and a series with no row in that
         year serves nothing. The Datasets mint of a group (`materialise.generation
-        .family_latest_year`) and its staleness recheck elect through this function, and a
-        read of one variable elects the year `elected_years` gives it."""
+        .family_latest_year`) and its staleness recheck, Search's answer
+        (`retrieval.coverage.plan_election`) and a sources row (`family_latest`) elect
+        through this function."""
         found = self.family_latest(selections=selections, admits=admits, include=include)
         return None if found is None else found.year
 
@@ -2376,7 +2283,7 @@ class CoverageIndex:
     ) -> dict[int, int]:
         """How many series of `variables` under `bound` hold each year of `[first_year,
         last_year]`, a year none holds kept at zero: the series `headline` counts in
-        `recent_years` and `elected_years` elects over, selected by `served`, `excluded`
+        `recent_years` and `elected_family_year` elects over, selected by `served`, `excluded`
         and `include` as they select them."""
         read = self._series_read(
             variables=variables,
@@ -2712,7 +2619,7 @@ class CoverageIndex:
         of its kept facets holds, as materialise collapses facets sharing a provenance,
         method and unit to one row per date (`materialise.facet_collapse`), so its mask
         ORs those facets' masks. `latest` is set for a `latest` read and holds the year
-        each variable elected (`elected_years`): the variable serves that year alone, from
+        each variable elected (`elected_family_year`): the variable serves that year alone, from
         the series holding it. A variable `latest` omits serves its own latest year, from
         the series whose latest year it is. A series serving neither serves nothing.
 

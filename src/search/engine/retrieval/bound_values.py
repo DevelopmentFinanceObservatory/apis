@@ -207,8 +207,9 @@ def _index_five_tuples(index: CodeIndex) -> frozenset[FiveTuple]:
 # Each entry holds a tuple of references to rows the index owns, 8 bytes a row, so the row
 # bound caps the memo near 8 MiB: about 80 copies of the dev release's code index's largest family
 # (12,771 of its 22,208 rows), where the entry bound alone allowed 4,096 copies (400 MiB). Each
-# family's served rows and their dcids (`_family_served`) are kept beside it, so the two memos
-# together stay near 16 MiB.
+# family's served rows (`_family_served`) are kept beside it, as the family's own tuple where
+# the antichain keeps every row. Filled to the row bound with the dev release's families (796
+# families, 1,046,919 rows), the two memos hold 8.9 MiB under tracemalloc.
 _FAMILY_CACHE_SIZE = 4096
 _FAMILY_CACHE_ROWS = 1 << 20
 
@@ -2092,24 +2093,30 @@ def _index_served_rows(family: DatasetFamily) -> tuple[StatVarRow, ...] | None:
     return _family_served(family)[0]
 
 
-# Each family's served rows and their dcids (`_family_served`), by the family object's id,
-# dropped with the family. `_resolved_family` keeps one object per family it remembers, and
-# the antichain reduction reads every row of the family.
-_served_cache: dict[int, tuple[tuple[StatVarRow, ...] | None, frozenset[str]]] = {}
+# Each family's served rows and whether one of them is an `observationAbout` member
+# (`_family_served`), by the family object's id, dropped with the family. `_resolved_family`
+# keeps one object per family it remembers, and the antichain reduction reads every row of
+# the family. An entry holds references to rows the index owns, 8 bytes a row, so the memo
+# stays within the family memo's own size; a set of their dcids would cost about 60 bytes a
+# row more, so `served_members` builds it per read.
+_served_cache: dict[int, tuple[tuple[StatVarRow, ...] | None, bool]] = {}
 
 
-def _family_served(
-    family: DatasetFamily,
-) -> tuple[tuple[StatVarRow, ...] | None, frozenset[str]]:
-    """`family`'s served rows (`_index_served_rows`) and their dcids, computed once per
-    family object."""
+def _family_served(family: DatasetFamily) -> tuple[tuple[StatVarRow, ...] | None, bool]:
+    """`family`'s served rows (`_index_served_rows`) and whether one of them declares an
+    `observationAbout` role, computed once per family object."""
     key = id(family)
     with _family_memo_lock:
         found = _served_cache.get(key)
     if found is not None:
         return found
     rows = None if family.tied else antichain_minimal_rows(get_index(), family.rows) or None
-    served = (rows, frozenset(row.dcid for row in rows or ()))
+    if rows is not None and len(rows) == len(family.rows):
+        # The antichain keeps the rows in their order, so a family it keeps whole is
+        # retained as the family's own tuple.
+        rows = family.rows
+    about = any("observationAbout" in (row.observation_properties or ()) for row in rows or ())
+    served = (rows, about)
     with _family_memo_lock:
         if key not in _served_cache:
             _served_cache[key] = served
@@ -2139,12 +2146,10 @@ def served_members(identity: BaseIdentity) -> frozenset[str] | None:
     except SourceNotInFamily:
         return None
     if family is not None:
-        rows, dcids = _family_served(family)
-        if rows is None or any(
-            "observationAbout" in (row.observation_properties or ()) for row in rows
-        ):
+        rows, about = _family_served(family)
+        if rows is None or about:
             return None
-        return dcids
+        return frozenset(row.dcid for row in rows)
     group = listed_group(index, query, member_cap=shared_enumerator().member_cap)
     if (
         group is None
