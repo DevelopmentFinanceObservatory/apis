@@ -480,7 +480,6 @@ class _ExtractLLM(_BindLLM):
 
 _STAMP = IndexStamp(
     graph_endpoint="https://fake.example",
-    exported_at="2026-10-13T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="",

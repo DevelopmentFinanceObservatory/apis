@@ -72,7 +72,6 @@ from search.engine.retrieval.bound_values import (
     bound_values_from_bindings,
     narrowed_to,
     serving_member_rows,
-    shape_five_tuple,
     shape_member_facts,
     shape_population_arcs,
     shape_query,
@@ -89,7 +88,6 @@ if TYPE_CHECKING:
     from code_index.members import FamilyQuery
     from code_index.types import MeasureIndex, StatVarRow
     from search.engine.bind import SlotBindingDraft
-    from search.engine.retrieval.facts import FiveTuple
     from search.engine.retrieval.member_facts import MemberFacts
 
 _QUALIFIER_AXIS = "measurementQualifier"
@@ -449,29 +447,23 @@ def _read_member(
     return _Member(dcid, constraints, unresolved, tokens, axis)
 
 
-# Index-sourced member readings by index object id, then by five-tuple and the datasets
-# that serve it (`serving_member_rows`). A weakref finalizer removes an index's entry
-# before Python can reuse its id.
-_index_members_cache: dict[
-    int, dict[tuple[FiveTuple, tuple[str, ...] | None], tuple[_Member, ...]]
-] = {}
+# Index-sourced member readings by index object id, then by the dcids of the rows read,
+# since two unstamped shapes of one five-tuple can read different families' rows
+# (`shape_family`). A weakref finalizer removes an index's entry before Python can reuse
+# its id.
+_index_members_cache: dict[int, dict[tuple[str, ...], tuple[_Member, ...]]] = {}
 
 
-def _index_members(
-    shape: ShapeDraft,
-    datasets: tuple[str, ...] | None,
-    rows: Sequence[StatVarRow],
-    index: CodeIndex,
-) -> tuple[_Member, ...]:
-    """The readings of `rows`, the index rows of `shape`'s five-tuple that `datasets` serve
-    (`serving_member_rows`), read once per five-tuple and datasets per index. A row with no
-    constraint reads its residence from no label here."""
+def _index_members(rows: Sequence[StatVarRow], index: CodeIndex) -> tuple[_Member, ...]:
+    """The readings of `rows`, the index rows that serve a shape (`serving_member_rows`), read
+    once per set of rows per index. A row with no constraint reads its residence from no label
+    here."""
     key = id(index)
     by_rows = _index_members_cache.get(key)
     if by_rows is None:
         by_rows = _index_members_cache[key] = {}
         weakref.finalize(index, _index_members_cache.pop, key, None)
-    rows_key = (shape_five_tuple(shape), datasets)
+    rows_key = tuple(row.dcid for row in rows)
     if rows_key not in by_rows:
         by_rows[rows_key] = tuple(
             _read_member(row.dcid, IndexMemberFacts(row=row), "", {}) for row in rows
@@ -632,7 +624,7 @@ class AlternateJudge:
         key = id(shape)
         if key not in self._members:
             index = get_index()
-            datasets, rows = serving_member_rows(shape, index, self._serving_query(shape))
+            _, rows = serving_member_rows(shape, index, self._serving_query(shape))
             arcs = shape_population_arcs(shape)
             count = len(rows) if rows else len(arcs)
 
@@ -648,9 +640,7 @@ class AlternateJudge:
                     member
                     if member.constraints
                     else _read_member(row.dcid, IndexMemberFacts(row=row), label(row.dcid), {})
-                    for row, member in zip(
-                        rows, _index_members(shape, datasets, rows, index), strict=True
-                    )
+                    for row, member in zip(rows, _index_members(rows, index), strict=True)
                 )
             else:
                 members = tuple(

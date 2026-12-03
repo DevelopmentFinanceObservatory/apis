@@ -66,8 +66,8 @@ type UsageOrigin = Literal["base", "un_system"]
 
 
 class OriginUsageKey(NamedTuple):
-    """The origin of a usage body and the id of the graph release it read
-    (`graph_release.context.served_origin_key`). The cache stamps it with the catalogue
+    """The origin of a usage body and the content key of the graph release it read
+    (`graph_release.context.served_content_key`). The cache stamps it with the catalogue
     build."""
 
     origin: UsageOrigin

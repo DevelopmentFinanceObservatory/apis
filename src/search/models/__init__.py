@@ -9,7 +9,16 @@ from __future__ import annotations
 
 from dfo_platform import WarningSeverity
 
-from .asked import AskedMeasure, PartAsked
+from .asked import (
+    MAX_ASKED_EXCLUSIONS,
+    MAX_EXCLUSION_ORGANISATIONS,
+    MAX_EXCLUSION_PHRASE_CHARS,
+    MAX_ORGANISATION_PARTIES,
+    AskedExclusion,
+    AskedMeasure,
+    AskedOrganisation,
+    PartAsked,
+)
 from .assumption import MAX_ASSUMPTION_TEXT_CHARS, Assumption
 from .coverage import (
     BreadthDim,
@@ -151,6 +160,7 @@ from .request import (
     _PARSED_MAX_VARIABLE_TEXT_CHARS,  # noqa: F401
     _RESUBMIT_MAX_CANDIDATES,  # noqa: F401
     MAX_FORECAST_TARGET_YEAR,
+    MAX_ORIGIN_OFFERS,
     DatasetResubmitInput,
     Operation,
     OriginPublisher,
@@ -188,6 +198,7 @@ from .response import (
     Resolution,
     ResolveResponse,
     Scope,
+    ScopeSource,
     Skill,
     StudioRoute,
     Unsupported,
@@ -322,8 +333,13 @@ from .vocab import (
 
 __all__ = [
     "DEPARTURE_ORDER",
+    "MAX_ASKED_EXCLUSIONS",
     "MAX_ASSUMPTION_TEXT_CHARS",
+    "MAX_EXCLUSION_ORGANISATIONS",
+    "MAX_EXCLUSION_PHRASE_CHARS",
     "MAX_FORECAST_TARGET_YEAR",
+    "MAX_ORGANISATION_PARTIES",
+    "MAX_ORIGIN_OFFERS",
     "METHOD_REF",
     "NO_DATA_RESOLUTION_ORDER",
     "NULL_REF_FACET_AXES",
@@ -340,7 +356,9 @@ __all__ = [
     "AmbiguousSourceCandidate",
     "AmbiguousSourceGroup",
     "AnswerKind",
+    "AskedExclusion",
     "AskedMeasure",
+    "AskedOrganisation",
     "Assumption",
     "AssumptionKind",
     "Axis",
@@ -514,6 +532,7 @@ __all__ = [
     "ScopeAxis",
     "ScopeChoice",
     "ScopeReasonCode",
+    "ScopeSource",
     "SentenceAxis",
     "SentenceFacts",
     "SentenceSegment",

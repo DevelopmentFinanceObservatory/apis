@@ -36,6 +36,7 @@ from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsOverrides, open_deps
 from datasets_api.ledger import ByteLedger, CallerClass
+from datasets_api.manifest import _code_index_stamp_entry
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
@@ -66,7 +67,7 @@ from materialise.rate_tables import RateTableCache
 from origin_catalogue import current_catalogue
 from origin_catalogue.service import CatalogueService
 from presentation_api.app import presentation_surface
-from search.engine.app import search_surface
+from search.engine.app import search_documents, search_surface
 from series_coverage.index import CoverageIndex
 from series_coverage.shared import get_coverage_service
 from statvar_members import shared_enumerator
@@ -700,6 +701,8 @@ class TestRefusal:
             f"before_serve:{_prepare_pack.__module__}.{_prepare_pack.__qualname__}",
         }
         assert swapped["unkeyed_views"] == ["origin"]
+        # A release with an unkeyed view keys its caches on its own id.
+        assert swapped["content_key"] == second.release_id
         assert isinstance(swapped["build_cpu_seconds"], float)
         assert isinstance(swapped["build_thread_cpu_seconds"], float)
         assert swapped["from_release_id"] == first.release_id
@@ -739,7 +742,6 @@ class TestViews:
         assert isinstance(opened["build_cpu_seconds"], float)
         assert isinstance(opened["build_thread_cpu_seconds"], float)
         assert isinstance(opened["peak_rss_bytes"], int)
-        assert release.views.code_index.stamp.coverage_build == manifest.release_id
         assert release.views.measure_index.axes
         assert release.views.coverage.num_rows > 0
         assert release.origin.arcs
@@ -820,6 +822,7 @@ class TestViews:
 
 _READ_AT = "2026-10-19T00:00:00+00:00"
 """`build_test_release`'s default read timestamp."""
+_CODE = "code_and_measure_index"
 
 
 def _same_parts(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
@@ -845,6 +848,12 @@ def _role_axes_changed(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> 
     document = json.loads(blobs["declarations"])
     del document["role_axes"]["creditor"]
     blobs["declarations"] = json.dumps(document, sort_keys=True).encode()
+
+
+def _blocks_changed(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
+    """A `code_index_blocks` part with other blocks (`_provenance_moved`), which only the code
+    index reads."""
+    _provenance_moved(blobs)
 
 
 _MOVED_PROVENANCE = "provenance/WorldBankInternationalDebtStatistics"
@@ -939,13 +948,21 @@ class TestViewReuse:
     @pytest.mark.parametrize(
         ("edit", "read_timestamp", "reused"),
         [
-            (_same_parts, _READ_AT, ["coverage", "entities", "origin"]),
-            (_declarations_noted, _READ_AT, ["coverage", "entities", "origin"]),
-            (_nodes_renamed, _READ_AT, ["coverage", "entities"]),
-            (_role_axes_changed, _READ_AT, ["entities", "origin"]),
-            (_same_parts, "2027-01-04T00:00:00+00:00", ["entities", "origin"]),
+            (_same_parts, _READ_AT, [_CODE, "coverage", "entities", "origin"]),
+            (_declarations_noted, _READ_AT, [_CODE, "coverage", "entities", "origin"]),
+            (_nodes_renamed, _READ_AT, [_CODE, "coverage", "entities"]),
+            (_role_axes_changed, _READ_AT, [_CODE, "entities", "origin"]),
+            (_same_parts, "2027-01-04T00:00:00+00:00", [_CODE, "entities", "origin"]),
+            (_blocks_changed, _READ_AT, ["coverage", "entities", "origin"]),
         ],
-        ids=["same", "declarations-noted", "nodes-renamed", "role-axes", "read-year"],
+        ids=[
+            "same",
+            "declarations-noted",
+            "nodes-renamed",
+            "role-axes",
+            "read-year",
+            "blocks-changed",
+        ],
     )
     def test_a_swap_takes_each_served_view_whose_inputs_are_unchanged(
         self,
@@ -956,8 +973,10 @@ class TestViewReuse:
         read_timestamp: str,
         reused: list[str],
     ):
-        """A view taken over answers as the view built for the new release does, and the code
-        index, whose stamp names the release, is built for every release."""
+        """A view taken over answers as the view built for the new release does. The code index
+        is the served index object while the `code_index_blocks` part is unchanged, so the
+        memos held per index survive the swap. The two releases' content keys are equal
+        exactly when every view is taken over."""
         build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
@@ -976,10 +995,11 @@ class TestViewReuse:
         swapped = _recheck(service, clock)
 
         assert swapped.release_id == second.release_id
-        assert swapped.views.code_index.stamp.coverage_build == second.release_id
         [line] = _events(caplog, "graph_release_swapped")
         assert line["reused_views"] == reused
         assert line["unkeyed_views"] == []
+        assert line["content_key"] == swapped.content_key
+        assert (swapped.content_key == served.content_key) == (len(reused) == 4)
         build_ms = line["build_ms_by_view"]
         assert isinstance(build_ms, dict)
         assert set(build_ms) == {
@@ -990,15 +1010,56 @@ class TestViewReuse:
             "origin",
         }
         taken = {
+            _CODE: swapped.views.code_index is served.views.code_index
+            and swapped.views.measure_index is served.views.measure_index,
             "coverage": swapped.views.coverage is served.views.coverage,
             "entities": swapped.views.entities is served.views.entities,
             "origin": swapped.origin is served.origin,
         }
         assert sorted(name for name, same in taken.items() if same) == reused
         fresh = service_module.build_release_views(swapped.loaded)
+        assert swapped.views.code_index.stamp == fresh.code_index.stamp
+        assert swapped.views.code_index.statvars == fresh.code_index.statvars
         assert _coverage_reads(swapped.views.coverage) == _coverage_reads(fresh.coverage)
         assert swapped.views.entities == fresh.entities
         assert _origin_reads(swapped.origin) == _origin_reads(release_origin(swapped.loaded))
+
+    def test_a_code_index_taken_over_reports_the_lineage_of_the_release_a_read_binds(
+        self, root: str, local_dir: Path
+    ):
+        """A release with the served `code_index_blocks` part and a later read time serves the
+        served code index, and a capability document read under each release names that
+        release's read time, as does the code index stamp a mint's trace stores. The search
+        capability document is held per index and read time, so each read names its own
+        release's."""
+        build_view_release(root)
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        served = service.snapshot()
+        with bound_release(served):
+            documents = search_documents()
+        tables, blobs = view_release_parts()
+        build_test_release(
+            root,
+            tables=tables,
+            blobs=blobs,
+            dc_serving_revision="second",
+            read_timestamp="2026-11-02T06:30:00+00:00",
+        )
+
+        swapped = _recheck(service, clock)
+
+        assert swapped.views.code_index is served.views.code_index
+        for release, exported_at in [
+            (served, "2026-10-19T00:00:00Z"),
+            (swapped, "2026-11-02T06:30:00Z"),
+        ]:
+            assert release.exported_at == exported_at
+            with bound_release(release):
+                document = json.loads(documents.capabilities(get_index()).identity)
+                trace_stamp = _code_index_stamp_entry(get_index())
+            assert document["code_index"]["exported_at"] == exported_at
+            assert trace_stamp["exported_at"] == exported_at
 
     def test_a_coverage_view_taken_over_cuts_by_the_bound_release_s_datasets(
         self, root: str, local_dir: Path

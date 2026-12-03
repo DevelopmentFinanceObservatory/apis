@@ -172,7 +172,6 @@ _SYSTEMS: dict[str, tuple[str, list[tuple[str, str]]]] = {
 _INDEX = CodeIndex(
     stamp=IndexStamp(
         graph_endpoint="dev",
-        exported_at="2026-10-11T00:00:00Z",
         code_counts={system: len(codes) for system, (_, codes) in _SYSTEMS.items()},
         statvar_shape_counts={},
         content_hash="index-hash",

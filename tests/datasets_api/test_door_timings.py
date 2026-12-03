@@ -228,14 +228,15 @@ def _spec_id_mint_client(delay: _Delay):
     The artifact store's `open_put` is exempt: the canonical frame write calls it on its own
     thread while the requested rendering runs, and that overlapping `store_frame` span
     would offset an untimed stage in the sum. So is `deferred`, which builds a view of the
-    store and calls nothing.
+    store and calls nothing, and the graph's `generation_stamp`, which reads its stamp without
+    I/O (`materialise.graph.GraphReader.generation_stamp`).
     """
     store = FakeDatasetStore()
     reader = FakeSnapshotReader()
     return make_client(
         registry=_Delayed(LiveSpecRegistry(store=store), delay=delay),
         spec_reader=_Delayed(LiveSpecReader(store=store), delay=delay),
-        graph=_Delayed(_default_graph(), delay=delay),
+        graph=_Delayed(_default_graph(), delay=delay, exempt=frozenset({"generation_stamp"})),
         sdmx=SdmxClient(base_url=_BASE_URL, transport=_delayed_sdmx_transport(delay)),
         artifact_store=_Delayed(
             FakeArtifactStore(), delay=delay, exempt=frozenset({"open_put", "deferred"})

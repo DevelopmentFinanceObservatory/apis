@@ -23,8 +23,17 @@ When the words name no declared measure, it raises it unless a content word
 every StatVar name holds, or in a name of a code the answer binds (its label, synonyms and
 `DeclaredDefault.when_named`), or the words hold a bound code's `CodeRow.also_called` name
 whole ("aid" for ODA). A declared acronym whose expansion names no declared measure ("PPG")
-adds the expansion's content words. "cost of living" answered with healthcare expenditure
-per person raises it.
+adds the expansion's content words. A hyphenated word in the evidence (the noun, a member
+or bound-code name, the elected label) counts with its parts beside it (`_evidence_words`),
+so "climate" names "climate-specific"; the asked words are compared whole (`_asked_words`),
+so "gender-related" names no "climate-related". "cost of living" answered
+with healthcare expenditure per person raises it.
+
+The same rule tells, at election, whether the words name the measure a text naming sources
+alone elected (`words_name_elected_measure`), on what the shape draft states before any
+member is read (`admissibility.draft_evidence`), where a declared name some member holds
+reads ``some``, and on each reading a part answers with or offers
+(`words_name_offered_reading`).
 
 An answer the engine substituted, its elected measure holding no data, raises it without
 the test (`substituted_measure_fact`, `materialise_step.family_total_absent_departure`). A
@@ -35,17 +44,19 @@ assembly unless one reading passes the test (`substituted_readings_fact`).
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import replace
 
 from code_index.shared import get_index
 from search.engine.measure_verdict import (
     PropertyEvidence,
     ReadingEvidence,
+    Verdict,
     measure_verdicts,
     reading_evidence,
 )
 from search.engine.qualifier_match import declared_measures_named, holds_words
 from search.heading.departure_fact import DepartureFact
-from search.heading.words import content_words
+from search.heading.words import FUNCTION_WORDS, content_words
 from search.models import Binding, BindingSet, BindingValue, GraphRef, SlotValue, Spec
 
 
@@ -73,35 +84,120 @@ def closest_match_fact(
         A fact with `asked` set to `variable_text` and `shown` to the evidence's noun. No
         slot edit clears it, so its `binding_ref` is `None`.
     """
-    asked = content_words(variable_text)
-    if not asked or any(holds_words(variable_text, code) for code in series_codes):
+    if not content_words(variable_text) or any(
+        holds_words(variable_text, code) for code in series_codes
+    ):
         return None
-    noun = evidence.noun or ""
-    fact = DepartureFact(code="closest_match", binding_ref=None, asked=variable_text, shown=noun)
-    bound_codes = tuple(bound_codes)
-    index = get_index()
+    if _names_measure(variable_text, evidence, tuple(bound_codes), named_verdicts=_SHOWN):
+        return None
+    return DepartureFact(
+        code="closest_match", binding_ref=None, asked=variable_text, shown=evidence.noun or ""
+    )
+
+
+def words_name_elected_measure(
+    variable_text: str, *, evidence: ReadingEvidence, bound_codes: Iterable[str] = ()
+) -> bool:
+    """Whether the request's words for the variable name the measure a shape draft states
+    (`admissibility.draft_evidence`), by the rule `closest_match_fact` applies to an answer:
+    every declared measure the words name reads holds, some or base, else a content word
+    of them, or of a declared acronym's expansion, appears in the draft's label or a name
+    of a code in `bound_codes`, or the words hold a bound code's `also_called` name whole.
+    A draft's evidence reads no served member, so a declared name some member holds reads
+    ``some``, and the draft names no members to share words. Words with no content word
+    name no measure."""
+    if not content_words(variable_text):
+        return False
+    return _names_measure(variable_text, evidence, tuple(bound_codes), named_verdicts=_DRAFTED)
+
+
+def words_name_offered_reading(variable_text: str, spec: Spec) -> bool:
+    """Whether the request's words for the variable name the measure of a reading a part
+    answers with or offers, by `words_name_elected_measure` on the reading's shape: its
+    five-tuple, its label as the noun, and the codes it binds on its what and how slots
+    (`reading_inputs`). The rule reads no member names, as on a shape draft. A Spec's
+    evidence differs from a draft's (`admissibility.draft_evidence`) in two ways: it carries
+    no family summary values, only the values its served members declare, and no
+    denominator pairs, only the denominator's name."""
+    evidence, bound_codes, _series = reading_inputs(spec, measure_noun=spec.resolved.shape.label)
+    return words_name_elected_measure(
+        variable_text, evidence=replace(evidence, member_names=()), bound_codes=bound_codes
+    )
+
+
+# The verdicts under which a declared measure the words name is the one shown: on an answer
+# (`closest_match_fact`), and on a shape draft, whose evidence reads no member's arcs
+# (`words_name_elected_measure`).
+_SHOWN: frozenset[Verdict] = frozenset({"holds", "base"})
+_DRAFTED: frozenset[Verdict] = frozenset({"holds", "some", "base"})
+
+
+def _names_measure(
+    variable_text: str,
+    evidence: ReadingEvidence,
+    bound_codes: Sequence[str],
+    *,
+    named_verdicts: frozenset[Verdict],
+) -> bool:
+    """Whether `variable_text` names the measure `evidence` states: every declared measure
+    it names reads a verdict in `named_verdicts`; else a content word of it, or of a declared
+    acronym's expansion it holds, appears in the evidence's noun, among the words every
+    member name holds, or in a name of a code in `bound_codes`, or it holds a bound code's
+    `also_called` name whole."""
     named = declared_measures_named(variable_text)
     if named:
-        verdicts = measure_verdicts(named, evidence)
-        return None if all(verdict in ("holds", "base") for verdict in verdicts) else fact
-    asked |= {
+        return all(verdict in named_verdicts for verdict in measure_verdicts(named, evidence))
+    index = get_index()
+    asked = _asked_words(variable_text) | {
         word
         for acronym, expansion in index.variable_aliases.items()
         if holds_words(variable_text, acronym)
-        for word in content_words(expansion)
+        for word in _asked_words(expansion)
     }
-    if (
-        any(asked & content_words(name) for name in (noun, *bound_code_names(bound_codes)))
+    return bool(
+        any(
+            asked & _evidence_words(name)
+            for name in (evidence.noun or "", *bound_code_names(bound_codes))
+        )
         or asked & _shared_words(evidence.member_names)
         or _names_bound_code(variable_text, bound_codes)
-    ):
-        return None
-    return fact
+    )
+
+
+_NEGATING_PREFIX = "non"
+
+
+def _asked_words(text: str) -> frozenset[str]:
+    """The content words of `text` (`search.heading.words.content_words`), each hyphenated
+    word whole: "gender-related" is one word, so it matches no "climate-related"."""
+    return frozenset(word for word in content_words(text) if word not in FUNCTION_WORDS)
+
+
+def _evidence_words(text: str) -> frozenset[str]:
+    """The content words of `text` (`search.heading.words.content_words`), each hyphenated
+    word with its parts beside it, so "climate" in "climate finance" names "Total
+    climate-specific financial support provided". A "non-" compound yields no parts:
+    "non-concessional" names no "concessional"."""
+    return frozenset(
+        part
+        for word in content_words(text)
+        for part in _word_and_parts(word)
+        if part and part not in FUNCTION_WORDS
+    )
+
+
+def _word_and_parts(word: str) -> tuple[str, ...]:
+    """`word`, then its hyphen-separated parts unless it opens with `_NEGATING_PREFIX`."""
+    parts = word.split("-")
+    if parts[0] == _NEGATING_PREFIX:
+        return (word,)
+    return (word, *parts)
 
 
 def _shared_words(names: Iterable[str]) -> frozenset[str]:
-    """The content words every one of `names` holds, none when there are no names."""
-    words = [content_words(name) for name in names]
+    """The words every one of `names` holds (`_evidence_words`), none when there are no
+    names."""
+    words = [_evidence_words(name) for name in names]
     return frozenset.intersection(*words) if words else frozenset()
 
 

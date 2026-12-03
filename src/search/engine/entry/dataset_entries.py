@@ -20,6 +20,7 @@ from dc_sdmx import SdmxClient as MaterialiseSdmxClient
 from entity_resolution import Admission, EntityResolver
 from materialise import GraphReader
 from materialise.rate_tables import RateTableCache
+from search.engine.asked import carried_asked
 from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
@@ -35,6 +36,7 @@ from search.engine.region import RegionResult, resolve_spec_resubmit
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import any_degraded
+from search.engine.region.source_choice import asked_exclusion_warnings
 from search.engine.region.state import EngineOptions
 from search.models import (
     ResubmitCandidate,
@@ -126,8 +128,11 @@ def _build_candidates_region(
     """Keep definite promotes in posted order, which `gather` preserves.
     No-data and unsupported promotes both drop. Two or more survivors rebuild
     the set. One becomes definite and zero becomes no-data, each with a warning.
-    Each survivor carries its candidate's assumptions echo. A set reads each reading with
-    its own, and a lone survivor's definite part states its own. Candidates that rebuild
+    Each survivor carries its candidate's assumptions echo and what it keeps of its
+    candidate's echoed `asked` (`asked.carried_asked`), and warns again for the exclusions
+    that `asked` records, with no model call (`source_choice.asked_exclusion_warnings`). A
+    set reads each reading with its own, and a lone survivor's definite part states its
+    own. Candidates that rebuild
     to one spec_id keep the first, with its echo, as a first-pass set keeps one reading
     per spec_id. The part is `degraded` when any promote is, survivor or not: an answer built
     from what remained stands on less when a promote's reads failed.
@@ -137,10 +142,20 @@ def _build_candidates_region(
         None if candidate.assumptions is None else tuple(candidate.assumptions)
         for candidate in entry.candidates
     ]
+    carried = [
+        None if candidate.asked is None else carried_asked(candidate.asked, candidate.identity)
+        for candidate in entry.candidates
+    ]
     by_spec_id: dict[str, RegionResult] = {}
-    for r, echo in zip(promoted, echoes, strict=True):
-        if r.status == "definite":
-            by_spec_id.setdefault(r.spec.spec_id, dataclasses.replace(r, assumption_echo=echo))
+    for r, echo, asked in zip(promoted, echoes, carried, strict=True):
+        if r.status == "definite" and r.spec.spec_id not in by_spec_id:
+            warned = () if asked is None else asked_exclusion_warnings(r.spec, asked.exclusions)
+            by_spec_id[r.spec.spec_id] = dataclasses.replace(
+                r,
+                assumption_echo=echo,
+                carried_asked=asked,
+                warnings=(*r.warnings, *warned),
+            )
     survivors = list(by_spec_id.values())
     timing_by_step = _merge_timing_by_step(promoted)
 
@@ -169,6 +184,9 @@ def _build_candidates_region(
                 r.spec.spec_id: r.assumption_echo
                 for r in survivors
                 if r.assumption_echo is not None
+            },
+            reading_carried_asked={
+                r.spec.spec_id: r.carried_asked for r in survivors if r.carried_asked is not None
             },
         )
     if len(survivors) == 1:
@@ -263,9 +281,11 @@ async def resolve_candidates_entry(
     with the populations its roles bind (`identity_edit.composite_table_identity`) and mints
     its Spec as the composite (`ResubmitIdentityPayload.composite`), over the one year it
     serves for a `latest` window (`scope.provider.elect_latest_window`), as an identity entry
-    posting it does.
+    posting it does. Each candidate is served with the entry's `excluded_sources`, as an
+    identity entry's identity is, and the part keeps them, so its entry posts them again.
     """
     facts = ScopeFacts(index=get_index(), coverage=coverage)
+    excluded = frozenset(entry.excluded_sources)
 
     def _promote(candidate: ResubmitCandidate) -> RegionResult:
         # A composite its components cannot serve refuses before it is served, as an
@@ -275,9 +295,8 @@ async def resolve_candidates_entry(
         )
         # A candidate carries no scope entries, so the carried entry a served bilateral line
         # would report has no scope to state it.
-        # A candidate echoes no exclusions (`ResubmitCandidate`).
         posted, _ = served_posted_identity(
-            candidate.identity, None, excluded=frozenset(), coverage=coverage
+            candidate.identity, None, excluded=excluded, coverage=coverage
         )
         identity = elect_latest_window(posted, facts)
         # The table identity of the posted one stands where the window election and the
@@ -318,7 +337,8 @@ async def resolve_candidates_entry(
     promoted = await _gather_cancelling_siblings(
         _promote_one(j, candidate) for j, candidate in enumerate(entry.candidates)
     )
-    return _build_candidates_region(entry, promoted, index=index)
+    region = _build_candidates_region(entry, promoted, index=index)
+    return dataclasses.replace(region, excluded_sources=excluded)
 
 
 async def resolve_parsed_entries(

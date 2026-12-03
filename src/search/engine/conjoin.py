@@ -622,7 +622,8 @@ def _build_part(
 ) -> Part:
     """The part `_status_part` builds, carrying the origin its dataset_resubmit identity
     entry posted (`RegionResult.origin`) whatever its status, so a switch that answers no
-    data still leads back to the first answer."""
+    data still leads back to the first answer, and the entry that reproduces it, built
+    from `region`, its own region before any same-shape merge (`sources.wire.with_entry`)."""
     part = _status_part(
         region,
         representative=representative,
@@ -633,9 +634,12 @@ def _build_part(
         skills_index=skills_index,
         envelope_warnings=envelope_warnings,
     )
-    if region.origin is None or part.origin is not None:
-        return part
-    return part.model_copy(update={"origin": region.origin})
+    # The mint the sources module reads imports the region package, which imports this one.
+    from search.engine.sources.wire import with_entry
+
+    if region.origin is not None and part.origin is None:
+        part = part.model_copy(update={"origin": region.origin})
+    return with_entry(part, region)
 
 
 def _status_part(
@@ -723,6 +727,9 @@ def _status_part(
             posted_identity=region.posted_identity,
             origin=region.origin,
             excluded_sources=region.excluded_sources,
+            carried_asked=region.carried_asked,
+            asked_exclusions=region.asked_exclusions,
+            idle_exclusions=region.idle_exclusions,
         )
     if region.status == "candidates":
         # Each reading states its own conversion offer, so a null one during a catalogue

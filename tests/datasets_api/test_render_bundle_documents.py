@@ -411,7 +411,6 @@ def test_the_public_site_url_drops_a_trailing_slash():
 
 _AGE_STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
-    exported_at="2026-10-04T00:00:00Z",
     code_counts={},
     statvar_shape_counts={},
     content_hash="ages",

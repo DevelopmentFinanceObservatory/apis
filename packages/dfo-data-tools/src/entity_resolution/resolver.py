@@ -53,7 +53,12 @@ from dc_graph import label_or_self_name
 from dc_graph.errors import GraphDeadlineExceededError
 from dfo_platform.executor import run_in_executor_with_context
 from entity_resolution.gate import filter_listed_candidates
-from entity_resolution.graph import normalize_or_none, resolve_fallback, resolve_sharing
+from entity_resolution.graph import (
+    listing_key,
+    normalize_or_none,
+    resolve_fallback,
+    resolve_sharing,
+)
 from entity_resolution.group_wordings import (
     EntityResolutionError,
     QueryAlias,
@@ -694,8 +699,9 @@ class EntityResolver:
             normalize=normalize,
             deadline=deadline,
         )
-        fallback_dcids, sharing_dcids = await asyncio.gather(
-            self._on_graph(fallback, miss_texts), self._on_graph(sharing, sharing_texts)
+        (fallback_dcids, folded_indices), sharing_dcids = await asyncio.gather(
+            self._on_graph(fallback, miss_texts, empty=({}, frozenset())),
+            self._on_graph(sharing, sharing_texts, empty={}),
         )
 
         all_dcids = sorted(
@@ -750,6 +756,7 @@ class EntityResolver:
                     codes,
                     code_index=code_index,
                     normalize=normalize,
+                    folded=index in folded_indices,
                 )
             else:
                 result = _choose(
@@ -760,15 +767,17 @@ class EntityResolver:
                 )
             self._store(results, keys, index, result)
 
-    async def _on_graph(
+    async def _on_graph[T](
         self,
-        lookup: Callable[[Mapping[int, str]], dict[int, tuple[str, ...]]],
+        lookup: Callable[[Mapping[int, str]], T],
         texts: Mapping[int, str],
-    ) -> dict[int, tuple[str, ...]]:
+        *,
+        empty: T,
+    ) -> T:
         """Run a description-arc `lookup` over `texts` on the graph executor. No texts read
-        nothing."""
+        nothing and answer `empty`."""
         if not texts:
-            return {}
+            return empty
         return await run_in_executor_with_context(self._graph_executor, lookup, texts)
 
     def _store(
@@ -935,7 +944,7 @@ class EntityResolver:
             if arcs is None:
                 continue
             candidate = self._listed_candidate(
-                dcid, arcs, text, code_index=code_index, normalize=normalize
+                dcid, arcs, text, code_index=code_index, normalize=normalize, folded=False
             )
             if admission.admits(candidate[0]):
                 matches.append(candidate)
@@ -949,14 +958,25 @@ class EntityResolver:
         *,
         code_index: KindIndex | None,
         normalize: Callable[[str], str],
+        folded: bool,
     ) -> _Candidate:
         """The confirmed graph node `dcid` listing `text`, as its `name` or else as an
-        alternate name (`alias`)."""
-        normalized_text = normalize_or_none(normalize, text)
-        names = {normalize_or_none(normalize, name) for name in arcs.get("name", ())}
-        matched_as: MatchedAs = (
-            "name" if normalized_text is not None and normalized_text in names else "alias"
+        alternate name (`alias`).
+
+        The text matches as `name` when it equals a `name` under `normalize`. Otherwise an
+        exact admission matches as `alias`, since the node listed the text through an alternate
+        name. A `folded` admission matches as `name` when a `name` equals the text under
+        `listing_key`, else as `alias`."""
+        names = arcs.get("name", ())
+        text_key = normalize_or_none(normalize, text)
+        fold_key = listing_key(normalize, text) if folded else None
+        is_name = (
+            text_key is not None
+            and any(normalize_or_none(normalize, name) == text_key for name in names)
+        ) or (
+            fold_key is not None and any(listing_key(normalize, name) == fold_key for name in names)
         )
+        matched_as: MatchedAs = "name" if is_name else "alias"
         entity = self._confirmed(
             dcid=dcid,
             arcs=arcs,
@@ -976,13 +996,16 @@ class EntityResolver:
         *,
         code_index: KindIndex | None,
         normalize: Callable[[str], str],
+        folded: bool,
     ) -> Resolution:
         """Choose among the confirmed fallback candidates and codes by `admission`.
 
         Sort fallback candidates by dcid. Each is a graph node listing the input text, as its
         `name` or else as an alternate name (`alias`) (`_listed_candidate`)."""
         candidates = [
-            self._listed_candidate(dcid, arcs, text, code_index=code_index, normalize=normalize)
+            self._listed_candidate(
+                dcid, arcs, text, code_index=code_index, normalize=normalize, folded=folded
+            )
             for dcid in sorted(dcids)
             if (arcs := confirmed.get(dcid)) is not None
         ]

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from code_index.shared import get_index
 from dfo_platform.build import build_commit
+from graph_release.context import current_release
 from search.engine import config, schema
 from search.engine.capabilities import build_capabilities
 from search.engine.codes import CODE_CATALOG
@@ -113,7 +114,7 @@ class TestCodeIndexStamp:
         stamp = get_index().stamp
         code_index = capabilities_body["code_index"]
         assert code_index["content_hash"] == stamp.content_hash
-        assert code_index["exported_at"] == stamp.exported_at
+        assert code_index["exported_at"] == current_release().exported_at
         assert code_index["code_counts"] == dict(stamp.code_counts)
 
 
@@ -139,6 +140,7 @@ class TestPublishedCapsEqualEnforcedValues:
         assert caps["max_entities"] == settings().max_entities
         assert caps["max_part_entities"] == SEARCH_MAX_PART_ENTITIES
         assert caps["max_variable_text_chars"] == SEARCH_MAX_VARIABLE_TEXT_CHARS
+        assert caps["max_entry_variable_text_chars"] == settings().max_query_chars
         assert caps["max_entity_text_chars"] == SEARCH_MAX_ENTITY_TEXT_CHARS
         assert caps["max_role_text_chars"] == SEARCH_MAX_ROLE_TEXT_CHARS
         assert caps["max_time_text_chars"] == SEARCH_MAX_TIME_TEXT_CHARS

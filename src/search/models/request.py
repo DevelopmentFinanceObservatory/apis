@@ -731,6 +731,9 @@ class WholeRequest(StrictModel):
 
 # The provenance options one Spec lists (config's max_options).
 _RESUBMIT_MAX_PUBLISHERS = 500
+# The spec_ids an origin's equivalent sources answer: one per declared dataset publishing
+# its quantity, at most `MAX_EXCLUDED_DATASETS`, kept across two listings.
+MAX_ORIGIN_OFFERS = 64
 
 
 class OriginPublisher(StrictModel):
@@ -768,6 +771,19 @@ class PartOrigin(StrictModel):
             "them lists again as its same_series sources. [] when it listed none"
         ),
     )
+    offers: list[Annotated[str, Field(max_length=64)]] = Field(
+        default_factory=list,
+        max_length=MAX_ORIGIN_OFFERS,
+        description=(
+            "the spec_id each of the first answer's equivalent sources answers, as listed "
+            "beside the part, a row greyed after its identity was minted included. The "
+            "rebuilt part keeps this origin while the spec_id it answers, as it stands or "
+            "with no provenance pin, is the origin identity's or one of these; any other "
+            "answer, after an edit of the date, a place, the measure, a breakdown or the "
+            "unit, makes the part its own origin. [] when the origin lists no equivalent "
+            "source"
+        ),
+    )
 
 
 class ResubmitIdentityEntry(StrictModel):
@@ -782,8 +798,12 @@ class ResubmitIdentityEntry(StrictModel):
     )
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_VARIABLE_TEXT_CHARS,
-        description="this part's variable text, echoed back onto the rebuilt part",
+        description=(
+            "this part's variable text, echoed back onto the rebuilt part. Holds up to "
+            "caps.max_entry_variable_text_chars characters, the query cap, since a raw-text "
+            "part's text is part of its query; a longer one refuses request_invalid at the "
+            "engine"
+        ),
     )
     identity: BaseIdentity = Field(
         description=(
@@ -837,8 +857,24 @@ class ResubmitIdentityEntry(StrictModel):
         description=(
             "the first answer of the part this entry switches to another source, as the "
             "API wrote it into the ready request; post it as received. The rebuilt part "
-            "carries it back as its own origin, whatever its status. None, the default, "
-            "makes the rebuilt part its own origin"
+            "carries it back as its own origin, whatever its status, while its answer is "
+            "one of the origin's sources: the origin's identity or one of its rows', less a "
+            "provenance pin. An edit of the date, a place, the measure, a breakdown or the "
+            "unit makes the rebuilt part its own origin, keeping what `asked` echoes. None, "
+            "the default, makes the rebuilt part its own origin"
+        ),
+    )
+
+    asked: PartAsked | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the asked of the part this entry rebuilds (DefinitePart.asked), echoed as the "
+            "response gave it in Part.entry. A part that becomes its own origin keeps "
+            "from it the datasets its request excluded, each measure value the echo reads "
+            "as named or elected where the identity still holds it, and reads its window "
+            "from the posted identity, latest for a latest window, as Part.entry posts a "
+            "latest question's. None, the default, echoes nothing"
         ),
     )
 
@@ -911,6 +947,16 @@ class ResubmitCandidate(StrictModel):
             "open roles and place scope the reading reads"
         ),
     )
+    asked: PartAsked | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "what the question asked of this reading, as the candidates part's entry gives "
+            "it: the datasets its source mentions excluded and each measure value's kind. "
+            "The rebuilt reading's pick entry (CandidatesPart.reading_entries) and a lone "
+            "surviving reading's asked keep them. None, the default, echoes nothing"
+        ),
+    )
 
 
 _RESUBMIT_MAX_CANDIDATES = 50
@@ -936,8 +982,12 @@ class ResubmitCandidatesEntry(StrictModel):
     )
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_VARIABLE_TEXT_CHARS,
-        description="this part's variable text, echoed back onto the rebuilt part",
+        description=(
+            "this part's variable text, echoed back onto the rebuilt part. Holds up to "
+            "caps.max_entry_variable_text_chars characters, the query cap, since a raw-text "
+            "part's text is part of its query; a longer one refuses request_invalid at the "
+            "engine"
+        ),
     )
     ordering: Ordering = Field(
         description=(
@@ -960,6 +1010,18 @@ class ResubmitCandidatesEntry(StrictModel):
             "request_invalid, at the engine rather than here, when the posted "
             "count exceeds this deployment's own ceiling -- readable in advance as "
             "caps.max_candidates from GET /api/search/capabilities"
+        ),
+    )
+    excluded_sources: list[str] = Field(
+        default_factory=list,
+        exclude_if=_is_empty_list,
+        max_length=_MAX_EXCLUDED_SOURCES,
+        description=(
+            "the provenances the candidates part's question excluded that a declared "
+            "composite reads as a component table, as its Part.entry gives them. Each "
+            "candidate binding such a composite is served the table it stacks on, and each "
+            "rebuilt reading's pick entry (CandidatesPart.reading_entries) posts them. [], "
+            "the default, excludes none"
         ),
     )
     separate: bool = Field(
@@ -991,8 +1053,12 @@ class ResubmitPlaceholderEntry(StrictModel):
     )
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_VARIABLE_TEXT_CHARS,
-        description="this part's variable text, echoed back onto the rebuilt part",
+        description=(
+            "this part's variable text, echoed back onto the rebuilt part. Holds up to "
+            "caps.max_entry_variable_text_chars characters, the query cap, since a raw-text "
+            "part's text is part of its query; a longer one refuses request_invalid at the "
+            "engine"
+        ),
     )
     status: Literal["no_data", "unsupported"] = Field(
         description="which stub outcome to restate for this part"

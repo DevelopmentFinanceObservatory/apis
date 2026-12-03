@@ -1183,18 +1183,17 @@ class IndexStamp:
     `content_hash`
     gives the same stamp for identical exported rows.
 
-    `coverage_build` is the build id of the release whose series the export
-    joined `StatVarRow.datasets` from, whatever roles a StatVar declares, and
-    `statvars_without_coverage` counts the rows no series of that release
-    measures. An index built in memory names no build.
+    `statvars_without_coverage` counts the rows no series of the coverage the export joined
+    `StatVarRow.datasets` from measures, whatever roles a StatVar declares. The stamp holds
+    only what the exported blocks determine, so one index serves every release whose blocks
+    are equal. The release that serves it carries its lineage: `Release.release_id` names the
+    coverage it joined and `Release.exported_at` its read time (`graph_release.service`).
     """
 
     graph_endpoint: str
-    exported_at: str
     code_counts: Mapping[str, int]
     statvar_shape_counts: Mapping[str, int]
     content_hash: str
-    coverage_build: str | None = None
     statvars_without_coverage: int = 0
 
 

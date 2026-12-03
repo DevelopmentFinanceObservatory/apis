@@ -31,6 +31,7 @@ from graph_release.views import (
     release_code_indexes,
     release_coverage_index,
     release_entities,
+    release_exported_at,
     staged_code_indexes,
     view_build,
 )
@@ -58,7 +59,7 @@ from tests.graph_release.support import (
 from tests.series_coverage.support import slice_index
 
 _READ_AT = "2026-10-19T00:00:00Z"
-"""`build_test_release`'s `read_timestamp`, as a code index stamp's `exported_at` writes it."""
+"""`build_test_release`'s `read_timestamp`, as `release_exported_at` writes it."""
 
 
 def _open(root: Path, manifest_id: str) -> LoadedRelease:
@@ -98,7 +99,7 @@ def _years_by_row(index: CoverageIndex, variables: Collection[str]) -> list[tupl
     return sorted(rows)
 
 
-def test_the_code_index_view_is_the_fixture_index_stamped_with_the_release(
+def test_the_code_index_view_is_the_fixture_index_and_the_release_holds_its_read_time(
     tmp_path: Path,
 ) -> None:
     manifest = build_fixture_index_release(tmp_path.as_uri())
@@ -106,9 +107,8 @@ def test_the_code_index_view_is_the_fixture_index_stamped_with_the_release(
     index, measures = release_code_indexes(_open(tmp_path, manifest.release_id))
     fixture = load_index(INDEX_FIXTURE)
 
-    assert index.stamp == dataclasses.replace(
-        fixture.stamp, coverage_build=manifest.release_id, exported_at=_READ_AT
-    )
+    assert index.stamp == fixture.stamp
+    assert release_exported_at(manifest) == _READ_AT
     for block in ("codes", "statvars", "listed_statvars", "source_codes"):
         assert getattr(index, block) == getattr(fixture, block), block
     assert measures == load_measure_axes(INDEX_FIXTURE)
@@ -190,7 +190,6 @@ def test_the_slice_release_opens_as_both_views(tmp_path: Path) -> None:
     blocks = read_document(dfo.code_index_blocks)
     del blocks["stamp"]
     assert index.stamp.content_hash == content_hash(blocks)
-    assert index.stamp.coverage_build == manifest.release_id
     assert {row.dcid for row in index.statvars} <= coverage.variable_provenances().keys()
 
 

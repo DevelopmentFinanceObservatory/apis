@@ -31,6 +31,7 @@ from search.models import (
     UNIT_REF,
     AmbiguousEntityGroup,
     AmbiguousSourceGroup,
+    AskedExclusion,
     Assumption,
     CandidateSet,
     CandidatesPart,
@@ -48,6 +49,7 @@ from search.models import (
     Operation,
     Ordering,
     ParsedPart,
+    PartAsked,
     PartOrigin,
     PartScope,
     ResolvedQualifier,
@@ -468,6 +470,9 @@ def build_definite_part(
     posted_identity: bool = False,
     origin: PartOrigin | None = None,
     excluded_sources: frozenset[str] = frozenset(),
+    carried_asked: PartAsked | None = None,
+    asked_exclusions: Sequence[AskedExclusion] = (),
+    idle_exclusions: Sequence[str] = (),
 ) -> DefinitePart:
     """Build a definite part around its answering spec.
 
@@ -497,7 +502,10 @@ def build_definite_part(
     ``excluded_sources`` are the member provenances the part excludes
     (`RegionResult.excluded_sources`). The part echoes those that belong to a composite's
     component tables (`composite.composite_exclusions`), and its `asked` records the
-    datasets they belong to.
+    datasets they belong to. ``carried_asked`` is what the part keeps of its entry's echoed
+    `asked` where it is its own origin (`RegionResult.carried_asked`), and
+    ``asked_exclusions`` and ``idle_exclusions`` the exclusions its question asked
+    (`RegionResult.asked_exclusions`, `RegionResult.idle_exclusions`).
     """
     # A definite spec must carry at least one confirmed StatVar.
     assert spec.resolved.members, "definite Spec has empty stat_vars"
@@ -523,6 +531,9 @@ def build_definite_part(
             posted=posted_identity,
             origin=origin,
             excluded=excluded_sources,
+            carried=carried_asked,
+            organisations=asked_exclusions,
+            idle=idle_exclusions,
         ),
         departures=definite_departures(
             spec,

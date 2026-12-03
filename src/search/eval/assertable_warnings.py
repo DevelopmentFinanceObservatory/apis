@@ -60,9 +60,9 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         # publishers. A case lists it only for that emission, since bind can also drop a
         # qualifier on the parsed door.
         ("query_qualifier_dropped", "parsed"),
-        # entry.raw_text._OrganisationExclusion emits query_qualifier_dropped with params for
-        # an organisation an exclusion left out as a source that the answer counts or may
-        # count as a party. The exclusion read is model output, two samples of it must agree
+        # region.source_choice.organisation_exclusion_warning emits query_qualifier_dropped
+        # with params for an organisation an exclusion left out as a source that the answer
+        # counts or may count as a party. The exclusion read is model output, two samples of it must agree
         # before it is stored, and the warning follows from the read, the answer's bindings
         # and the code index. A case asserts it only through `exclusions`, by its params.
         ("query_qualifier_dropped", "raw_text"),

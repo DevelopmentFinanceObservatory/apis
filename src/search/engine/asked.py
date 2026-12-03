@@ -17,6 +17,9 @@ from code_index.scope_conventions import NETTING_BASIS_SLOT, BasisMeasure
 from code_index.shared import get_index, get_measure_index
 from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS
 from search.models import (
+    MAX_ASKED_EXCLUSIONS,
+    MAX_EXCLUSION_PHRASE_CHARS,
+    AskedExclusion,
     AskedMeasure,
     BaseIdentity,
     IdentityBindingValue,
@@ -69,6 +72,9 @@ def part_asked(
     posted: bool,
     origin: PartOrigin | None,
     excluded: Collection[str],
+    carried: PartAsked | None = None,
+    organisations: Sequence[AskedExclusion] = (),
+    idle: Sequence[str] = (),
 ) -> PartAsked:
     """What the request of a definite part answering with `spec` asked of its measure and
     window, and the datasets it excluded.
@@ -88,8 +94,31 @@ def part_asked(
     The excluded datasets are the origin's where the entry carries one, since an entry
     echoes only the exclusions a composite reads. Otherwise they are the declared datasets
     of ``excluded``, the member provenances the part's source mentions remove
-    (`RegionResult.excluded_sources`)."""
+    (`RegionResult.excluded_sources`).
+
+    A posted part that is its own origin, its entry carrying none or its edit leaving the
+    origin's offers, reads what the door carried of its entry's echo, ``carried``
+    (`RegionResult.carried_asked`): its excluded datasets and window, and each measure value
+    the identity still holds on the same axis as the echo's kind, any other as named.
+
+    The exclusions whose warnings a rebuilt part states again (`PartAsked.exclusions`) are,
+    like the excluded datasets, the origin's or the carried echo's. A part a question
+    answers records the exclusions that left ``organisations`` out as a source
+    (`RegionResult.asked_exclusions`), then each ``idle`` mention, one that removed nothing
+    (`RegionResult.idle_exclusions`), under `spec`'s spec_id, at most
+    `MAX_ASKED_EXCLUSIONS`."""
     identity = spec.definition.identity
+    if origin is None and carried is not None:
+        kinds = {(item.axis, item.value): item.kind for item in carried.measure}
+        return PartAsked(
+            measure=[
+                AskedMeasure(axis=axis, value=value, kind=kinds.get((axis, value), "named"))
+                for axis, value in _measure_values(identity)
+            ],
+            window=carried.window,
+            excluded_datasets=carried.excluded_datasets,
+            exclusions=carried.exclusions,
+        )
     if origin is not None:
         named_values = {
             (item.axis, item.value) for item in origin.asked.measure if item.kind == "named"
@@ -114,7 +143,31 @@ def part_asked(
     excluded_datasets = (
         origin.asked.excluded_datasets if origin is not None else excluded_datasets_of(excluded)
     )
-    return PartAsked(measure=measure, window=window, excluded_datasets=excluded_datasets)
+    exclusions = (
+        origin.asked.exclusions
+        if origin is not None
+        else [
+            *organisations,
+            *(
+                AskedExclusion(phrase=words[:MAX_EXCLUSION_PHRASE_CHARS], idle_spec_id=spec.spec_id)
+                for words in idle
+                if words
+            ),
+        ][:MAX_ASKED_EXCLUSIONS]
+    )
+    return PartAsked(
+        measure=measure, window=window, excluded_datasets=excluded_datasets, exclusions=exclusions
+    )
+
+
+def carried_asked(echo: PartAsked, posted: BaseIdentity) -> PartAsked:
+    """What a dataset_resubmit part that is its own origin keeps of `echo`, the `asked` its
+    entry carries (`RegionResult.carried_asked`): the excluded datasets and each measure
+    value's kind, which `part_asked` reads where the identity still holds the value, and the
+    window `posted`, the identity the entry posts, asks for: latest for a latest window, as
+    a latest question's entry posts it (`Part.entry`), named for a range, all for none."""
+    kind = posted.requested_window.kind
+    return echo.model_copy(update={"window": "named" if kind == "range" else kind})
 
 
 def excluded_datasets_of(excluded: Collection[str]) -> list[str]:

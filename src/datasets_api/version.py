@@ -52,7 +52,6 @@ _EXEMPLAR_SITE = PublicSiteSettings(public_site_url="https://exemplar.invalid")
 # in the payload because it reports live behaviour, not index content.
 _EXEMPLAR_CODE_INDEX_STAMP = IndexStamp(
     graph_endpoint="",
-    exported_at="",
     code_counts={},
     statvar_shape_counts={},
     content_hash="",
@@ -135,6 +134,7 @@ def _compute_datasets_capability_version(
             capability_version=_EXEMPLAR_CAPABILITY_VERSION,
             build=_EXEMPLAR_BUILD,
             code_index_stamp=_EXEMPLAR_CODE_INDEX_STAMP,
+            exported_at="",
             declarations=_EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(site=_EXEMPLAR_SITE),
         ).model_dump(mode="json")

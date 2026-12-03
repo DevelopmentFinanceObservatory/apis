@@ -728,7 +728,6 @@ def _synthetic_index() -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="synthetic",
-            exported_at="2026-01-01T00:00:00Z",
             code_counts={"syntheticAxis": 1},
             statvar_shape_counts={},
             content_hash="synthetic",

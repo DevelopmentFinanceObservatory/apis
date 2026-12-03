@@ -229,6 +229,20 @@ def _kenya_request(options: dict[str, bool], query: str = _QUERY) -> ResolveRequ
     )
 
 
+_KENYA_MATERIALISE: dict[str, Any] = {}
+"""The current test's one Kenya materialise reader and SDMX client (`_one_kenya_materialise`)."""
+
+
+@pytest.fixture(autouse=True)
+def _one_kenya_materialise() -> Iterator[None]:
+    """One materialise reader and SDMX client for every Kenya run of a test, as a surface holds
+    one: each `FakeGraphReader` reports a generation of its own, which the options caches key
+    on (`origin_catalogue.read_identity`), so a reader per run would key every run apart."""
+    _KENYA_MATERIALISE["pair"] = _fertility_kenya_materialise_with_population()
+    yield
+    _KENYA_MATERIALISE.clear()
+
+
 def _kenya_events(
     cache: ResponseCache,
     options: dict[str, bool],
@@ -238,7 +252,7 @@ def _kenya_events(
     pool: PlaceOptionsPool | None = None,
     options_cache: OptionsResponseCache | None = None,
 ) -> list[Event]:
-    materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+    materialise_graph, materialise_sdmx = _KENYA_MATERIALISE["pair"]
     if pool is None:
         pool = PlaceOptionsPool.build(max_workers=2, options_cache=options_cache)
     try:

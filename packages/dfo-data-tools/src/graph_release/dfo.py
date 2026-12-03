@@ -32,10 +32,16 @@ them as the `national_currencies` part.
 `export_parties` reads them.
 Every part serialises deterministically, so a rebuild from the stored parts gives the same
 bytes with no mixer call.
+
+Declarations that withhold datasets (`Declarations.withheld`) build from the platform parts less
+the withheld datasets' members' facets and series and less every StatVar binding a removed code
+system's property, observed or not, with its edges and node row (`_without_withheld`), before
+any read. So no read of the DFO layer sees a withheld dataset, whatever the graph holds.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -59,7 +65,7 @@ from code_index.export import (
 from code_index.loader import parse_index
 from dc_graph.visible_arcs import mixer_target, visible_mask
 from graph_release.coverage import coverage_rows, role_map
-from graph_release.declarations import Declarations
+from graph_release.declarations import Declarations, Withheld
 from graph_release.entities import ENTITY_TYPES, EntityRefused, entities_json, entity_records
 from graph_release.format import StagedPart, write_blob_part
 from graph_release.platform import PlatformParts, PlatformRefusal
@@ -114,6 +120,12 @@ _SOURCES: Final[Mapping[str, str]] = {
     "entities": "graph_release.dfo.entities",
     "national_currencies": "mixer.node",
 }
+
+WITHHELD_SYSTEM_COVERED: Final[str] = "withheld_system_covered"
+"""`PlatformRefusal.detail_code` for a series of a dataset the build keeps that measures a StatVar
+binding a code system withholding removed (`_without_withheld`). Only the withheld datasets
+state such a system, so the series contradicts the declarations. The rows are each StatVar,
+the removed property it binds and the provenance publishing it, sorted."""
 
 NO_NATIONAL_CURRENCIES: Final[bytes] = b"{}\n"
 """A `national_currencies` part naming no place's currency. A national-currency series-code pin
@@ -192,14 +204,16 @@ class DfoInputs:
 
 
 def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs:
-    """The `DfoInputs` of `platform` under `declarations`.
+    """The `DfoInputs` of `platform` under `declarations`, over `platform` less what
+    `declarations.withheld` withholds (`_without_withheld`).
 
     Raises `ValueError` for declarations with no role axes, code systems or datasets, and
     `PlatformRefusal` where `role_map` or `coverage_rows` refuses, with code `dangling_edge`
     where an edge names a node the `nodes` part lacks, or with code `code_index_export_refused`
     where the declared datasets' members do not resolve (`resolve_dataset_members`) or two
     members of one dataset hold the same series (`check_member_series`), carrying the
-    export's code, rows and count of rows left out.
+    export's code, rows and count of rows left out, or with detail code
+    `WITHHELD_SYSTEM_COVERED` where a kept dataset measures a StatVar of a removed system.
     """
     empty = [
         name
@@ -208,6 +222,8 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
     ]
     if empty:
         raise ValueError(f"declarations hold no {', '.join(empty)}; the DFO layer needs them")
+    if declarations.withheld is not None:
+        platform = _without_withheld(platform, declarations.withheld)
     coverage = coverage_rows(platform.series, role_map(platform.edges, declarations.role_axes))
     facet_provenances = _facet_provenances(platform.facets)
     provenances, units, place_units = _variable_facets(
@@ -241,6 +257,87 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
         reader=reader,
         datasets=datasets,
     )
+
+
+def _without_withheld(platform: PlatformParts, withheld: Withheld) -> PlatformParts:
+    """`platform` less the facets of the `withheld` datasets' members and their series, and
+    less every StatVar with an edge whose predicate is a code system `withheld` removed: its
+    edges, the edges naming it and its node row. A withheld dataset's members are read as the
+    build reads a declared dataset's (`resolve_dataset_members`), where a withheld `Dataset`
+    the graph does not hold yet has none. Raises `PlatformRefusal` with detail code
+    `WITHHELD_SYSTEM_COVERED` where a kept series measures such a StatVar."""
+    facet_provenances = _facet_provenances(platform.facets)
+    ids = [dataset.id for dataset in withheld.datasets]
+    try:
+        members = resolve_dataset_members(
+            ReleaseGraphReader(edges=platform.edges, nodes=platform.nodes),
+            declared=ids,
+            listed=(),
+            covered=set(facet_provenances.values()),
+            may_be_empty=True,
+        )
+    except ExportRefused as exc:
+        raise PlatformRefusal(
+            "code_index_export_refused",
+            str(exc),
+            detail_code=exc.code,
+            rows=exc.rows,
+            omitted=exc.omitted,
+        ) from exc
+    provenances = {provenance for dataset in ids for provenance in members.members[dataset]}
+    withheld_facets = sorted(
+        facet for facet, provenance in facet_provenances.items() if provenance in provenances
+    )
+    withheld_facet_ids = pa.array(withheld_facets, pa.string())
+    facets = platform.facets.filter(
+        pc.invert(pc.is_in(platform.facets["facet_id"], value_set=withheld_facet_ids))
+    )
+    series = platform.series.filter(
+        pc.invert(pc.is_in(platform.series["facet_id"], value_set=withheld_facet_ids))
+    )
+
+    edges = platform.edges
+    binding = edges.filter(
+        pc.is_in(edges["predicate"], value_set=pa.array(withheld.code_systems, pa.string()))
+    )
+    removed = pa.array(
+        sorted(set(cast("list[str]", _strings(binding["subject_id"]).to_pylist()))), pa.string()
+    )
+    covered = series.filter(pc.is_in(series["variable_measured"], value_set=removed))
+    if covered.num_rows:
+        property_of = dict(
+            zip(
+                cast("list[str]", _strings(binding["subject_id"]).to_pylist()),
+                cast("list[str]", _strings(binding["predicate"]).to_pylist()),
+                strict=True,
+            )
+        )
+        rows = tuple(
+            sorted(
+                {
+                    (variable, property_of[variable], facet_provenances[facet])
+                    for variable, facet in zip(
+                        cast("list[str]", _strings(covered["variable_measured"]).to_pylist()),
+                        cast("list[str]", _strings(covered["facet_id"]).to_pylist()),
+                        strict=True,
+                    )
+                }
+            )
+        )
+        raise PlatformRefusal(
+            "code_index_export_refused",
+            f"kept datasets measure StatVars binding code systems withholding removed: "
+            f"{list(rows[:5])} (StatVar, property, provenance); only a withheld dataset states "
+            "such a system",
+            detail_code=WITHHELD_SYSTEM_COVERED,
+            rows=rows,
+        )
+    edges = edges.filter(pc.invert(pc.is_in(edges["subject_id"], value_set=removed)))
+    edges = edges.filter(pc.invert(pc.is_in(edges["object_id"], value_set=removed)))
+    nodes = platform.nodes.filter(
+        pc.invert(pc.is_in(platform.nodes["subject_id"], value_set=removed))
+    )
+    return dataclasses.replace(platform, facets=facets, series=series, edges=edges, nodes=nodes)
 
 
 def base_party_ids(inputs: DfoInputs) -> tuple[str, ...]:
@@ -355,7 +452,14 @@ def build_dfo_parts(
             omitted=exc.omitted,
         ) from exc
     try:
-        index = parse_index(document, source="code_index_blocks")
+        declarations = inputs.declarations
+        index = parse_index(
+            document,
+            source="code_index_blocks",
+            quantities=declarations.quantities,
+            concepts=declarations.concepts,
+            code_systems=declarations.code_systems,
+        )
     except ValueError as exc:
         raise PlatformRefusal("code_index_unloadable", str(exc)) from exc
     try:
@@ -420,6 +524,8 @@ def _code_index_document(
         whole_total_sets=declarations.whole_total_sets,
         listed_datasets=declarations.listed_datasets,
         source_code_units=declarations.source_code_units,
+        quantities=declarations.quantities,
+        concepts=declarations.concepts,
     )
 
 
