@@ -372,6 +372,14 @@ async def _event_source(
             await asyncio.gather(prod_task, hb_task, return_exceptions=True)
 
 
+_SCHEMA_PAYLOAD_FIELDS: dict[str, str] = {
+    "schema_version": "the version of the request and response contract",
+    "request": "the JSON Schema of the resolve request body",
+    "response": "the JSON Schema of the resolve response body",
+    "capabilities": "the path of the capabilities route",
+}
+
+
 def _schema_payload_response_schema() -> dict:
     """Derive the OpenAPI body schema from `schema_payload`, keeping property types aligned
     with the returned document.
@@ -379,14 +387,15 @@ def _schema_payload_response_schema() -> dict:
     document = schema_payload()
     properties: dict[str, object] = {}
     for key, value in document.items():
+        description = _SCHEMA_PAYLOAD_FIELDS[key]
         if isinstance(value, dict):
-            properties[key] = {"type": "object", "description": f"JSON Schema for {key}"}
+            properties[key] = {"type": "object", "description": description}
         elif isinstance(value, bool):
-            properties[key] = {"type": "boolean", "const": value}
+            properties[key] = {"type": "boolean", "const": value, "description": description}
         elif isinstance(value, int):
-            properties[key] = {"type": "integer", "const": value}
+            properties[key] = {"type": "integer", "const": value, "description": description}
         elif isinstance(value, str):
-            properties[key] = {"type": "string"}
+            properties[key] = {"type": "string", "description": description}
         else:
             raise TypeError(
                 f"schema document key {key!r} holds an unsupported value kind for the "
@@ -416,11 +425,10 @@ def search_documents() -> SearchDocuments:
 _RESOLVE_RESPONSES: dict[int | str, dict[str, object]] = {
     200: {
         "description": (
-            "A buffered ResolveResponse JSON document or, with "
-            "Accept: text/event-stream, progressive Server-Sent Events. "
-            "Successful streams emit a complete response event and end with "
-            "done; pipeline failures end with error and emit neither response "
-            "nor done."
+            "The answer as one JSON document or, when the request sends "
+            "`Accept: text/event-stream`, as Server-Sent Events. A successful stream "
+            "emits a `response` event holding the complete answer and ends with `done`. "
+            "A failed stream ends with `error` and emits neither."
         ),
         "content": {
             "text/event-stream": {
@@ -428,8 +436,8 @@ _RESOLVE_RESPONSES: dict[int | str, dict[str, object]] = {
                     "type": "string",
                     "format": "event-stream",
                     "description": (
-                        "Progressive Server-Sent Events frames. On successful streams, "
-                        "the response event contains the complete ResolveResponse body."
+                        "Server-Sent Events frames. On a successful stream, the `response` "
+                        "event holds the complete answer."
                     ),
                 }
             }
@@ -458,6 +466,51 @@ class _PipelineDeps(TypedDict):
     response_cache: ResponseCache | None
     part_memo: PartMemo | None
     generation: GenerationProvider
+
+
+_RESOLVE_DESCRIPTION = """\
+Turn a data question into one or more dataset definitions. A definition names the measure, the entities, the dates and the source, with a sentence in plain words that confirms what it covers and a `spec_id` that identifies it. The Datasets routes under `/api/datasets` take a definition to serve its data.
+
+The request names its `input` by `kind`. `raw_text` carries the question as written. `parsed` carries a question the client has already split into parts. `dataset_resubmit` carries a definition from an earlier answer, with the edits to apply. `GET /api/search/capabilities` lists which kinds a deployment serves.
+
+The answer has a `kind`: a `resolution` holds one `parts` entry for each variable in the question, a `catalogue` answer describes what DFO holds, and a `declined` answer says why the question is outside the data. Each part has a `status`: `definite` for one reading, `candidates` for several, `no_data` and `unsupported`. All four answer `200`. Set `response_options.include_observations` to add a preview of the values to each definite part. Use `GET /api/search/catalogue` to see what can be asked, and `POST /api/search/options` to list the alternatives for one role of a definition.
+
+Send `Accept: text/event-stream` to receive the answer as Server-Sent Events: a `response` event, trailing events for the options, coverage and observations a request asked for, and a closing `done` event that carries the trace identifier. A buffered answer that skipped part of its work carries the response header `X-Search-Degraded-Leg: 1`.
+
+A request has a time budget of 45 s by default; at the deadline the answer returns the parts finished so far. A request that runs past the hard cap, 2 s later, answers `504` with code `timeout`. A query longer than the deployment limit (`max_query_chars` in the capabilities, 2,000 by default) answers `422` with code `query_too_long`. A kind the deployment does not serve answers `501` with code `door_not_implemented`.
+"""
+
+_OPTIONS_DESCRIPTION = """\
+Return the candidate entities for one role of a definition: the `origin`, `destination` or `observationAbout` entities the definition could name in place of the ones it holds. Send the definition's `identity` and the role in `for`. Use this route to fill an editor when a person opens a role. `POST /api/search/resolve` returns the same options in a definition's `slot_options` and `entity_options` when its `response_options` ask for them.
+
+Set `include_coverage` to count the observations each option holds. It adds work, so leave it out when the counts are not shown.
+
+A role the identity does not expose answers `422` with code `option_target_invalid`. A request that runs past its time limit answers `504` with code `timeout`. When the catalogue or the graph reads that the route needs are not loaded, it answers `503` with code `service_unavailable`.
+"""
+
+_STATED_SCOPE_DESCRIPTION = """\
+Return the scope each posted text states: the options it names, whether it asks for a total, the providers it mentions and the years it names. A client uses the reading to confirm, before it asks `POST /api/search/resolve`, which options a person has already chosen in their words.
+
+The request holds at most 64 texts, each at most the deployment's `max_query_chars` characters (2,000 by default; see `GET /api/search/capabilities`). Offsets in each reading's `origin` index the text after its whitespace is collapsed. A text over the limit answers `400` with code `request_invalid` and a pointer to the text.
+"""
+
+_HEALTH_DESCRIPTION = """\
+Return `ok` while the Search service runs. Use it as a liveness check. It reads no data. `GET /api/search/capabilities` describes what the deployment serves.
+"""
+
+_JSON_SCHEMA_DESCRIPTION = """\
+Return the JSON Schema of the `POST /api/search/resolve` request and response, with the contract's `schema_version`. A client can validate against it or generate types from it. Its `capabilities` member gives the path of `GET /api/search/capabilities`, which lists the deployment's limits. A client may cache the document for 5 minutes, and it honours `If-None-Match` with a `304` answer.
+"""
+
+_CAPABILITIES_DESCRIPTION = """\
+Return what this deployment of Search serves: the input kinds that are live, the limits on query length and on the number of variables, entities and options, the default policies, and a `capability_version` token that changes when the contract changes. Read it before sending large requests, because limits differ between deployments. A client may cache the document for 5 minutes, and it honours `If-None-Match` with a `304` answer.
+"""
+
+_CATALOGUE_DESCRIPTION = """\
+Return counts of what DFO holds (indicators, datasets, publishers, countries and aid coverage) and example questions to ask of it. Use it to show a person what can be asked. `POST /api/search/resolve` answers a question.
+
+Pass `place` as a country id such as `country/NGA` to scope the counts to that country and keep the examples whose data exist there, with the country's name filled in. A place the catalogue holds no data for answers `400` with code `request_invalid`. The body can be cached for 5 minutes (`Cache-Control: public, max-age=300`). The catalogue is published by a job, so a deployment whose catalogue is not loaded answers `503` with code `service_unavailable`.
+"""
 
 
 async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -> Response:
@@ -1411,19 +1464,56 @@ def search_surface(
     # The handler returns a pre-built Response, so response_model only
     # documents the body in /openapi.json.
     router.post(
-        "/api/search/resolve", response_model=ResolveResponse, responses=_RESOLVE_RESPONSES
+        "/api/search/resolve",
+        response_model=ResolveResponse,
+        responses=_RESOLVE_RESPONSES,
+        summary="Resolve a question into dataset definitions",
+        description=_RESOLVE_DESCRIPTION,
     )(resolve)
-    router.post("/api/search/options", response_model=OptionsResponse)(list_options)
-    router.post("/api/search/stated-scope", response_model=StatedScopeResponse)(read_stated_scopes)
-    router.get("/api/search/healthz", response_model=HealthResponse)(get_health)
+    router.post(
+        "/api/search/options",
+        response_model=OptionsResponse,
+        summary="List the options for one role of a definition",
+        description=_OPTIONS_DESCRIPTION,
+        response_description="The candidate entities for the requested role.",
+    )(list_options)
+    router.post(
+        "/api/search/stated-scope",
+        response_model=StatedScopeResponse,
+        summary="Read the scope a text states",
+        description=_STATED_SCOPE_DESCRIPTION,
+        response_description="One reading for each posted text, in order.",
+    )(read_stated_scopes)
+    router.get(
+        "/api/search/healthz",
+        response_model=HealthResponse,
+        summary="Check that Search is running",
+        description=_HEALTH_DESCRIPTION,
+        response_description="The service status, build and capability version.",
+    )(get_health)
     router.get(
         "/api/search/json-schema",
         responses={
             200: {"content": {"application/json": {"schema": _schema_payload_response_schema()}}}
         },
+        summary="Get the JSON Schema of the resolve request and response",
+        description=_JSON_SCHEMA_DESCRIPTION,
+        response_description="The request and response schemas of the resolve operation.",
     )(get_json_schema)
-    router.get("/api/search/capabilities", response_model=Capabilities)(get_capabilities)
-    router.get("/api/search/catalogue", response_model=CatalogueResponse)(get_catalogue)
+    router.get(
+        "/api/search/capabilities",
+        response_model=Capabilities,
+        summary="Get what this deployment of Search serves",
+        description=_CAPABILITIES_DESCRIPTION,
+        response_description="The deployment's doors, limits and capability version.",
+    )(get_capabilities)
+    router.get(
+        "/api/search/catalogue",
+        response_model=CatalogueResponse,
+        summary="Get what DFO holds and example questions",
+        description=_CATALOGUE_DESCRIPTION,
+        response_description="Counts of what DFO holds and example questions to ask.",
+    )(get_catalogue)
 
     return Surface(
         name="search",

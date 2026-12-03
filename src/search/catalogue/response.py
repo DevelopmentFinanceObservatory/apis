@@ -33,7 +33,12 @@ class CatalogueResponse(BaseModel):
     counts: Counts | PlaceCounts = Field(
         description="global counts, or the counts at the requested place"
     )
-    examples: list[CatalogueExampleSentence]
+    examples: list[CatalogueExampleSentence] = Field(
+        description=(
+            "example questions a client can offer and run. With `place`, only those whose "
+            "StatVar has data there; empty when the graph holds no name for the country"
+        )
+    )
 
 
 def catalogue_response(artifact: CatalogueArtifact) -> CatalogueResponse:

@@ -69,8 +69,8 @@ class _Model(BaseModel):
 
 
 class YearRange(_Model):
-    first: int
-    last: int
+    first: int = Field(description="the first year with data")
+    last: int = Field(description="the last year with data")
 
 
 class AidCounts(_Model):
@@ -150,7 +150,7 @@ class Counts(_Model):
     countries: int = Field(
         description="countries with base data in the origin catalogue or coverage rows"
     )
-    aid: AidCounts
+    aid: AidCounts = Field(description="counts of the aid data: donors, recipients and years")
     by_origin: OriginCounts = Field(
         description=(
             "indicators, datasets and publishers counted for each origin. Something "
@@ -166,7 +166,7 @@ class PlaceCounts(_Model):
 
     publishers: int = Field(description="distinct sources with data at the country")
     variables: int = Field(description="distinct StatVars with data at the country")
-    aid: AidCounts
+    aid: AidCounts = Field(description="counts of the aid data at the country")
 
 
 class CatalogueExample(_Model):
