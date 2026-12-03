@@ -7,7 +7,7 @@ import pytest
 import assembler.series_id as series_id_module
 from assembler.errors import BindingInvalid, ResourceExhausted
 from assembler.frame_view import compute_structural_view
-from assembler.limits import MAX_SERIES_PER_COMPONENT
+from assembler.limits import COMPONENT_SERIES_LIMIT
 from assembler.ports import FrameRef, ResolvedFrame
 from assembler.resolve import (
     _group_by_coordinate,
@@ -427,7 +427,7 @@ def test_the_estimate_refusal_names_the_dimensions_it_multiplies(stat_vars, sele
         "MAX_SERIES_PER_COMPONENT",
     )
     for words in named:
-        assert words.format(listed=MAX_SERIES_PER_COMPONENT) in excinfo.value.detail
+        assert words.format(listed=COMPONENT_SERIES_LIMIT.cap) in excinfo.value.detail
 
 
 def test_series_count_estimate_runs_before_any_row_grouping(monkeypatch):
