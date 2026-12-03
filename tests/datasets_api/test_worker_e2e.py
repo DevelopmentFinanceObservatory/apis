@@ -129,7 +129,6 @@ def api_and_worker(
             worker_url=_WORKER_URL,
             worker_invoker_service_account=_INVOKER,
             release=worker_release,
-            now=now,
         )
     )
 
@@ -316,20 +315,20 @@ def _complete_then_fill_backlog(
 ) -> None:
     """Delays the next submission between its head read and the store: the deferred run
     completes its operation, and another submission takes the backlog's one place."""
-    create_or_get = operation_store.create_or_get
+    create_or_join = operation_store.create_or_join
 
-    def _delayed(**submission) -> Operation:
+    def _delayed(**submission) -> tuple[Operation, bool]:
         runs.pop()()
-        create_or_get(
+        create_or_join(
             request_identity={"subject_id": "spec_other", "member_dcids": []},
             options={},
             coverage_stamp="stamp_other",
             origin_catalogue_build_id="build_other",
             estimate=Estimate(rows=1, requests=1),
         )
-        return create_or_get(**submission)
+        return create_or_join(**submission)
 
-    monkeypatch.setattr(operation_store, "create_or_get", _delayed)
+    monkeypatch.setattr(operation_store, "create_or_join", _delayed)
 
 
 @pytest.mark.parametrize("door", ["mint", "definition"])

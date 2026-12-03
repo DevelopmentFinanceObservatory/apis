@@ -16,30 +16,29 @@ The operation is an ordinary row, one per `(subject_id, head content_version)`: 
 through `render_ahead.render_ahead` and completes it naming that head.
 
 A row already on record for the pair queues nothing more: concurrent inline rebuilds of one head
-share one row, and a second store of the same head queues nothing new. Two rows are retried by a
-later store of the same head: a retryable failed row, which `create_or_get` resets under a new
-submission, and a `pending` row whose task create was lost, whose retry the store claims once the
-row has waited `ENQUEUE_RECOVERY_SECONDS` (`claim_dispatch_retry`). Nothing else retries a lost
-create, since nobody polls the row. A new row leaves half of `DATASETS_OPERATION_BACKLOG_MAX`
-free, as a head check does, and the task create waits at most
-`HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A full backlog, a store error or a failed create is logged
-and fails nothing, and that head is rendered ahead by nothing until a later store of it queues
-again or `datasets-maintenance render-ahead` runs.
+share one row, and a second store of the same head queues nothing new, since a `done` row is final
+(`create_or_join`'s `reset_done`). Two rows are retried by a later store of the same head: a
+retryable failed or abandoned row, which `create_or_join` resets under a new submission and reports
+to the one store that reset it, and a `pending` row whose task create was lost, whose retry the
+store claims once the row has waited `ENQUEUE_RECOVERY_SECONDS` (`claim_dispatch_retry`). Nothing
+else retries a lost create, since nobody polls the row. A new row leaves half of
+`DATASETS_OPERATION_BACKLOG_MAX` free, as a head check does, and the task create waits at most
+`HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A full backlog, a store error or a failed create is logged and
+fails nothing, and that head is rendered ahead by nothing until a later store of it queues again or
+`datasets-maintenance render-ahead` runs.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from datetime import timedelta
 
 from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
     OperationStore,
-    compute_operation_id,
 )
-from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
+from datasets_api.operations.dispatch import claim_and_dispatch, dispatch_if_due
 from datasets_api.operations.head_check import (
     HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
     HEAD_CHECK_HEADROOM_SHARE,
@@ -56,7 +55,6 @@ logger = logging.getLogger(__name__)
 RENDER_AHEAD_MARKER = "render_ahead"
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
-_RECOVERY = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
 
 
 def render_ahead_identity(subject_id: str, *, head_content_version: str) -> dict[str, object]:
@@ -91,36 +89,33 @@ def queue_render_ahead(
     options = HEAD_CHECK_OPTIONS.model_dump(mode="json")
     build_id = catalogue_build_id()
     try:
-        before = operation_store.get(
-            compute_operation_id(
-                request_identity=identity, origin_catalogue_build_id=build_id, options=options
-            )
+        # A retryable failed or abandoned row resets under a new submission (`create_or_join`),
+        # and a done row is final.
+        operation, wrote = operation_store.create_or_join(
+            request_identity=identity,
+            options=options,
+            coverage_stamp=coverage_stamp,
+            origin_catalogue_build_id=build_id,
+            estimate=_ZERO_ESTIMATE,
+            headroom=backlog_max // HEAD_CHECK_HEADROOM_SHARE,
+            reset_done=False,
         )
-        if before is None or (before.state == "failed" and before.retryable):
-            # A retryable failed row resets under a new submission.
-            operation = operation_store.create_or_get(
-                request_identity=identity,
-                options=options,
-                coverage_stamp=coverage_stamp,
-                origin_catalogue_build_id=build_id,
-                estimate=_ZERO_ESTIMATE,
-                headroom=backlog_max // HEAD_CHECK_HEADROOM_SHARE,
+        # A row a concurrent store wrote is that store's to create a task for, until its
+        # create has waited out the recovery interval.
+        if wrote:
+            dispatch_if_due(
+                operation,
+                operation_store=operation_store,
+                task_client=task_client,
+                timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
             )
-        elif before.state == "pending" and before.dispatched_at is None:
-            claimed = operation_store.claim_dispatch_retry(
-                before.id, submission_count=before.submission_count, retry_after=_RECOVERY
-            )
-            if claimed is None:
-                return
-            operation = claimed
         else:
-            return
-        dispatch_if_due(
-            operation,
-            operation_store=operation_store,
-            task_client=task_client,
-            timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
-        )
+            claim_and_dispatch(
+                operation,
+                operation_store=operation_store,
+                task_client=task_client,
+                timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
+            )
     except OperationBacklogFull as exc:
         logger.warning(
             "Datasets render ahead of %r from %r not queued: %s",
