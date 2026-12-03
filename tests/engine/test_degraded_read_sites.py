@@ -139,7 +139,7 @@ def _relaxation_ctx(**changes: object) -> SimpleNamespace:
                 presence_for=lambda presence: presence,
             ),
             "unsettled": None,
-            "presence": SimpleNamespace(covers=lambda _stat_var: False),
+            "presence": SimpleNamespace(lacks=lambda _stat_var, *, consulted: True),
             "date_request": None,
             "deadline": None,
             "role_class_walks": object(),

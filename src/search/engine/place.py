@@ -175,6 +175,15 @@ class ConsultedPresence:
         """Whether the read holds a default scope for `stat_var`."""
         return stat_var in self._presence.scopes
 
+    def lacks(self, stat_var: str, *, consulted: bool) -> bool:
+        """Whether a presence read for a caller that consults `stat_var`, or only probes it,
+        has `stat_var` to read: the read holds no scope for it, or the caller consults it and
+        the read holds it unsettled (`DefaultPresence.current_scope`), which a consulted read
+        reads again (`place_scope.read_default_presence`)."""
+        return not self.covers(stat_var) or (
+            consulted and not self._presence.current_scope(stat_var).settled
+        )
+
     def warming_places(
         self, members: Iterable[str], *, own: Collection[str]
     ) -> dict[str, tuple[str, ...]]:

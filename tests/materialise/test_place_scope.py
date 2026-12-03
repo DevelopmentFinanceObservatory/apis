@@ -791,13 +791,19 @@ def test_a_probe_left_unsettled_is_read_again_when_a_later_call_consults_it(monk
 
 
 @pytest.mark.parametrize(
-    "error",
-    [GraphReadError("down", upstream_status=503), GraphReadError("bad", upstream_status=400)],
-    ids=["server-error", "client-error"],
+    ("error", "warm"),
+    [
+        (GraphReadError("down", upstream_status=503), False),
+        (GraphReadError("bad", upstream_status=400), False),
+        (GraphReadError("bad", upstream_status=400), True),
+    ],
+    ids=["server-error", "client-error", "client-error-probes-only"],
 )
-def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled(error):
+def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled(error, warm):
     """`C` is consulted and lists Kenya; `P` is probed and lists Africa, whose node read fails.
-    Kenya is checked in its own batch, so only `P` falls back, whatever the probe's error."""
+    Kenya is checked in its own batch, so only `P` falls back, whatever the probe's error.
+    With `C` read by an earlier call, the call checks `P`'s list alone, and falls back the
+    same way."""
 
     class _FailingAfrica(_Graph):
         def node_arcs_many(self, dcids, *, properties, deadline=None):
@@ -808,6 +814,8 @@ def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled(error
 
     availability = _Availability(data=[("C", _KEN), ("P", _AFRICA)])
     graph = _FailingAfrica(admitted=[("P", _KEN)])
+    if warm:
+        read_default_presence(graph=graph, availability=availability, stat_vars=[], consulted=["C"])
 
     presence = read_default_presence(
         graph=graph, availability=availability, stat_vars=["P"], consulted=["C"]
@@ -1712,24 +1720,38 @@ def test_a_deadline_already_past_refuses_before_any_read():
     assert graph.reads == []
 
 
-def test_a_deadline_that_ends_the_wait_refuses_and_the_read_settles():
+@pytest.mark.parametrize("probed", [False, True], ids=["consulted", "probe"])
+def test_a_deadline_that_ends_the_wait_refuses_for_a_consulted_read_and_the_read_settles(probed):
+    """`D`'s read outlasts the request's deadline. A call that consults `D` refuses; one that
+    probes it answers with `D` unsettled at its countries and `C`, read by an earlier call,
+    settled."""
     release = threading.Event()
-    availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
-    graph = _Graph()
+    availability = _Availability(data=[("C", _KEN), ("D", _AFRICA)], blocked={"D": release})
+    graph = _Graph(admitted=_ADMITTED)
+    read_default_presence(graph=graph, availability=availability, stat_vars=[], consulted=["C"])
 
-    with pytest.raises(PlaceScopeDeadlineError) as raised:
-        read_default_presence(
+    def read() -> DefaultPresence:
+        return read_default_presence(
             graph=graph,
             availability=availability,
-            stat_vars=["D"],
-            deadline=time.monotonic() + 0.05,
+            stat_vars=["D"] if probed else [],
+            consulted=["C"] if probed else ["C", "D"],
+            deadline=time.monotonic() + 0.2,
         )
 
-    assert raised.value.stat_vars == ("D",)
+    if probed:
+        presence = read()
+        assert presence.scope("C") == DefaultPlaceScope(places=(_KEN,), every_place=True)
+        assert presence.scope("D") == _countries_of_d()
+        assert presence.unsettled == {"D"}
+    else:
+        with pytest.raises(PlaceScopeDeadlineError) as raised:
+            read()
+        assert raised.value.stat_vars == ("D",)
     release.set()
     _drain()
     assert default_place_scope("D", graph=graph, availability=availability).every_place
-    assert availability.read_stat_vars() == ["D"]
+    assert sorted(availability.read_stat_vars()) == ["C", "D"]
 
 
 def test_a_node_check_the_deadline_ends_refuses():

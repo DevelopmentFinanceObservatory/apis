@@ -682,6 +682,7 @@ def _read_default_presence(
     checked = _check_lists(
         listed,
         consulted=deciding,
+        tolerant=consulted is not None and not settle,
         graph=graph,
         key=_ChecksKey(stamp_key, graph_source),
         deadline=deadline,
@@ -797,16 +798,16 @@ class _Read(NamedTuple):
 
 
 def _dispatch() -> None:
-    """Submit lane reads while a settle thread is free, one read from each lane in turn: a
-    lane that gave a read goes to the back of `_lanes`, and a new lane enters at the front, so
-    it takes the next free thread. Runs when a call queues its lane and when a submitted read
-    ends. A lane entry is taken only while its flight is still the key's registered flight,
-    unfinished and off the pool. `_end_flight` removes it from `_flights` under `_lock` before
-    it resolves, so a read cancelled while it waited, or one another lane holding the same flight
-    already ran or is running, is skipped. A read no call waits on (`_waiters`) is taken only
-    while fewer than `AVAILABILITY_WORKERS - AWAITED_RESERVE` such reads hold a thread. A lane
-    whose next read is one waits at the back of `_lanes`. A read that ends at its submission, failed or
-    run inline, frees its thread at once, so the loop goes on rather than nest."""
+    """Submit lane reads while a settle thread is free, one read from each lane in turn: a lane that
+    gave a read goes to the back of `_lanes`, and a new lane enters at the front, so it takes
+    the next free thread. Runs when a call queues its lane and when a submitted read ends. A
+    lane entry is taken only while its flight is still the key's registered flight, unfinished
+    and off the pool. `_end_flight` removes it from `_flights` under `_lock` before it resolves,
+    so a read cancelled while it waited, or one another lane holding the same flight already ran
+    or is running, is skipped. A read no call waits on (`_waiters`) is taken only while fewer
+    than `AVAILABILITY_WORKERS - AWAITED_RESERVE` such reads hold a thread. A lane whose next
+    read is one waits at the back of `_lanes`. A read that ends at its submission, failed or run
+    inline, frees its thread at once, so the loop goes on rather than nest."""
     while True:
         with _lock:
             read = _next_read()
@@ -1016,9 +1017,9 @@ def _await(
 ) -> dict[str, _Outcome]:
     """The outcome of each read in `waiting` that ends within `window` seconds, else
     `TRANSIENT`. A wait the request's `deadline` ends first raises `PlaceScopeDeadlineError`
-    for the reads still running. A read's own error propagates, except a failed read
-    (`PlaceScopeReadError`) of a StatVar in `probes`, which answers `TRANSIENT`; `_settle`
-    has logged it."""
+    for the reads still running of StatVars outside `probes`; a probe still running answers
+    `TRANSIENT`. A read's own error propagates, except a failed read (`PlaceScopeReadError`) of
+    a StatVar in `probes`, which answers `TRANSIENT`; `_settle` has logged it."""
     if not waiting:
         return {}
     cut_by_deadline = False
@@ -1027,8 +1028,10 @@ def _await(
         cut_by_deadline = remaining <= window
         window = min(window, remaining)
     done, running = wait(waiting.values(), timeout=window)
-    if running and cut_by_deadline:
-        raise PlaceScopeDeadlineError([sv for sv, flight in waiting.items() if flight in running])
+    if cut_by_deadline and (
+        cut := [sv for sv, flight in waiting.items() if flight in running and sv not in probes]
+    ):
+        raise PlaceScopeDeadlineError(cut)
     return {
         sv: _Fallback.TRANSIENT
         if flight not in done
@@ -1043,6 +1046,7 @@ def _check_lists(
     listed: Mapping[str, Sequence[str]],
     *,
     consulted: Collection[str],
+    tolerant: bool,
     graph: PresenceReader,
     key: _ChecksKey,
     deadline: float | None,
@@ -1056,14 +1060,31 @@ def _check_lists(
     cancels it. A probe batch that fails in any way or runs past the window leaves its lists
     unchecked, logs one warning, and leaves the consulted lists as their batch checked them.
     A probe list holding a place of a failed consulted batch fails too. A request deadline the
-    consulted batch meets raises `PlaceScopeDeadlineError`."""
+    consulted batch meets raises `PlaceScopeDeadlineError`. With `tolerant`, a call that named
+    its consulted StatVars and does not settle, a check of probe lists alone takes any failure
+    but the request deadline the same way; without it, that check's failure propagates as a
+    consulted batch's does."""
     deciding = {sv: places for sv, places in listed.items() if sv in consulted}
     probes = {sv: places for sv, places in listed.items() if sv not in consulted}
     window = time.monotonic() + PLACE_CHECK_SECONDS
     if not deciding or not probes:
-        known = _graph_places(
-            listed, graph=graph, key=key, deadline=deadline, window=window, consulted=bool(deciding)
-        )
+        try:
+            known = _graph_places(
+                listed,
+                graph=graph,
+                key=key,
+                deadline=deadline,
+                window=window,
+                consulted=bool(deciding),
+            )
+        except PlaceScopeDeadlineError:
+            raise
+        except Exception as exc:
+            if deciding or not tolerant:
+                raise
+            places = len({place for places in listed.values() for place in places})
+            _check_fallback(listed, places=places, cause=exc)
+            known = None
         return dict.fromkeys(listed, known)
     consulted_places = frozenset(place for places in deciding.values() for place in places)
     probe_only = {

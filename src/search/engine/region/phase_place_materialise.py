@@ -1112,10 +1112,16 @@ def _lacks_presence(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> bool:
     """Whether `state.default_presence` lacks a StatVar the presence read covers for
-    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`)."""
+    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`), or holds one it
+    consults (`_consulted_stat_vars`) unsettled (`ConsultedPresence.lacks`)."""
     known = state.default_presence
-    return known is None or any(
-        not known.covers(sv) for sv in _group_stat_vars(state, group, takers)
+    if known is None:
+        return True
+    consulted = _consulted_stat_vars(state, group, takers)
+    deciding = frozenset(consulted)
+    return any(
+        known.lacks(sv, consulted=sv in deciding)
+        for sv in dict.fromkeys([*consulted, *_group_stat_vars(state, group, takers)])
     )
 
 
