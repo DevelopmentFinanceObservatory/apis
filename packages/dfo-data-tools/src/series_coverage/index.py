@@ -2066,6 +2066,35 @@ class CoverageIndex:
             found.key_rows, found.masks, latest_read=latest_read, year=year, horizon=self._horizon
         )
 
+    def unread_at(
+        self,
+        *,
+        selection: SeriesSelection,
+        latest_read: LatestRead,
+        year: int,
+        include: frozenset[str] = frozenset(),
+    ) -> pa.Table:
+        """The series of `selection` that `latest_read` did not read and the index dates in
+        `year`, less the years a read opting in to `include` holds back (`series_years`), as a
+        table of the series key columns (`series_keys`). A read that read every series
+        (`LatestRead.read` None) leaves none: a `latest` cross-section serving `year` holds
+        these series as the index dates them (`missing_year`)."""
+        none = series_keys(())
+        if latest_read.read is None:
+            return none
+        found = self.series_years(
+            variables=selection.variables,
+            bound=selection.bound,
+            served=selection.served,
+            excluded=selection.excluded,
+            include=include,
+        )
+        if found is None:
+            return none
+        indexed = _year_only_words(found.masks, year, self._horizon).any(axis=1)
+        unread = indexed & ~_keys_in(found.key_rows, latest_read.read)
+        return found.key_rows.filter(pa.array(unread))
+
     def _elected_count(
         self, rows: pa.Table, masks: np.ndarray, elected: Mapping[str, int]
     ) -> YearCount:

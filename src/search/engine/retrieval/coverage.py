@@ -61,6 +61,7 @@ from search.models import (
     TimeWindow,
 )
 from series_coverage.coverage_types import COVERAGE_ROLE_AXES, SeriesSelection
+from series_coverage.schema import DONOR_COLUMN, RECIPIENT_COLUMN, VARIABLE_COLUMN
 
 if TYPE_CHECKING:
     from search.engine.extract import DateRequest
@@ -433,6 +434,30 @@ def latest_missing_year(
     if found is None:
         return None
     return MissingYear(series=found.series, start_year=found.start_year, end_year=found.end_year)
+
+
+def latest_unread_at(
+    plan: ReadPlan, coverage_index: CoverageIndex, *, year: int, latest_read: LatestRead
+) -> list[tuple[str, str, str]]:
+    """The series a `latest` read of role-bearing `plan` reads (`held_rows`), less those a
+    conversion leaves out, that `latest_read` did not read and the index dates in `year`,
+    each `(variable, recipient, donor)` (`CoverageIndex.unread_at`): the series a
+    cross-section serving `year` holds as the index dates them."""
+    assert plan.roles is not None
+    found = coverage_index.unread_at(
+        selection=SeriesSelection(
+            variables=plan.members,
+            bound=plan.roles.bound,
+            served=held_rows(plan),
+            excluded=coverage_exclusions(plan),
+        ),
+        latest_read=latest_read,
+        year=year,
+    )
+    columns = (
+        found[name].to_pylist() for name in (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
+    )
+    return list(zip(*columns, strict=True))
 
 
 def coverage_exclusions(plan: ReadPlan) -> list[tuple[str, CoverageRole, str]]:

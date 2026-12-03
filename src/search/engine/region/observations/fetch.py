@@ -108,6 +108,7 @@ from search.engine.retrieval.coverage import (
     held_rows,
     latest_election,
     latest_missing_year,
+    latest_unread_at,
 )
 from search.engine.retrieval.facet_election import ranked_facet
 from search.engine.retrieval.read_plan import (
@@ -2011,7 +2012,8 @@ def _restated_headline(
 
     A read that served another year, the newest period across the read in place of the
     year its plan elected, states that year and its served series and role counts, as a
-    mint of the Spec serves them. Its `recent_years` are the coverage index's counts of that
+    mint of the Spec serves them, with each series it did not read that the index dates in
+    that year (`retrieval.coverage.latest_unread_at`). Its `recent_years` are the coverage index's counts of that
     year and the two before it."""
     assert plan.roles is not None
     coverage_role = {graph: role for role, graph in plan.roles.role_names.items()}
@@ -2054,12 +2056,28 @@ def _restated_headline(
             recent.append(at_year.recent_years[0])
         else:
             recent.append(HeadlineYear(year=year, observations=0, series=0, role_counts={}))
+    # A series the read did not read holds the served year as the index dates it there.
+    unread = latest_unread_at(plan, coverage_index, year=served.year, latest_read=latest_read)
+    role_counts = dict(served.role_counts)
+    if unread:
+        graph_roles = set(plan.roles.role_names.values())
+        by_role: dict[str, set[str]] = {}
+        for _stat_var, role_tuple in served.served:
+            for role, dcid in role_tuple:
+                if role in graph_roles and dcid != ABSENT_ENTITY:
+                    by_role.setdefault(role, set()).add(dcid)
+        for _variable, *dcids in unread:
+            for index_role, dcid in zip(("recipient", "donor"), dcids, strict=True):
+                role = plan.roles.role_names.get(index_role)
+                if role is not None and dcid != ABSENT_ENTITY:
+                    by_role.setdefault(role, set()).add(dcid)
+        role_counts = {role: len(dcids) for role, dcids in by_role.items()}
     return Headline(
         year=served.year,
         year_named=False,
-        observations=served.series,
-        series=served.series,
-        role_counts=dict(served.role_counts),
+        observations=served.series + len(unread),
+        series=served.series + len(unread),
+        role_counts=role_counts,
         recent_years=recent,
         missing_year=missing,
     )

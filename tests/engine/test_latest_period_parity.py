@@ -638,6 +638,20 @@ _FLOW = "TESTFIXTURE/LatestParity/Flow"
             None,
             id="a-failed-dispatch",
         ),
+        pytest.param(
+            "discovered_pair",
+            {"obs_preview_max_pairs": 120},
+            (
+                Row(_FLOW, "f-ids", ALAND, _TO_2024, sdmx_years=_TO_2023),
+                Row(_FLOW, "f-ids", ALAND, _TO_2024, creditor=_ALTCRED, sdmx_years=_TO_2023),
+                Row(_FLOW, "f-ids", BLAND, _TO_2024, sdmx_years=_TO_2023),
+            ),
+            ALAND,
+            (2023, 3),
+            {"creditor": 2, "debtor": 2},
+            None,
+            id="a-failed-dispatch-and-a-fallback",
+        ),
     ],
 )
 def test_a_series_the_read_did_not_read_keeps_the_index_dating(
@@ -656,7 +670,9 @@ def test_a_series_the_read_did_not_read_keeps_the_index_dating(
     there. A `fixed` bulk preview reads one of five creditors' series, four of which the
     index dates in 2023 and one in 2022, and states the four and the one as a mint does. A
     per-pair preview whose read at Aland fails upstream states Aland's two series in 2023
-    as the index dates them, beside Bland's one it served."""
+    as the index dates them, beside Bland's one it served. So it does where SDMX ends every
+    series in 2023 that the index holds to 2024: the read falls back to 2023 and counts
+    Aland's unread series there as the index dates them."""
     search_settings(**settings)
     world = World(
         route=route, rows=rows, stat_vars={rows[0].stat_var: ("latestParityAmount", None)}
