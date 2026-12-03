@@ -360,6 +360,8 @@ def _build(bound: _Bound) -> _Variables:
         ):
             unlabelled.add(row.ref)
     rows_built = time.monotonic()
+    sources = frozenset(lists.datasets_by_source)
+    entries = frozenset(lists.provenances_by_dataset)
     body = encode_table(
         built.rows,
         built_from=bound.built_from,
@@ -367,6 +369,9 @@ def _build(bound: _Bound) -> _Variables:
         origins_served=tuple(
             group for group in ORIGIN_GROUPS if group != "un" or catalogue.un_system_enabled
         ),
+        # The refs `_check_filters` accepts, from the sets `_Variables` holds for it.
+        sources_held=sources,
+        datasets_held=entries | by_dataset.keys(),
     )
     table = freeze_public_body(body, media_type=TABLE_MEDIA_TYPE, cache_control=_TABLE_CACHE)
     logger.info(
@@ -387,8 +392,8 @@ def _build(bound: _Bound) -> _Variables:
         by_dataset={dataset: tuple(rows) for dataset, rows in by_dataset.items()},
         by_source={source: tuple(rows) for source, rows in by_source.items()},
         unlabelled=frozenset(unlabelled),
-        sources=frozenset(lists.datasets_by_source),
-        entries=frozenset(lists.provenances_by_dataset),
+        sources=sources,
+        entries=entries,
         table=table,
         digest=hashlib.sha256(body).hexdigest(),
     )

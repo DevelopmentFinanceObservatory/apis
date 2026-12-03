@@ -16,6 +16,10 @@ The schema's key-value metadata holds:
   `dfo`, `data_commons`, `un`. With the UN origin off it holds no `un`, and a client filtering
   the table to `un` answers as `origin=un` does: no rows, incomplete, with the gap
   `origin_not_served`;
+- `sources_held` and `datasets_held`: JSON arrays, sorted, of every source dcid and dataset
+  entry ref the JSON route's `source=` and `dataset=` filters accept. Any other ref answers 404
+  `node_not_held` there, so a client refuses it the same way, and a held ref that no row names
+  is a filter with no rows, not an unknown ref;
 - `complete`: `true`, since the table holds the whole unfiltered list.
 
 Every writer option is pinned, so one pyarrow version writes identical bytes for identical rows
@@ -29,7 +33,7 @@ in memory per build.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Final
 
 import pyarrow as pa
@@ -64,9 +68,11 @@ def encode_table(
     built_from: Mapping[BuiltFromTable, str],
     gaps: Sequence[str],
     origins_served: Sequence[OriginGroup],
+    sources_held: Collection[str],
+    datasets_held: Collection[str],
 ) -> bytes:
-    """The Parquet bytes of `rows`, in their order, with `built_from`, `gaps` and
-    `origins_served` in the key-value metadata."""
+    """The Parquet bytes of `rows`, in their order, with `built_from`, `gaps`,
+    `origins_served`, `sources_held` and `datasets_held` in the key-value metadata."""
     table = pa.Table.from_arrays(
         [
             pa.array([row.ref for row in rows], pa.string()),
@@ -80,6 +86,8 @@ def encode_table(
                 "built_from": json.dumps(dict(built_from), sort_keys=True),
                 "gaps": json.dumps(list(gaps)),
                 "origins_served": json.dumps(list(origins_served)),
+                "sources_held": json.dumps(sorted(sources_held)),
+                "datasets_held": json.dumps(sorted(datasets_held)),
                 "complete": "true",
             }
         ),

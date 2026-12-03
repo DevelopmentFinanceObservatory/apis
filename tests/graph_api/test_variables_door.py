@@ -519,6 +519,28 @@ def test_the_table_holds_the_json_route_s_whole_list(client):
     assert metadata[b"complete"] == b"true"
 
 
+def test_the_table_lists_the_sources_and_datasets_the_json_route_accepts(client):
+    _, response = _table(client)
+    table = pq.read_table(io.BytesIO(response.content))
+    metadata = table.schema.metadata
+    sources = json.loads(metadata[b"sources_held"])
+    datasets = json.loads(metadata[b"datasets_held"])
+    rows = table.to_pylist()
+
+    assert sources == sorted(sources) and datasets == sorted(datasets)
+    assert len(sources) >= 2 and len(datasets) >= 2
+    for ref in sources:
+        assert _get(client, source=ref, limit=1).status_code == 200
+    for ref in datasets:
+        assert _get(client, dataset=ref, limit=1).status_code == 200
+    for param in ("source", "dataset"):
+        refused = _get(client, **{param: "no-such-ref"})
+        _assert_refused(refused, 404, "node_not_held", f"/{param}")
+    # Every ref a row names is held.
+    assert set(datasets) >= {dataset for row in rows for dataset in row["datasets"]}
+    assert set(sources) >= {source for row in rows for source in row["sources"]}
+
+
 @pytest.mark.parametrize(
     ("un_system_enabled", "served"),
     [(True, ["dfo", "data_commons", "un"]), (False, ["dfo", "data_commons"])],
