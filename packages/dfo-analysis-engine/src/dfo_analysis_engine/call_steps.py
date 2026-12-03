@@ -60,7 +60,7 @@ from dfo_analysis_engine.steps import (
     step_unit,
     window_params,
 )
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT, difference_unit, growth_unit
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, growth_unit
 
 __all__ = ["COVERAGE_MEMBERS", "VERB_POLICIES", "call_step", "shed_coverage"]
 
@@ -294,11 +294,7 @@ def _compare(
             *_one_sided(result.left_periods, result.right_periods),
             *left_out_from_exclusions(result.exclusions, row_reasons=("unit_unbound",)),
         ],
-        unit=shared_step_unit(
-            difference_unit(result.left_resolved_unit),
-            difference_unit(result.right_resolved_unit),
-            ratio=ratio,
-        ),
+        unit=shared_step_unit(result.left_resolved_unit, result.right_resolved_unit, ratio=ratio),
         sides={"left": result.left_entities, "right": result.right_entities},
     )
 

@@ -527,15 +527,19 @@ def _refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
     `warnings` column and in the `warnings` of `immutable_body` (`with_verdict_in_place`), and
     the stamp is written with it, so the two never disagree. A record carrying no key counted
     no verdict and changes nothing. It runs under the version's link lock, as
-    `_fill_year_coverage` does."""
+    `_fill_year_coverage` does, and reads the row `FOR UPDATE`, so a warnings rewrite another
+    writer commits meanwhile is read and kept rather than written over."""
     facts = record.facts
     if record.reporter_policy_key is None or not isinstance(facts, ManifestFacts):
         return
     key = (record.subject_id, record.content_version)
     lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
+    # The row lock holds off every other writer of the warnings between this read and the
+    # write below: the format rewrite and the backfills take no link lock.
     row = tx.fetch_one(
         "SELECT reporter_policy_key, warnings, immutable_body -> 'warnings' AS body_warnings "
-        "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s",
+        "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s "
+        "FOR UPDATE",
         key,
     )
     if row is None or row["reporter_policy_key"] == record.reporter_policy_key:

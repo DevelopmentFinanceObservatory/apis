@@ -360,9 +360,11 @@ def served_run_warnings(
 ) -> list[dict[str, Any]]:
     """The warnings the pair's derived manifest serves under `serving_policy`, from its run
     warning rows (`frame_warnings`), none for a pair holding no recipe. A computed version's
-    description states its reporter verdict from them (`description_record.served_record`)."""
-    stored = reader.read_recipe_with_warnings(spec_id=spec_id, content_version=content_version)
-    return [] if stored is None else frame_warnings(stored[1], serving_policy=serving_policy)
+    description states its reporter verdict from them (`description_record.served_record`).
+    It reads the rows alone (`RecipeReader.read_run_warnings`), not the recipe body, since a
+    pair holding no recipe holds no row either."""
+    rows = reader.read_run_warnings(spec_id=spec_id, content_version=content_version)
+    return frame_warnings(rows, serving_policy=serving_policy)
 
 
 def _combined_under(

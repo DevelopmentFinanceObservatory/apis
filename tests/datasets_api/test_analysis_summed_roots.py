@@ -364,17 +364,16 @@ def test_a_root_of_one_stat_var_keeps_its_recipe_ids() -> None:
     assert (member["spec"], member["content_version"]) == _SOLE_IDS
 
 
-# The ids of this tree's frame, minted from a read that states no groupby under `share_of`
-# output version 1 (`0.9.1+share-of-1`).
+# The ids of this tree's frame at engine 0.9.2, minted from a read that states no groupby.
 _SOLE_IDS = (
     {
-        "spec_id": "ops_e5e7cb6ede26da9a0b592e903e5fe2b2",
+        "spec_id": "ops_a85bf40200a5a7b1c77938e1358680fb",
         "recipe": {
             "normal_form_hash": "rnf_c7a657e19e68385b52e938965d1deee6",
-            "replay_key": "rpk_170c75352fb142287eefcb934c1a5ddb",
+            "replay_key": "rpk_867699e966f9b1270f7491b66c8b0ac0",
         },
     },
-    "ocv_9dc5f0d5863f88654f45009f284537a7",
+    "ocv_055b7520ce5695437ec816f87a96505e",
 )
 
 

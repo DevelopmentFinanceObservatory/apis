@@ -193,7 +193,10 @@ def describe_card(
     version_title, composed = _version_title(record, words)
     title = clipped(f"{version_title}, {_window(selection.window)}")
     selected = _selection_step(record, selection, label=version_title)
-    numbered = _numbered(record, card=[selected, *(steps or [])])
+    numbered = _numbered(
+        record,
+        card=_with_drawn_combined(record, [selected, *(steps or [])], selection=selection),
+    )
     served = _served_steps(record, words, numbered)
     card_measure = _card_measure(record, words)
     about = {
@@ -529,8 +532,19 @@ def _numbered(record: DescriptionRecord, *, card: Sequence[Step] = ()) -> _Numbe
     """The version's own steps, then the card's, numbered `s1`, `s2` in that order. Each list
     names its steps in its own ids, so a card's `select` and a version step of that id serve
     apart, and the version's steps serve under the same ids in its description and in each
-    card's. The source pipelines' steps are numbered `p1`, `p2` apart from these."""
-    version, version_ids = _renumbered(record.known_steps, first=1)
+    card's. The source pipelines' steps are numbered `p1`, `p2` apart from these.
+
+    Beside a card's steps the version's steps state no `reporters_combined`: the member sits
+    on the last step served, which is the card's (`_with_drawn_combined`)."""
+    own = record.known_steps
+    if card:
+        own = [
+            step.model_copy(update={"reporters_combined": MISSING})
+            if step.reporters_combined is not MISSING
+            else step
+            for step in own
+        ]
+    version, version_ids = _renumbered(own, first=1)
     card_steps, card_ids = _renumbered(card, first=len(version) + 1)
     return _Numbered(version=version, card=card_steps, version_ids=version_ids, card_ids=card_ids)
 
@@ -692,9 +706,10 @@ def _drawn_caveat(
     (`SelectionFacts.reporting_organisations`), and is left out when they are fewer than two.
     Drawn rows with no reporter column, `reporters` `None`, keep the version's count."""
     if fact.kind == "reporters_combined":
-        if reporters is None:
+        if fact.count is None:
             return fact
-        return fact.model_copy(update={"count": reporters}) if reporters >= 2 else None
+        count = _drawn_combined(fact.count, reporters=reporters)
+        return None if count is None else fact.model_copy(update={"count": count})
     series = [ref for ref in fact.series if ref in variables]
     if whole and fact.kind == "coverage_gap" and fact.entities:
         return None if fact.series and not series else fact
@@ -702,6 +717,40 @@ def _drawn_caveat(
     if (fact.series and not series) or (fact.entities and not named):
         return None
     return fact.model_copy(update={"series": series, "entities": named, "count": None})
+
+
+def _drawn_combined(count: int, *, reporters: int | None) -> int | None:
+    """A version's `reporters_combined` `count` as it holds for a card whose drawn rows name
+    `reporters` (`SelectionFacts.reporting_organisations`): that many, `None` under two, and the
+    version's own count when `reporters` is `None`, rows that cannot say."""
+    if reporters is None:
+        return count
+    return reporters if reporters >= 2 else None
+
+
+def _with_drawn_combined(
+    record: DescriptionRecord, card: Sequence[Step], *, selection: SelectionFacts
+) -> list[Step]:
+    """A card's steps, the last stating the `reporters_combined` count of the version's steps as
+    the card draws it (`_drawn_combined`), the count its caveat states. The kit allows the
+    member on the last step served alone, and a card serves its steps after the version's.
+    The card's steps as given when no version step states the count."""
+    stated = next(
+        (
+            step.reporters_combined
+            for step in record.known_steps
+            if step.reporters_combined is not MISSING
+        ),
+        None,
+    )
+    count = (
+        None
+        if stated is None
+        else _drawn_combined(stated, reporters=selection.reporting_organisations)
+    )
+    if count is None or not card:
+        return list(card)
+    return [*card[:-1], card[-1].model_copy(update={"reporters_combined": count})]
 
 
 def _built_from(record: DescriptionRecord, vocabulary: Vocabulary) -> Wire:

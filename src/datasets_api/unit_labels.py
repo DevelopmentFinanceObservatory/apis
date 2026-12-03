@@ -14,23 +14,18 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
-from dfo_analysis_engine.unit_refs import PERCENT_CHANGE_UNIT, PERCENTAGE_POINTS_UNIT
+from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 from materialise.projection import NativeCurrency, UnitParts
 from unit_words.currency_nouns import currency_noun
 from unit_words.price_basis import PriceBasis, price_basis_phrase
 from unit_words.unit_class import classify_unit
 
 UNNAMED_UNIT_LABELS: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "Percent": "Percent",
-        "SDG_PERCENT": "Percent",
-        PERCENT_CHANGE_UNIT: "Percent change",
-        PERCENTAGE_POINTS_UNIT: "Percentage points",
-    }
+    {"Percent": "Percent", "SDG_PERCENT": "Percent", RELATIVE_CHANGE_UNIT: "Relative change"}
 )
-"""Labels of the units the graph names nowhere: unit nodes with no graph `name`, and the units
-the analysis engine writes on a growth rate and a change of a per-cent value
-(`dfo_analysis_engine.unit_refs`)."""
+"""Labels of the units the graph names nowhere: unit nodes with no graph `name`, and the unit
+the analysis engine writes on a growth rate (`dfo_analysis_engine.unit_refs`), whose values a
+download keeps as fractions of the start value."""
 
 
 def unit_currency(unit: str) -> NativeCurrency | None:

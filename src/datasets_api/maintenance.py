@@ -228,21 +228,23 @@ warnings a version stores, so until the task runs its manifest and description s
 selects each raw version row whose warnings hold `reporters_combined`, to count again under the
 current policy, or no reporter warning and whose stored output profile counts two or more
 `reporting_organisation` cells (`ColumnProfile.distinct`, which counts a null cell as a value),
-so most rows are passed over with no read; a raw row holding `reporters_summed` is left. Its verdict is the count of the
+so most rows are passed over with no read; a row holding `reporters_summed` is never selected. Its verdict is the count of the
 members of the served graph release's overlap policy that the `reporting_organisation` column of
 its stored frame names, read for that column alone from any tier holding its bytes
 (`store_errors.stored_frame_distinct`), by the rule a mint counts by
 (`reporter_counts.FramedReporters`, `named_reporters`). A party-totals cut folds nothing and
 keeps every reporter cell, so a derived version recorded as one is counted as a raw version is.
-Any other derived version, a collapse or one whose record cannot say, is left with no frame
-read and counted under `derived_left`: a collapse's stored frame nulls the reporter cell of a
-total adding two reporters, so it cannot give the verdict its mint stores, and a collapse whose
-stored warnings hold no reporter verdict states none until it is minted again. A row whose verdict
+A version recorded as a collapse (`frame_summed`) is never selected, and one recorded without
+`frame_summed` whose record says it is a collapse, or cannot say, is left with no frame read and
+counted under `derived_left`: a collapse's stored frame nulls the reporter cell of a total
+adding two reporters, so it cannot give the verdict its mint stores, and a collapse whose stored
+warnings hold no reporter verdict states none until it is minted again. A row whose verdict
 differs from its reporter warning gets the verdict in its place, added, restated or removed, in
 its `warnings` column and in the `warnings` of its `immutable_body`, each written only over the
-value it was read with. A row whose frame no tier holds, or whose decode passes the job's
-one-holder ledger (`_job_budget_bytes`), judged on its recorded rows, its Parquet row count or
-its frame1 document's size before any cell is decoded, is left as it is with one `WARNING`
+value it was read with, a NULL column read as no warning. A row whose frame no tier holds, or
+whose decode passes the job's one-holder ledger (`_job_budget_bytes`), judged on its recorded
+rows, else its stored size before the fetch and its Parquet row count after it, or its frame1
+document's size, before any cell is decoded, is left as it is with one `WARNING`
 `datasets_reporters_combined_backfill_left` line naming the outcome. A row written states its
 verdict, so a second run changes nothing. It writes one `datasets_reporters_combined_backfill_row`
 line per row it changes, one `datasets_reporters_combined_backfill_failed` `ERROR` line per
@@ -807,7 +809,6 @@ from datasets_api.analysis import (
     FrameUnavailable,
     RecipeFrozen,
     RecipeNotMigrated,
-    RecipeOutdated,
 )
 from datasets_api.analysis_roots import (
     frame_stat_vars,
@@ -3647,9 +3648,6 @@ class ReportersCombinedOutcome(StrEnum):
     is with no frame read: a collapse's stored frame nulls the reporter cell of a total adding
     two reporters, so it cannot give the verdict its mint stores, and a collapse whose stored
     warnings hold no reporter verdict states none until it is minted again."""
-    SUMMED_LEFT = "summed_left"
-    """A raw version or party-totals cut holding `reporters_summed`, which a count of its
-    stored frame cannot restate, left as it is with no frame read."""
     CHANGED_UNDER_RUN = "changed_under_run"
     """The row's warnings changed between the read and the write, so the row is left as it
     is."""
@@ -3667,7 +3665,6 @@ _LEFT = frozenset(
 _SKIPPED = frozenset(
     {
         ReportersCombinedOutcome.DERIVED_LEFT,
-        ReportersCombinedOutcome.SUMMED_LEFT,
     }
 )
 """The outcomes that leave a row the run does not count, each logged as `INFO` with its
@@ -3690,13 +3687,15 @@ REPORTERS_COMBINED_PAGE = 100
 @dataclass(frozen=True)
 class _ReporterCandidate:
     """A version row `run_backfill_reporters_combined` selected: its key, whether it is a
-    derived version, its `warnings` column and the `warnings` of its `immutable_body` as read,
-    `None` where the body holds none, and its output profile."""
+    derived version, its `warnings` column as read, empty where the column is NULL
+    (`warnings_null`), the `warnings` of its `immutable_body`, `None` where the body holds none,
+    and its output profile."""
 
     subject_id: str
     content_version: str
     derived: bool
     warnings: list[Mapping[str, object]]
+    warnings_null: bool
     body_warnings: list[Mapping[str, object]] | None
     profile: Mapping[str, object]
 
@@ -3729,7 +3728,10 @@ def _reporter_candidates(
     reporter verdict was counted under no policy or another than `policy_key`
     (`datasets.version_record.reporter_policy_key`), past `after` in key order, and the key of
     the page's last row, `None` on the last page. A row stamped with `policy_key` already
-    states the verdict a fresh mint stores, so it is not read."""
+    states the verdict a fresh mint stores, so it is not read. Nor are the rows no count of a
+    stored frame can give a verdict for, which stay unstamped and so would be read again on
+    every run: a derived version recorded as a collapse (`frame_summed`), and a row whose
+    `warnings` hold `reporters_summed`."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version, base_content_version, output_profile, "
@@ -3737,9 +3739,16 @@ def _reporter_candidates(
             "FROM datasets.version_record "
             "WHERE output_profile IS NOT NULL AND trace IS NOT NULL "
             "AND (reporter_policy_key IS NULL OR reporter_policy_key <> %s) "
+            "AND (base_content_version IS NULL OR frame_summed IS NOT TRUE) "
+            "AND NOT (COALESCE(warnings, '[]'::jsonb) @> %s::jsonb) "
             "AND (subject_id, content_version) > (%s, %s) "
             "ORDER BY subject_id, content_version LIMIT %s",
-            (policy_key, *after, REPORTERS_COMBINED_PAGE),
+            (
+                policy_key,
+                json.dumps([{"code": REPORTERS_SUMMED}]),
+                *after,
+                REPORTERS_COMBINED_PAGE,
+            ),
         )
     candidates = [
         _ReporterCandidate(
@@ -3747,6 +3756,7 @@ def _reporter_candidates(
             content_version=str(row["content_version"]),
             derived=row["base_content_version"] is not None,
             warnings=cast("list[Mapping[str, object]]", row["warnings"] or []),
+            warnings_null=row["warnings"] is None,
             body_warnings=cast("list[Mapping[str, object]] | None", row["body_warnings"]),
             profile=cast("Mapping[str, object]", row["output_profile"]),
         )
@@ -3774,12 +3784,18 @@ def _frame_reporters(
     fetched whole and that column alone is decoded (`store_errors.stored_frame_distinct`). A
     frame1 document whose decode passes `budget` (`pricing.frame1_decode_bytes`), or a canonical
     frame whose recorded or Parquet row count passes the rows a decode within `budget` holds
-    (`_job_decode_rows`), is `PAST_DECODE_BUDGET`, judged before any cell is decoded."""
+    (`_job_decode_rows`), is `PAST_DECODE_BUDGET`, judged before any cell is decoded. A
+    canonical frame whose record counts no rows is judged first by its recorded size, before
+    its bytes are fetched: the store serves no part of an object, so its Parquet row count is
+    read only from bytes already held, and an object larger than `budget` holds more than the
+    ledger whatever its rows."""
     max_rows = _job_decode_rows(budget)
     if location.media_type == FRAME1_MEDIA_TYPE:
         if _unconvertible(location, budget=budget):
             return ReportersCombinedOutcome.PAST_DECODE_BUDGET
-    elif recorded_rows is not None and recorded_rows > max_rows:
+    elif (recorded_rows is not None and recorded_rows > max_rows) or (
+        recorded_rows is None and location.size_bytes > budget
+    ):
         return ReportersCombinedOutcome.PAST_DECODE_BUDGET
     data = _held_bytes(artifact_store, location)
     if data is None:
@@ -3838,8 +3854,9 @@ def _skipped(
 ) -> ReportersCombinedOutcome | None:
     """Why the run does not count `candidate`, or `None` when it counts it. A derived version
     is counted only as a party-totals cut (`FrameMode.CUT`), which folds nothing and keeps
-    every reporter cell; a collapse, or a version whose record cannot say, is `DERIVED_LEFT`.
-    A row holding `reporters_summed` is `SUMMED_LEFT`."""
+    every reporter cell; a version recorded with no `frame_summed` whose record says it is a
+    collapse, or cannot say, is `DERIVED_LEFT`. The selection passes over every version
+    recorded as a collapse and every row holding `reporters_summed` (`_reporter_candidates`)."""
     if candidate.derived:
         renderings = [
             location.rendering
@@ -3853,8 +3870,6 @@ def _skipped(
             or own_frame_mode(state.version, renderings=renderings) is not FrameMode.CUT
         ):
             return ReportersCombinedOutcome.DERIVED_LEFT
-    if any(warning.get("code") == REPORTERS_SUMMED for warning in candidate.warnings):
-        return ReportersCombinedOutcome.SUMMED_LEFT
     return None
 
 
@@ -3908,8 +3923,8 @@ def _backfill_reporters_combined_of(
         return outcome
     assignments = ["reporter_policy_key = %s"]
     values: list[object] = [overlap_policy_key(overlapping)]
-    condition = ["warnings = %s::jsonb"]
-    read: list[object] = [json.dumps(candidate.warnings)]
+    condition = ["warnings IS NULL" if candidate.warnings_null else "warnings = %s::jsonb"]
+    read: list[object] = [] if candidate.warnings_null else [json.dumps(candidate.warnings)]
     if outcome is not ReportersCombinedOutcome.UNCHANGED:
         assignments.append("warnings = %s::jsonb")
         values.append(json.dumps(with_verdict_in_place(candidate.warnings, verdict)))
@@ -3952,10 +3967,12 @@ def run_backfill_reporters_combined(
     and stamped. A row holding `reporters_combined`, or neither reporter warning and a stored
     output profile counting two or more reporters, is counted from its stored frame; a row
     holding neither and a profile counting fewer has no verdict and takes the stamp with no
-    read. A row holding `reporters_summed`, and a derived version other than a party-totals
-    cut, are left unstamped with one `INFO` `datasets_reporters_combined_backfill_skipped`
-    line naming the reason: a collapse's stored frame cannot give its verdict, so a collapse
-    whose stored warnings hold no reporter verdict states none until it is minted again. A row
+    read. A row holding `reporters_summed` and a version recorded as a collapse are never
+    selected, so a later run passes them with no read. A derived version recorded without
+    `frame_summed` and not known to be a party-totals cut is left unstamped with one `INFO`
+    `datasets_reporters_combined_backfill_skipped` line naming the reason: a collapse's stored
+    frame cannot give its verdict, so a collapse whose stored warnings hold no reporter verdict
+    states none until it is minted again. A row
     whose frame no tier holds or whose decode passes `budget`, the job's one-holder ledger, is
     left as it is with one `WARNING` `datasets_reporters_combined_backfill_left` line naming
     the outcome. A version that fails is logged with its traceback and left as it is."""
@@ -4201,7 +4218,7 @@ def run_record_recipe_golden(
                 max_bytes=max_bytes,
                 permit=permit,
             )
-        except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated, RecipeOutdated):
+        except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated):
             # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
             outcome = CaseOutcome.NOT_HELD
         except (AnalysisTooLarge, OverCeilingError) as bounded:

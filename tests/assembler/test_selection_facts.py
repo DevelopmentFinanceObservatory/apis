@@ -191,36 +191,41 @@ _COMPUTED_REF = FrameRef(spec_id="ops_" + "e" * 32, content_version="ocv_" + "f"
 
 
 @pytest.mark.parametrize(
-    ("select", "counted"),
+    ("frame_ref", "rendering", "kept"),
     [
-        pytest.param(
-            {"stat_var": "dcid:Health_Grant", "recipient": "country/ETH"},
-            None,
-            id="a-row-showing-no-reporter-keeps-the-version-count",
-        ),
-        pytest.param(
-            {"stat_var": "dcid:Health_Grant", "recipient": "country/KEN"},
-            1,
-            id="rows-each-showing-their-reporter-narrow-it",
-        ),
+        pytest.param(_COMPUTED_REF, None, True, id="computed"),
+        pytest.param(_FRAME_REF, {"groupby": {"by": ["stat_var"]}}, True, id="dataset-collapse"),
+        pytest.param(_FRAME_REF, None, False, id="raw-dataset"),
     ],
 )
-def test_a_computed_card_drawing_a_row_that_shows_no_reporter_keeps_the_version_count(
-    release, select, counted
+@pytest.mark.parametrize("recipient", ["country/ETH", "country/KEN"])
+def test_a_card_drawing_a_row_that_shows_no_reporter(
+    release, frame_ref, rendering, kept, recipient
 ):
-    """Ethiopia's rows of a computed frame set North's figures beside South's, as a compare's
-    rows do, so their column shows no reporter, and the stored frame cannot say which they
-    read: a card drawing them keeps the version's count. Kenya's rows show North, read
-    alone."""
+    """Ethiopia's rows show no reporter. On a computed frame such a row sets North's figures
+    beside South's, as a compare's rows do, and on a dataset collapse it is a total whose rows
+    differ in reporter (`materialise.groupby_codes`), so a card drawing them keeps the
+    version's count. On a raw dataset frame it is a row that reads no reporter, which counts
+    0. Kenya's rows show North, read alone, on every frame."""
+    frame = dataclasses.replace(
+        _reported_frame(
+            {"country/ETH": None, "country/KEN": "provenance/North"}, frame_ref=frame_ref
+        ),
+        rendering=rendering,
+    )
     facts = _facts(
         release=release,
-        frame=_reported_frame(
-            {"country/ETH": None, "country/KEN": "provenance/North"}, frame_ref=_COMPUTED_REF
-        ),
-        intent={"type": "line_chart", "select": select},
+        frame=frame,
+        intent={
+            "type": "line_chart",
+            "select": {"stat_var": "dcid:Health_Grant", "recipient": recipient},
+        },
     )
 
-    assert facts.reporting_organisations == counted
+    if recipient == "country/KEN":
+        assert facts.reporting_organisations == 1
+    else:
+        assert facts.reporting_organisations == (None if kept else 0)
 
 
 def test_a_stat_card_counts_the_reporters_of_its_headline_period_alone(release):
