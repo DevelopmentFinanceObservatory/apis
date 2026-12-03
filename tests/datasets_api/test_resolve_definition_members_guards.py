@@ -816,7 +816,7 @@ def test_confirmed_roots_that_disagree_outrank_an_unreadable_twin():
 
 @pytest.mark.parametrize(
     ("schemes", "retryable"),
-    [(("ODAGrants", "ODALoans"), False), (("ODAGrants", UNRESOLVED_NODE), True)],
+    [(("ODAGrants", "ODALoans"), False), (("ODAGrants", UNRESOLVED_NODE), False)],
     ids=["settled", "unresolved-value"],
 )
 def test_multi_valued_constraint_refuses_member_not_resolvable(
@@ -826,8 +826,8 @@ def test_multi_valued_constraint_refuses_member_not_resolvable(
     # constraint property -- `Member.constraints` can only ever carry one,
     # so `statvar_members.MultiValuedConstraint` fires inside enumeration
     # itself, before this candidate could ever become a `Member`. A value the graph could
-    # not resolve may resolve to the other one on a later read, so that refusal is
-    # retryable.
+    # not resolve is graph content a read under the same generation returns again, so that
+    # refusal is final too.
     graph = FakeMintGraphReader(
         arcs={
             _ODA_GRANTS: {**_member_arcs(scheme="ODAGrants"), _SCHEME_PROPERTY: schemes},

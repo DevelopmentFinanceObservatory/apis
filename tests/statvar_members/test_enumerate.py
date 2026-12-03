@@ -423,7 +423,8 @@ def test_a_root_keyed_conflict_the_election_may_read_still_raises(
     monkeypatch: pytest.MonkeyPatch, roles: tuple[str, ...], drop_roles: bool
 ):
     """A conflict whose roles place the destination may be a twin of the root, and so may
-    one whose roles no read showed once the role budget is spent, so the walk refuses both."""
+    one whose roles no read showed once the role budget is spent, so the walk refuses both.
+    A later walk can read the unread roles, so only that refusal is withdrawable."""
     monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", 0)
     arcs = {
         _DESTINATION_ROOT: {
@@ -448,6 +449,46 @@ def test_a_root_keyed_conflict_the_election_may_read_still_raises(
         )
 
     assert excinfo.value.stat_var == _ORIGIN_CONFLICT
+    assert excinfo.value.withdrawable is drop_roles
+
+
+def test_a_conflict_past_the_role_budget_leaves_later_ones_to_their_held_reads(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The role budget is spent before the first root-keyed conflict, whose roles stay
+    unread. The second is held complete, so its empty role arc shows a subject-only twin of
+    the subject-only root, and the walk refuses it, a refusal no later read withdraws."""
+    monkeypatch.setattr("statvar_members.enumerate._ROLE_PROBE_BUDGET", 0)
+    unread, held = "Count_Person_GenderConflict_A", "Count_Person_GenderConflict_B"
+    arcs = {
+        "Count_Person_Female": _count_arcs(gender=("Female",)),
+        unread: _count_arcs(gender=("Female", "Male")),
+        held: _count_arcs(gender=("Female", "Male")),
+    }
+
+    class _HeldReader(FakeMemberArcReader):
+        def arcs_complete(self, dcid: str) -> bool:
+            return dcid == held
+
+    with pytest.raises(MultiValuedConstraint) as excinfo:
+        enumerate_members(
+            five_tuple=_COUNT_FIVE_TUPLE,
+            slots={"gender": ("value", "Female")},
+            graph=_HeldReader(arcs=arcs),
+        )
+
+    assert (excinfo.value.stat_var, excinfo.value.withdrawable) == (held, False)
+
+
+def test_a_firm_read_of_a_conflict_replaces_one_resting_on_an_unresolved_value():
+    confirmer = _Confirmer(
+        five_tuple=_COUNT_FIVE_TUPLE, slots={"gender": ("value", "Female"), "race": _UNBOUND}
+    )
+
+    confirmer.confirm(_CONFLICTED, _count_arcs(gender=("Female",), race=("RaceA", UNRESOLVED_NODE)))
+    confirmer.confirm(_CONFLICTED, _count_arcs(gender=("Female",), race=("RaceA", "RaceB")))
+
+    assert confirmer.unresolved((_CONFLICTED,)) == ()
 
 
 def test_a_conflict_keeps_the_keys_of_its_fullest_read():

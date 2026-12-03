@@ -54,6 +54,7 @@ from statvar_members import (
     Member,
     MemberEnumerator,
     MemberGroup,
+    MultiValuedConstraint,
     five_tuple_from_identity,
     member_digest,
 )
@@ -128,6 +129,12 @@ _UNSETTLED_WALKS = {
     "timeout": lambda: _FailingWalkReader(GraphDeadlineExceededError("the read timed out")),
     "graph_failure": lambda: _FailingWalkReader(GraphReadError("the graph returned HTTP 503")),
     "incomplete_enumeration": _TruncatedWalkReader,
+    # A two-valued constraint a later read can withdraw settles nothing, as a failed read.
+    "withdrawable_conflict": lambda: _FailingWalkReader(
+        MultiValuedConstraint(
+            stat_var=_BY_CREDITOR, property="creditorType", values=("a", "b"), root_rereadable=True
+        )
+    ),
 }
 
 # A total population and its female part, which declare no flow role. `gender` reads

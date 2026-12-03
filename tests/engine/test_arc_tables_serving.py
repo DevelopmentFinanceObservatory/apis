@@ -1328,6 +1328,16 @@ def _creditor(value: str) -> SlotBindingDraft:
             1,
             id="member-at-fault",
         ),
+        # A conflict a later read can withdraw settles nothing.
+        pytest.param(
+            _creditor("IMF"),
+            MultiValuedConstraint(
+                stat_var=_UN_BONDS, property="creditorType", values=("a", "b"), root_rereadable=True
+            ),
+            ("failed", None),
+            1,
+            id="withdrawable-member-fault",
+        ),
         # A failure the tables and query do not decide is elected again.
         pytest.param(_creditor("IMF"), OSError("decode"), "OSError", 3, id="other-failure"),
     ],

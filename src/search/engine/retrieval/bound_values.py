@@ -3390,7 +3390,9 @@ class RoleClassWalks:
         Raises `RoleSignatureError` when the walk's members declare role sets the election
         cannot order, which the mint refuses `RoleSignatureIncompatible`, and
         `FamilyNotResolvableError` when a member is at fault, which the mint refuses
-        `MemberNotResolvable`."""
+        `MemberNotResolvable`. Outside a resubmit, a two-valued constraint a later read can
+        withdraw (`MultiValuedConstraint.withdrawable`) is a failed walk instead, noted as a
+        lost read."""
         if self._resubmit is not None:
             candidates = ()
         key = self._key(query, candidates)
@@ -3446,11 +3448,13 @@ class RoleClassWalks:
                 )
         except MemberRoleDisagreement as exc:
             return RoleSignatureError(str(exc))
-        except (
-            MemberDegenerateObservationProperties,
-            MultiValuedConstraint,
-            NotAStatisticalVariable,
-        ) as exc:
+        except MultiValuedConstraint as exc:
+            # A refusal a later read can withdraw settles nothing, as a failed read does.
+            if exc.withdrawable and resubmit is None:
+                note_lost_read("member walk", exc)
+                return _WALK_FAILED
+            return FamilyNotResolvableError(str(exc))
+        except (MemberDegenerateObservationProperties, NotAStatisticalVariable) as exc:
             return FamilyNotResolvableError(str(exc))
         except MemberEnumerationTooLarge as exc:
             if resubmit is not None:
@@ -3513,8 +3517,8 @@ class _HeldRefusal(NamedTuple):
     traceback."""
 
     error: type[RoleSignatureError | FamilyNotResolvableError] | None
-    """The error each reader raises, or None past the mint's member cap, which settles
-    nothing."""
+    """The error each reader raises, or None past the mint's member cap or for a conflict a
+    later read can withdraw (`MultiValuedConstraint.withdrawable`), which settle nothing."""
     message: str
 
 
@@ -3586,11 +3590,10 @@ def _elect_held_family(key: FamilyKey, query: FamilyQuery) -> MemberGroup | _Hel
         return _HeldRefusal(None, str(exc))
     except MemberRoleDisagreement as exc:
         return _HeldRefusal(RoleSignatureError, str(exc))
-    except (
-        MemberDegenerateObservationProperties,
-        MultiValuedConstraint,
-        NotAStatisticalVariable,
-    ) as exc:
+    except MultiValuedConstraint as exc:
+        # A refusal a later read can withdraw settles nothing.
+        return _HeldRefusal(None if exc.withdrawable else FamilyNotResolvableError, str(exc))
+    except (MemberDegenerateObservationProperties, NotAStatisticalVariable) as exc:
         return _HeldRefusal(FamilyNotResolvableError, str(exc))
 
 

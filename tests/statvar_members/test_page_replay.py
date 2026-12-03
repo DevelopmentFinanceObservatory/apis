@@ -336,7 +336,7 @@ def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, .
     ("outcome", "dropped"),
     [
         ("too-large", None),
-        ("unresolved-value-refusal", "MultiValuedConstraint"),
+        ("unresolved-value-refusal", None),
         ("undismissed-page-subject", "undismissed"),
     ],
 )
@@ -345,12 +345,12 @@ def test_a_walk_over_a_page_drops_it_only_for_an_outcome_a_fresh_read_could_chan
 ):
     """A walk over a page that ends unsettled for its own inputs leaves the page stored. A
     seed past the page that takes the family over the member cap rests on the seed and the
-    cap, which the page key leaves out. An outcome resting on the page's own read drops the
-    page, so the next query of the family reads the graph again. Two such outcomes are a
-    refusal resting on a constraint value the page read could not resolve, which a fresh read
-    can resolve, and a page subject the page read left undismissed. Ending so
-    while the walk reading the page still runs keeps that walk from storing it. Each drop or
-    skipped store logs one line."""
+    cap, which the page key leaves out. A refusal resting on a constraint value the graph
+    could not resolve leaves it stored too: the marker is graph content a read under the same
+    generation returns again. An outcome resting on the page's own read, a page subject the
+    page read left undismissed, drops the page, so the next query of the family reads the
+    graph again. Ending so while the walk reading the page still runs keeps that walk from
+    storing it. Each drop or skipped store logs one line."""
     caplog.set_level(logging.INFO, logger="statvar_members.cache")
     reader, first_slots, other_slots, other_seeds = _other_query(outcome)
     enumerator = MemberEnumerator(member_cap=2)

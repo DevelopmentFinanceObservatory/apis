@@ -689,7 +689,7 @@ def test_role_signature_refusal_names_five_members_and_counts_the_rest(monkeypat
             MultiValuedConstraint(
                 stat_var=_IDS_TOTAL, property="lendingEntity", values=("a", UNRESOLVED_NODE)
             ),
-            True,
+            False,
         ),
         (
             MultiValuedConstraint(

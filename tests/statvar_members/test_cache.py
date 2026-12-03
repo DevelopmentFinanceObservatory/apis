@@ -48,7 +48,6 @@ from statvar_members.enumerate import (
     MultiValuedConstraint,
     NotAStatisticalVariable,
     SlotBinding,
-    enumerate_members,
 )
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.graph_release.recorded import recorded_dfo_arcs
@@ -323,7 +322,7 @@ _MALE: dict[str, SlotBinding] = {"gender": ("value", "Male")}
             _with("LifeExpectancy_Person_Male", gender=("Male", UNRESOLVED_NODE)),
             _MALE,
             MultiValuedConstraint,
-            False,
+            True,
         ),
     ],
     ids=[
@@ -343,8 +342,8 @@ def test_a_refusal_resting_on_present_arcs_is_cached(
     """A read can drop an arc but never add one, so a refusal that rests on arcs a read
     showed is a fact of the generation: the next call raises it again without a read. Two
     values under a binding admitting only one refuse whatever their order, so that refusal is
-    such a fact too. A value the graph could not resolve is none, since a later read can
-    resolve it to the other value, and it stores no page."""
+    such a fact too, and so is a value the graph could not resolve: the marker is graph
+    content a read under the same generation returns again."""
     reader = FakeMemberArcReader(arcs=arcs)
     enumerator = MemberEnumerator()
 
@@ -377,26 +376,38 @@ def test_a_group_whose_reads_left_a_candidate_undismissed_is_not_cached():
     assert healthy.calls["node_subjects"] == 1
 
 
-def test_a_refusal_resting_on_a_root_a_read_missed_is_not_cached():
-    """Every forward read of the root `LifeExpectancy_Person` comes back empty, so no root
-    dominates the two-gender breakdown and the walk refuses it. A fresh read returns the
-    root, which sets the breakdown aside, so neither the refusal nor its page is stored."""
+@pytest.mark.parametrize(
+    ("missing", "cached"),
+    [
+        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, False),
+        ({"empty_always": ["LifeExpectancy_Person"]}, True),
+    ],
+    ids=["root-read-untrusted", "root-read-as-no-node"],
+)
+def test_a_refusal_resting_on_a_root_a_read_missed_is_cached_only_when_settled(
+    missing: dict[str, Any], cached: bool
+):
+    """Every forward read of the root `LifeExpectancy_Person` misses it, so no root
+    dominates the two-gender breakdown and the walk refuses it. A read that drops the root's
+    `statType` arc settles nothing, so a fresh read can return the root and set the
+    breakdown aside: neither the refusal nor its page is stored. A read with no probe budget
+    that finds no node is as trusted as a read alone, so that refusal is settled and
+    stored."""
     arcs = _with("LifeExpectancy_Person_Male", gender=("Male", "Female"))
-    missing_root = FlakyMemberArcReader(arcs=arcs, empty_always=["LifeExpectancy_Person"])
+    missing_root = FlakyMemberArcReader(arcs=arcs, **missing)
     enumerator = MemberEnumerator()
 
-    with pytest.raises(MultiValuedConstraint):
+    with pytest.raises(MultiValuedConstraint) as first:
         _kenya(enumerator, missing_root)
-    fresh = enumerate_members(
-        five_tuple=_KENYA_FIVE_TUPLE, slots=_UNBOUND, graph=FakeMemberArcReader(arcs=arcs)
-    )
     healthy = FakeMemberArcReader(arcs=arcs)
-    warm = _kenya(enumerator, healthy)
+    with pytest.raises(MultiValuedConstraint) if cached else nullcontext():
+        warm = _kenya(enumerator, healthy)
 
-    assert [member.stat_var for member in fresh.members] == ["LifeExpectancy_Person"]
-    assert warm.members == fresh.members
-    assert warm.multi_valued_candidates == ("LifeExpectancy_Person_Male",)
-    assert healthy.calls["node_subjects"] == 1
+    assert first.value.withdrawable is not cached
+    assert healthy.calls["node_subjects"] == (0 if cached else 1)
+    if not cached:
+        assert [member.stat_var for member in warm.members] == ["LifeExpectancy_Person"]
+        assert warm.multi_valued_candidates == ("LifeExpectancy_Person_Male",)
 
 
 _RACE_SPLIT = "Count_Person_Female_RaceA"
@@ -427,25 +438,30 @@ def _count_family(race: tuple[str, ...]) -> dict[str, dict[str, tuple[str, ...]]
     }
 
 
-def test_a_family_resting_on_an_unresolved_value_is_unstated_and_uncached():
+def test_a_family_resting_on_an_unresolved_value_is_unstated_and_cached():
     """The root dominates the race split, whose `race` arc holds `RaceA` and a target the
-    graph could not resolve. The root answers, but the family is unknown until the target
-    resolves: a later read that resolves it to `RaceA` counts the split in the family."""
+    graph could not resolve. The root answers and the family is unstated. The marker is graph
+    content a read under the same generation returns again, so the group is stored and the
+    next call reads no graph. A new generation that resolves the target to `RaceA` counts
+    the split in the family."""
     slots: dict[str, SlotBinding] = {"gender": ("value", "Female"), "race": ("unbound",)}
     enumerator = MemberEnumerator()
 
-    def walk(reader: FakeMemberArcReader) -> MemberGroup:
+    def walk(reader: FakeMemberArcReader, stamp_key: str) -> MemberGroup:
         return enumerator.enumerate(
-            graph=reader, stamp_key="rev1", five_tuple=_COUNT_FIVE_TUPLE, slots=slots
+            graph=reader, stamp_key=stamp_key, five_tuple=_COUNT_FIVE_TUPLE, slots=slots
         )
 
-    unresolved = walk(FakeMemberArcReader(arcs=_count_family(("RaceA", UNRESOLVED_NODE))))
-    resolved_reader = FakeMemberArcReader(arcs=_count_family(("RaceA",)))
-    resolved = walk(resolved_reader)
+    unresolved_reader = FakeMemberArcReader(arcs=_count_family(("RaceA", UNRESOLVED_NODE)))
+    unresolved = walk(unresolved_reader, "rev1")
+    calls_after_first = dict(unresolved_reader.calls)
+    again = walk(unresolved_reader, "rev1")
+    resolved = walk(FakeMemberArcReader(arcs=_count_family(("RaceA",))), "rev2")
 
     assert [member.stat_var for member in unresolved.members] == ["Count_Person_Female"]
     assert unresolved.stated_family is None
-    assert resolved_reader.calls["node_subjects"] == 1
+    assert again is unresolved
+    assert unresolved_reader.calls == calls_after_first
     assert resolved.stated_family == {"Count_Person_Female", _RACE_SPLIT}
     family = member_family_of(resolved.stated_family)
     assert (family.count, family.digest) == (2, member_digest(["Count_Person_Female", _RACE_SPLIT]))
