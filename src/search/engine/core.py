@@ -23,6 +23,7 @@ from typing import Protocol
 
 import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
 from code_index.shared import get_index
+from dc_graph.read_tally import ReadTally, tallying_reads
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_platform import refusal
 from dfo_platform.build import build_commit
@@ -139,7 +140,9 @@ class ResolveRecord:
     it spent in the generation refresh; both stay None when the route does not set them.
     `parser_replay` is a dev parser replay's record (`search.engine.parser_replay`), None
     for every other request. `studio_route` is what a routed request decided
-    (`studio_router.RouteRecord`), None for a request that is not routed.
+    (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
+    tallies the graph requests the pipeline sent, by the leg phase that sent them
+    (`dc_graph.read_tally`), None until `resolve_events` binds it.
     """
 
     cache: str = "inactive"
@@ -155,6 +158,7 @@ class ResolveRecord:
     second_sample_usage: dict | None = None
     parser_replay: ReplayRecord | None = None
     studio_route: RouteRecord | None = None
+    graph_reads: ReadTally | None = None
 
 
 @asynccontextmanager
@@ -276,6 +280,14 @@ def _log_resolve(
     (`ResolveRecord.extraction_agreed`), the part memo's hits and misses, the envelope's
     `timing_ms` total and `by_step`, and each part's own `by_step`.
 
+    `graph_requests` counts the graph requests the pipeline sent, retries included, and
+    `graph_request_ms` sums each one's milliseconds from sending to its response headers.
+    `graph_by_phase` splits both by the leg phase that sent the request
+    (`leg_phase.enter_phase`), `{phase: {"requests": n, "request_ms": ms}}`, with
+    `unphased` for reads outside a leg's phases, such as extraction's. Request time is
+    summed, so reads sent at once each add their own and a phase's `request_ms` can exceed
+    its wall time. All three are null when the pipeline never started.
+
     `studio_route` is null on every request but a raw_text one routed to Studio
     (`studio_router.routing_for`), which logs its decision, the route's probability and
     Jev's own, the first parse's kind, and how the router's Jev call stood when the parse
@@ -341,6 +353,14 @@ def _log_resolve(
     timed_out = done.timed_out if done is not None else None
     if record.error_code == refusal.TIMEOUT_DEFAULT.code:
         timed_out = True
+    graph_by_phase = (
+        {
+            phase: {"requests": reads.requests, "request_ms": round(reads.ms)}
+            for phase, reads in record.graph_reads.by_phase().items()
+        }
+        if record.graph_reads is not None
+        else None
+    )
     logger.info(
         "resolve %s",
         json.dumps(
@@ -369,6 +389,17 @@ def _log_resolve(
                 "parts_by_step": [
                     part.timing_ms.by_step if part.timing_ms is not None else None for part in parts
                 ],
+                "graph_requests": (
+                    sum(reads["requests"] for reads in graph_by_phase.values())
+                    if graph_by_phase is not None
+                    else None
+                ),
+                "graph_request_ms": (
+                    round(sum(reads.ms for reads in record.graph_reads.by_phase().values()))
+                    if record.graph_reads is not None
+                    else None
+                ),
+                "graph_by_phase": graph_by_phase,
                 "outcome": outcome,
                 "part_statuses": [part.status for part in parts],
                 "parts": [
@@ -561,7 +592,9 @@ async def resolve_events(
                 held_family_memo(),
                 recording_fallbacks() as fallbacks,
                 recording_degraded_reads() as request_reads,
+                tallying_reads() as graph_reads,
             ):
+                record.graph_reads = graph_reads
                 pipeline = _resolve_pipeline_events(
                     request,
                     graph=_graph,

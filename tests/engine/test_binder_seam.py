@@ -271,7 +271,7 @@ class _SlowRecordingLLM(_RecordingLLM):
 
 
 @pytest.mark.parametrize(
-    ("binder", "served_by"),
+    ("binder", "served_by", "books_jev"),
     [
         pytest.param(
             FallbackBinder(
@@ -279,24 +279,40 @@ class _SlowRecordingLLM(_RecordingLLM):
                 fallback=GeminiBinder(),
             ),
             "gemini",
+            True,
             id="jev-failed",
+        ),
+        pytest.param(
+            FallbackBinder(
+                primary=JevBinder(ask=FakeAsk(fail=RuntimeError("defect"))),
+                fallback=GeminiBinder(),
+            ),
+            "gemini",
+            False,
+            id="jev-defect",
         ),
         pytest.param(
             FallbackBinder(primary=JevBinder(ask=FakeAsk()), fallback=GeminiBinder()),
             "jev",
+            True,
             id="jev",
         ),
         pytest.param(
             ShadowBinder(served=GeminiBinder(), shadow=JevBinder(ask=FakeAsk()), sample=1.0),
             "gemini",
+            False,
             id="shadow",
         ),
     ],
 )
-def test_every_binder_runs_the_house_policies_once_per_election(caplog, binder, served_by):
+def test_every_binder_runs_the_house_policies_once_per_election(
+    caplog, binder, served_by, books_jev
+):
     """`_phase_bind` holds the house policies to one run on a call that elects a shape,
     which it asserts, under the fallback, Jev and the shadow, whose Jev call answers
-    before Gemini's and elects on its own copy of the policy step."""
+    before Gemini's and elects on its own copy of the policy step. A bind that sent a Jev
+    request, failed or answered, books it as `jev_bind`. A defect raised outside a request
+    and the shadow's detached Jev call book none."""
     caplog.set_level(logging.INFO, logger="search.engine.binders")
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
     state = _state(llm=_SlowRecordingLLM(), binder=binder)
@@ -306,6 +322,7 @@ def test_every_binder_runs_the_house_policies_once_per_election(caplog, binder, 
     assert state.bind_decision is not None
     assert state.bind_decision.binder == served_by
     assert state.bind_decision.policy_choice is not None
+    assert ("jev_bind" in state.timing) is books_jev
     if isinstance(binder, ShadowBinder):
         # The shadow line joins the part's bind_decision line on its part and pass.
         (shadow,), (decision,) = (

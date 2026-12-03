@@ -37,7 +37,9 @@ class Warning(StrictModel):
 
     Only `observations_series_truncated`, `elected_shape_no_data`, `un_system_unavailable`,
     `whole_total_available`, `bilateral_reading_unavailable`, `currency_unmapped_omitted`,
-    `deflator_missing_omitted`, `deflator_projected` and `role_scope_defaulted` set `params`. A `None` `params` is left out of every dump, so other codes' warnings stay
+    `deflator_missing_omitted`, `deflator_projected`, `role_scope_defaulted` and a
+    `query_qualifier_dropped` warning naming an excluded organisation the answer counts as a
+    party set `params`. A `None` `params` is left out of every dump, so other codes' warnings stay
     exactly `{code, severity, message}` plus `spec_id` where one applies.
     """
 
@@ -92,7 +94,16 @@ class Warning(StrictModel):
             "projected rate or deflator, and at most ten distinct entity@year keys among them, "
             "sorted; count counts rows, not keys, and examples may leave keys out. "
             "role_scope_defaulted: {axis}, the open role axis the answer covers in full, "
-            "origin or destination. Omitted for every other code"
+            "origin or destination. query_qualifier_dropped, where the answer counts or may "
+            "count an organisation the request left out as a source as a party to the flow: "
+            "{exclusion, organisations, roles, evidence}, the requested exclusion as quoted, "
+            "the organisations the reading counts or may count, each one's roles in "
+            "organisations order, ' or '-joined (provider, recipient, creditor, debtor), and "
+            "each one's evidence in the same order: counted where a total the reading binds "
+            "is shown to hold it, eligible where the reading takes every party on a role its "
+            "dataset publishes it on; an organisation counted on one role and eligible on "
+            "another is listed twice, once with each. Omitted for every other "
+            "code and every other query_qualifier_dropped warning"
         ),
     )
 

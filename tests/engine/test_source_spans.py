@@ -18,7 +18,7 @@ from entity_resolution import Admission
 from search.engine.clients.llm import FixedAgreement
 from search.engine.concurrency import scoped_concurrency
 from search.engine.entry import raw_text
-from search.engine.exclusion_read import Exclusion, ExclusionRead
+from search.engine.exclusion_read import ExcludedItem, Exclusion, ExclusionRead
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.extracted_date import ExtractedDate
 from search.engine.response_cache import ResponseCache
@@ -296,7 +296,7 @@ async def _legs_unclaimed(
     async def _extract(query, *, llm):
         return ExtractionResult(extraction=extraction, qualifiers={}), None
 
-    async def _read_exclusions(query, *, llm):
+    async def _read_exclusions(query, *, llm, sources=None):
         return ExclusionRead(exclusions=[excluded] if excluded else []), None, FixedAgreement(True)
 
     async def _resolve_variable(variable, **kwargs):
@@ -330,7 +330,14 @@ async def _legs_unclaimed(
     return legs
 
 
-_EXCLUDED = Exclusion(phrase="excluding attributed amounts", left_out=["attributed amounts"])
+_EXCLUDED = Exclusion(
+    phrase="excluding attributed amounts",
+    items=[
+        ExcludedItem(
+            span="attributed amounts", text="attributed amounts", kind="other", publisher=False
+        )
+    ],
+)
 
 
 @pytest.mark.parametrize(
