@@ -483,15 +483,19 @@ class TestFacetProbeSemaphore:
         assert elapsed < 0.05
 
 
-@pytest.mark.parametrize("total", [4, 16], ids=["small", "default"])
-def test_the_sdmx_slots_admit_the_configured_total_at_most(total: int) -> None:
+@pytest.mark.parametrize(
+    ("total", "chunk"),
+    [(4, 4), (8, 8), (12, 8), (16, 8)],
+    ids=["small", "no-reserve", "mid", "default"],
+)
+def test_the_sdmx_slots_admit_the_configured_total_at_most(total: int, chunk: int) -> None:
     """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
     reserve past them. The most in flight is the configured total, for the small setting and
     the default alike, so the guide's cap of 16 holds."""
     from dc_sdmx import GetClaim, claiming
     from search.engine.clients.sdmx import total_slots
 
-    slots = total_slots(total)
+    slots = total_slots(total, chunk)
     left = [GetClaim(waited=True) for _ in range(total)]
     taken = 0
     for claim in left:
@@ -507,3 +511,18 @@ def test_the_sdmx_slots_admit_the_configured_total_at_most(total: int) -> None:
         taken += 1
 
     assert taken == slots.held() == total
+
+
+@pytest.mark.parametrize("total", [8, 10, 12, 16])
+def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
+    """GETs under no claim take every ordinary slot, and that is never fewer than one chunked
+    call's width."""
+    from search.engine.clients.sdmx import total_slots
+
+    chunk = 8
+    slots = total_slots(total, chunk)
+    taken = 0
+    while slots.acquire(blocking=False):
+        taken += 1
+
+    assert taken >= chunk

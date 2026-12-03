@@ -513,16 +513,20 @@ def _split_facet_ids_for_request(
 # ---------------------------------------------------------------------------
 
 
-def total_slots(total: int) -> ClaimedSlots:
+def total_slots(total: int, chunk: int) -> ClaimedSlots:
     """GET slots whose most in flight is `total`. Their reserve is `AWAITED_RESERVE`, or the
-    most `ClaimedSlots` accepts for `total` when that is fewer (`reserve < value`), and the
-    ordinary slots are what is left of `total`, so a GET a caller waits on can raise the
-    count to `total` and no further."""
-    reserve = min(AWAITED_RESERVE, (total - 1) // 2)
+    most `ClaimedSlots` accepts for `total` when that is fewer (`reserve < value`), or the
+    slots beyond `chunk` when that is fewer, so the ordinary slots, what is left of `total`,
+    never fall below `chunk`, the width of one chunked call. A GET a caller waits on can raise
+    the count to `total` and no further."""
+    reserve = max(0, min(AWAITED_RESERVE, (total - 1) // 2, total - chunk))
     return ClaimedSlots(total - reserve, reserve=reserve)
 
 
-SDMX_TOTAL_SEMAPHORE = total_slots(config.settings().sdmx_total_concurrency)
+SDMX_TOTAL_SEMAPHORE = total_slots(
+    config.settings().sdmx_total_concurrency,
+    config.settings().sdmx_chunk_concurrency,
+)
 """Process-wide SDMX GET limit shared by Search's two ``SdmxClient`` instances.
 
 Both live and materialise clients receive this semaphore, sized by

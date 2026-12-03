@@ -693,9 +693,9 @@ class Catalogue(Protocol):
         ...
 
     def walk_current(self) -> bool:
-        """Whether the build's walk table answers for the bound graph release: the release
-        comes from the ingestion the build read (`release_walk_current`). `walk_arcs` and
-        `walk_page` answer only while it does."""
+        """Whether the build's walk table answers: the build is within `STALE_AFTER` and the
+        bound graph release comes from the ingestion the build read (`release_walk_current`).
+        `walk_arcs` and `walk_page` answer only while it does."""
         ...
 
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:

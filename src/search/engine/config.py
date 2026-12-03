@@ -266,7 +266,8 @@ class SearchSettings(BaseSettings):
     # No errors occurred through 32.
     # Must be at least sdmx_chunk_concurrency (8) so one call can use its full worker width.
     # It is the most GETs in flight: the place scope's reserve (place_scope.AWAITED_RESERVE,
-    # 4, fewer for a small total) is part of it (clients.sdmx.total_slots).
+    # 4, fewer where it would leave ordinary GETs under sdmx_chunk_concurrency) is part of it
+    # (clients.sdmx.total_slots).
     sdmx_total_concurrency: int = 16
 
     # Maximum role_series cache entries. 0 disables caching. A 26-facet, 8-role,
