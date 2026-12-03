@@ -48,7 +48,7 @@ class EntityRefs(StrictModel):
     text: str = Field(
         description=(
             "the entity text, equal to restatement.entities[i].text, where i is this "
-            "entry's position in Part.entity_refs"
+            "entry's position in the part's entity_refs"
         )
     )
     refs: list[str] = Field(
@@ -614,11 +614,8 @@ Part = Annotated[
 
 
 class Skill(StrictModel):
-    """One skill's front matter on the wire, keyed by id in
-    Resolution.skills. Mirrors skills_index.SkillFrontMatter's four
-    members -- the search API's own wire model, not that dataclass itself,
-    so it carries its own field descriptions the way every other response
-    model does.
+    """One skill's front matter, keyed by id in Resolution.skills: the four
+    members a skill declares at the top of its file.
     """
 
     id: str = Field(description="the skill's stable id; the key this entry is filed under")

@@ -108,9 +108,8 @@ class AmbiguousEntityGroup(StrictModel):
             "the graph candidates this wording could name -- 2+ from a real "
             "Ambiguous resolution, by construction of the resolver's own "
             "Ambiguous outcome (2+ candidates graph-confirm and none can be "
-            "preferred); not constrained to a minimum here since region."
-            "AmbiguousEntity, this field's own engine-side source, carries no "
-            "such constraint of its own"
+            "preferred). The schema sets no minimum, since the resolver's ambiguous "
+            "outcome this list is read from sets none of its own"
         )
     )
 

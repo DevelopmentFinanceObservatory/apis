@@ -6,7 +6,7 @@ import copy
 import hashlib
 import json
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any, cast, get_args
 
@@ -32,6 +32,7 @@ from description.facts import (
     SeriesFacts,
     StatusCounts,
 )
+from dfo_platform.schema_annotations import strip_schema_annotations
 from tests.datasets_api.test_description_record import (
     STAMPED_BINDINGS,
     _mint,
@@ -306,12 +307,12 @@ def test_a_stored_record_reads_on_the_shape_of_the_version_it_is_stamped(
     assert _stored_row(dataset_store)[0] == stamp
 
 
-# The digest of `DescriptionRecord.model_json_schema()` with its descriptions removed
-# (`_without_descriptions`), so a wording edit leaves it unchanged. Only the current
-# `SCHEMA_VERSION` is pinned: the digests of earlier versions were computed with descriptions
-# and cannot be recomputed from this model.
+# The digest of `DescriptionRecord.model_json_schema()` without its annotations
+# (`strip_schema_annotations`), so a wording edit leaves it unchanged while a stored field
+# named `description` still counts. Only the current `SCHEMA_VERSION` is pinned: the digests
+# of earlier versions were computed with annotations and cannot be recomputed from this model.
 _RECORD_SCHEMA_DIGESTS = {
-    5: "e188fb1f238f684fd41e2fb8cc62de59119adb578b51d45680b19a7dad1e1fe2",
+    5: "41338e7486e9faedf9e2db806a17d873daf8b0d51af16eb19a7b89a068a71cc4",
 }
 
 # The members each schema version added to the record's models, by model name.
@@ -329,28 +330,20 @@ _VALUES_ADDED_IN = {
 }
 
 # The digest of each schema version's record shape (`_record_shape`). Version 1's is that of
-# the version 1 image's own model, descriptions aside.
+# the version 1 image's own model, annotations aside.
 _RECORD_SHAPE_DIGESTS = {
-    1: "e3197940e10137db6cf5e84378cc620b245468c7a176dc0e19e87e97b3b8aa66",
-    2: "f4e469419b8dccce899ed42093ff5c21a009e879af0838f48bfde403fd366af0",
-    3: "9a08b1a7da7df70b92bea03a305ec7fe8302209e9023f1ceb4842535df063be2",
-    4: "30527cf8e1061310ff3fec93cc9e374ba04925eac86d4bcfca656703c1808288",
-    5: "dfad7c33e7605e8a72523ef317ecdbb09a29abe8b801902966746b03dcb96ec6",
+    1: "365e131aeae9ef8d0299000adf0adc3bbd98a6192f0cc055af1ff58329caeb3d",
+    2: "a9ef6d789af10dd920d0d5c6dfc021eff7aed92d0d85354fc4628735f070c026",
+    3: "b35d2257bcfb5c5fd67914fe221b0eb21b73f49fa3a0b21459624e3dad791a1e",
+    4: "946b2be4fd49c392cb5c08776771ad9866267a5b58962b799faf17c6e5522b71",
+    5: "ec94c165e56a573147014e12fa2e88124a3332f95e6be9accc2b9f3ef714f0ff",
 }
-
-
-def _without_descriptions(schema: object) -> object:
-    if isinstance(schema, dict):
-        return {k: _without_descriptions(v) for k, v in schema.items() if k != "description"}
-    if isinstance(schema, list):
-        return [_without_descriptions(v) for v in schema]
-    return schema
 
 
 def _record_shape(version: int) -> dict[str, Any]:
     """The JSON schema an image of schema `version` validates a stored record against, read
     from this model: its `schema_version` is `version`, and it lacks each member a later
-    version added. Descriptions are left out, since they do not change what reads."""
+    version added. Annotations are left out, since they do not change what reads."""
     schema = copy.deepcopy(DescriptionRecord.model_json_schema())
     schema["properties"]["schema_version"] = {
         "const": version,
@@ -365,7 +358,7 @@ def _record_shape(version: int) -> dict[str, Any]:
         if added > version:
             for model, member, value in values:
                 schema["$defs"][model]["properties"][member]["enum"].remove(value)
-    return cast(dict[str, Any], _without_descriptions(schema))
+    return cast(dict[str, Any], strip_schema_annotations(schema))
 
 
 def _digest(schema: object) -> str:
@@ -381,8 +374,42 @@ def test_the_record_model_is_the_one_its_schema_version_names() -> None:
 
     assert get_args(annotation) == tuple(range(1, SCHEMA_VERSION + 1))
     assert _RECORD_SCHEMA_DIGESTS.get(SCHEMA_VERSION) == _digest(
-        _without_descriptions(DescriptionRecord.model_json_schema())
+        strip_schema_annotations(DescriptionRecord.model_json_schema())
     )
+
+
+def _retype_step_description(schema: dict[str, Any]) -> None:
+    schema["$defs"]["PipelineStep"]["properties"]["description"] = {"type": "integer"}
+
+
+def _shorten_step_description(schema: dict[str, Any]) -> None:
+    schema["$defs"]["PipelineStep"]["properties"]["description"]["maxLength"] = 512
+
+
+def _reword_step_description(schema: dict[str, Any]) -> None:
+    schema["$defs"]["PipelineStep"]["description"] = "Reworded."
+    schema["$defs"]["PipelineStep"]["properties"]["description"]["title"] = "Reworded"
+
+
+@pytest.mark.parametrize(
+    ("edit", "pinned"),
+    [
+        (_retype_step_description, False),
+        (_shorten_step_description, False),
+        (_reword_step_description, True),
+    ],
+)
+def test_the_record_digest_keeps_stored_fields_named_description(
+    edit: Callable[[dict[str, Any]], None], pinned: bool
+) -> None:
+    """`PipelineStep.description` is a stored field, so a change to its schema moves the
+    digest, while a wording edit to an annotation leaves it."""
+    schema = DescriptionRecord.model_json_schema()
+    edit(schema)
+
+    digest = _digest(strip_schema_annotations(schema))
+
+    assert (digest == _RECORD_SCHEMA_DIGESTS[SCHEMA_VERSION]) is pinned
 
 
 @pytest.mark.parametrize("version", [1, 2, 3, 4, 5])

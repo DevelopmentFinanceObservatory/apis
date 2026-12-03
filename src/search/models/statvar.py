@@ -195,8 +195,8 @@ class ResolvedStatVars(StrictModel):
             "-- the population being at least member_count large, not exactly "
             "member_count -- because it was measured over a capped recall "
             "sample, because the probe stopped once the answer's member was "
-            "confirmed, or because it is a where-axis merge's max() of its "
-            "members' own counts rather than a computed union. Defaults to "
+            "confirmed, or because it is a where-axis merge's largest member "
+            "count rather than a computed union. Defaults to "
             "True, correct for a caller that has not measured otherwise"
         ),
     )

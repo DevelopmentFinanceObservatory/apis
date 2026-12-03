@@ -164,7 +164,7 @@ class TraceConversion(StrictModel):
     per series and records each converted series' recipe and tables in
     ObservationSeries.conversion, since one Spec's series can convert under
     different recipes. ResolutionTrace.conversion is modelled here but always
-    absent. Capabilities.recipe_classes lists the recipe members this
+    absent. The capabilities' recipe_classes lists the recipe members this
     deployment applies."""
 
     recipe: str = Field(description="the conversion recipe class that ran")
@@ -226,7 +226,7 @@ class ResolutionTrace(StrictModel):
             "on the served window, so identity stays stable across a resubmit even "
             "when coverage narrows the dates. Preserve the returned "
             "Spec.definition.identity when resubmitting; if editing it, carry this "
-            "value at ResubmitIdentityPayload.identity.requested_window to keep that "
+            "value at requested_window in the dataset_resubmit entry's identity to keep that "
             "stability."
         ),
     )

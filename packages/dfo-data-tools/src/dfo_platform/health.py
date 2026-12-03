@@ -10,7 +10,7 @@ from dfo_platform.build import build_commit
 
 
 class HealthResponse(BaseModel):
-    """`GET /healthz`'s own response body, shared across every surface."""
+    """The service health check's response body, shared across every surface."""
 
     status: Literal["ok"] = Field(description='always "ok" for a 200 response')
     build: str = Field(
