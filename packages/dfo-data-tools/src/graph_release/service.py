@@ -21,9 +21,11 @@ and logs `graph_release_recheck_failed`. A release refused for what its bytes ho
 later rechecks skip it while the pointer names it, so they download nothing and enter no
 guard. Any other failure, such as an unreachable bucket, is retried at the next recheck. A
 swap logs `graph_release_swapped` with the time spent entering the guards, the time spent
-building (wall and process CPU, and the milliseconds each view, the origin view and each
-`before_serve` callback took), and the process's memory after the build. The first load logs
-`graph_release_opened` with the same build fields. A guard that takes longer than
+building (wall, process CPU and building-thread CPU, and the milliseconds each view, the
+origin view and each `before_serve` callback took), the views it took from the replaced
+release (`reused_views`), the views it built because they have no key (`unkeyed_views`), and
+the process's memory after the build. The first load logs `graph_release_opened` with the
+same build times and memory. A guard that takes longer than
 `_DRAIN_WARNING_SECONDS` to enter logs `graph_release_drain_slow` at each multiple of it.
 
 Parts live in one `local_dir` by content hash, so consecutive releases share
@@ -38,13 +40,18 @@ stay resident.
 Opening a release builds its serving views (`graph_release.views`): the code index, the
 measure index, the `CoverageIndex` and the entity records, and its origin view (`graph_release.origin`). They are
 built in the thread that opens the release, so at construction or in the recheck inside the
-swap guards, and live on the `Release`, so they die with it. A release whose views do not build
-is refused as an unreadable one is, and its files are unlinked. Construction raises, and a
-recheck keeps the served release. After each swap and its `on_swap` callbacks, that thread
-collects the replaced release's cycles and refreezes the heap
-(`dfo_platform.heap.refreeze_heap`), and each recheck runs a refreeze that is due
-(`dfo_platform.heap.refreeze_if_due`). After the first load and after each swap, that thread
-hands the memory the load freed back to the OS (`_return_freed_memory`). The process's member enumerator drops the member groups of each
+swap guards, and live on the `Release`, so they die with the last release holding them. A
+release whose views do not build is refused as an unreadable one is, and its files are
+unlinked. Construction raises, and a recheck keeps the served release. A swap gives the new
+release each view of the served release whose inputs it holds unchanged (`ViewReuse`): the
+coverage view when its `series`, `edges` and `facets` parts, role axes and build year match,
+the origin view when its `series`, `edges` and `nodes` parts match, and the entity records
+when its `entities` part matches. The code index carries the release id in its stamp, so every
+release builds its own. After each swap and its `on_swap` callbacks, that thread collects the
+replaced release's cycles and refreezes the heap (`dfo_platform.heap.refreeze_heap`), and each
+recheck runs a refreeze that is due (`dfo_platform.heap.refreeze_if_due`). After the first load
+and after each swap, that thread hands the memory the load freed back to the OS
+(`_return_freed_memory`). The process's member enumerator drops the member groups of each
 release the service replaces (`statvar_members.MemberEnumerator.follow_swaps`).
 
 Callbacks registered with `before_serve` run with each new release after its views build and
@@ -71,7 +78,7 @@ import threading
 import time
 import weakref
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -95,13 +102,14 @@ from graph_release.format import (
     open_release,
     read_pointer,
 )
-from graph_release.origin import ReleaseOrigin, release_origin
+from graph_release.origin import ReleaseOrigin, origin_view_build
 from graph_release.views import (
+    ViewBuild,
     ViewRefused,
+    code_indexes_view_build,
+    coverage_view_build,
+    entities_view_build,
     imported_data_digest,
-    release_code_indexes,
-    release_coverage_index,
-    release_entities,
 )
 from series_coverage.index import CoverageIndex
 
@@ -225,7 +233,8 @@ class ReleaseLoader(Protocol):
 
 @dataclass(frozen=True, eq=False)
 class ReleaseViews:
-    """The serving views of one release, built when it opens."""
+    """The serving views of one release, built when it opens or taken from the release it
+    replaces (`ViewReuse`)."""
 
     code_index: CodeIndex
     measure_index: MeasureIndex
@@ -233,21 +242,79 @@ class ReleaseViews:
     entities: ReleaseEntities
 
 
-def build_release_views(loaded: LoadedRelease) -> ReleaseViews:
-    """The serving views of `loaded`. Raises `graph_release.views.ViewRefused` when one does
-    not build.
+class ViewReuse:
+    """Gives each view of a release opening the served release's view where the two views' keys
+    match (`graph_release.views.ViewBuild.key`), and builds it otherwise. `inputs` collects the
+    key of each view that has one, for the opened release to carry (`Release.inputs`),
+    `reused` names the views taken from the served release, and `unkeyed` the views built
+    because they have no key.
+
+    A view's key digests every argument its build takes, so a view taken over holds what its
+    build would give. A view that reads the bound release when a request reaches it reads the
+    release the request binds. The coverage index, for one, keeps the held-back cut's dataset
+    mapping per code index (`series_coverage.index.CoverageIndex._held_facets`). Each view the service
+    takes over holds Python objects and Arrow and numpy buffers of its own, none mapped from a
+    part file, so it keeps nothing of the served release alive. The views keep their own memos
+    (the coverage index's admitted facet sets, the origin view's base summaries of the last few
+    catalogue builds), so a view taken over keeps what they hold."""
+
+    def __init__(self, served: Release | None = None) -> None:
+        self._served: Release | None = served
+        self.inputs: dict[str, str] = {}
+        self.reused: list[str] = []
+        self.unkeyed: list[str] = []
+
+    def view[T](
+        self,
+        name: str,
+        loaded: LoadedRelease,
+        view_build: Callable[[LoadedRelease], ViewBuild[T]],
+        served_view: Callable[[Release], T],
+    ) -> T:
+        """`served_view` of the served release when it carries the key `view_build` gives
+        `loaded` under `name`, else that build's view. Times the key and the build under
+        `name`, so a view taken over records its key's time alone."""
+        with _timed(name):
+            build = view_build(loaded)
+            if build.key is None:
+                self.unkeyed.append(name)
+            else:
+                self.inputs[name] = build.key
+                served = self._served
+                if served is not None and served.inputs.get(name) == build.key:
+                    self.reused.append(name)
+                    return served_view(served)
+            return build()
+
+    def finish(self) -> None:
+        """Drops the served release once the reuse decisions are made, so the opened release
+        keeps the taken-over views and nothing of the release they came from."""
+        self._served = None
+
+
+def build_release_views(loaded: LoadedRelease, *, reuse: ViewReuse | None = None) -> ReleaseViews:
+    """The serving views of `loaded`, each taken from the served release where `reuse` holds one
+    built from the same inputs. Raises `graph_release.views.ViewRefused` when one does not
+    build.
 
     Checks the destination populations of the code index against the coverage view
     (`code_index.composites.population_check`) as they open, and logs
     `destination_population_unavailable` for each population that does not hold every
     destination coverage serves, or whose variables' recipients coverage cannot list. The release still serves: the composites reading that
     population refuse until a release places every destination."""
-    with _timed("code_and_measure_index"):
-        code_index, measure_index = release_code_indexes(loaded)
-    with _timed("coverage"):
-        coverage = release_coverage_index(loaded)
-    with _timed("entities"):
-        entities = release_entities(loaded)
+    reuse = reuse if reuse is not None else ViewReuse()
+    code_index, measure_index = reuse.view(
+        "code_and_measure_index",
+        loaded,
+        code_indexes_view_build,
+        lambda served: (served.views.code_index, served.views.measure_index),
+    )
+    coverage = reuse.view(
+        "coverage", loaded, coverage_view_build, lambda served: served.views.coverage
+    )
+    entities = reuse.view(
+        "entities", loaded, entities_view_build, lambda served: served.views.entities
+    )
     with _timed("population_check"):
         unavailable = population_check(code_index, coverage).unclassified
     for unclassified in unavailable.values():
@@ -276,6 +343,9 @@ class Release:
     views: ReleaseViews
     origin: ReleaseOrigin
     service: ReleaseService | None = field(default=None, repr=False)
+    inputs: Mapping[str, str] = field(default_factory=dict, repr=False)
+    """The key of each view, by view name (`ViewReuse`), so the next release whose view has the
+    same key takes this release's view."""
 
     @property
     def served(self) -> bool:
@@ -414,7 +484,7 @@ class ReleaseService:
         build_ms: dict[str, float] = {}
         wall_started, cpu_started = time.monotonic(), time.process_time()
         thread_cpu_started = time.thread_time()
-        release = self._release(loaded, build_ms=build_ms)
+        release, _ = self._release(loaded, build_ms=build_ms, served=None)
         build_seconds = time.monotonic() - wall_started
         build_cpu_seconds = time.process_time() - cpu_started
         build_thread_cpu_seconds = time.thread_time() - thread_cpu_started
@@ -507,23 +577,29 @@ class ReleaseService:
             self._files.hold(loaded.file_names)
         return loaded
 
-    def _release(self, loaded: LoadedRelease, *, build_ms: dict[str, float]) -> Release:
-        """`loaded` with its views, holding its files until the release dies. Adds the
-        milliseconds each view and the origin view took to `build_ms`."""
+    def _release(
+        self, loaded: LoadedRelease, *, build_ms: dict[str, float], served: Release | None
+    ) -> tuple[Release, ViewReuse]:
+        """`loaded` with its views, holding its files until the release dies, and the
+        `ViewReuse` that names the views it took from `served` and those it built for want of
+        a key. Adds the milliseconds each view and the origin view took to `build_ms`."""
         names = loaded.file_names
+        reuse = ViewReuse(served)
         token = _build_ms.set(build_ms)
         try:
-            views = build_release_views(loaded)
-            with _timed("origin"):
-                origin = release_origin(loaded)
+            views = build_release_views(loaded, reuse=reuse)
+            origin = reuse.view("origin", loaded, origin_view_build, lambda held: held.origin)
         except Exception:
             self._files.drop(names)
             raise
         finally:
             _build_ms.reset(token)
-        release = Release(loaded=loaded, views=views, origin=origin, service=self)
+            reuse.finish()
+        release = Release(
+            loaded=loaded, views=views, origin=origin, service=self, inputs=reuse.inputs
+        )
         weakref.finalize(release, self._files.drop, names)
-        return release
+        return release, reuse
 
     def _maybe_start_recheck(self) -> None:
         if self._recheck_seconds <= 0:
@@ -592,7 +668,8 @@ class ReleaseService:
                     build_ms: dict[str, float] = {}
                     # The views build inside the guards, so they are never resident beside a
                     # frame.
-                    release = self._release(loaded, build_ms=build_ms)
+                    release, reuse = self._release(loaded, build_ms=build_ms, served=served)
+                    del served
                     for prepare, name in zip(preparers, _callback_names(preparers), strict=True):
                         with _timed(f"before_serve:{name}", build_ms):
                             prepare(release)
@@ -601,7 +678,6 @@ class ReleaseService:
                     build_thread_cpu_seconds = time.thread_time() - thread_cpu_started
                     self._served = _Served(release=release, checked_at=self._clock())
                     self._refused = None
-                    del served
                 for callback in callbacks:
                     try:
                         callback(release)
@@ -627,6 +703,8 @@ class ReleaseService:
                     build_cpu_seconds=round(build_cpu_seconds, 3),
                     build_thread_cpu_seconds=round(build_thread_cpu_seconds, 3),
                     build_ms_by_view=build_ms,
+                    reused_views=reuse.reused,
+                    unkeyed_views=reuse.unkeyed,
                     rss_bytes=_rss_bytes(),
                     peak_rss_bytes=_peak_rss_bytes(),
                 )
@@ -738,6 +816,7 @@ __all__ = [
     "ReleaseService",
     "ReleaseUriMissingError",
     "ReleaseViews",
+    "ViewReuse",
     "build_release_views",
     "get_release_service",
     "release_release_service",

@@ -143,6 +143,7 @@ def build_test_release(
     blobs: Mapping[str, bytes] | None = None,
     import_execution_id: str = TEST_EXECUTION,
     dc_serving_revision: str = TEST_REVISION,
+    read_timestamp: str = "2026-10-19T00:00:00+00:00",
     hold: bool = False,
 ) -> Manifest:
     """Stages `tables` and the serialised `blobs` as parts, publishes them under `root_uri`
@@ -180,7 +181,7 @@ def build_test_release(
             import_execution_id=import_execution_id,
             import_completed_at="2026-10-18T23:50:00+00:00",
             ingested_imports=("TestImport",),
-            read_timestamp="2026-10-19T00:00:00+00:00",
+            read_timestamp=read_timestamp,
             dc_serving_revision=dc_serving_revision,
             builder_code_hash="test-code-hash",
             declarations_hash="test-declarations-hash",
@@ -207,20 +208,36 @@ def build_fixture_index_release(root_uri: str) -> Manifest:
     )
 
 
-def build_view_release(root_uri: str, *, dc_serving_revision: str = TEST_REVISION) -> Manifest:
-    """Publishes a release under `root_uri` whose views build: the recorded index document
+def view_release_parts() -> tuple[dict[str, pa.Table], dict[str, bytes]]:
+    """The tables and blobs of a release whose views build: the recorded index document
     (`INDEX_FIXTURE`) as its code index part, the recorded slice's platform parts and the
     declarations as the parts its coverage view reads (`tests.graph_release.recorded`), and the
     recorded entity records (`ENTITIES_FIXTURE`)."""
+    blobs = {
+        "code_index_blocks": INDEX_FIXTURE.read_bytes(),
+        "declarations": DECLARATIONS.declarations_json(),
+        "entities": ENTITIES_FIXTURE.read_bytes(),
+    }
+    return platform_parts().tables(), blobs
+
+
+def build_view_release(
+    root_uri: str, *, dc_serving_revision: str = TEST_REVISION, facet_scaling: str | None = None
+) -> Manifest:
+    """Publishes the release `view_release_parts` gives under `root_uri`. `facet_scaling`, when
+    given, is every facet's `scaling_factor`, which no view reads, so the coverage view's inputs
+    differ from another view release's and a swap builds it again
+    (`graph_release.service.ViewReuse`)."""
+    tables, blobs = view_release_parts()
+    if facet_scaling is not None:
+        facets = tables["facets"]
+        tables["facets"] = facets.set_column(
+            facets.schema.get_field_index("scaling_factor"),
+            "scaling_factor",
+            pa.array([facet_scaling] * facets.num_rows, pa.string()),
+        )
     return build_test_release(
-        root_uri,
-        tables=platform_parts().tables(),
-        blobs={
-            "code_index_blocks": INDEX_FIXTURE.read_bytes(),
-            "declarations": DECLARATIONS.declarations_json(),
-            "entities": ENTITIES_FIXTURE.read_bytes(),
-        },
-        dc_serving_revision=dc_serving_revision,
+        root_uri, tables=tables, blobs=blobs, dc_serving_revision=dc_serving_revision
     )
 
 

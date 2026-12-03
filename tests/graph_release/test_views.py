@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import cast
 
@@ -32,6 +32,7 @@ from graph_release.views import (
     release_coverage_index,
     release_entities,
     staged_code_indexes,
+    view_build,
 )
 from origin_catalogue.arc_tables import ArcTablesBuilder
 from origin_catalogue.families import summarise_table
@@ -152,6 +153,29 @@ def test_a_release_whose_code_index_party_lacks_types_refuses_the_view(tmp_path:
         release_code_indexes(edited)
 
     assert isinstance(refused.value.__cause__, IndexFormatError)
+
+
+@pytest.mark.parametrize(
+    ("argument", "keyed"),
+    [
+        (lambda loaded: loaded.tables["series"], True),
+        (lambda loaded: 2026, True),
+        (lambda loaded: loaded.tables["series"].slice(0), False),
+        (lambda loaded: object(), False),
+    ],
+    ids=["part", "json", "derived-table", "unserialisable"],
+)
+def test_a_view_build_is_keyed_only_on_parts_and_json(
+    tmp_path: Path, argument: Callable[[LoadedRelease], object], keyed: bool
+) -> None:
+    """A derived table or a value with no JSON form leaves the build without a key, so the
+    release service builds the view for every release."""
+    manifest = build_test_release(tmp_path.as_uri(), tables=sample_tables())
+    loaded = _open(tmp_path, manifest.release_id)
+
+    build = view_build(loaded, lambda **_: None, value=argument(loaded))
+
+    assert (build.key is not None) is keyed
 
 
 def test_the_slice_release_opens_as_both_views(tmp_path: Path) -> None:
