@@ -813,12 +813,6 @@ def _log_entity_role(
     `cue_present` role with no `cue_held` keeps its role, read off the measure.
     """
     cue_present = bool((returned.cue or "").strip())
-    logger.debug(
-        "extract: entity role detail entity_index=%d text=%r cue=%r",
-        index,
-        returned.text,
-        returned.cue,
-    )
     logger.info(
         "extract: entity role entity_index=%d entity_count=%d model_role=%s "
         "cue_present=%s final_role=%s",
