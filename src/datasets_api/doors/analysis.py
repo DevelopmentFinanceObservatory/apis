@@ -325,15 +325,15 @@ class StatVarsSummed(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
-    content_version: str
-    count: int = Field(ge=2)
+    spec_id: str = Field(description="the dataset id of the root")
+    content_version: str = Field(description="the version the root's groupby sum renders")
+    count: int = Field(ge=2, description="how many StatVars with data the sum added, at least 2")
 
 
 class RootVersion(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
+    spec_id: str = Field(description="the dataset id of the root")
     content_version: str = Field(description="the version the root reads")
     base_content_version: str | None = Field(
         default=None,
@@ -349,9 +349,13 @@ class ResolvedRootBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
-    content_version: str
-    freshness: Literal["current", "pending", "stale"]
+    spec_id: str = Field(description="the dataset id the roots read")
+    content_version: str = Field(description="the version the dataset's stored head names")
+    freshness: Literal["current", "pending", "stale"] = Field(
+        description="how recently the head was confirmed: `current` inside the recheck "
+        "window, `pending` past it with a check queued or running, `stale` past it with no "
+        "check running"
+    )
 
 
 class ExclusionCount(BaseModel):
@@ -360,9 +364,14 @@ class ExclusionCount(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    reason: str
-    side: str | None
-    rows: int = Field(ge=0)
+    reason: str = Field(
+        description="why the rows are left out, as the summary's exclusions name it"
+    )
+    side: str | None = Field(
+        description="the input of a two-sided verb that the rows belong to; null when the "
+        "exclusion has no side"
+    )
+    rows: int = Field(ge=0, description="how many rows are left out for this reason")
 
 
 class AnalysisReady(BaseModel):
@@ -371,10 +380,20 @@ class AnalysisReady(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["ready"] = "ready"
+    status: Literal["ready"] = Field(
+        default="ready", description="always `ready`; tells this body from a `pending` one"
+    )
     ref: dict[str, JsonValue] = Field(description="the format 2 DatasetRef naming the frame")
-    frame_content_version: str = Field(pattern=r"^cv_[0-9a-f]{32}$")
-    output_digest: str = Field(pattern=r"^out_[0-9a-f]{32}$")
+    frame_content_version: str = Field(
+        pattern=r"^cv_[0-9a-f]{32}$",
+        description="the content version of the stored frame, `cv_` and 32 lowercase "
+        "hexadecimal digits",
+    )
+    output_digest: str = Field(
+        pattern=r"^out_[0-9a-f]{32}$",
+        description="the digest of the result, `out_` and 32 lowercase hexadecimal digits; "
+        "equal results share it",
+    )
     summary: dict[str, JsonValue] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
@@ -386,9 +405,14 @@ class AnalysisReady(BaseModel):
         "`bounded`, and its minimal envelope past it again. Absent when the request states "
         "`include` without `summary`",
     )
-    rows: int = Field(ge=0)
-    role_keys: list[str]
-    stat_var_count: int = Field(ge=0)
+    rows: int = Field(ge=0, description="the number of rows in the result frame")
+    role_keys: list[str] = Field(
+        description="the columns that name the entities of each row, such as the place or "
+        "the origin and destination of a flow"
+    )
+    stat_var_count: int = Field(
+        ge=0, description="the number of distinct StatVars the result frame holds"
+    )
     exclusions: list[dict[str, JsonValue]] | None = Field(
         description="each set of rows the result leaves out, with its reason, side and the "
         "entities it names; null when `summary` is its minimal envelope, where "
@@ -400,8 +424,15 @@ class AnalysisReady(BaseModel):
         description="present when `exclusions` is null: the rows the result leaves out per "
         "reason and side, in the order each pair first appears",
     )
-    time: dict[str, JsonValue]
-    execution_identity: dict[str, str]
+    time: dict[str, JsonValue] = Field(
+        description="what the result's time period stands for: `kind` `observation` for a "
+        "single observation, or `interval` with the `start` and `end` of the span the result "
+        "collapsed"
+    )
+    execution_identity: dict[str, str] = Field(
+        description="the versions that computed the frame: `engine_version`, "
+        "`frame_grammar_version` and `reduction_policy_version`"
+    )
     resolved_periods: list[dict[str, JsonValue]] = Field(
         description="each period the recipe states relative to the latest, with its period"
     )
@@ -443,10 +474,10 @@ class AnalysisReady(BaseModel):
 class UnavailableRootBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    spec_id: str
-    content_version: str
+    spec_id: str = Field(description="the dataset id of the root that cannot be read")
+    content_version: str = Field(description="the version the root names")
     code: str = Field(description="the Datasets code a run refuses the root with")
-    reason: str
+    reason: str = Field(description="why the root cannot be read, in words")
     fix: dict[str, JsonValue] | None = Field(
         default=None,
         exclude_if=is_none,
@@ -464,26 +495,64 @@ class AnalysisVerified(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["verified"] = "verified"
-    outcome: Literal["same", "rendering_unproven", "different", "not_stored", "roots_unavailable"]
-    frame: dict[str, str] | None = Field(description="the pair the computation names")
-    frame_content_version: str | None = Field(pattern=r"^cv_[0-9a-f]{32}$")
-    output_digest: str | None = Field(pattern=r"^out_[0-9a-f]{32}$")
-    stored: dict[str, str] | None = Field(description="the pair compared with")
-    stored_frame_content_version: str | None = Field(pattern=r"^cv_[0-9a-f]{32}$")
+    status: Literal["verified"] = Field(
+        default="verified", description="always `verified`; tells this body from a ready one"
+    )
+    outcome: Literal[
+        "same", "rendering_unproven", "different", "not_stored", "roots_unavailable"
+    ] = Field(
+        description="`same` when the new frame matches the stored one; `rendering_unproven` "
+        "when it matches but a root's recorded options may belong to another request, so the "
+        "stored frame's rendering cannot be proved; `different` when it does not match; "
+        "`not_stored` when no frame is stored under the pair; `roots_unavailable` when a root "
+        "cannot be read at its version"
+    )
+    frame: dict[str, str] | None = Field(
+        description="the dataset id and content version that the computation names; null "
+        "when the computation produced no frame"
+    )
+    frame_content_version: str | None = Field(
+        pattern=r"^cv_[0-9a-f]{32}$",
+        description="the content version of the frame the computation produced; null when "
+        "it produced none",
+    )
+    output_digest: str | None = Field(
+        pattern=r"^out_[0-9a-f]{32}$",
+        description="the digest of the computed result; null when the computation produced none",
+    )
+    stored: dict[str, str] | None = Field(
+        description="the dataset id and content version of the stored frame compared with; "
+        "null when no frame is stored under the pair"
+    )
+    stored_frame_content_version: str | None = Field(
+        pattern=r"^cv_[0-9a-f]{32}$",
+        description="the content version of the frame stored under that pair; null when "
+        "none is stored",
+    )
     stored_output_digest: str | None = Field(
         pattern=r"^out_[0-9a-f]{32}$",
-        description="the stored frame's output digest, read when the two cv_s differ",
+        description="the stored frame's output digest, read when the two content versions "
+        "differ; null otherwise",
     )
     stored_execution_identity: str | None = Field(
-        description="the execution identity the stored frame's recipe records"
+        description="the execution identity the stored frame's recipe records, as its three "
+        "versions joined with `|`; null when no frame is stored"
     )
-    execution_identity: dict[str, str]
+    execution_identity: dict[str, str] = Field(
+        description="the versions that computed the frame: `engine_version`, "
+        "`frame_grammar_version` and `reduction_policy_version`"
+    )
     refusal_code: str | None = Field(
-        description="the engine's refusal code, or over_ceiling, the computation met"
+        description="the engine's refusal code, or `over_ceiling`, that the computation met; "
+        "null when it ran to the end"
     )
-    refusal_reason: str | None
-    unavailable_roots: list[UnavailableRootBody]
+    refusal_reason: str | None = Field(
+        description="the reason that goes with `refusal_code`; null when there is no refusal"
+    )
+    unavailable_roots: list[UnavailableRootBody] = Field(
+        description="each root that cannot be read at its version, with its code; empty "
+        "when every root can be read"
+    )
     unproven_roots: list[dict[str, str]] = Field(
         description=(
             "the dataset pair of each root an expanded recipe marks rendering_shared, whose "
@@ -495,8 +564,12 @@ class AnalysisVerified(BaseModel):
 class AnalysisPendingBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["pending"] = "pending"
-    retry_after_s: float
+    status: Literal["pending"] = Field(
+        default="pending", description="always `pending`; tells this body from a ready one"
+    )
+    retry_after_s: float = Field(
+        description="seconds to wait before sending the same request again"
+    )
     operations: list[str] = Field(description="the queued rebuilds the run waits on")
 
 
@@ -504,15 +577,19 @@ class LeftOutSeriesBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     root: int = Field(ge=0, description="the population the series belongs to, by position")
-    coordinates: dict[str, str]
+    coordinates: dict[str, str] = Field(
+        description="the series' coordinates, as column name to value"
+    )
 
 
 class AnchorAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    period: str
-    rule: str
-    left_out: list[LeftOutSeriesBody]
+    period: str = Field(description="the latest period, as the data writes periods")
+    rule: str = Field(description="the name of the rule that chose the period")
+    left_out: list[LeftOutSeriesBody] = Field(
+        description="the series that do not report the period; empty when every series does"
+    )
     roots: list[RootVersion] = Field(
         description="the dataset versions the period was taken over, each with the dataset "
         "version its rendering derives from"
@@ -1628,6 +1705,43 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
         # `verify` answers `AnalysisVerified`, every other request `AnalysisReady`.
         response_model=AnalysisReady | AnalysisVerified,
         responses={202: {"model": AnalysisPendingBody}},
+        summary="Run an analysis",
+        description=(
+            "Compute a tree of analysis steps over dataset versions and return the stored "
+            "result frame. A step names a `verb` (such as `aggregate`, `filter`, `growth`, "
+            "`rank`, `compare`, `share_of` or `join`), its `arguments` and its `inputs`; the "
+            "leaves of the tree are dataset roots. A tree holds at most 64 nodes. Each root "
+            "reads the version it names. Set `latest` to `true` to read each dataset's "
+            'current version, rebuilt when its head is stale, or to `"stored"` to read the '
+            "version its stored head names without a rebuild. The same tree over the same "
+            "versions returns the stored answer.\n\n"
+            "The `200` body, `AnalysisReady`, names the frame by `ref` and `frame_content_version`, "
+            "and carries a `summary` of the top step, the shape of the result, the periods the "
+            "recipe states relative to the latest, and any warnings. `include` chooses the "
+            "optional members: `summary` and `manifest`. Download the frame through the "
+            "dataset routes under `/api/datasets/derived`.\n\n"
+            "A run that must wait for a dataset still building answers `202` with "
+            "`status` `pending`, the queued `operations` and `retry_after_s`; send the same "
+            "request again after the `Retry-After` header's seconds. A request that "
+            "another request is already computing answers the same way, so a retry joins the "
+            "one run.\n\n"
+            "Set `verify` to `true` to compute the tree again at the versions it names and "
+            "compare the result with the stored frame. The answer is `AnalysisVerified`; "
+            "nothing is stored. Only first-party callers may verify, and others answer `403` "
+            "with code `verify_not_permitted`. A verification reads the versions the roots "
+            "name, so it cannot be combined with `latest` or `include`, which answer `400` "
+            "with code `request_invalid`.\n\n"
+            "Errors a client should handle: `over_ceiling` (`422`) when the tree, a root or "
+            "the result passes a bound; `several_members`, `snapshot_not_found`, "
+            "`artifact_expired`, `recipe_not_found` and engine refusals, which carry "
+            "`retry_mode` and `fix` beside the code; `caller_over_share` (`429`) with "
+            "`Retry-After` 2 when the caller already has its share of requests running on the "
+            "instance; `service_unavailable` (`503`) when the service is at capacity, which "
+            "a client can retry; and `504` when the request passes its 120 second default "
+            "deadline, which leaves the run to finish and store its frame."
+        ),
+        response_description="The stored frame of the computed tree, or the result of a "
+        "verification.",
     )
     router.add_api_route(
         _ANCHOR_PATH,
@@ -1635,6 +1749,19 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
         methods=["POST"],
         name="post_analysis_anchor",
         response_model=AnchorAnswer,
+        summary="Find the latest common period",
+        description=(
+            "Return the latest period that a rolling step counts over the given roots and "
+            "populations, the rule that chose it, and the series that leave it out. Nothing "
+            "is stored. Use it to learn which period a relative bound such as "
+            '`{"anchor": "latest"}` will resolve to before you run '
+            "`POST /api/datasets/analysis`.\n\n"
+            "`roots` lists 1 to 64 dataset or Spec roots, and `populations` the groups of "
+            "series the step counts over. `latest` reads the roots as the analysis route's "
+            "does. The route shares the analysis route's refusals, including `caller_over_share` "
+            "(`429`) and `service_unavailable` (`503`)."
+        ),
+        response_description="The latest period, its rule and the series left out.",
     )
     return DoorContribution(
         router=router,

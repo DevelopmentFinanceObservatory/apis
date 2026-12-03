@@ -55,11 +55,11 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from itertools import chain
-from typing import Any
+from typing import Annotated, Any
 
 from dfo_frame_grammar import FrameError
 from dfo_spec_kit.identity import IdentityError
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Path, Request
 from fastapi.responses import JSONResponse, Response
 
 from artifact_store import ArtifactInventoryError, ArtifactRecordConflictError, ArtifactWriteError
@@ -1228,6 +1228,9 @@ SERVING_EXCEPTION_EXEMPLARS: tuple[BaseException, ...] = tuple(
 door does."""
 
 
+_ID_PATH = Path(description="the dataset id: `spec_` followed by 32 lowercase hexadecimal digits")
+
+
 def build_definition_door(*, deps: DepsCell) -> DoorContribution:
     """Build the retrieval door over the surface's dependency cell.
 
@@ -1240,12 +1243,57 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
         "/api/datasets/{id:dfo_spec_id}",
         response_model=Manifest,
         responses=DEFINITION_GET_RESPONSES,
+        summary="Get a dataset",
+        description=(
+            "Return the manifest of a registered dataset's current version: its content "
+            "version, coverage, citation, trace and the download link of each file. The "
+            "service serves the stored head when it was confirmed recently, and otherwise "
+            "rebuilds it. Choose a rendering with dotted query keys: `format`, `bundle`, "
+            "`columns`, `layout`, `groupby.by`, `groupby.op`, `groupby.levels`, "
+            "`groupby.codes`, `pivot.index` and `pivot.columns`, which mean what the same "
+            "members of `options` mean in the `POST /api/datasets` body. A key outside this "
+            "list, or one sent twice, answers `400` with code `request_invalid` and a "
+            "pointer to the matching `options` member.\n\n"
+            "Use `POST /api/datasets` for a dataset that is not registered yet, and "
+            "`GET /api/datasets/{id}/{content_version}` to read a version you have already "
+            "seen.\n\n"
+            "The `x-dfo-freshness` header says how recently the head was confirmed: "
+            "`current`, `pending` while a check runs, or `stale`. The response carries a "
+            "strong `ETag`, and a repeat request with `If-None-Match` answers `304`. A build "
+            "over the inline budget answers `202` with an operation to poll at "
+            "`GET /api/datasets/operations/{operation_id}`, and one beyond the background "
+            "ceilings answers `422` with code `over_ceiling`; "
+            "`GET /api/datasets/capabilities` publishes both. An unregistered id answers "
+            "`404` with code `spec_not_found`. A full service answers `503` with code "
+            "`service_unavailable`, which a client can retry."
+        ),
+        response_description="The manifest of the dataset's current version.",
     )
-    async def get_definition(id: str, request: Request) -> Response:
+    async def get_definition(id: Annotated[str, _ID_PATH], request: Request) -> Response:
         return await _get_definition_impl(id, request, deps=deps.get())
 
-    @router.get("/api/datasets/{id:dfo_spec_id}/options", response_model=OptionsEnvelope)
-    async def get_definition_options(id: str, request: Request) -> JSONResponse:
+    @router.get(
+        "/api/datasets/{id:dfo_spec_id}/options",
+        response_model=OptionsEnvelope,
+        summary="List a dataset's output options",
+        description=(
+            "Return the output options of a registered dataset's current version: the "
+            "formats, columns, enrichments, pivots and groupings the data supports, each "
+            "with its state and, when unavailable, the reason. Read it before you ask for a "
+            "rendering with `GET /api/datasets/{id}` or `POST /api/datasets`. The response "
+            "also carries the coverage and warnings of the version.\n\n"
+            "The route takes no query parameters; any query key answers `400` with code "
+            "`request_invalid`. Use `POST /api/datasets/{id}/options` for an id that is not "
+            "registered. Reading the options records the version and advances the dataset's "
+            "head, as `GET /api/datasets/{id}` does, so the call can run a build. An "
+            "unregistered id answers `404` with code `spec_not_found`, and a build beyond the "
+            "ceilings answers `422` with code `over_ceiling`."
+        ),
+        response_description="The output options of the dataset's current version.",
+    )
+    async def get_definition_options(
+        id: Annotated[str, _ID_PATH], request: Request
+    ) -> JSONResponse:
         """The definition's current version with no rendering, reported as
         `output_options`: what the data honours. A rebuild records the version and advances
         the head as a GET does. Any query key refuses `request_invalid` with an
@@ -1255,9 +1303,24 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
         """
         return await _definition_options_impl(id, request, deps=deps.get(), body=None)
 
-    @router.post("/api/datasets/{id:dfo_spec_id}/options", response_model=OptionsEnvelope)
+    @router.post(
+        "/api/datasets/{id:dfo_spec_id}/options",
+        response_model=OptionsEnvelope,
+        summary="List the output options of an unregistered dataset",
+        description=(
+            "Return the output options that `GET /api/datasets/{id}/options` returns, for an "
+            "id whose canonical `definition` the body carries, registered or not. The service "
+            "registers an unregistered definition as `POST /api/datasets` does, so a mint that "
+            "follows can use the stored head. Use the GET route when the id is already "
+            "registered.\n\n"
+            "The body's `definition` must hash to the id in the path, or the call answers "
+            "`422` with code `spec_id_mismatch`. Query keys answer `400` with code "
+            "`request_invalid`, as on the GET route."
+        ),
+        response_description="The output options of the dataset's current version.",
+    )
     async def post_definition_options(
-        id: str, body: DefinitionOptionsRequest, request: Request
+        id: Annotated[str, _ID_PATH], body: DefinitionOptionsRequest, request: Request
     ) -> JSONResponse:
         """The GET route's envelope for a spec id whose canonical `definition` the body
         carries, registered or not. An unregistered definition is admitted as a mint admits a
@@ -1266,9 +1329,29 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
         """
         return await _definition_options_impl(id, request, deps=deps.get(), body=body)
 
-    @router.post("/api/datasets/{id:dfo_spec_id}/members", response_model=MembersEnvelope)
+    @router.post(
+        "/api/datasets/{id:dfo_spec_id}/members",
+        response_model=MembersEnvelope,
+        summary="List a dataset's members",
+        description=(
+            "Return the series that a mint of the dataset would serve, without building "
+            "any data: each member's `ref`, label, roles and constraints, the count of "
+            "members served, and the count and digest of the whole family. Use it to inspect "
+            "what a definition covers before you mint it.\n\n"
+            "The body is optional. Send the canonical `definition` when the id is not "
+            "registered; the service reads it as `POST /api/datasets` does and registers "
+            "nothing. A `definition` that does not hash to the id in the path answers `422` "
+            "with code `spec_id_mismatch`, and an unregistered id sent with no `definition` answers "
+            "`404` with code `spec_not_found`. Members that cannot be resolved answer `422` "
+            "with code `member_not_resolvable`. Query keys answer `400` with code "
+            "`request_invalid`."
+        ),
+        response_description="The members of the dataset and the size of its family.",
+    )
     async def post_definition_members(
-        id: str, request: Request, body: DefinitionMembersRequest | None = None
+        id: Annotated[str, _ID_PATH],
+        request: Request,
+        body: DefinitionMembersRequest | None = None,
     ) -> JSONResponse:
         """The members a mint of the spec serves, resolved without materialising a frame:
         each member's ref, label, declared roles and constraints, their count, and the

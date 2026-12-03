@@ -30,9 +30,9 @@ import logging
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Path, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from artifact_store import ArtifactSigningError
@@ -202,7 +202,35 @@ def build_exports_door(
     principals = Principals.resolve(settings=settings, pin=allowed_principals)
     router = APIRouter(route_class=granted_route_class(principals.parse))
 
-    @router.post(PREPARE_PATH, response_model=ExportResponse)
+    @router.post(
+        PREPARE_PATH,
+        response_model=ExportResponse,
+        summary="Prepare a dataset export",
+        description=(
+            "Prepare one frame version as a CSV, Excel or Parquet file, optionally in a zip "
+            "bundle with its README, datapackage and citation files, and return the file's "
+            "facts: its name, size, row and column counts, SHA-256 digest, citation and "
+            "licences, with the path of a link that stays valid. The file is held in the pinned "
+            "tier, so it does not expire. `frame` names a dataset version (`spec_id` and "
+            "`content_version`) or a derived frame; send `spec_id` alone for the dataset's "
+            "newest version, which the answer's `frame` names.\n\n"
+            "Fetch the file with `GET /api/datasets/exports/{export_id}`. Use "
+            "`POST /api/datasets` instead when you need a rendering with grouping, pivots or "
+            "columns, or have not built the dataset yet.\n\n"
+            "A repeat request for the same frame, format and bundle returns the same facts and "
+            "spends nothing. A new export spends one unit of the caller's daily pin allowance; "
+            "once it is spent the call answers `429` with code `allowance_exhausted` and a "
+            "`Retry-After` header naming the reset. A CSV or Excel export is limited to "
+            "250,000 rows and answers `422` with code `over_ceiling` beyond that; a Parquet "
+            "export has no row limit. A frame whose sources do not allow redistribution "
+            "answers `403` with code `licence_not_redistributable`. A request that waits "
+            "too long for another request preparing the same export answers `503` with code "
+            "`service_unavailable`, which a client can retry. An "
+            "unknown version answers `404` with code `snapshot_not_found`, and a taken-down "
+            "one `410` with code `snapshot_revoked`."
+        ),
+        response_description="The facts of the prepared export and the path of its link.",
+    )
     async def post_export(body: ExportRequestBody, request: Request) -> JSONResponse:
         """Prepare one exact frame version as a file in the pinned tier and answer its facts
         and its link's path. A frame of a dataset id alone exports that dataset's newest
@@ -324,8 +352,29 @@ def build_export_link_door(*, deps: DepsCell) -> DoorContribution:
         status_code=302,
         response_class=RedirectResponse,
         responses={302: REDIRECT_RESPONSE},
+        summary="Download an export",
+        description=(
+            "Redirect to the file of an export that `POST /api/datasets/exports` prepared. The "
+            "`302` answer carries a storage URL signed for five minutes and is never cached; "
+            "follow the redirect to get the bytes. The link needs no key and does not expire, "
+            "and the route never renders a file.\n\n"
+            "An unknown export id answers `404` with code `not_found`. A version taken down "
+            "since the export was prepared answers `410` with code `snapshot_revoked`, and a "
+            "frame whose sources no longer allow redistribution answers `403` with code "
+            "`licence_not_redistributable`. A full service answers `503` with code "
+            "`service_unavailable`, which a client can retry."
+        ),
+        response_description="A redirect to the export file's bytes.",
     )
-    async def get_export(export_id: str) -> RedirectResponse:
+    async def get_export(
+        export_id: Annotated[
+            str,
+            Path(
+                description="the `export_id` of the prepare response: `exp_` and 32 lowercase "
+                "hexadecimal digits"
+            ),
+        ],
+    ) -> RedirectResponse:
         """Redirect to the export's file, signed for five minutes. Renders nothing."""
         current = deps.get()
         with door_call("export_link", logger=logger, delivers=True) as call:

@@ -67,7 +67,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Final
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import TypeAdapter, ValidationError
 
@@ -482,6 +482,16 @@ def _cached(payload: object, request: Request, *, server_timing: str) -> Respons
     return response
 
 
+_ID_PATH = Path(
+    description="the id of a dataset (`spec_` and 32 lowercase hexadecimal digits) or of a "
+    "derived frame (`ops_` and 32 lowercase hexadecimal digits)"
+)
+_CONTENT_VERSION_PATH = Path(
+    description="the version's content version: `cv_` for a dataset, `ocv_` for a derived "
+    "frame, each followed by 32 lowercase hexadecimal digits"
+)
+
+
 def build_description_door(*, deps: DepsCell) -> DoorContribution:
     """Build the description door over the surface's dependency cell. Reads run on the read
     executor."""
@@ -496,8 +506,32 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
                 "content": {"application/json": {"schema": DESCRIPTION_OPENAPI_SCHEMA}},
             }
         },
+        summary="Describe a dataset version",
+        description=(
+            "Return a plain-language description of a dataset version or derived frame: what "
+            "it measures, who reports it, which places, organisations, variables and periods "
+            "it covers, the sources it credits, and how it was made. Open dimensions list a "
+            "sample of their values; page the whole list with "
+            "`GET /api/datasets/{id}/{content_version}/description/values`. Use "
+            "`GET /api/datasets/{id}/{content_version}` for the manifest and download links, "
+            "which this route does not carry.\n\n"
+            "The response carries an `ETag` and `Cache-Control: max-age=60, must-revalidate`, "
+            "and a repeat request with `If-None-Match` answers `304`. When the graph labels "
+            "cannot be read in time, the description falls back to the labels stored when the "
+            "version was built and the response is not cached.\n\n"
+            "An unknown version, or one that holds no description record, answers `404` with "
+            "code `snapshot_not_found`; an unregistered `spec_` id answers `404` with code "
+            "`spec_not_found`; a taken-down version answers `410` with code "
+            "`snapshot_revoked`. A full service answers `503` with code "
+            "`service_unavailable`, which a client can retry."
+        ),
+        response_description="The version's description.",
     )
-    async def get_description(id: str, content_version: str, request: Request) -> Response:
+    async def get_description(
+        id: Annotated[str, _ID_PATH],
+        content_version: Annotated[str, _CONTENT_VERSION_PATH],
+        request: Request,
+    ) -> Response:
         current = deps.get()
         with door_call("description", logger=logger) as call:
             rendered = await current.read_executor.run(
@@ -517,14 +551,54 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
             )
         return _cached(rendered.body, request, server_timing=call.server_timing)
 
-    @router.get(_VALUES_PATH, response_model=DescriptionValuesPage)
+    @router.get(
+        _VALUES_PATH,
+        response_model=DescriptionValuesPage,
+        summary="List the values of a description's dimension",
+        description=(
+            "Return one page of the values that a version's record holds for one open "
+            "dimension, each with its label and the number of variables with data that hold "
+            "it. Values come most variables first, with ties ordered by id. Use it when "
+            "`GET /api/datasets/{id}/{content_version}/description` lists only a sample of a "
+            "dimension.\n\n"
+            f"A page holds {VALUES_PAGE_DEFAULT} values unless `limit` says otherwise, up to "
+            f"{VALUES_PAGE_MAX}. Pass the `next_cursor` of a page as `cursor` to read the next "
+            "one; the last page has a null `next_cursor` and `complete` true. A cursor is "
+            "bound to its version and property, and one that does not decode or was issued for "
+            "another answers `400` with code `request_invalid`, as does a `limit` outside "
+            "its range and a `property` the record does not hold open or holds with unknown "
+            "values. The response is cached "
+            "as the description is. An unknown version answers `404` with code "
+            "`snapshot_not_found`, and a taken-down one `410` with code `snapshot_revoked`."
+        ),
+        response_description="One page of the dimension's values.",
+    )
     async def get_description_values(
-        id: str,
-        content_version: str,
+        id: Annotated[str, _ID_PATH],
+        content_version: Annotated[str, _CONTENT_VERSION_PATH],
         request: Request,
-        prop: Annotated[str, Query(alias="property")],
-        limit: int = VALUES_PAGE_DEFAULT,
-        cursor: str | None = None,
+        prop: Annotated[
+            str,
+            Query(
+                alias="property",
+                description="the open dimension to list, as the `ref` of the property in the "
+                "description",
+            ),
+        ],
+        limit: Annotated[
+            int,
+            Query(
+                description=f"the most values the page holds, 1 to {VALUES_PAGE_MAX}; "
+                f"{VALUES_PAGE_DEFAULT} when left out"
+            ),
+        ] = VALUES_PAGE_DEFAULT,
+        cursor: Annotated[
+            str | None,
+            Query(
+                description="the `next_cursor` of the previous page; leave it out to start "
+                "at the first value"
+            ),
+        ] = None,
     ) -> Response:
         current = deps.get()
         with door_call("description_values", logger=logger) as call:

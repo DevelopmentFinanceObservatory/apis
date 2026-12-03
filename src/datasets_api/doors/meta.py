@@ -70,8 +70,9 @@ import functools
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
 from code_index.query import CodeIndex
@@ -438,7 +439,18 @@ def build_meta_door(
     router = APIRouter()
     serving_index = index_source(code_index)
 
-    @router.get("/api/datasets/healthz", response_model=HealthResponse)
+    @router.get(
+        "/api/datasets/healthz",
+        response_model=HealthResponse,
+        summary="Check the Datasets API is up",
+        description=(
+            "Return the service status, the commit the service was built from, and the "
+            "capability version of the Datasets API. Compare `capability_version` with the "
+            "value in `GET /api/datasets/capabilities` to see whether the capability set has "
+            "changed."
+        ),
+        response_description="The service status, build commit and capability version.",
+    )
     async def get_health() -> HealthResponse:
         return health_response(capability_version=DATASETS_CAPABILITY_VERSION)
 
@@ -447,6 +459,16 @@ def build_meta_door(
 
         @router.get(
             "/api/datasets/json-schema",
+            summary="Get the Datasets JSON Schema",
+            description=(
+                "Return the JSON Schema of each Datasets request and response body (mint, "
+                "register, options, members, pin, operation, description values and problem "
+                "details), with the path of the capabilities document under `capabilities`. "
+                "The schemas change only when the contract changes; use "
+                "`GET /api/datasets/capabilities` for the limits and options a deployment "
+                "sets. Clients can cache the response for five minutes."
+            ),
+            response_description="The Datasets JSON Schema document.",
             responses={
                 200: {
                     "content": {"application/json": {"schema": schema_document_response_schema()}}
@@ -470,7 +492,22 @@ def build_meta_door(
     # Built at construction, so a build failure stops startup.
     capabilities_document(serving_index())
 
-    @router.get("/api/datasets/capabilities", response_model=Capabilities)
+    @router.get(
+        "/api/datasets/capabilities",
+        response_model=Capabilities,
+        summary="Get the Datasets capabilities",
+        description=(
+            "Return what this deployment of the Datasets API accepts and enforces: the "
+            "request kinds, output formats and enrichments it serves, the row and request "
+            "budgets that decide whether a build runs inline or as a background operation, "
+            "the pivot and groupby caps, and how long an operation stays pollable. Read it "
+            "before a large request to see whether the request will run inline (`200`), run "
+            "in the background (`202`), or be refused with code `over_ceiling` (`422`). The "
+            "document carries a `capability_version` token that changes when the capability "
+            "set changes. Clients can cache the response for five minutes."
+        ),
+        response_description="The deployment's capabilities document.",
+    )
     async def get_capabilities(request: Request) -> Response:
         # The document carries the serving code index's stamp, so it is frozen per index.
         return capabilities_document(serving_index()).respond(request)
@@ -478,6 +515,21 @@ def build_meta_door(
     @router.get(
         "/api/datasets/operations/{operation_id}",
         response_model=OperationResource,
+        summary="Poll a background operation",
+        description=(
+            "Return the state of a build that `POST /api/datasets` or "
+            "`GET /api/datasets/{id}` accepted with `202`. A `pending` or `running` "
+            "operation returns its progress and `retry_after_ms`; wait that long before the "
+            "next poll. A `done` operation returns the manifest beside the `operation` "
+            "object, with each artifact under its download link. A response is never cached.\n\n"
+            "A finished operation stays pollable for the retention period that "
+            "`GET /api/datasets/capabilities` publishes as `operation_retention_days`. An "
+            "unknown or expired id answers `404` with code `operation_not_found`. A failed "
+            "operation answers `500` with code `operation_failed`, and `cause.code` holds "
+            "the reason; a retryable failure can be fixed by posting the request again, "
+            "which restarts the build."
+        ),
+        response_description="The operation's progress, or the manifest of a finished build.",
         responses={
             404: {
                 "description": "Operation not found",
@@ -493,7 +545,15 @@ def build_meta_door(
             },
         },
     )
-    async def get_operation(operation_id: str) -> JSONResponse:
+    async def get_operation(
+        operation_id: Annotated[
+            str,
+            Path(
+                description="the id from `operation.operation_id` in the `202` response that "
+                "accepted the request"
+            ),
+        ],
+    ) -> JSONResponse:
         current = deps.get()
         with door_call("operations", logger=logger, delivers=True) as call:
             resource = await current.read_executor.run(

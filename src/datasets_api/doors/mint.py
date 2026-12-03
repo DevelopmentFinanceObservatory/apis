@@ -205,7 +205,39 @@ def build_mint_door(*, deps: DepsCell) -> DoorContribution:
     """Build the mint door over the surface's dependency cell."""
     router = APIRouter()
 
-    @router.post("/api/datasets", response_model=Manifest, responses=OPERATION_SUBMITTED_RESPONSES)
+    @router.post(
+        "/api/datasets",
+        response_model=Manifest,
+        responses=OPERATION_SUBMITTED_RESPONSES,
+        summary="Mint a dataset",
+        description=(
+            "Build a dataset from a resolved definition and return its manifest: the content "
+            "version, coverage, citation, trace and the download link of each file. `input` "
+            "names the dataset by `spec_id` (with its `definition` when the API has not "
+            "registered the id) or as a `statvar_set`, and `scope` narrows its window, "
+            "entities and facets. `options` picks the rendering: `format` (`csv`, `xlsx` or "
+            "`parquet`), `bundle`, `groupby`, `pivot`, `columns` and `layout`. Minting the "
+            "same input twice returns the stored version when nothing upstream has changed.\n\n"
+            "Use `GET /api/datasets/{id}` to read a dataset that is already registered, and "
+            "`GET /api/datasets/{id}/options` to see which renderings a dataset supports "
+            "before you ask for one.\n\n"
+            "A request within the synchronous budget answers `200` with the manifest. A "
+            "larger request that fits the background ceilings answers `202` with an "
+            "operation to poll at `GET /api/datasets/operations/{operation_id}`; one beyond "
+            "them answers `422` with code `over_ceiling`. `GET /api/datasets/capabilities` "
+            "publishes both budgets and the formats a deployment serves. Send the header "
+            "`X-DFO-Mint-Admission: background` to warm data that no caller is waiting on: "
+            "the request is admitted only when it needs no wait and leaves room for other "
+            "callers, and otherwise answers `503` with code `service_unavailable` and "
+            "constraint `mint_background_declined`, with nothing queued.\n\n"
+            "A full mint queue answers `503` with code `service_unavailable`, which a client "
+            "can retry. A definition whose members cannot be resolved answers `422` with code "
+            "`member_not_resolvable`. A `spec_id` that does not hash from the `definition` "
+            "beside it answers `422` with code `spec_id_mismatch`, and an unregistered `spec_id` "
+            "sent without a `definition` answers `404` with code `spec_not_found`."
+        ),
+        response_description="The dataset's manifest.",
+    )
     async def mint(body: MintRequest, request: Request) -> JSONResponse:
         admission = request.headers.get(BACKGROUND_HEADER, "")
         return await _mint_response(

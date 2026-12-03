@@ -60,9 +60,9 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Mapping, Sequence
-from typing import NamedTuple
+from typing import Annotated, NamedTuple
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Path, Request
 from fastapi.responses import RedirectResponse
 
 from artifact_store import ArtifactSigningError, ArtifactStore, RenewingArtifactStore, Tier
@@ -771,6 +771,17 @@ REDIRECT_RESPONSE = {
 }
 
 
+_ID_PATH = Path(description="the dataset id: `spec_` followed by 32 lowercase hexadecimal digits")
+_CONTENT_VERSION_PATH = Path(
+    description="the version's content version, `cv_` and 32 lowercase hexadecimal digits, as "
+    "a manifest names it"
+)
+_DIGEST_PATH = Path(
+    description="the digest of the file, as the manifest lists it in the artifact's "
+    "`artifact_digest`"
+)
+
+
 def build_files_door(*, deps: DepsCell) -> DoorContribution:
     """Build the download door over the surface's dependency cell. The read and the signing run
     on the read executor, and a renewal on the work executor under the request deadline."""
@@ -781,8 +792,30 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
         status_code=302,
         response_class=RedirectResponse,
         responses={302: REDIRECT_RESPONSE},
+        summary="Download a dataset file",
+        description=(
+            "Redirect to a file of a dataset version, by the stable link a manifest lists for "
+            "each artifact. The `302` answer carries a storage URL signed for at most five "
+            "minutes, so follow the redirect (`curl -L`) to get the bytes; "
+            "`x-dfo-artifact-tier` says whether the file is `pinned` or in the `working` "
+            "tier. The address of the link does not change.\n\n"
+            "Use `GET /api/datasets/{id}/{content_version}/file` to ask for a format you do "
+            "not hold a link to. A working-tier file expires after the retention period "
+            "that `GET /api/datasets/capabilities` publishes; the link then renews the file "
+            "when it can, from the stored copy or from the version's stored frame, and "
+            "otherwise answers `410` with code `artifact_expired`.\n\n"
+            "Errors worth handling: `404` with code `snapshot_not_found` for an unknown "
+            "version, `404` with code `artifact_not_found` for a digest the version never "
+            "linked, `410` with code `snapshot_revoked` once the version is taken down, and "
+            "`503` with code `service_unavailable`, which a client can retry."
+        ),
+        response_description="A redirect to the file's bytes.",
     )
-    async def get_file(id: str, content_version: str, digest: str) -> RedirectResponse:
+    async def get_file(
+        id: Annotated[str, _ID_PATH],
+        content_version: Annotated[str, _CONTENT_VERSION_PATH],
+        digest: Annotated[str, _DIGEST_PATH],
+    ) -> RedirectResponse:
         current = deps.get()
         with door_call("files", logger=logger, delivers=True) as call:
             link = await current.read_executor.run(
@@ -825,8 +858,29 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
         response_class=RedirectResponse,
         responses={302: REDIRECT_RESPONSE},
         openapi_extra={"parameters": SELECTOR_QUERY_PARAMETERS},
+        summary="Select a file of a dataset version",
+        description=(
+            "Redirect to one file of a stored dataset version, in the format, bundle and "
+            "layout the query names. The query keys are `format`, `bundle` and `layout`; any "
+            "other key answers `400` with code `request_invalid`. The version's own options "
+            "apply wherever the query is silent, and the version renders from its stored "
+            "frame when it holds no file of that rendering. The `302` answer carries a "
+            "storage URL signed for at most five minutes.\n\n"
+            "Use this route to fetch a version in a format you did not mint; use "
+            "`GET /api/datasets/{id}/{content_version}/files/{digest}` to follow the link a "
+            "manifest already lists. A rendering that needs more than the stored copy can "
+            "give answers `410` with code `artifact_expired`, and a spreadsheet over its "
+            "sheet limit answers `422` with code `excel_limit`. An unknown version answers "
+            "`404` with code `snapshot_not_found`, a taken-down one `410` with code "
+            "`snapshot_revoked`."
+        ),
+        response_description="A redirect to the selected file's bytes.",
     )
-    async def get_version_file(id: str, content_version: str, request: Request) -> RedirectResponse:
+    async def get_version_file(
+        id: Annotated[str, _ID_PATH],
+        content_version: Annotated[str, _CONTENT_VERSION_PATH],
+        request: Request,
+    ) -> RedirectResponse:
         """Redirect to the version's file in the format, bundle and layout the query names,
         renewing an aged copy whose bytes survive, else rendering it from the version's stored
         frame."""
