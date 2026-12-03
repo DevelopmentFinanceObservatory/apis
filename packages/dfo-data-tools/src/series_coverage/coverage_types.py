@@ -129,7 +129,7 @@ class Headline:
     holds up to the index's build year, or at the latest year any holds when none
     holds a year that early, and count every row. `year` is one of the three: the
     newest year a variable of the read heads, the year it elected
-    (`CoverageIndex.elected_years`) or, electing none, its latest year up to the
+    (`CoverageIndex.elected_family_year`) or, electing none, its latest year up to the
     build year. When no variable holds a year that early, each heads its latest
     year. The list stops at the index's epoch year, so it holds one or two
     entries within two years of it.

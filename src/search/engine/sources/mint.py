@@ -69,7 +69,7 @@ from search.scope.composite import CompositeMint
 from search.scope.provider import elect_latest_window, with_bilateral_default
 from search.scope.region import published_residuals
 from search.scope.tables import PartFacts, ScopeFacts
-from series_coverage.coverage_types import Role
+from series_coverage.coverage_types import Role, SeriesSelection
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata
 from series_coverage.shared import CoverageSnapshot
@@ -929,10 +929,12 @@ def _coverage(
     under the provenance scope its pins bind (`resubmit_request.pinned_provenance_scope`),
     over the rows of the facets its facet filter admits (`resubmit_request.posted_facet_filter`,
     `facets.facet_admitted`), with the window as the door reads it
-    (`resubmit_request.posted_date_request`). A latest window reads each variable's elected
-    year (`CoverageIndex.elected_years`), and a range the held-back years its `include` names
-    (`DateRequest.reads_held`). `facet_not_available` where the filter admits no row the
-    variables hold there, and `no_data` where no admitted row holds a year of the window."""
+    (`resubmit_request.posted_date_request`). A latest window reads the one year the answer
+    elects over every series it reads and the series holding it
+    (`CoverageIndex.family_latest`), and a range the held-back years its `include` names
+    (`DateRequest.reads_held`) and the series of its latest year held, each from one series
+    read. `facet_not_available` where the filter admits no row the variables hold there,
+    and `no_data` where no admitted row holds a year of the window."""
     index = context.coverage.index
     bound = {
         _COVERAGE_ROLE[axis]: frozenset(dcids)
@@ -946,12 +948,12 @@ def _coverage(
             held_any = index.variables_with_rows(variables=variables, bound=bound)
             return "facet_not_available" if held_any else "no_data"
         if request is not None and request.latest:
-            elected = index.elected_years(variables=variables, bound=bound, served=served)
-            if not elected:
+            latest = index.family_latest(
+                selections=[SeriesSelection(variables=variables, bound=bound, served=served)]
+            )
+            if latest is None:
                 return "no_data"
-            head = index.headline(variables=variables, bound=bound, served=served, elected=elected)
-            years = (min(elected.values()), max(elected.values()))
-            return years, None if head is None else head.series
+            return (latest.year, latest.year), latest.series
         window = None if request is None else request.window
         first = None if window is None else window.start_year
         last = None if window is None else window.end_year
@@ -964,18 +966,12 @@ def _coverage(
             last_year=index.horizon.max_year if last is None else last,
             include=include,
         )
-        held = [year for year, count in counts.items() if count]
-        if not held:
-            return "no_data"
-        head = index.headline(
-            variables=variables,
-            bound=bound,
-            served=served,
-            first_year=first,
-            last_year=last,
-            include=include,
-        )
-    return (min(held), max(held)), None if head is None else head.series
+    held = [year for year, count in counts.items() if count]
+    if not held:
+        return "no_data"
+    # The series holding the window's latest year, the count `CoverageIndex.headline` states
+    # for the window, read from the one series read.
+    return (min(held), max(held)), counts[max(held)]
 
 
 _NO_METADATA = FacetMetadata()
