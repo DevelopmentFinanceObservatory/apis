@@ -263,7 +263,7 @@ class ViewReuse:
     is its serving release's (`Release.exported_at`)."""
 
     def __init__(self, served: Release | None = None) -> None:
-        self._served = served
+        self._served: Release | None = served
         self.inputs: dict[str, str] = {}
         self.reused: list[str] = []
         self.unkeyed: list[str] = []
@@ -289,6 +289,11 @@ class ViewReuse:
                     self.reused.append(name)
                     return served_view(served)
             return build()
+
+    def finish(self) -> None:
+        """Drops the served release once the reuse decisions are made, so the opened release
+        keeps the taken-over views and nothing of the release they came from."""
+        self._served = None
 
 
 def build_release_views(loaded: LoadedRelease, *, reuse: ViewReuse | None = None) -> ReleaseViews:
@@ -623,6 +628,7 @@ class ReleaseService:
             raise
         finally:
             _build_ms.reset(token)
+            reuse.finish()
         release = Release(
             loaded=loaded,
             views=views,
@@ -701,6 +707,7 @@ class ReleaseService:
                     # The views build inside the guards, so they are never resident beside a
                     # frame.
                     release, reuse = self._release(loaded, build_ms=build_ms, served=served)
+                    del served
                     for prepare, name in zip(preparers, _callback_names(preparers), strict=True):
                         with _timed(f"before_serve:{name}", build_ms):
                             prepare(release)
@@ -709,7 +716,6 @@ class ReleaseService:
                     build_thread_cpu_seconds = time.thread_time() - thread_cpu_started
                     self._served = _Served(release=release, checked_at=self._clock())
                     self._refused = None
-                    del served
                 _return_freed_memory()
                 log_event(
                     logger,
