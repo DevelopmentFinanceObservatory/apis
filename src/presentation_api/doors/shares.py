@@ -1850,8 +1850,7 @@ def build_shares_door(
             "with code `share_id_taken`.\n"
             "- A body that is not a share as the export defines it, a slot that draws no "
             "frame, or a `payload` holding NaN or Infinity answers `400` with code "
-            "`request_invalid`.\n"
-            "- A `payload` over 10 MiB answers `413` with code `payload_too_large`.\n"
+            "`request_invalid`, as does a `payload` over 10 MiB.\n"
             "- A card revision this service does not hold answers `404` with code `not_found`."
         ),
         response_description="The share's id, and whether this call stored it.",

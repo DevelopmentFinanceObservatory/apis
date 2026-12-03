@@ -223,8 +223,8 @@ class ComponentBody(BaseModel):
 
     # `extra="forbid"` refuses an undeclared field, such as `session` or `caller`, as
     # `request_invalid` through `presentation_api.refusals.request_validation_spec`. A revise's
-    # `composition_id` passes straight to `write_component`, which refuses it, since composition
-    # membership is create-only; this model does not tell the two routes apart.
+    # `composition_id` passes straight to `write_component`, which refuses it as `binding_invalid`,
+    # since composition membership is create-only; this model does not tell the two routes apart.
     model_config = ConfigDict(extra="forbid")
 
     intent: dict[str, object] = Field(
@@ -240,7 +240,7 @@ class ComponentBody(BaseModel):
         description="a create's composition: `new` starts one, and the id of an existing "
         "composition adds the card to it, which needs that composition's write token in "
         "`x-dfo-write-token`. Null leaves the card outside any composition. A revise refuses "
-        "it as `request_invalid`, since a card's composition is set when it is created",
+        "it as `binding_invalid`, since a card's composition is set when it is created",
     )
 
 
@@ -719,12 +719,13 @@ def build_components_door(
             "Errors to handle:\n\n"
             "- A missing or wrong write token answers `403` with code `write_refused`.\n"
             "- An unknown card answers `404` with code `not_found`.\n"
-            "- A `composition_id` in the body answers `400` with code `request_invalid`.\n"
+            "- A `composition_id` in the body answers `400` with code `binding_invalid`.\n"
             "- An intent that breaks the catalogue schema answers `400` with code "
             "`schema_invalid`, a value the frame cannot bind `400` with `binding_invalid`, and "
             "a combination the card cannot draw `400` with `constraint_violation`.\n"
-            "- A write that raced another revise of the card answers `409` with code "
-            "`edit_conflict`; read the card and send the patch again.\n"
+            "- A card removed while the revise runs answers `409` with code `edit_conflict`. "
+            "Two revises that race both succeed, the later one applied to the earlier one's "
+            "result.\n"
             "- A spent allowance answers `429` with code `allowance_exhausted` and a "
             "`Retry-After` header.\n"
             "- A card minted under a newer catalogue release than this deployment holds "
@@ -772,8 +773,8 @@ def build_components_door(
             "for the rows behind the card. Reading changes nothing and needs no write token.\n\n"
             "Errors to handle:\n\n"
             "- An unknown card or revision answers `404` with code `not_found`.\n"
-            "- A card minted under a newer catalogue release than this deployment holds "
-            "answers `503` with code `release_mismatch`."
+            "- A stored chart whose payload this deployment cannot read answers `503` with "
+            "code `release_mismatch`."
         ),
         response_description="The card's revision as stored.",
         responses={200: {"model": ComponentReadResponse}},
