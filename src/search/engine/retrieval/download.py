@@ -3,7 +3,7 @@
 
 The counts are what the answer's read plan serves over the identity's whole window, the
 window a mint reads: every year when the identity names none, the plan's range for a range,
-and each member's elected year for `latest` (`coverage.latest_election`). A preview
+and the read's one elected year for `latest` (`coverage.latest_election`). A preview
 reads `BulkPlan.served_years` under `latest`, one year, and the counts ignore it.
 
 - A role-bearing plan counts from the coverage index (`CoverageIndex.served_extent`): the

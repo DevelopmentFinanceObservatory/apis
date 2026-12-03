@@ -752,7 +752,8 @@ class World:
     `stat_vars` maps each variable the query detects to its measured property and, for a
     nearest-real world, the purpose it is constrained to. `asked_purpose` is the purpose the
     query binds. The mint's member walk over the materialise graph settles each variable's
-    family when `walk_settles`, and fails otherwise."""
+    family when `walk_settles`, and fails otherwise. The coverage index is built in
+    `build_year`, no year by default."""
 
     route: str
     rows: tuple[Row, ...]
@@ -760,6 +761,7 @@ class World:
     also_plausible: tuple[int, ...] = ()
     asked_purpose: str | None = None
     walk_settles: bool = True
+    build_year: int | None = None
 
     @property
     def role(self) -> bool:
@@ -804,6 +806,7 @@ class World:
                 facet_id: FacetMetadata(provenance_id=provenance, unit=unit)
                 for facet_id, (provenance, unit) in FACETS.items()
             },
+            build_year=self.build_year,
         )
 
     @cached_property

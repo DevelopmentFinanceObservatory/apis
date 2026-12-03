@@ -597,6 +597,7 @@ def refill_move_facts(
                                 ),
                                 code_index=deps.code_index,
                             ),
+                            applied_window=coverage.window,
                         )
                     )
                 except _NamesUnread:

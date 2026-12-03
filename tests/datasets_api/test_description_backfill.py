@@ -42,13 +42,13 @@ from artifact_store.errors import ArtifactIntegrityError, ArtifactInventoryError
 from dataset_store.errors import DatasetStoreConnectionError
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api import maintenance
-from datasets_api.description_record import backfill_record
+from datasets_api.description_record import backfill_record, served_record
 from datasets_api.maintenance import run_backfill_descriptions
 from datasets_api.origin import un_unavailable_warnings, withheld_by_registry_warning
 from datasets_api.render import STATISTICS_MEDIA_TYPE
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
-from description.facts import SCHEMA_VERSION
+from description.facts import SCHEMA_VERSION, CaveatFact
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE
 from materialise.frame_build import build_frame
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
@@ -666,6 +666,33 @@ def test_a_stored_reporters_summed_states_its_caveat_on_the_sum_step(
     assert [(caveat.kind, caveat.step) for caveat in record.caveats] == [
         ("reporters_summed", step.id)
     ]
+
+
+@pytest.mark.parametrize(
+    ("stored", "caveats"),
+    [(3, [CaveatFact(kind="reporters_combined", count=3)]), (None, [])],
+    ids=["counted", "stored-without-a-count"],
+)
+def test_a_stored_reporters_combined_is_stated_on_read_not_stored(
+    stored: int | None, caveats: list[CaveatFact]
+) -> None:
+    """A backfilled record stores no `reporters_combined` caveat. A read states one from the
+    stored warning (`served_record`), naming nothing and counting the reporting organisations
+    the warning counts. One stored without a count states no number to give, so it gives
+    none."""
+    body = _family_body()
+    warning: dict[str, Any] = {"code": "reporters_combined", "severity": "warn", "message": "x"}
+    if stored is not None:
+        warning["reporting_organisation_count"] = stored
+    body["warnings"] = [warning]
+
+    record = _backfilled(body)
+    served = served_record(record, warnings=body["warnings"])
+
+    assert record.caveats == []
+    assert served.caveats == caveats
+    if caveats:
+        assert served.schema_version == 5
 
 
 def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_from_it() -> None:

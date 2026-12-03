@@ -71,7 +71,8 @@ class MaterialisationWarning(TypedDict):
     and names none of it, so a stored version holds no name that can go stale. A
     `coverage_below_scope` whose data covers fewer years than its range asked carries
     `requested_years`, the range asked, and `served_years`, the years served, and its message
-    states both.
+    states both. A Datasets collapse's `reporters_summed` and `reporters_combined` carry
+    `reporting_organisation_count`, the reporting organisations each counts.
 
     This is a `TypedDict`. No shared platform pydantic warning model
     exists yet to alias.
@@ -89,6 +90,7 @@ class MaterialisationWarning(TypedDict):
     omitted_entity_years: NotRequired[CountedEntityYears]
     requested_years: NotRequired[YearRange]
     served_years: NotRequired[YearRange]
+    reporting_organisation_count: NotRequired[int]
 
 
 MATERIALISE_CODE_CATALOGUE: CodeCatalogue = {

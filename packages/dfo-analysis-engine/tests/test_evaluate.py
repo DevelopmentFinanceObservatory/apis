@@ -41,6 +41,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 
 _ROOT = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
 _OTHER_ROOT = FrameRef(spec_id="spec_" + "b" * 32, content_version="cv_" + "2" * 32)
+_THIRD_ROOT = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "3" * 32)
 _LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
 
 
@@ -172,7 +173,7 @@ def test_a_summary_states_the_verbs_counts_as_json() -> None:
     assert summary["right_dropped_key_count"] == 0
     assert summary["time"] == {"kind": "observation"}
     assert "frame" not in summary["bounded"]
-    assert summary["execution_identity"]["engine_version"] == "0.9.1"
+    assert summary["execution_identity"]["engine_version"] == "0.9.2"
 
 
 def _reporter_years(cells: list[tuple[str, str, float]], *, stat_var: str = "dcid:Oda") -> Frame:
@@ -467,6 +468,127 @@ def test_a_sum_counts_the_reporters_of_the_rows_it_adds_together(
         (step.verb, step.reporters_summed, reporter_sets(step.summed_reporters))
         for step in evaluation.steps
     ] == [("aggregate", 2 if summed else 0, summed), (evaluation.steps[1].verb, 0, set())]
+
+
+_ALL_THREE = frozenset({_NORTH, _SOUTH, _EAST})
+
+
+@pytest.mark.parametrize(
+    ("tree", "policy", "framed"),
+    [
+        pytest.param(
+            _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {"kind": "category_match", "column": "reporter", "values": ["dcid:GBR"]}
+                ],
+            ),
+            _ALL_THREE,
+            {_SOUTH},
+            id="a filter keeping one reporter's rows",
+        ),
+        pytest.param(_DIFFERENCE, _ALL_THREE, _ALL_THREE, id="a difference reads both sides"),
+        pytest.param(_DIFFERENCE, frozenset({_NORTH}), {_NORTH}, id="only the policy's members"),
+        pytest.param(_TOTAL, _ALL_THREE, _ALL_THREE, id="a total holding no member reads its rows"),
+    ],
+)
+def test_a_step_names_the_overlapping_reporters_its_rows_set_side_by_side(
+    tree: dict[str, Any], policy: frozenset[str], framed: set[str]
+) -> None:
+    """A step's rows name the reporters they show and read; a difference states USA's figure
+    against GBR's, so it reads South beside North and East though its rows name USA's."""
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
+        policy=Policy(overlapping_reporters=policy),
+    )
+
+    assert evaluation.steps[0].framed_reporters == framed
+
+
+def _unmatched_reporter_frame() -> Frame:
+    """USA's 2020 row reported by North and its 2021 row by East, and GBR's 2020 row by South
+    alone, so a verb matching USA's rows to GBR's year by year reads no East row."""
+    cells = [
+        ("dcid:USA", "2020", 100.0, _NORTH),
+        ("dcid:USA", "2021", 50.0, _EAST),
+        ("dcid:GBR", "2020", 80.0, _SOUTH),
+    ]
+    table = _reporter_years([(reporter, year, value) for reporter, year, value, _ in cells]).table
+    members = {(reporter, year): member for reporter, year, _, member in cells}
+    column = [
+        members[(reporter, year)]
+        for reporter, year in zip(
+            table["reporter"].to_pylist(), table["time_period"].to_pylist(), strict=True
+        )
+    ]
+    return build_frame_from_arrow(
+        table.drop_columns(["status"]).append_column(
+            REPORTING_ORGANISATION_COLUMN, pa.array(column, type=pa.string())
+        ),
+        role_keys=["reporter"],
+    )
+
+
+_TWO_SIDED = [
+    pytest.param(_DIFFERENCE, id="compare"),
+    pytest.param(
+        _node(
+            "sum_of",
+            {"frame_ref": _root(0)},
+            left_entity={"reporter": "dcid:USA"},
+            right_entity={"reporter": "dcid:GBR"},
+        ),
+        id="sum_of",
+    ),
+    pytest.param(_RATIO, id="share_of"),
+    pytest.param(
+        _node(
+            "quotient_of",
+            {"frame_ref": _root(0)},
+            numerator_entity={"reporter": "dcid:USA"},
+            denominator_entity={"reporter": "dcid:GBR"},
+        ),
+        id="quotient_of",
+    ),
+]
+
+
+@pytest.mark.parametrize("tree", _TWO_SIDED)
+def test_a_two_sided_step_counts_only_the_reporters_of_the_rows_it_matches(
+    tree: dict[str, Any],
+) -> None:
+    """The verb matches USA's 2020 row to GBR's and returns that year alone. East's only row
+    is USA's 2021 one, which matches nothing, so the step counts North and South."""
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=_unmatched_reporter_frame())},
+        policy=Policy(overlapping_reporters=_ALL_THREE),
+    )
+
+    assert evaluation.frame.table.column("time_period").to_pylist() == ["2020"]
+    assert evaluation.steps[0].framed_reporters == {_NORTH, _SOUTH}
+
+
+@pytest.mark.parametrize("tree", _TWO_SIDED)
+def test_a_filter_keeping_a_two_sided_row_counts_both_sides_behind_it(
+    tree: dict[str, Any],
+) -> None:
+    """A filter over the matched 2020 row keeps it, and the row still sets North's figure
+    beside South's, though the reporter column it shows names one of them or neither."""
+    evaluation = evaluate(
+        _node(
+            "filter",
+            {"frame_ref": tree},
+            predicates=[{"kind": "category_match", "column": "time_period", "values": ["2020"]}],
+        ),
+        {0: RootFrame(ref=_ROOT, frame=_unmatched_reporter_frame())},
+        policy=Policy(overlapping_reporters=_ALL_THREE),
+    )
+
+    assert evaluation.frame.table.column("time_period").to_pylist() == ["2020"]
+    assert [step.framed_reporters for step in evaluation.steps] == [{_NORTH, _SOUTH}] * 2
 
 
 @pytest.mark.parametrize(
@@ -1091,3 +1213,147 @@ def test_facts_stand_only_while_each_root_fact_reads_as_computed(
     )
 
     assert stands is (read_under == "not-a-period" and computed_under is None)
+
+
+_ODA_GROWTH = _node(
+    "growth",
+    {"frame_ref": _root(0)},
+    window_start="2020",
+    window_end="2021",
+    entity_by=["reporter"],
+)
+_SHARE = _node("share_of", {"frame_ref": _root(0)}, numerator_by=["reporter"])
+
+
+def test_a_growth_rate_beside_a_share_refuses_a_compare_on_its_units() -> None:
+    """A relative growth is in `RelativeChange` and a share in `Percent`, so subtracting one
+    from the other refuses, through any verb that carries the rows' units, such as a join and
+    a filter. The share is over the growth's own span, so the two sides share a period."""
+    oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
+    gdp_growth = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:GdpGrowth",
+                "reporter": "dcid:USA",
+                "time_period": "2020/2021",
+                "value": 4.0,
+                "unit": "Percent",
+            }
+        ],
+    )
+    growth_joined_then_filtered = _node(
+        "filter",
+        {"frame_ref": _node("join", {"frame_ref": _ODA_GROWTH, "right_frame_ref": _root(1)})},
+        predicates=[{"kind": "category_match", "column": "stat_var", "values": ["dcid:Oda"]}],
+    )
+    span_share = _node("share_of", {"frame_ref": _root(2)}, numerator_by=["reporter"])
+    tree = _node(
+        "compare", {"frame_ref": growth_joined_then_filtered, "right_frame_ref": span_share}
+    )
+    roots = {
+        0: RootFrame(ref=_ROOT, frame=oda),
+        1: RootFrame(ref=_OTHER_ROOT, frame=gdp_growth),
+        2: RootFrame(ref=_THIRD_ROOT, frame=_reporter_years([("dcid:USA", "2020/2021", 30.0)])),
+    }
+
+    with pytest.raises(AnalysisRefused) as refusal:
+        evaluate(tree, roots)
+
+    assert refusal.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert refusal.value.refusal.fix == {"left": "RelativeChange", "right": "Percent"}
+
+
+@pytest.mark.parametrize(
+    ("numerator", "unit"),
+    [
+        pytest.param(_ODA_GROWTH, "dcid:USDollar", id="over-a-growth-step"),
+        pytest.param(_root(2), "RelativeChange", id="over-a-stored-growth"),
+    ],
+)
+def test_a_share_of_growth_rates_refuses_as_a_quotient_of_them_does(
+    numerator: dict[str, Any], unit: str
+) -> None:
+    """A growth rate is no amount to divide, so a share of it refuses
+    `quotient_of_side_unit_unsupported`, read from the step's marker or, for a stored root that
+    carries none, from its unit."""
+    oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
+    stored = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                "reporter": reporter,
+                "time_period": "2020/2021",
+                "value": value,
+                "unit": unit,
+            }
+            for reporter, value in (("dcid:USA", 0.5), ("dcid:GBR", 0.1))
+        ],
+    )
+    tree = _node("share_of", {"frame_ref": numerator}, numerator_by=["reporter"])
+    roots = {0: RootFrame(ref=_ROOT, frame=oda), 2: RootFrame(ref=_THIRD_ROOT, frame=stored)}
+
+    with pytest.raises(AnalysisRefused) as refusal:
+        evaluate(tree, roots)
+
+    assert refusal.value.code is RefusalCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED
+    assert refusal.value.refusal.fix["reason"] == "dimensionless"
+
+
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+def test_a_row_the_unit_pin_leaves_out_does_not_veto_a_share_or_a_quotient(verb: str) -> None:
+    """The guard reads the operands the step selects: a row in `RelativeChange` that the
+    `dcid:USDollar` pins leave out takes no part, so the step computes."""
+    frame = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                "reporter": reporter,
+                "time_period": "2020",
+                "value": value,
+                "unit": unit,
+            }
+            for reporter, value, unit in (
+                ("dcid:USA", 30.0, "dcid:USDollar"),
+                ("dcid:GBR", 70.0, "dcid:USDollar"),
+                ("dcid:FRA", 0.05, "RelativeChange"),
+            )
+        ],
+    )
+    sides = {"frame_ref": _root(0)}
+    if verb == "quotient_of":
+        sides["denominator_frame_ref"] = _root(0)
+    tree = _node(
+        verb,
+        sides,
+        numerator_by=["reporter"],
+        numerator_unit="dcid:USDollar",
+        denominator_unit="dcid:USDollar",
+    )
+
+    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)})
+
+    assert evaluation.frame.num_rows == 2
+
+
+def test_two_relative_growths_compare_in_relative_change() -> None:
+    """A growth of a share is a relative growth, in `RelativeChange` as the growth it is
+    compared with, and their difference keeps the unit both share."""
+    oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
+    growth_of_share = _node(
+        "growth",
+        {"frame_ref": _SHARE},
+        window_start="2020",
+        window_end="2021",
+        entity_by=["reporter"],
+    )
+    tree = _node("compare", {"frame_ref": _ODA_GROWTH, "right_frame_ref": growth_of_share})
+
+    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=oda)})
+
+    assert evaluation.frame.table.column("value").to_pylist() == [0.0 - 0.5]
+    assert [cell["ref"] for cell in evaluation.frame.table.column("unit").to_pylist()] == [
+        "RelativeChange"
+    ]
