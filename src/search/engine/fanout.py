@@ -538,7 +538,7 @@ async def _stream_one_variable(
     names sources and nothing else (`resolve_variable`). `hold` is then the leg's hold on
     its `frame` and `shape` events (`HeldEvents`), which the leg releases once, from its
     final region, when that region neither found no measure in those words
-    (`RegionResult.no_measure_matched`) nor elected one they do not name
+    (`RegionResult.no_measure_matched`) nor rests only on measures they do not name
     (`RegionResult.elected_measure_unnamed`); otherwise the fan-out reads what it still
     holds by the leg's index, as it does for a leg cut at the deadline.
     """

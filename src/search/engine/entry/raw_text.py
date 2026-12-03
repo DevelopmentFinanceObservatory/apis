@@ -1929,15 +1929,17 @@ def _answers_as_catalogue(prep: _ExtractionPrep, regions: Sequence[RegionResult]
     catalogue question. That holds when the text names sources and nothing else
     (`prep.sources_alone`), so it names no place outside them, and every part either
     refused `no_data` finding no measure in its words (`RegionResult.no_measure_matched`)
-    or elected a measure the request's words for its tables do not name
-    (`RegionResult.elected_measure_unnamed`), on a leg that read all it meant to
+    or rests only on measures the request's words for its tables do not name, a candidates
+    part on every reading it offers (`RegionResult.elected_measure_unnamed`), on a leg that
+    read all it meant to
     (`RegionResult.degraded` unset). A source's name is read as a measure first, since a
     table may be named for its measure. "adolescent birth rate" is the measure where recall
     finds a shape for it, and "Kenya census" the Kenya Census where derivation finds no
     shape, the binder declines every shape, or it elects the population count, which "Kenya
     census" does not name. Otherwise every part's own answer stands: a part refused on its entities, on a place no shape admits, on a binder
-    fault, or on a named shape elected and then refused keeps the refusal, and a part
-    answering with the closest measure keeps that answer."""
+    fault, or on a named shape elected and then refused keeps the refusal, a part
+    answering with the closest measure keeps that answer, and a candidates part offering
+    a reading the words name keeps its candidates."""
     if prep.sources_alone is None or len(regions) != len(prep.unique):
         return False
     return all(

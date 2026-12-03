@@ -73,7 +73,12 @@ from search.engine.region.coverage_series import (
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.facets import identity_unit_hold, unit_binding_unheld
 from search.engine.region.phase_answer import _phase_outcome
-from search.engine.region.phase_election import _phase_settle, judge_coverage, log_would_refuse
+from search.engine.region.phase_election import (
+    _phase_settle,
+    elected_measure_unnamed,
+    judge_coverage,
+    log_would_refuse,
+)
 from search.engine.region.phase_intake import (
     _phase_check_entities,
     _phase_derive_shapes,
@@ -299,9 +304,9 @@ async def resolve_variable(
     `detected` is a detection of the part's recall text the door already made under the
     part's scope, which recall takes in place of its own (`interpret.recall`).
     `sources_alone` is the request's own words for the tables the part covers, set when the
-    request's text names sources and nothing else; every pass's election records whether
-    those words name the shape it elects (`ResolveState.sources_alone`), and the result
-    carries it (`RegionResult.elected_measure_unnamed`).
+    request's text names sources and nothing else (`ResolveState.sources_alone`); each
+    pass's result records whether those words name a measure it rests on
+    (`RegionResult.elected_measure_unnamed`).
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
@@ -1666,13 +1671,13 @@ async def _run_phases(state: ResolveState) -> RegionResult:
 
 
 def _with_pass_facts(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result`, the pass's terminal result, carrying whether the pass elected a measure the
-    request's words for the part's tables do not name (`ResolveState.elected_measure_unnamed`)
-    whatever exit produced it. The entry door reads it to answer a text naming sources alone
-    as a catalogue question, whatever the part's outcome (`raw_text._answers_as_catalogue`)."""
+    """`result`, the pass's terminal result, carrying whether it rests only on measures the
+    request's words for the part's tables do not name
+    (`phase_election.elected_measure_unnamed`), read from `result` itself whatever exit
+    produced it. The entry door reads it to answer a text naming sources alone as a
+    catalogue question, whatever the part's outcome (`raw_text._answers_as_catalogue`)."""
     return dataclasses.replace(
-        result,
-        elected_measure_unnamed=result.elected_measure_unnamed or state.elected_measure_unnamed,
+        result, elected_measure_unnamed=elected_measure_unnamed(state, result)
     )
 
 

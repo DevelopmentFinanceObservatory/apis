@@ -108,9 +108,10 @@ from search.models import (
     ResolveRequest,
     ScopeSource,
     SourceMention,
+    Spec,
 )
 from tests.engine._binders import as_bound, elected_reply
-from tests.engine._builders import conjoin_spec
+from tests.engine._builders import conjoin_spec, shape_five_tuple
 from tests.engine._conjoin_fixtures import _ECON_SHAPE, _PERSON_SHAPE, _region
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -759,8 +760,10 @@ async def _elected_region(
     events. "elected-unheld" elects person count and installing it refuses the part
     `qualifier_not_bound`, as a code no table of the part's scope holds refuses
     (`phase_election._install_vetted`). Any other part goes on to the mint, which refuses
-    the family (`FamilyNotResolvableError`) or, with a "-definite" suffix, answers. The
-    result carries what the election recorded, as the pass's does
+    the family (`FamilyNotResolvableError`), with a "-definite" suffix answers, or with a
+    "-candidates" suffix offers two readings: person count and adolescent birth rate after
+    "elected-replay", person count and household count otherwise. The result records
+    whether the words name a measure it rests on, as the pass's does
     (`pipeline._with_pass_facts`). On a text naming more than sources (`sources_alone`
     unset) it records nothing."""
     if recall.startswith("elected-named"):
@@ -803,15 +806,31 @@ async def _elected_region(
         )
         replay.bind_result = elected_reply(named, bindings=[], also_plausible=[])
         assert await _phase_settle(as_bound(replay)) is None
-        assert state.elected_measure_unnamed and not replay.elected_measure_unnamed
+        words_name = phase_election._words_name_the_election
+        assert not words_name(state) and words_name(replay)
         if recall.startswith("elected-replay-adopted"):
             state.adopt(replay)
-    region = (
-        _region(conjoin_spec(_PERSON_SHAPE, _slug(variable)), variable)
-        if recall.endswith("-definite")
-        else _election_refusal(state, FamilyNotResolvableError("a member at fault"))
-    )
+    if recall.endswith("-candidates"):
+        offered = (
+            (_PERSON_COUNT, _ADOLESCENT_BIRTH_RATE)
+            if recall.startswith("elected-replay")
+            else _CENSUS_MENU[:2]
+        )
+        first, *others = (_offered_spec(shape, variable) for shape in offered)
+        region = _region(first, variable, status="candidates", extra_specs=tuple(others))
+    elif recall.endswith("-definite"):
+        region = _region(conjoin_spec(_PERSON_SHAPE, _slug(variable)), variable)
+    else:
+        region = _election_refusal(state, FamilyNotResolvableError("a member at fault"))
     return _with_pass_facts(region, state)
+
+
+def _offered_spec(shape: ShapeDraft, variable: str) -> Spec:
+    """The reading a candidates part offers on `shape`: its five-tuple and label."""
+    offered = shape_five_tuple(shape.pop_type_dcid, shape.meas_prop_dcid).model_copy(
+        update={"shape_id": shape.shape_id, "label": shape.label}
+    )
+    return conjoin_spec(offered, _slug(variable), sv_dcid=shape.shape_id)
 
 
 _GEORGIA = Ambiguous(
@@ -1136,6 +1155,30 @@ _HELD = {
             ]
         ],
     ),
+    "replay-dropped-candidate-named": (
+        "adolescent birth rate data",
+        ["adolescent birth rate data"],
+        ["elected-replay-dropped-candidates"],
+        ("resolution", ["candidates"]),
+        [
+            [
+                "step(recall)",
+                "FrameEvent",
+                "step(shape)",
+                "ShapeEvent",
+                "step(bind)",
+                "step(answer)",
+                "SlotOptionsEvent",
+            ]
+        ],
+    ),
+    "candidates-none-named": (
+        "Kenya census",
+        ["census"],
+        ["elected-closest-candidates"],
+        ("catalogue", None),
+        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
+    ),
     "measure-named": (
         "adolescent birth rate data",
         ["adolescent birth rate data"],
@@ -1219,7 +1262,10 @@ def test_a_text_naming_sources_alone_holds_each_leg_frame_and_shape_until_its_wo
     adopts it. A leg whose words do not name its measure releases neither and goes on
     answering: a catalogue answer sends its held `step` events alone, and drops the rest,
     and a resolution another part keeps sends them all once the legs end, with the part's
-    own closest-measure answer. Each leg's events arrive in the order it sent them."""
+    own closest-measure answer. A candidates part rests on every reading it offers, so one
+    reading the words name keeps both, though the part first elected a measure they do not
+    name, and a part offering none they name converts. Each leg's events arrive in the order
+    it sent them."""
 
     async def _leg(variable, *, variable_index, emit, **kwargs):
         async def step(name):
@@ -1249,6 +1295,12 @@ def test_a_text_naming_sources_alone_holds_each_leg_frame_and_shape_until_its_wo
     assert response.kind == kind
     if statuses is not None:
         assert [part.status for part in response.parts] == statuses
+        # Every candidates part of these rows offers two readings.
+        assert all(
+            len(part.candidates.specs) == 2
+            for part in response.parts
+            if part.status == "candidates"
+        )
     assert [_leg_events(events, i) for i in range(len(variables))] == legs
 
 

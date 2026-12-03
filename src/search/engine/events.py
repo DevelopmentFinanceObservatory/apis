@@ -7,6 +7,7 @@ engine package requires the `engine` extra.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Literal
 
@@ -600,7 +601,7 @@ class HeldEvents:
 
     def __init__(self, sink: EventSink) -> None:
         self._sink = sink
-        self._held: list[Event] | None = []
+        self._held: deque[Event] | None = deque()
 
     async def emit(self, event: Event) -> None:
         """Send `event` to the sink, or hold it: a `frame` or `shape` event, or any event
@@ -615,10 +616,11 @@ class HeldEvents:
         held = self._held
         if held is None:
             return
-        # An event sent while the held ones go out joins them behind the rest.
+        # An event sent while the held ones go out joins them behind the rest. Each leaves
+        # the queue only once the sink took it.
         while held:
             await self._sink(held[0])
-            held.pop(0)
+            held.popleft()
         self._held = None
 
     @property

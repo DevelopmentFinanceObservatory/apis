@@ -1079,13 +1079,10 @@ class ResolveState:
     # The request's own words for the tables the part covers, the provenances and Datasets
     # its text names (`source_scan.SourcesAlone.table_words`), when the request's text names
     # sources and nothing else, so its parts may answer as a catalogue; "" where it covers
-    # none, as "World Bank data" names a publisher alone. The election records whether these
-    # words name the measure it elects (`elected_measure_unnamed`). None on any other text.
+    # none, as "World Bank data" names a publisher alone. The pass's result records whether
+    # these words name a measure it rests on (`phase_election.elected_measure_unnamed`). None
+    # on any other text.
     sources_alone: str | None = None
-    # Whether the election found that `sources_alone` does not name the measure it elected
-    # (`phase_election._phase_settle`), carried onto the pass's result
-    # (`RegionResult.elected_measure_unnamed`).
-    elected_measure_unnamed: bool = False
     include_option_coverage: bool
     stream_slot_options: bool
     include_observations: bool

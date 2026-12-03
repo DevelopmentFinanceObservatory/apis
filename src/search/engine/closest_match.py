@@ -32,7 +32,7 @@ with healthcare expenditure per person raises it.
 The same rule tells, at election, whether the words name the measure a text naming sources
 alone elected (`words_name_elected_measure`), on what the shape draft states before any
 member is read (`admissibility.draft_evidence`), where a declared name some member holds
-reads ``some``.
+reads ``some``, and on each reading a candidates part offers (`words_name_offered_reading`).
 
 An answer the engine substituted, its elected measure holding no data, raises it without
 the test (`substituted_measure_fact`, `materialise_step.family_total_absent_departure`). A
@@ -43,6 +43,7 @@ assembly unless one reading passes the test (`substituted_readings_fact`).
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import replace
 
 from code_index.shared import get_index
 from search.engine.measure_verdict import (
@@ -107,6 +108,17 @@ def words_name_elected_measure(
     if not content_words(variable_text):
         return False
     return _names_measure(variable_text, evidence, tuple(bound_codes), named_verdicts=_DRAFTED)
+
+
+def words_name_offered_reading(variable_text: str, spec: Spec) -> bool:
+    """Whether the request's words for the variable name the measure of a reading a
+    candidates part offers, by `words_name_elected_measure` on the reading's shape: its
+    five-tuple, its label as the noun, and the codes it binds on its what and how slots
+    (`reading_inputs`). The rule reads no member names, as on a shape draft."""
+    evidence, bound_codes, _series = reading_inputs(spec, measure_noun=spec.resolved.shape.label)
+    return words_name_elected_measure(
+        variable_text, evidence=replace(evidence, member_names=()), bound_codes=bound_codes
+    )
 
 
 # The verdicts under which a declared measure the words name is the one shown: on an answer
