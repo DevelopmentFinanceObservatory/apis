@@ -1,0 +1,232 @@
+"""Pins the declarations a release is built with when opt-in datasets are withheld
+(`graph_release.declarations.withhold_datasets`).
+
+The build runs on the recorded slice (`tests.graph_release.recorded`), whose graph holds no IATI
+node, member or transaction type, under the slice's declarations with IATI and its
+`iatiTransactionType` system declared as `DECLARATIONS` declares them, as production's graph
+stood when its import did not yet hold IATI.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import gzip
+import json
+
+import pytest
+
+from code_index.declarations import KindOverride, WholePopulationTotal, WholeWindow
+from code_index.types import (
+    Concept,
+    ConceptMember,
+    MemberCodes,
+    PartlyStatedValue,
+    Quantity,
+    WholeTotalSet,
+)
+from graph_release.declarations import (
+    DECLARATIONS,
+    Declarations,
+    WithholdRefused,
+    withhold_datasets,
+)
+from graph_release.dfo import build_dfo_parts, dfo_inputs
+from graph_release.platform import PlatformRefusal
+from tests.graph_release.recorded import (
+    SLICE_BASE_PARTIES,
+    SLICE_DECLARATIONS,
+    slice_platform_parts,
+)
+
+_IATI = "dataset/InternationalAidTransparencyInitiative"
+_CRS = "provenance/OECDCreditorReportingSystem"
+_IMPUTED = "provenance/ONEImputedMultilateralSectors"
+_CRDF = "provenance/OECDClimateRelatedDevelopmentFinance"
+_WEO = "provenance/IMFWorldEconomicOutlook"
+_TRANSACTION_TYPE = "iatiTransactionType"
+
+
+def _with_iati() -> Declarations:
+    """`SLICE_DECLARATIONS` with IATI declared as `DECLARATIONS` declares it: its dataset, its
+    `iatiTransactionType` system and its place in `crsTypeOfFlow`'s listing."""
+    (iati,) = [dataset for dataset in DECLARATIONS.datasets if dataset.id == _IATI]
+    (transaction_type,) = [
+        config for config in DECLARATIONS.code_systems if config.code_system == _TRANSACTION_TYPE
+    ]
+    (flow,) = SLICE_DECLARATIONS.code_systems
+    return dataclasses.replace(
+        SLICE_DECLARATIONS,
+        code_systems=(
+            dataclasses.replace(
+                flow, declared_by_every_statvar_of=(*flow.declared_by_every_statvar_of, _IATI)
+            ),
+            transaction_type,
+        ),
+        datasets=(*SLICE_DECLARATIONS.datasets, iati),
+    )
+
+
+def test_a_graph_without_iati_builds_with_iati_withheld() -> None:
+    declarations = withhold_datasets(_with_iati(), ["IATI"])
+
+    built = build_dfo_parts(dfo_inputs(slice_platform_parts(), declarations), SLICE_BASE_PARTIES)
+    document = json.loads(gzip.decompress(built.code_index_blocks))
+
+    assert {row["id"] for row in document["datasets"]} == {_CRS, _IMPUTED}
+    assert {row["code_system"] for row in document["declarations"]} == {"crsTypeOfFlow"}
+    assert {row["code_system"] for row in document["codes"]} == {"crsTypeOfFlow"}
+    assert built.declarations == declarations.declarations_json()
+
+
+def test_a_graph_without_iati_refuses_while_iati_is_declared() -> None:
+    with pytest.raises(PlatformRefusal) as refused:
+        build_dfo_parts(dfo_inputs(slice_platform_parts(), _with_iati()), SLICE_BASE_PARTIES)
+
+    assert refused.value.code == "code_index_export_refused"
+
+
+def test_withholding_iati_removes_what_iati_alone_declares() -> None:
+    withheld = withhold_datasets(DECLARATIONS, ["dataset/InternationalAidTransparencyInitiative"])
+
+    systems = {config.code_system: config for config in withheld.code_systems}
+    assert [dataset.id for dataset in withheld.datasets] == [
+        dataset.id for dataset in DECLARATIONS.datasets if dataset.id != _IATI
+    ]
+    assert systems.keys() == {config.code_system for config in DECLARATIONS.code_systems} - {
+        _TRANSACTION_TYPE
+    }
+    assert not any(_IATI in config.declared_by_every_statvar_of for config in systems.values())
+    # The CRS states a modality on its newer StatVars, so the system stays though IATI alone
+    # states it on every one.
+    assert systems["crsCooperationModality"].declared_by_every_statvar_of == ()
+    ((quantity, before),) = zip(withheld.quantities, DECLARATIONS.quantities, strict=True)
+    assert quantity.datasets == tuple(d for d in before.datasets if d != _IATI)
+    assert _IATI not in quantity.caveats
+    assert withheld.concepts == DECLARATIONS.concepts
+
+
+def test_withholding_prunes_each_declaration_scoped_to_the_withheld_dataset() -> None:
+    window = WholeWindow(("official",), None)
+    declarations = dataclasses.replace(
+        _with_iati(),
+        party_kind_overrides={
+            "IATIOnly": KindOverride("total", "r", datasets=frozenset({_IATI})),
+            "Both": KindOverride(
+                "total", "r", datasets=frozenset({_IATI, _CRS}), reviewed=frozenset({_IATI, _CRS})
+            ),
+        },
+        whole_totals={
+            "IATIWhole": WholePopulationTotal("origin", {_IATI: window}, "r"),
+            "BothWhole": WholePopulationTotal("origin", {_IATI: window, _CRS: window}, "r"),
+        },
+        whole_total_sets=(
+            WholeTotalSet("iati", "origin", ("IATIWhole", "BothWhole")),
+            WholeTotalSet("both", "origin", ("BothWhole",)),
+        ),
+        partly_stated_values=(
+            PartlyStatedValue(_IATI, "p", "v"),
+            PartlyStatedValue(_CRS, "p", "v"),
+        ),
+        source_code_units={(_IATI, "X"): "USD", (_CRS, "X"): "USD"},
+        concepts=(
+            Concept(
+                id="iati_only",
+                members=(ConceptMember((MemberCodes(_TRANSACTION_TYPE, ("T3",)),)),),
+            ),
+            Concept(
+                id="shared",
+                members=(
+                    ConceptMember((MemberCodes("crsTypeOfFlow", ("F10",)),)),
+                    ConceptMember((MemberCodes(_TRANSACTION_TYPE, ("T3",)),)),
+                ),
+                absent=(_TRANSACTION_TYPE, "dac2bAidType"),
+            ),
+        ),
+    )
+
+    withheld = withhold_datasets(declarations, ["IATI"])
+
+    assert withheld.party_kind_overrides == {
+        "Both": KindOverride("total", "r", datasets=frozenset({_CRS}), reviewed=frozenset({_CRS}))
+    }
+    assert withheld.whole_totals == {
+        "BothWhole": WholePopulationTotal("origin", {_CRS: window}, "r")
+    }
+    assert withheld.whole_total_sets == (WholeTotalSet("both", "origin", ("BothWhole",)),)
+    assert withheld.partly_stated_values == (PartlyStatedValue(_CRS, "p", "v"),)
+    assert withheld.source_code_units == {(_CRS, "X"): "USD"}
+    assert withheld.concepts == (
+        Concept(
+            id="shared",
+            members=(ConceptMember((MemberCodes("crsTypeOfFlow", ("F10",)),)),),
+            absent=("dac2bAidType",),
+        ),
+    )
+
+
+def _invariant_on_transaction_type(declarations: Declarations) -> Declarations:
+    return dataclasses.replace(
+        declarations,
+        datasets=tuple(
+            dataclasses.replace(dataset, invariants={_TRANSACTION_TYPE: "T3"})
+            if dataset.id == _IMPUTED
+            else dataset
+            for dataset in declarations.datasets
+        ),
+    )
+
+
+def _scope_on_a_transaction_type_concept(declarations: Declarations) -> Declarations:
+    return dataclasses.replace(
+        declarations,
+        concepts=(
+            Concept(
+                id="transacted",
+                members=(ConceptMember((MemberCodes(_TRANSACTION_TYPE, ("T3",)),)),),
+            ),
+        ),
+        quantities=(
+            Quantity(
+                id="flows",
+                stat_type="measuredValue",
+                denominator=None,
+                measured_properties=("amount",),
+                population_types=("FinancialFlow",),
+                datasets=(_CRS, _IMPUTED, _IATI),
+                scopes={_CRS: "transacted"},
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("names", "change", "named"),
+    [
+        pytest.param([_CRS], None, _CRS, id="core-dataset"),
+        pytest.param(["provenance/Nowhere"], None, "provenance/Nowhere", id="undeclared"),
+        pytest.param([_WEO], None, _WEO, id="listed-dataset"),
+        pytest.param([_IMPUTED], None, _IMPUTED, id="read-by-a-composite"),
+        pytest.param(
+            ["IATI"], _invariant_on_transaction_type, _TRANSACTION_TYPE, id="system-still-named"
+        ),
+        pytest.param(
+            ["IATI"], _scope_on_a_transaction_type_concept, "transacted", id="concept-still-scoped"
+        ),
+    ],
+)
+def test_withholding_refuses_what_a_release_must_hold(names, change, named) -> None:
+    declarations = _with_iati() if change is None else change(_with_iati())
+    declarations = dataclasses.replace(declarations, listed_datasets=(_WEO,))
+
+    with pytest.raises(WithholdRefused, match=named):
+        withhold_datasets(declarations, names)
+
+
+def test_the_declarations_hash_moves_with_the_datasets_withheld() -> None:
+    assert withhold_datasets(DECLARATIONS, []) is DECLARATIONS
+    hashes = {
+        DECLARATIONS.declarations_hash(),
+        withhold_datasets(DECLARATIONS, ["IATI"]).declarations_hash(),
+        withhold_datasets(DECLARATIONS, ["IATI", _CRDF]).declarations_hash(),
+    }
+    assert len(hashes) == 3

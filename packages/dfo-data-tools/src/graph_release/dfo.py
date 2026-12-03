@@ -355,7 +355,14 @@ def build_dfo_parts(
             omitted=exc.omitted,
         ) from exc
     try:
-        index = parse_index(document, source="code_index_blocks")
+        declarations = inputs.declarations
+        index = parse_index(
+            document,
+            source="code_index_blocks",
+            quantities=declarations.quantities,
+            concepts=declarations.concepts,
+            code_systems=declarations.code_systems,
+        )
     except ValueError as exc:
         raise PlatformRefusal("code_index_unloadable", str(exc)) from exc
     try:
@@ -420,6 +427,8 @@ def _code_index_document(
         whole_total_sets=declarations.whole_total_sets,
         listed_datasets=declarations.listed_datasets,
         source_code_units=declarations.source_code_units,
+        quantities=declarations.quantities,
+        concepts=declarations.concepts,
     )
 
 

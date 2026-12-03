@@ -3127,12 +3127,15 @@ def export_index(
     whole_total_sets: Sequence[WholeTotalSet] = WHOLE_TOTAL_SETS,
     listed_datasets: Collection[str] = (),
     source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
+    quantities: Sequence[Quantity] = QUANTITIES,
+    concepts: Sequence[Concept] = CONCEPTS,
 ) -> dict:
     """Build the index document: the graph blocks (`export_graph_blocks`), with the StatVars
     `coverage` assigns to `listed_datasets` as listed rows (`listed_dcids`), each row's
     provenances from `coverage`, every party of `coverage` with its kind, class, group and
     whole markers (`export_parties`, read through `party_reader`), each dataset row's members
-    from `coverage`, and the stamp.
+    from `coverage`, and the stamp. `quantities` and `concepts` are the ones the graph blocks
+    check the code rows against.
 
     The stamp holds only what the blocks determine and `graph_endpoint`: an empty
     `exported_at` and no `coverage_build`, which `graph_release.views` fills from the release
@@ -3160,6 +3163,8 @@ def export_index(
         variable_aliases=variable_aliases,
         stat_type_words=stat_type_words,
         whole_total_sets=whole_total_sets,
+        quantities=quantities,
+        concepts=concepts,
         source_code_units=source_code_units,
         units=coverage.units,
         place_units=coverage.place_units,

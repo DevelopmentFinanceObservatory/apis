@@ -38,6 +38,12 @@ from dc_graph.client import SubjectPage
 from dc_graph.errors import GraphReadError
 from dc_sdmx.results import SdmxDataResult, SdmxObservation
 from graph_release import job, serving_revision
+from graph_release.declarations import (
+    DECLARATIONS,
+    WITHHOLD_DATASETS_ENV,
+    WithholdRefused,
+    withhold_datasets,
+)
 from graph_release.format import Manifest, manifest_uri, pointer_uri, read_pointer
 from graph_release.gate import (
     MAX_PART_BYTES,
@@ -1160,3 +1166,32 @@ def test_settings_refuse_what_the_tick_cannot_use(builder, change):
     fields = builder.settings().model_dump() | change
     with pytest.raises(ValidationError):
         job.JobSettings(**fields)
+
+
+@pytest.mark.parametrize(
+    ("setting", "withheld"),
+    [
+        pytest.param(None, (), id="unset"),
+        pytest.param("", (), id="empty"),
+        pytest.param(" IATI , ", ("IATI",), id="one-label"),
+    ],
+)
+def test_the_build_reads_the_datasets_to_withhold_from_its_setting(
+    builder, monkeypatch, setting, withheld
+):
+    if setting is not None:
+        monkeypatch.setenv(WITHHOLD_DATASETS_ENV, setting)
+    fields = builder.settings().model_dump(exclude={"withhold_datasets"})
+
+    declarations = job.release_declarations(job.JobSettings(**fields))
+
+    assert declarations == withhold_datasets(DECLARATIONS, withheld)
+
+
+def test_settings_naming_a_core_dataset_refuse_before_the_build(builder):
+    settings = builder.settings().model_copy(
+        update={"withhold_datasets": "IATI,provenance/OECDCreditorReportingSystem"}
+    )
+
+    with pytest.raises(WithholdRefused, match="not opt-in"):
+        job.release_declarations(settings)
