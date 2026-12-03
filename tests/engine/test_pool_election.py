@@ -950,7 +950,6 @@ def _fill(
     trailing: dict[str, bool] | None = None,
     un_score: float | None = None,
     un_elected: bool | None = None,
-    kept: list[bool] | None = None,
 ) -> tuple[RegionResult, list[ShapeDraft] | None]:
     """`pipeline._fill_gap` over our pass's `ours`, elected on `elected`, with a UN pass
     that returns `un`, or raises it, and the shapes the UN pass ran over, None when it did
@@ -962,8 +961,7 @@ def _fill(
     `trailing`, each pass's result holds a pending observations task, and `trailing` maps
     "ours" and "un" to whether `_fill_gap` cancelled it. `un_score` is the measured
     score of the shape the UN pass elects; it elects one when `un_elected`, which defaults
-    to whether `un_score` is given. Given `kept`, it receives whether `_fill_gap` reported
-    keeping `ours`."""
+    to whether `un_score` is given."""
     ran: list[list[ShapeDraft]] = []
 
     async def fill() -> RegionResult:
@@ -1013,7 +1011,7 @@ def _fill(
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(pipeline, "_run_phases", run)
-            result, kept_ours = await pipeline._fill_gap(
+            result = await pipeline._fill_gap(
                 ours,
                 first=cast(ResolveState, first),
                 deadline=None,
@@ -1021,8 +1019,6 @@ def _fill(
             )
         if trailing is not None:
             trailing.update({side: task.cancelled() for side, task in tasks.items()})
-        if kept is not None:
-            kept.append(kept_ours)
         return result
 
     result = asyncio.run(fill())
@@ -1098,13 +1094,9 @@ def test_a_un_refusal_offering_an_alternate_stands_over_a_bare_refusal_of_ours(
     ours = _gap_result("no_data", unevaluated=True, alternate=our_alternate, usage=1)
     un = _gap_result("no_data", alternate=un_alternate, usage=2)
 
-    kept: list[bool] = []
-    chosen, _ = _fill(ours, un, kept=kept)
+    chosen, _ = _fill(ours, un)
 
     assert chosen.alternate_match is (our_alternate if ours_offers else un_alternate)
-    # Both refusals read no_observations on no Specs, so only the pass can tell whose
-    # refusal stands, and our pass's dataset offers ride on ours alone.
-    assert kept == [ours_offers]
     assert chosen.alternates_left_out
     assert chosen.llm_usage == {"input_tokens": 3, "output_tokens": 3, "cached_tokens": 0}
 

@@ -135,6 +135,67 @@ def test_a_one_sided_window_runs_to_the_edge_of_the_frames_coverage(
     assert resp.json()["fact_summary"]["window"] == expected
 
 
+_LAST_FIVE = {
+    "start": {"anchor": "latest", "offset": -4},
+    "end": {"anchor": "latest", "offset": 0},
+}
+_STATED = {"start": "2015", "end": "2024"}
+
+
+_PERIOD_KEYS = ("period_mode", "period_start", "period_end", "latest_periods", "period_grain")
+_ROLLING_FIVE = {
+    "period_mode": "rolling",
+    "period_start": "2020",
+    "period_end": "2024",
+    "latest_periods": 5,
+    "period_grain": "year",
+}
+_FIXED = {
+    "period_mode": "fixed",
+    "period_start": "2015",
+    "period_end": "2024",
+    "latest_periods": None,
+    "period_grain": "year",
+}
+
+
+@pytest.mark.parametrize(
+    ("created_window", "revised_window", "created_period", "revised_period"),
+    [
+        (_LAST_FIVE, _STATED, _ROLLING_FIVE, _FIXED),
+        (_STATED, _LAST_FIVE, _FIXED, _ROLLING_FIVE),
+    ],
+    ids=["rolling-then-fixed", "fixed-then-rolling"],
+)
+def test_create_and_revise_replies_state_the_period_members_a_read_states(
+    client: TestClient,
+    created_window: dict[str, object],
+    revised_window: dict[str, object],
+    created_period: dict[str, object],
+    revised_period: dict[str, object],
+):
+    created = _create(client, intent={**_LINE_CHART_INTENT, "window": created_window}).json()
+    component_id = created["component_id"]
+    first_read = client.get(
+        f"/api/presentation/components/{component_id}", params={"revision": 1}
+    ).json()
+
+    revised = client.patch(
+        f"/api/presentation/components/{component_id}",
+        json={"intent": {"window": revised_window}},
+        headers={"x-dfo-write-token": created["write_token"]},
+    ).json()
+    second_read = client.get(
+        f"/api/presentation/components/{component_id}", params={"revision": 2}
+    ).json()
+
+    def period(body: dict[str, object]) -> dict[str, object]:
+        return {key: body[key] for key in _PERIOD_KEYS}
+
+    assert period(created) == period(first_read) == created_period
+    assert period(revised) == period(second_read) == revised_period
+
+
 def test_create_in_a_new_composition(client: TestClient):
     intent = dict(_LINE_CHART_INTENT)
     resp = client.post(

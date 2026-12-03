@@ -285,6 +285,9 @@ class RecordingVersionWriter:
         self._record(write.record)
         return self.inner.write_version(write, trace_id=trace_id)
 
+    def record_rendering_names(self, names) -> None:
+        self.inner.record_rendering_names(names)
+
 
 def offline_version_pair(*, version_writer: object, snapshot_reader: object) -> dict[str, object]:
     """The `version_writer` and `snapshot_reader` of an offline app or `Deps`. An omitted reader

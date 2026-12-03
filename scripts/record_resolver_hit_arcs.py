@@ -41,6 +41,10 @@ sys.path.insert(0, str(_REPO_ROOT))
 from dc_graph import GraphClient  # noqa: E402
 from origin_catalogue import CatalogueSnapshot  # noqa: E402
 from origin_catalogue.artifact import load_catalogue  # noqa: E402
+from origin_catalogue.graph import (  # noqa: E402
+    DUPLICATE_LONE_NODE_READS_ENV,
+    duplicate_lone_node_reads_from_env,
+)
 from scripts.stage_origin_catalogue_fixture import stage_fixture  # noqa: E402
 from search.engine.clients.graph import cut_hits  # noqa: E402
 from search.engine.clients.graph_client import _parse_detect_candidates  # noqa: E402
@@ -166,7 +170,11 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    with GraphClient(base_url=args.base_url, token=args.token) as graph:
+    with GraphClient(
+        base_url=args.base_url,
+        token=args.token,
+        duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(DUPLICATE_LONE_NODE_READS_ENV),
+    ) as graph:
         if args.keep_sample:
             kept = json.loads(RECORDING.read_text())["variables"]
             variables = {dcid: entry["origin"] for dcid, entry in kept.items()}

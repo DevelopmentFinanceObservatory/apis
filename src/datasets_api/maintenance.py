@@ -778,7 +778,6 @@ from datasets_api.analysis import (
 from datasets_api.analysis_roots import (
     frame_stat_vars,
     recorded_contributors,
-    requests_kinds,
     stat_vars_frame,
 )
 from datasets_api.codes_snapshot import SpecNotFound
@@ -807,6 +806,7 @@ from datasets_api.description_store import (
     read_description,
     validated_record,
 )
+from datasets_api.frame_name import frame_version_for
 from datasets_api.ledger import ByteLedger, CallerClass, Reservation
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.manifest import provenance_refs_of, stored_series_conversions
@@ -4208,22 +4208,21 @@ def _data_mcp_frame(
     artifact_digest: str | None,
 ) -> dict[str, str]:
     """The pair data-mcp names a frame of these options by
-    (`common.materialisation.frame_name.frame_ref_for` with `keep_by_order`): the preimage of
-    `analysis_roots.frame_ref_under` with no render format and no sum rule, `groupby.by` in
-    the order given, and an `artifact_digest` member when one is given."""
-    preimage: dict[str, Any] = {
-        "columns": sorted(columns),
-        "content_version": content_version,
-        "groupby": dict(groupby),
+    (`common.materialisation.frame_name.frame_ref_for` with `keep_by_order`):
+    `frame_name.frame_version_for` with `groupby.by` in the order given, and an
+    `artifact_digest` member when one is given."""
+    return {
+        "spec_id": spec_id,
+        "content_version": frame_version_for(
+            content_version=content_version,
+            columns=columns,
+            groupby=groupby,
+            without_party_totals=without_party_totals,
+            enrichment_stamp=enrichment_stamp,
+            artifact_digest=artifact_digest,
+            keep_by_order=True,
+        ),
     }
-    if without_party_totals:
-        preimage["without_party_totals"] = True
-    if enrichment_stamp is not None and requests_kinds(columns):
-        preimage["enrichment_stamp"] = enrichment_stamp
-    if artifact_digest is not None:
-        preimage["artifact_digest"] = artifact_digest
-    digest = hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]
-    return {"spec_id": spec_id, "content_version": f"cv_{digest}"}
 
 
 def _raw_single(snapshots: LiveSnapshotReader, spec_id: str, content_version: str) -> bool:

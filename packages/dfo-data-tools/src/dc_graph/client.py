@@ -62,6 +62,9 @@ _TOKEN_HEADER = "x-graph-token"
 # a clock kept apart from the `time.monotonic` deadlines.
 _SENT_AT = "dfo_sent_at"
 NODE_PATH: Final[str] = "/v2/node"
+
+NAME_ARC: Final[str] = "->[name]"
+"""The property spec that reads a node's `name` arc alone, as `_arc_spec` writes it."""
 _OBSERVATION_PATH = "/v2/observation"
 _RESOLVE_PATH = "/v2/resolve"
 _DEADLINE_EXCEEDED_DETAIL = "the graph read exceeded its absolute caller deadline"
@@ -510,6 +513,7 @@ class GraphClient:
         obs_cache_size: int = 0,
         single_value_cache_enabled: bool = False,
         observation_get_url_budget_bytes: int | None = None,
+        duplicate_lone_node_reads: bool = False,
         read_error_cls: ReadErrorFactory = GraphReadError,
         deadline_error_cls: ReadErrorFactory = GraphDeadlineExceededError,
         cap_error_cls: CapErrorFactory = GraphCapExceededError,
@@ -573,6 +577,7 @@ class GraphClient:
         )
         self._timeout = timeout
         self._max_attempts = max_attempts
+        self._duplicate_lone_node_reads = duplicate_lone_node_reads
         self._generation = generation
         self._timer: Callable[[], float] = timer if timer is not None else time.monotonic
         self._node_arc_chunk_size = node_arc_chunk_size
@@ -755,8 +760,12 @@ class GraphClient:
         """Send one request with `post`'s retry and deadline rules. With `front_door_refusals`,
         the front door's refusal raises `FrontDoorRefused`; without it, the read error it raises
         has a `FrontDoorRefused` cause (`_post_node`). A bound request deadline narrows
-        `deadline` (`dfo_platform.request_deadline`)."""
+        `deadline` (`dfo_platform.request_deadline`). A read `_sent_payload` doubled whose answer
+        carries a `nextToken` is read again as given, and that answer stands. The reread counts
+        as an attempt of the same `max_attempts` budget, and always runs once, so a failed
+        reread is retried only while attempts remain."""
         deadline = bounded_deadline(deadline)
+        sent = self._sent(path, payload)
         attempt = 0
         while True:
             attempt += 1
@@ -770,7 +779,7 @@ class GraphClient:
                 deadline_bound_attempt = remaining <= self._timeout
             try:
                 send = (
-                    partial(self._client.post, path, json=payload)
+                    partial(self._client.post, path, json=sent)
                     if method == "POST"
                     else partial(self._client.get, path, params=params)
                 )
@@ -813,12 +822,16 @@ class GraphClient:
                     raise error from FrontDoorRefused(path)
                 raise error
             try:
-                return response.json()
+                body = response.json()
             except ValueError as exc:
                 raise self._read_error_cls(
                     f"graph returned a non-JSON body for {path!r}: {exc}",
                     upstream_status=response.status_code,
                 ) from exc
+            if sent is not payload and _carries_token(body):
+                sent = payload
+                continue
+            return body
 
     def _request_capped(
         self,
@@ -834,9 +847,49 @@ class GraphClient:
     ) -> tuple[dict, int]:
         """Send one streamed request and return its body with its byte count. The cap error fires
         once `already_read` plus this body's bytes exceed `max_bytes`, so split reads share one cap.
-        `front_door_refusals` and the bound request deadline follow `_request`.
+        `front_door_refusals`, the bound request deadline and the reread as given of a doubled
+        read whose answer carries a `nextToken` follow `_request`; the discarded doubled answer
+        counts toward no cap, and only the reread's bytes are returned.
         """
         deadline = bounded_deadline(deadline)
+        sent = self._sent(path, payload)
+        body, total = self._stream_capped(
+            method,
+            path,
+            sent=sent,
+            params=params,
+            max_bytes=max_bytes,
+            already_read=already_read,
+            deadline=deadline,
+            front_door_refusals=front_door_refusals,
+        )
+        if sent is payload or not _carries_token(body):
+            return body, total
+        del body
+        return self._stream_capped(
+            method,
+            path,
+            sent=payload,
+            params=params,
+            max_bytes=max_bytes,
+            already_read=already_read,
+            deadline=deadline,
+            front_door_refusals=front_door_refusals,
+        )
+
+    def _stream_capped(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        *,
+        sent: dict | None,
+        params: httpx.QueryParams | None,
+        max_bytes: int,
+        already_read: int,
+        deadline: float | None,
+        front_door_refusals: bool,
+    ) -> tuple[dict, int]:
+        """One streamed request of `_request_capped`, sending `sent` as the POST body."""
         request_timeout = self._timeout
         if deadline is not None:
             remaining = deadline - time.monotonic()
@@ -845,7 +898,7 @@ class GraphClient:
             request_timeout = min(self._timeout, remaining)
         try:
             open_stream = (
-                partial(self._client.stream, "POST", path, json=payload)
+                partial(self._client.stream, "POST", path, json=sent)
                 if method == "POST"
                 else partial(self._client.stream, "GET", path, params=params)
             )
@@ -893,6 +946,11 @@ class GraphClient:
             raise self._read_error_cls(
                 f"graph returned a non-JSON body for {path!r}: {exc}"
             ) from exc
+
+    def _sent(self, path: str, payload: dict | None) -> dict | None:
+        """`payload` as this client sends it: `_sent_payload` with `duplicate_lone_node_reads`,
+        as given without."""
+        return _sent_payload(path, payload) if self._duplicate_lone_node_reads else payload
 
     def _await_retry(self, attempt: int, deadline: float | None) -> bool:
         if attempt >= self._max_attempts:
@@ -3378,6 +3436,41 @@ def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
     dcid. `node_label` answers this, and `exists_batch` reads the self-name as evidence the
     node exists."""
     return display_name(names, dcid) or (dcid if dcid in names else None)
+
+
+def _sent_payload(path: str, payload: dict | None) -> dict | None:
+    """`payload` with a lone dcid named twice when it is a one-hop outgoing `/v2/node` read
+    naming one dcid (a property of `->*`, `->p` or `->[p1,p2,...]`) with no `limit` and no
+    `nextToken`; every other body as given. api.datacommons.org, which the dev and UN mixers
+    forward base-graph reads to, serves truncated answers from a response cache keyed on the
+    exact request bytes for some lone reads (no `name` for `country/JPN`, only `typeOf` from
+    its `->*`), and naming the dcid twice changes the key and returns the whole answer under
+    that dcid once.
+
+    A mixer pages a doubled list counting each edge once per copy, so a doubled read is kept
+    only when it is complete in one page (`_carries_token`); a paged or limited read goes as
+    given, and so does every page after the first."""
+    if path != NODE_PATH or payload is None:
+        return payload
+    if "limit" in payload or "nextToken" in payload:
+        return payload
+    nodes = payload.get("nodes")
+    prop = payload.get("property")
+    if not isinstance(nodes, list) or len(nodes) != 1:
+        return payload
+    if not isinstance(prop, str) or not _ONE_HOP_OUT_ARC.fullmatch(prop):
+        return payload
+    return {**payload, "nodes": [nodes[0], nodes[0]]}
+
+
+_ONE_HOP_OUT_ARC: Final = re.compile(r"->(\*|[^\[\]{}+*,<>-]+|\[[^\[\]{}+*<>-]+\])")
+"""One outgoing hop with no transitive `+`, no `{...}` filter and no chained `->` or `<-`:
+`->*`, `->p` or `->[p1,p2,...]` (`_sent_payload`)."""
+
+
+def _carries_token(body: object) -> bool:
+    """Whether a `/v2/node` answer names a further page."""
+    return isinstance(body, dict) and bool(body.get("nextToken"))
 
 
 def _arc_spec(properties: Sequence[str]) -> str:

@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
-from materialise.facets import bound_coverage_facets
+from materialise.facets import bound_coverage_facets_of
 from materialise.held_back import HELD_KINDS, cut_catalogue
 from materialise.held_runs import HeldRun, merged_runs, read_runs
 from materialise.member_folds import dataset_name
@@ -61,18 +61,25 @@ def _member_reads(
     """Each member of `plan`'s candidates and the facet ids the plan dispatches of them: its
     probe's (`PairPlan.probes`, else for a role-bearing plan those of the coverage probe a
     mint reads, without the probe's admission and breadth, which no run reads) and its
-    served groups, or in bulk the group's selection and continuation."""
+    served groups, or in bulk the group's selection and continuation. The members without
+    a probe read their coverage candidates in one pass (`bound_coverage_facets_of`), so a
+    bulk plan over a large family scans the index once."""
     roles = plan.roles
+    probes = plan.probes if isinstance(plan, PairPlan) else {}
+    unprobed = [sv for sv in plan.members if probes.get(sv) is None]
+    read = (
+        bound_coverage_facets_of(stat_vars=unprobed, bound=roles.bound, coverage=coverage_index)
+        if unprobed and coverage_index is not None and roles is not None
+        else {}
+    )
     for sv in plan.members:
-        probe = plan.probes.get(sv) if isinstance(plan, PairPlan) else None
+        probe = probes.get(sv)
         if probe is not None:
             candidates: Sequence[Facet] = probe.candidates
-        elif coverage_index is None or roles is None:
-            continue
+        elif sv in read:
+            candidates = read[sv]
         else:
-            candidates = bound_coverage_facets(
-                stat_var=sv, bound=roles.bound, coverage=coverage_index
-            )
+            continue
         if isinstance(plan, BulkPlan):
             dispatched = {*plan.selected.get(sv, ()), *plan.continuing}
         else:

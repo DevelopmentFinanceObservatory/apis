@@ -71,6 +71,7 @@ from graph_release.format import (
 )
 from graph_release.platform import PlatformParts
 from materialise.errors import UpstreamResponseError
+from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -221,6 +222,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         token=os.environ.get(GRAPH_TOKEN_ENV) or None,
         timeout=_GRAPH_TIMEOUT_SECONDS,
         user_agent=_USER_AGENT,
+        duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(DUPLICATE_LONE_NODE_READS_ENV),
     ) as graph:
         try:
             manifest = rebuild_dfo_layer(

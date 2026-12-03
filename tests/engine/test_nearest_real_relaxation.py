@@ -170,6 +170,7 @@ def test_relaxation_names_the_dropped_binding_when_a_relaxes():
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -211,6 +212,7 @@ def test_relaxation_moves_to_the_other_binding_when_data_moves():
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -245,6 +247,7 @@ def test_untouched_binding_keeps_the_caller_supplied_provenance():
     suggestions, _, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -275,6 +278,7 @@ def test_no_suggestions_when_neither_relaxation_finds_data():
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -339,6 +343,7 @@ def _region_suggestions(held_at: str):
     suggestions, _warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -397,6 +402,7 @@ def test_label_miss_warning_is_deduped_across_two_surviving_suggestions():
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -430,6 +436,7 @@ def test_suggestion_carries_confidence():
     suggestions, _, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -470,6 +477,7 @@ def test_option_coverage_probe_failure_is_fail_open(monkeypatch):
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -509,6 +517,7 @@ def test_real_materialise_transport_failure_is_fail_open():
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -540,6 +549,7 @@ def test_option_coverage_off_by_default_is_a_no_op(monkeypatch):
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -634,6 +644,7 @@ def test_relaxation_suggests_what_the_relaxed_first_answer_serves(
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -717,6 +728,7 @@ def test_role_bearing_probe_entities_are_keyed_by_the_declared_names(monkeypatch
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=FakeGraph(nodes=_NODES, obs={}, detect={}, resolve={}),
         sdmx=FakeSdmxClient(observations={}),
@@ -758,6 +770,7 @@ def test_role_bearing_nearest_real_uses_every_provider_and_second_provider_data(
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=FakeGraph(
             nodes={
@@ -814,6 +827,7 @@ def test_role_bearing_probe_degrades_on_an_entity_this_shape_has_no_role_for(mon
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=FakeGraph(nodes=_NODES, obs={}, detect={}, resolve={}),
         sdmx=FakeSdmxClient(observations={}),
@@ -858,6 +872,7 @@ def test_relaxation_probe_uses_every_named_destination_not_just_the_first(monkey
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=FakeGraph(nodes=_NODES, obs={}, detect={}, resolve={}),
         sdmx=FakeSdmxClient(observations={}),
@@ -900,6 +915,7 @@ def test_a_role_suggestion_cites_the_sources_its_plan_serves(monkeypatch):
     suggestions, warnings, reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=FakeGraph(
             nodes={**_NODES, ids: {"label": "IDS"}, alt: {"label": "Alternative"}},
@@ -958,6 +974,7 @@ def test_a_relaxation_with_no_point_in_the_window_is_not_suggested():
     suggestions, _warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -1043,6 +1060,7 @@ def _suggest_over_walked_shape(walks: RoleClassWalks | None):
     return _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=FakeGraph(nodes=nodes, obs=obs, detect={}, resolve={}),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1169,6 +1187,7 @@ def test_a_placeless_relaxation_reads_the_presence_of_the_members_its_walk_adds(
         suggestions, _warnings, reads, _presence = _suggest_nearest_real(
             scope_selection=ScopeState(),
             operations=(),
+            excluded=frozenset(),
             request_catalogue=None,
             graph=graph,
             sdmx=FakeSdmxClient(
@@ -1223,6 +1242,7 @@ def test_a_suggestion_whose_walk_settles_nothing_warns_membership_unverified(
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=FakeGraph(nodes=_walked_nodes(), obs=obs, detect={}, resolve={}),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1261,6 +1281,7 @@ def test_every_relaxation_is_walked_in_one_round_and_the_first_suggestions_are_k
             found = _suggest_nearest_real(
                 scope_selection=ScopeState(),
                 operations=(),
+                excluded=frozenset(),
                 request_catalogue=None,
                 graph=FakeGraph(
                     nodes=_walked_nodes(),
@@ -1333,6 +1354,7 @@ def test_a_place_less_suggestion_reads_its_own_members_default_scope():
         return _suggest_nearest_real(
             scope_selection=ScopeState(),
             operations=(),
+            excluded=frozenset(),
             request_catalogue=None,
             graph=graph,
             sdmx=FakeSdmxClient(
@@ -1386,6 +1408,7 @@ def test_the_relaxed_queries_read_no_scope_their_requests_presence_holds():
     suggestions, _warnings, reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -1454,6 +1477,7 @@ def test_a_failed_presence_read_for_the_members_a_walk_adds_gives_no_suggestion(
     suggestions, warnings, reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
+        excluded=frozenset(),
         request_catalogue=None,
         graph=graph,
         sdmx=FakeSdmxClient(

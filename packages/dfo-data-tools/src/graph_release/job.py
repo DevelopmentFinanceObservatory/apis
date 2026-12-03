@@ -124,6 +124,7 @@ from graph_release.publish import PublishStatus, prune_releases, publish_release
 from graph_release.reads import Snapshot, read_ingested_imports, read_inputs, snapshot_at
 from graph_release.serving_revision import CloudRunAdmin, ServingRevision, ServingRevisionError
 from materialise.errors import UpstreamResponseError
+from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
 
 logger = logging.getLogger(__name__)
 
@@ -997,7 +998,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         .database(settings.spanner_database)
     )
     graph = GraphClient(
-        base_url=settings.graph_base_url, timeout=_GRAPH_TIMEOUT_SECONDS, user_agent=_USER_AGENT
+        base_url=settings.graph_base_url,
+        timeout=_GRAPH_TIMEOUT_SECONDS,
+        user_agent=_USER_AGENT,
+        duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(DUPLICATE_LONE_NODE_READS_ENV),
     )
     sdmx = SdmxClient(
         base_url=settings.sdmx_base_url, timeout=_GRAPH_TIMEOUT_SECONDS, user_agent=_USER_AGENT

@@ -28,6 +28,7 @@ from origin_catalogue import (
     unit_held_reads,
 )
 from search.catalogue.check import REFUSING_DEPARTURES
+from search.engine.asked import named_measure_values
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient, late_families_of
@@ -69,7 +70,6 @@ from search.engine.region.coverage_series import (
     variables_years_held_anywhere,
     years_held_anywhere,
 )
-from search.engine.region.dataset_offers import dataset_offers
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.facets import identity_unit_hold, unit_binding_unheld
 from search.engine.region.phase_answer import _phase_outcome
@@ -117,8 +117,10 @@ from search.engine.region.scope_decision import ScopeDecision, scope_facts
 from search.engine.region.source_choice import (
     allows_un_system,
     answer_provenances,
+    idle_exclusion_warnings,
     idle_inclusion_warnings,
     with_idle_inclusions,
+    with_withheld_composites,
 )
 from search.engine.region.state import EngineOptions, PartExclusions, ResolveState
 from search.engine.region.un_system import with_un_unavailable_warning
@@ -331,10 +333,6 @@ async def resolve_variable(
     takes the UN pool on its pass. A merged pass that ends `no_data` still runs the UN pass,
     and a doubted answer on a merged pass runs it over the UN shapes our menu left unseated.
 
-    Our pass's answer, when it stands after both passes, carries the datasets the code index
-    declares equivalent to its own that answer the question as the part reads it
-    (`RegionResult.dataset_offers`, `region.dataset_offers`).
-
     Returns a `RegionResult` with status `definite`, `candidates`, `no_data`, or `unsupported`.
     When the pipeline's UN System Data Commons reads named places the UN front door refuses,
     the result carries `un_system_unavailable` naming them. The request's first subject-only
@@ -485,7 +483,7 @@ async def resolve_variable(
                             _excluded_from_the_place(await _run_phases(state), state), state
                         )
                         enter_phase("fill_gap")
-                        result, kept_ours = await _fill_gap(
+                        result = await _fill_gap(
                             result,
                             first=state,
                             deadline=_options.deadline,
@@ -504,7 +502,7 @@ async def resolve_variable(
                         # drop the party.
                         if not default_pass.started:
                             enter_phase("default_after_others")
-                            result, kept = await _default_after_others(
+                            result = await _default_after_others(
                                 result,
                                 first=state,
                                 deadline=_options.deadline,
@@ -519,12 +517,6 @@ async def resolve_variable(
                                 ),
                                 started=default_pass,
                             )
-                            kept_ours = kept_ours and kept
-                        # An answer of the UN pass or the default-after-others pass comes
-                        # from a reading of the part `state` does not hold, and offers none.
-                        if kept_ours:
-                            enter_phase("dataset_offers")
-                            result = _with_dataset_offers(result, state)
                     finally:
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
@@ -572,6 +564,8 @@ async def resolve_variable(
                 marked = with_idle_inclusions(state.scope, served)
                 warnings = (*result.warnings, *idle_inclusion_warnings(marked))
                 result = dataclasses.replace(result, warnings=warnings)
+        if source_scope is not None:
+            result = dataclasses.replace(result, excluded_sources=source_scope.excluded)
         if result.status == "no_data" and state.scope is not None:
             # Every no-data outcome of a scoped part, from candidacy, election or the read, names
             # the sources that limited it. A no-data result is our pass's, whose scope marks
@@ -885,7 +879,12 @@ def merged_scope_choices(
         base=identity,
         entries=entries,
         records={} if basis is None else {"measure_basis": basis},
-        facts=scope_facts(spec, operations=merged.operations, coverage=coverage),
+        facts=scope_facts(
+            spec,
+            operations=merged.operations,
+            excluded=merged.excluded_sources,
+            coverage=coverage,
+        ),
         refuse=False,
     )
     assert isinstance(built, PartScope)
@@ -1027,7 +1026,7 @@ async def _default_after_others(
     deadline: float | None,
     scoped_state: Callable[[SourceScope, float | None], ResolveState],
     started: _DefaultPassStarted,
-) -> tuple[RegionResult, bool]:
+) -> RegionResult:
     """`result`, the answer that stands after our pass and the UN pass (`_fill_gap`), or the
     answer of a pass reading the part within the datasets that publish the years after our
     elected shape's last year.
@@ -1069,26 +1068,25 @@ async def _default_after_others(
     in the plan, the pass or the check of its answer, is a defect, logged, that leaves it
     standing too. Cancellation propagates. Whichever answer stands carries both passes'
     step timings and model usage, and the dropped answer's trailing tasks are cancelled
-    (`deadline._cancel_trailing_tasks`). Returns the answer that stands and whether it is
-    `result`."""
+    (`deadline._cancel_trailing_tasks`)."""
     try:
         plan = _default_after_others_plan(result, first)
     except Exception:
         logger.exception("the default-after-others plan of part %d failed", first.variable_index)
-        return result, True
+        return result
     if isinstance(plan, str):
         _log_default_after_others(first, result, outcome=f"skipped:{plan}")
-        return result, True
+        return result
     if started.party_withdrawn:
         _log_default_after_others(first, result, outcome="skipped:party_withdrawn")
-        return result, True
+        return result
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     if bound is not None and time.monotonic() >= bound:
         _log_default_after_others(first, result, outcome="skipped:deadline")
         note_lost_read(
             "default-after-others pass", TimeoutError("no time left for the pass"), cut=True
         )
-        return result, True
+        return result
     started.started = True
     state = scoped_state(plan.scope, bound)
     reads = DegradedReads()
@@ -1115,7 +1113,7 @@ async def _default_after_others(
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
         if second is not None:
             await _cancel_trailing_tasks([second])
-        return result, True
+        return result
     finally:
         if state.un_leg is not None:
             state.un_leg.task.cancel()
@@ -1143,7 +1141,7 @@ async def _default_after_others(
         warnings=warnings,
         timing_by_step=timing,
         llm_usage=sum_usage(result.llm_usage, second.llm_usage),
-    ), chosen is result
+    )
 
 
 def _defaulted_facts(
@@ -1192,18 +1190,6 @@ def _defaulted_facts(
     if asked is None or answered is None:
         return (), "kept:measure_unlabelled"
     return (measure_shown_instead(read=asked, shown=answered), defaulted), "answered:measure"
-
-
-def _with_dataset_offers(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result`, our pass's answer over `state`, with the datasets it offers
-    (`region.dataset_offers`) and the time the offers took booked under `dataset_offers`."""
-    t0 = now_ms()
-    offers = dataset_offers(result, state)
-    return dataclasses.replace(
-        result,
-        dataset_offers=offers,
-        timing_by_step={**result.timing_by_step, "dataset_offers": now_ms() - t0},
-    )
 
 
 def _applies_bindings(
@@ -1286,7 +1272,7 @@ async def _fill_gap(
     first: ResolveState,
     deadline: float | None,
     un_state: Callable[[float | None], ResolveState],
-) -> tuple[RegionResult, bool]:
+) -> RegionResult:
     """`result`, our pass's answer, or the UN pass's answer when the UN System Data Commons
     may fill a gap in it (`_un_pass_skip`): `result` is `no_data`, or it answers on a pick
     its binder rated "none of the shapes" above (`_doubted`).
@@ -1328,24 +1314,23 @@ async def _fill_gap(
     leaving terms unmet refuses `qualifier_not_bound` before any of them (`_run_phases`),
     and that refusal meets ours by the rules above. Any other
     failure is a defect, logged, and leaves `result` standing. Cancellation propagates. The UN pass sends no events: the frame, shape and
-    step events on the stream describe our pass. Returns the answer that stands and whether
-    it is `result`.
+    step events on the stream describe our pass.
     """
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     merged = first.un_pool
     if merged is not None and merged.missed is not None:
         _log_gap_fill(first, result, un_pass="skipped:un_unavailable")
-        return _with_un_search_warning(result, merged.missed), True
+        return _with_un_search_warning(result, merged.missed)
     skip = _un_pass_skip(result, first)
     leg = first.un_leg
     if skip is not None or leg is None:
         # A part that ended before derivation started no UN leg.
         _log_gap_fill(first, result, un_pass=f"skipped:{skip or 'no_un_leg'}")
-        return result, True
+        return result
     pool = merged if merged is not None else await un_pool_shapes(leg, bound=bound)
     if pool.missed is not None:
         _log_gap_fill(first, result, un_pass="skipped:un_unavailable")
-        return _with_un_search_warning(result, pool.missed), True
+        return _with_un_search_warning(result, pool.missed)
     doubted = _doubted(result, first)
     shapes = _unseated_un_shapes(first) if merged is not None and doubted else pool.shapes
     elected = first.shape_draft
@@ -1358,10 +1343,10 @@ async def _fill_gap(
         ]
     if not shapes:
         _log_gap_fill(first, result, un_pass="skipped:no_un_shapes")
-        return result, True
+        return result
     if bound is not None and time.monotonic() >= bound:
         _log_gap_fill(first, result, un_pass="skipped:deadline")
-        return _with_un_search_warning(result, _UN_PASS_INCOMPLETE), True
+        return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
 
     # The leg's reads bear on the answer only now the UN pass runs over its shapes, unless
     # our pass's menu already held them.
@@ -1385,9 +1370,9 @@ async def _fill_gap(
         if isinstance(exc, _REQUEST_REFUSALS):
             raise
         if isinstance(exc, _UPSTREAM_FAILURES):
-            return _with_un_search_warning(result, _UN_PASS_INCOMPLETE), True
+            return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
         logger.exception("the UN pass of part %d failed", first.variable_index)
-        return _unproven_no_measure(result), True
+        return _unproven_no_measure(result)
     un_elected = state.shape_draft
     _log_gap_fill(
         first,
@@ -1443,7 +1428,7 @@ async def _fill_gap(
         llm_usage=sum_usage(result.llm_usage, second.llm_usage),
         no_measure_matched=chosen.no_measure_matched and other_unnamed,
         elected_measure_unnamed=chosen.elected_measure_unnamed and other_unnamed,
-    ), chosen is result
+    )
 
 
 def _doubted(result: RegionResult, first: ResolveState) -> bool:
@@ -1548,6 +1533,20 @@ def _log_gap_fill(
     )
 
 
+def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result`, the outcome of the pass `state` resolved, warning `query_qualifier_dropped`
+    for each excluding mention of its scope that is idle once the answer is decided. A
+    mention is idle when it removed no recalled shape (`source_choice.with_idle_exclusions`)
+    and withheld no composite the outcome's scope choices offer (`with_withheld_composites`).
+    The decided marks stay on `state.scope`, which a refusal names its sources from."""
+    if state.scope is None:
+        return result
+    stated = (result.scope_choices, *(spec.resolved.scope_choices for spec in result.specs))
+    state.scope = with_withheld_composites(state.scope, stated)
+    warned = idle_exclusion_warnings(state.scope)
+    return dataclasses.replace(result, warnings=(*result.warnings, *warned)) if warned else result
+
+
 async def _run_phases(state: ResolveState) -> RegionResult:
     """Run `_PHASES` in order until one returns the terminal result. Once the pass's menu
     stands (`ResolveState.capped_shapes`), every later read goes through the catalogue scoped
@@ -1636,6 +1635,9 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                                 else frozenset()
                             ),
                             every_member_axes=frozenset(every_member.values()),
+                            named_measure=named_measure_values(
+                                state.measure_query_matches, state.scope_selection
+                            ),
                             timing_by_step={**result.timing_by_step, **unbooked},
                             entity_words=group_request_names(state),
                             entity_refs=bound_entity_refs(state),
@@ -1646,7 +1648,9 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         ),
                         state,
                     )
-                    answered = _with_scope_choices(_stating_unpublished_wholes(result, state))
+                    answered = _stating_idle_exclusions(
+                        _with_scope_choices(_stating_unpublished_wholes(result, state)), state
+                    )
                     if (refused := unserved_scope_refusal(answered)) is not None:
                         await _cancel_trailing_tasks([answered])
                         return _with_pass_facts(refused, state)
