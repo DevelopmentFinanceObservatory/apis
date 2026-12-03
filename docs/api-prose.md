@@ -35,7 +35,7 @@ A description is Markdown, in full sentences. Cover four things, in this order, 
 1. What it returns. Open with a sentence that names the response: "Return the registry entry for a code."
 2. When to use it. Name the neighbouring route a reader might confuse it with, and say which to choose.
 3. Limits. State caps, page sizes, timeouts, cache lifetimes and daily allowances as numbers, and name the capabilities route where a deployment sets them.
-4. Errors worth knowing. Name each code a client should handle, with its status: "An unknown code answers `404` with code `code_not_found`." Leave out validation failures and the generic 404 and 5xx answers, which the shared error responses describe.
+4. Errors worth knowing. Explain the conditions behind a refusal that its code cannot show, such as which input triggers it, which limit it enforces, or what a client does next. For example: "A query longer than `max_query_chars` in the capabilities answers `422` with code `query_too_long`." The generated error responses name every code the registry binds to the route, with its status and meaning, so leave out a code that needs no such explanation.
 
 Keep module, function and environment variable names out. Refer to other routes by method and path, and to body members in backticks.
 
@@ -61,6 +61,8 @@ A field description is a lowercase phrase with no closing full stop, as most fie
 ## Tags and responses
 
 A surface's `description` becomes its tag text: one or two sentences on what the surface is for, starting with a verb. Write `response_description=` as a sentence-case sentence naming the body: "The code's registry entry."
+
+The platform writes each error response from the code registry (`_install_problem_details_openapi` in `dfo_platform/app.py`): one response per status the registry binds codes to on the route's endpoint, listing each code with its meaning, and a `default` response naming the codes any route can answer with. A code's meaning is its registry definition. Where that definition misleads on the routes the code is bound to, give the code its own meaning in `_CODE_MEANINGS` beside it. A response the route declares keeps its description above the list unless a listed meaning repeats it.
 
 ## Examples
 

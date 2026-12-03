@@ -19,6 +19,9 @@ from pydantic import BaseModel, Field
 # code -> (title, default_detail).
 CodeCatalogue = Mapping[str, tuple[str, str]]
 
+# The code registry endpoint whose mappings apply to every route.
+ANY_ENDPOINT = "platform.any"
+
 PLATFORM_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     # Clients depend on the titles and default details in `/codes/{code}` bodies.
     "request_invalid": ("Bad Request", "Bad request"),
@@ -316,25 +319,23 @@ def endpoint_statuses(prefix: str) -> Mapping[str, Mapping[str, tuple[int, ...]]
 @cache
 def endpoint_refusals(endpoint: str) -> Mapping[int, Mapping[str, tuple[str, ...] | None]]:
     """The active codes the code registry binds to `endpoint`'s problem details, by status, then
-    by code, each with the doors it applies on: `None` when it applies on every door the
-    registry names for `endpoint`. Statuses and codes are sorted."""
+    by code, each with the doors it applies on: `None` when it applies on every door an active
+    code's mapping on `endpoint` names, on any channel. Statuses and codes are sorted."""
     found: dict[int, dict[str, set[str] | None]] = {}
     endpoint_doors: set[str] = set()
     for entry in REGISTRY.entries:
         if entry.lifecycle != "active":
             continue
         for mapping in entry.mappings:
-            if (
-                mapping.endpoint != endpoint
-                or mapping.channel != "problem_details"
-                or mapping.http_status is None
-            ):
+            if mapping.endpoint != endpoint:
+                continue
+            endpoint_doors.update(mapping.doors or ())
+            if mapping.channel != "problem_details" or mapping.http_status is None:
                 continue
             by_code = found.setdefault(mapping.http_status, {})
             if mapping.doors is None:
                 by_code[entry.code] = None
                 continue
-            endpoint_doors.update(mapping.doors)
             doors = by_code.setdefault(entry.code, set())
             if doors is not None:
                 doors.update(mapping.doors)

@@ -448,32 +448,117 @@ def _problem_details_response(description: str) -> dict[str, Any]:
     }
 
 
-# What a validation failure's `request_invalid` means, in place of the catalogue's bare title.
-_VALIDATION_MEANING = (
-    "The request body or parameters failed validation. `pointer` names the first member at "
-    "fault, where one can be named."
+# A code's meaning in a generated response list, where the registry definition misleads a
+# reader of the routes the code is bound to: it describes one route's use of a shared code,
+# names internal functions, or carries maintainer rationale.
+_CODE_MEANINGS: Mapping[str, str] = MappingProxyType(
+    {
+        "request_invalid": (
+            "The request body or parameters failed validation. `pointer` names the first "
+            "member at fault, where one can be named."
+        ),
+        "over_ceiling": (
+            "The request is over one of this deployment's size limits, such as the rows or "
+            "upstream requests a dataset may take, the members a definition may name, or the "
+            "rows an export may hold. `GET /api/datasets/capabilities` lists the limits."
+        ),
+        "not_found": (
+            "The path matches no route, or the resource it names does not exist or is not "
+            "visible to this caller."
+        ),
+        "door_not_implemented": (
+            "The request's input `kind` is one the contract defines and this deployment does "
+            "not serve. `GET /api/search/capabilities` lists the kinds it serves."
+        ),
+        "edit_conflict": (
+            "The component's current revision is not the one the request reads or targets: "
+            "the request names a revision that is no longer current, or the component has no "
+            "current revision."
+        ),
+        "members_not_held": (
+            "One or more StatVars a definition names have no node in the knowledge graph, so "
+            "its frame cannot be retrieved. The refusal lists the ones in the rejected fetch, "
+            "and others the definition names may also be absent."
+        ),
+        "operation_not_found": (
+            "No operation exists with this id, or it is done and this caller is not its "
+            "authorized principal."
+        ),
+        "allowance_exhausted": (
+            "The caller has spent its daily allowance for this kind of write: shares, cards "
+            "or pins. The `Retry-After` header names when the allowance resets, and the body "
+            "says `retryable: false`, so a client does not retry before then."
+        ),
+    }
 )
 
 
-def _code_line(code: str, doors: tuple[str, ...] | None, catalogue: CodeCatalogue) -> str:
-    """One Markdown list item naming `code`, the doors it is limited to, and its default detail."""
-    meaning = _VALIDATION_MEANING if code == "request_invalid" else catalogue.get(code, ("", ""))[1]
+def _code_meaning(code: str, catalogue: CodeCatalogue) -> str:
+    """What `code` means in a generated response list: its entry in `_CODE_MEANINGS`, else its
+    code registry definition, else its default detail in `catalogue`, else empty."""
+    if code in _CODE_MEANINGS:
+        return _CODE_MEANINGS[code]
+    if code in REGISTRY:
+        return REGISTRY[code].definition
+    return catalogue.get(code, ("", ""))[1]
+
+
+def _code_line(code: str, doors: tuple[str, ...] | None, meaning: str) -> str:
+    """One Markdown list item naming `code`, the doors it is limited to, and its `meaning`."""
     scope = f" ({', '.join(f'`{door}`' for door in doors)} only)" if doors else ""
     return f"- `{code}`{scope}: {meaning}" if meaning else f"- `{code}`{scope}"
+
+
+# A parameter schema's keywords that constrain no value.
+_ANNOTATION_KEYWORDS = frozenset({"title", "description", "default", "examples", "example"})
+
+
+def _accepts_any_value(schema: Mapping[str, Any]) -> bool:
+    """Whether `schema` accepts every string a request can carry: a bare string, or a bare
+    string or null."""
+    constraints = {key: value for key, value in schema.items() if key not in _ANNOTATION_KEYWORDS}
+    if constraints == {"type": "string"}:
+        return True
+    branches = constraints.pop("anyOf", None)
+    return (
+        not constraints
+        and isinstance(branches, list)
+        and all(branch in ({"type": "string"}, {"type": "null"}) for branch in branches)
+    )
+
+
+def _validates_input(operation: Mapping[str, Any]) -> bool:
+    """Whether request validation can refuse `operation`: it takes a body, or a parameter
+    that is required outside the path or whose schema constrains its value. A path parameter
+    is always present, so a bare string one never fails validation."""
+    if "requestBody" in operation:
+        return True
+    return any(
+        (parameter.get("required", False) and parameter.get("in") != "path")
+        or not _accepts_any_value(parameter.get("schema", {}))
+        for parameter in operation.get("parameters", ())
+    )
 
 
 def _operation_refusals(
     endpoint: str | None, *, validates: bool
 ) -> dict[int, dict[str, tuple[str, ...] | None]]:
     """The codes an operation can refuse with, by status: those the code registry binds to its
-    `endpoint`, and `request_invalid` under `400` when it `validates` a body or parameters."""
+    `endpoint`, and `request_invalid` under `400` when it `validates` input and the registry
+    does not bind that code already."""
     refusals = {
         status: dict(by_code)
         for status, by_code in (codes.endpoint_refusals(endpoint) if endpoint else {}).items()
     }
-    if validates:
+    if validates and not any("request_invalid" in by_code for by_code in refusals.values()):
         refusals.setdefault(400, {})["request_invalid"] = None
     return refusals
+
+
+def _repeats(lead: str, meaning: str) -> bool:
+    """Whether `meaning` opens with the sentence `lead`, so listing both says it twice."""
+    sentence = lead.strip().rstrip(".").casefold()
+    return bool(sentence) and meaning.casefold().startswith(sentence)
 
 
 def _document_refusals(
@@ -482,18 +567,41 @@ def _document_refusals(
     catalogue: CodeCatalogue,
 ) -> None:
     """Give each status in `refusals` a response listing its codes. A response the route
-    declares keeps its content and description, and the list follows that description."""
+    declares keeps its content, gains the problem body beside it, and keeps its description
+    above the list unless a listed code's meaning opens with it."""
     for status, by_code in refusals.items():
+        meanings = {code: _code_meaning(code, catalogue) for code in by_code}
         lines = "\n".join(
-            _code_line(code, doors, catalogue) for code, doors in sorted(by_code.items())
+            _code_line(code, doors, meanings[code]) for code, doors in sorted(by_code.items())
         )
         declared = responses.get(str(status))
         if declared is None:
             responses[str(status)] = _problem_details_response(lines)
             continue
         lead = declared.get("description", "")
+        if any(_repeats(lead, meaning) for meaning in meanings.values()):
+            lead = ""
         declared["description"] = f"{lead}\n\n{lines}" if lead else lines
-        declared.setdefault("content", _problem_details_response("")["content"])
+        content = declared.setdefault("content", {})
+        for media_type, body in _problem_details_response("")["content"].items():
+            content.setdefault(media_type, body)
+
+
+def _default_response_description() -> str:
+    """The `default` response's description, naming the codes the code registry lets any
+    route answer with, and their statuses."""
+    any_route = [
+        f"`{status}` with code `{code}`"
+        for status, by_code in codes.endpoint_refusals(codes.ANY_ENDPOINT).items()
+        for code in by_code
+    ]
+    if len(any_route) > 1:
+        any_route[-1] = f"or {any_route[-1]}"
+    named = f" Any route can answer {', '.join(any_route)}." if any_route else ""
+    return (
+        f"An error.{named} Every non-2xx response carries a problem body: branch on `code`, "
+        "and check `retryable` before sending the request again."
+    )
 
 
 def _install_problem_details_openapi(
@@ -506,9 +614,10 @@ def _install_problem_details_openapi(
 
     Every operation gets a default RFC 9457 `ProblemDetails` response, and one response per
     status the code registry binds codes to on the operation's endpoint (`registry_endpoints`,
-    keyed as `Surface.registry_endpoints`), listing those codes with their default detail from
-    `catalogue`. Operations with request bodies or parameters list `request_invalid` under
-    `400`. FastAPI's stock `HTTPValidationError`/422 schema is removed.
+    keyed as `Surface.registry_endpoints`), listing those codes with their meanings
+    (`_code_meaning`, falling back to `catalogue`). Operations whose input validation can fail list `request_invalid` under
+    `400`. The `default` response names the codes any route can answer with. FastAPI's stock
+    `HTTPValidationError`/422 schema is removed.
     """
     endpoints = {
         (compile_path(path)[1], method.lower()): endpoint
@@ -555,17 +664,14 @@ def _install_problem_details_openapi(
                 "only a genuine shape mismatch reaches this error."
             )
         existing_schemas.update(injected_schemas)
+        default_description = _default_response_description()
         for path, method, operation in _openapi_path_operations(schema):
             responses = operation.setdefault("responses", {})
             refusals = _operation_refusals(
-                endpoints.get((path, method)),
-                validates="requestBody" in operation or bool(operation.get("parameters")),
+                endpoints.get((path, method)), validates=_validates_input(operation)
             )
             _document_refusals(responses, refusals, catalogue)
-            responses["default"] = _problem_details_response(
-                "An error. Every non-2xx response carries a problem body: branch on `code`, "
-                "and check `retryable` before sending the request again."
-            )
+            responses["default"] = _problem_details_response(default_description)
             operation["responses"] = dict(
                 sorted(responses.items(), key=lambda item: (not item[0].isdigit(), item[0]))
             )
