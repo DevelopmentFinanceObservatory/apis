@@ -113,19 +113,25 @@ class TestNumericBounds:
         with pytest.raises(ValueError, match="SEARCH_MAX_VARIABLE_CONCURRENCY"):
             config.SearchSettings()
 
-    def test_sdmx_total_concurrency_below_chunk_concurrency(self, monkeypatch: pytest.MonkeyPatch):
-        # SEARCH_SDMX_TOTAL_CONCURRENCY must be >= SEARCH_SDMX_CHUNK_CONCURRENCY.
-        monkeypatch.setenv("SEARCH_SDMX_CHUNK_CONCURRENCY", "16")
-        monkeypatch.setenv("SEARCH_SDMX_TOTAL_CONCURRENCY", "8")
-        with pytest.raises(ValueError, match="SEARCH_SDMX_TOTAL_CONCURRENCY"):
+    @pytest.mark.parametrize(("chunk", "total"), [(16, 8), (8, 8), (4, 4)])
+    def test_sdmx_total_concurrency_not_above_chunk_concurrency(
+        self, monkeypatch: pytest.MonkeyPatch, chunk: int, total: int
+    ):
+        # SEARCH_SDMX_TOTAL_CONCURRENCY must exceed SEARCH_SDMX_CHUNK_CONCURRENCY, so the
+        # place scope's reserve is at least 1.
+        monkeypatch.setenv("SEARCH_SDMX_CHUNK_CONCURRENCY", str(chunk))
+        monkeypatch.setenv("SEARCH_SDMX_TOTAL_CONCURRENCY", str(total))
+        with pytest.raises(
+            ValueError, match=r"SEARCH_SDMX_TOTAL_CONCURRENCY.*> SEARCH_SDMX_CHUNK_CONCURRENCY"
+        ):
             config.SearchSettings()
 
-    def test_sdmx_total_and_chunk_concurrency_of_four_validate(
+    def test_sdmx_total_one_above_chunk_concurrency_validates(
         self, monkeypatch: pytest.MonkeyPatch
     ):
         monkeypatch.setenv("SEARCH_SDMX_CHUNK_CONCURRENCY", "4")
-        monkeypatch.setenv("SEARCH_SDMX_TOTAL_CONCURRENCY", "4")
-        assert config.SearchSettings().sdmx_total_concurrency == 4
+        monkeypatch.setenv("SEARCH_SDMX_TOTAL_CONCURRENCY", "5")
+        assert config.SearchSettings().sdmx_total_concurrency == 5
 
     @pytest.mark.parametrize("value", ["base", "custom"])
     def test_resolve_target_rejects_short_spellings(

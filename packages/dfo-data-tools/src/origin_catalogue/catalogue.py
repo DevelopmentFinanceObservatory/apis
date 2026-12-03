@@ -930,6 +930,17 @@ class CatalogueSnapshot:
         release's ingestion is the one the pages were read for. The public base graph publishes
         no revision, so age alone bounds how long its stored members serve."""
         if self.is_stale():
+            if _first_stale((self.build_id, _EXPIRED)):
+                logger.warning(
+                    "origin_catalogue_walk_stale %s",
+                    json.dumps(
+                        {
+                            "catalogue_build": self.build_id,
+                            "built_at": self.built_at.isoformat(),
+                            "stale_after_days": STALE_AFTER.days,
+                        }
+                    ),
+                )
             return False
         return release_walk_current(self.walk_pages, build_id=self.build_id)
 
@@ -1068,10 +1079,14 @@ def _first_stale(pair: tuple[str, str | None]) -> bool:
         return True
 
 
+_EXPIRED: Final = "expired"
+"""The release slot of the `_walk_stale_logged` pair for a build past `STALE_AFTER`."""
+
 _walk_stale_lock = threading.Lock()
 _walk_stale_logged: set[tuple[str, str | None]] = set()
 """The catalogue build and release pairs `release_walk_current` has logged, release `None` for
-a build with no ingestion."""
+a build with no ingestion, and `_EXPIRED` for a build past `STALE_AFTER` that
+`CatalogueSnapshot.walk_current` has logged."""
 
 
 def release_held_family(

@@ -1298,17 +1298,27 @@ def test_a_walk_table_of_another_ingestion_sends_every_walk_read_to_our_mixer(
 
 
 def test_a_walk_table_older_than_the_freshness_limit_sends_walk_reads_to_our_mixer(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: _Graph,
+    client: OriginGraphClient,
+    bind_catalogue,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The ingestion matches the bound release and the catalogue pointer is unchanged, but the
-    build is past `STALE_AFTER`, so the stored page and walk rows stop answering."""
+    build is past `STALE_AFTER`, so the stored page and walk rows stop answering, and one
+    WARNING line per build says so."""
+    caplog.set_level(logging.WARNING, logger="origin_catalogue.catalogue")
     old = datetime.now(UTC) - STALE_AFTER - timedelta(days=1)
-    bind_catalogue(_walk_catalogue(built_at=old))
+    bind_catalogue(_walk_catalogue(built_at=old, build_id="walk-build-expired"))
 
     client.node_subjects(_COUNT, property="measuredProperty", filters=_WALK_FILTERS, max_results=3)
     client.node_arcs_many([_WALK_RACES], properties=["race"])
 
     assert graph.dcids_sent(_OURS_HOST) == [_COUNT, _WALK_RACES]
+    stale = [r for r in caplog.records if r.getMessage().startswith("origin_catalogue_walk_stale ")]
+    assert len(stale) == 1
+    assert "walk-build-expired" in stale[0].getMessage()
+    assert old.isoformat() in stale[0].getMessage()
+    assert f'"stale_after_days": {STALE_AFTER.days}' in stale[0].getMessage()
 
 
 # -- admission and the domain filter --

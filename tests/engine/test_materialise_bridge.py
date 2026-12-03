@@ -485,13 +485,13 @@ class TestFacetProbeSemaphore:
 
 @pytest.mark.parametrize(
     ("total", "chunk"),
-    [(4, 4), (8, 8), (12, 8), (16, 8)],
-    ids=["small", "no-reserve", "mid", "default"],
+    [(5, 4), (9, 8), (12, 8), (20, 8)],
+    ids=["small", "reserve-1", "mid", "default"],
 )
 def test_the_sdmx_slots_admit_the_configured_total_at_most(total: int, chunk: int) -> None:
     """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
     reserve past them. The most in flight is the configured total, for the small setting and
-    the default alike, so the guide's cap of 16 holds."""
+    the default alike, so the guide's cap of 20 holds."""
     from dc_sdmx import GetClaim, claiming
     from search.engine.clients.sdmx import total_slots
 
@@ -513,7 +513,7 @@ def test_the_sdmx_slots_admit_the_configured_total_at_most(total: int, chunk: in
     assert taken == slots.held() == total
 
 
-@pytest.mark.parametrize("total", [8, 10, 12, 16])
+@pytest.mark.parametrize("total", [9, 10, 12, 20])
 def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
     """GETs under no claim take every ordinary slot, and that is never fewer than one chunked
     call's width."""
@@ -526,3 +526,25 @@ def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
         taken += 1
 
     assert taken >= chunk
+
+
+@pytest.mark.parametrize(("total", "chunk"), [(9, 8), (12, 8), (20, 8)])
+def test_unwaited_sdmx_gets_cannot_take_the_reserve(total: int, chunk: int) -> None:
+    """GETs no caller waits on stop a reserve short of the ordinary slots, so the reserve stays
+    free, and a GET a caller waits on still gets a slot."""
+    from dc_sdmx import GetClaim, claiming
+    from materialise.place_scope import AWAITED_RESERVE
+    from search.engine.clients.sdmx import total_slots
+
+    slots = total_slots(total, chunk)
+    taken = 0
+    while True:
+        with claiming(GetClaim(waited=False)):
+            if not slots.acquire(blocking=False):
+                break
+        taken += 1
+    reserve = min(AWAITED_RESERVE, total - chunk)
+
+    assert taken == total - 2 * reserve
+    with claiming(GetClaim(waited=True)):
+        assert slots.acquire(blocking=False)

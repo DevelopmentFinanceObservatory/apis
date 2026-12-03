@@ -37,7 +37,7 @@ The rule, per StatVar:
    claim (`dc_sdmx.GetClaim`) whose flag says whether a call waits on the read, set as calls
    join and leave and read when the GET asks for its slot, so Search's GET slots
    (`dc_sdmx.ClaimedSlots`) apply the same rule: a GET no call waits on takes a slot only
-   within `AWAITED_RESERVE` of the ordinary slots, a GET a call waits on may take up to `AWAITED_RESERVE`
+   within the reserve of the ordinary slots, a GET a call waits on may take the reserve's
    slots above those that GETs no call waits on hold, and a read no call waits on starts no GET
    past its first, ending unsettled. A read runs for at most
    `SETTLE_SECONDS` from when it holds its GET slot, capped at `MAX_EVERY_PLACE` values and
@@ -216,8 +216,9 @@ ended would otherwise hold every thread past a later call's `EVERY_PLACE_SECONDS
 SETTLE_THREADS: Final = 2 * AVAILABILITY_WORKERS
 """The settle pool's threads, the most reads running at once however many callers left theirs.
 Reads past `AVAILABILITY_WORKERS` start only for a call waiting on them. Search's GET slots
-(`SDMX_TOTAL_SEMAPHORE`, a `dc_sdmx.ClaimedSlots`) hold `AWAITED_RESERVE` of their total
-back for such reads in the same way."""
+(`SDMX_TOTAL_SEMAPHORE`, a `dc_sdmx.ClaimedSlots`) hold a reserve of their total back for such
+reads in the same way. `AWAITED_RESERVE` is the reserve's upper bound; `total_slots` in
+`search.engine.clients.sdmx` sizes it from the configured total and chunk width."""
 
 MEMO_MAX_PLACES: Final = 2_000_000
 """The memo's bound in memoised places, a fallback marker counting one. Listed places are
