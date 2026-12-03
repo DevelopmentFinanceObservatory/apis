@@ -131,6 +131,7 @@ from search.engine.region.source_choice import (
     allows_un_system,
     answer_provenances,
     idle_exclusion_warnings,
+    idle_exclusion_words,
     idle_inclusion_warnings,
     with_idle_inclusions,
     with_withheld_composites,
@@ -1565,13 +1566,19 @@ def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> Regio
     for each excluding mention of its scope that is idle once the answer is decided. A
     mention is idle when it removed no recalled shape (`source_choice.with_idle_exclusions`)
     and withheld no composite the outcome's scope choices offer (`with_withheld_composites`).
-    The decided marks stay on `state.scope`, which a refusal names its sources from."""
+    The decided marks stay on `state.scope`, which a refusal names its sources from, and the
+    idle words on the result (`RegionResult.idle_exclusions`), which its `asked` records."""
     if state.scope is None:
         return result
     stated = (result.scope_choices, *(spec.resolved.scope_choices for spec in result.specs))
     state.scope = with_withheld_composites(state.scope, stated)
+    words = idle_exclusion_words(state.scope)
+    if not words:
+        return result
     warned = idle_exclusion_warnings(state.scope)
-    return dataclasses.replace(result, warnings=(*result.warnings, *warned)) if warned else result
+    return dataclasses.replace(
+        result, warnings=(*result.warnings, *warned), idle_exclusions=tuple(words)
+    )
 
 
 async def _run_phases(state: ResolveState) -> RegionResult:

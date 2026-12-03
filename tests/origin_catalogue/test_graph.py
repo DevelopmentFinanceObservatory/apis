@@ -1235,8 +1235,10 @@ def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
     graph: _Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """The walk reads its page and its members' arcs from the table and refuses the member
-    whose `race` arc names two values, as it does over the graph's read."""
-    bind_catalogue(_walk_catalogue())
+    whose `race` arc names two values, as it does over the graph's read. The page is stored
+    whole, since a truncated first page with no confirmed root leaves its conflicts to the full
+    read."""
+    bind_catalogue(_walk_catalogue(truncated=False))
 
     with pytest.raises(MultiValuedConstraint) as refused:
         _enumerate_resolved(

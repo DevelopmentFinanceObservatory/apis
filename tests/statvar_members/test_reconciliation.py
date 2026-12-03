@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from statvar_members.enumerate import enumerate_members
+from statvar_members.enumerate import _REPROBE_BUDGET, enumerate_members
 from statvar_members.types import FiveTuple
 
 from .conftest import FlakyMemberArcReader
@@ -190,13 +190,14 @@ def test_candidate_still_empty_after_reprobe_is_excluded_and_reported():
 
 
 def test_reprobe_budget_is_respected():
-    """The 32-candidate budget reprobes the first 32 of 40 candidates in dcid order.
+    """The re-probe budget reprobes the first `_REPROBE_BUDGET` candidates in dcid order.
 
-    The remaining 8 are excluded and reported without a re-probe. Each candidate binds
-    its own `bucket`, so the group has no root and no root-twin read.
+    The remaining 8 are excluded and reported without a re-probe, resting on their batch
+    reads, so a later walk can settle them. Each candidate binds its own `bucket`, so the
+    group has no root and no root-twin read.
     """
     arcs = {
-        f"Count_Person_Bucket{i:02d}": {
+        f"Count_Person_Bucket{i:03d}": {
             "typeOf": ("StatisticalVariable",),
             "populationType": ("Person",),
             "measuredProperty": ("count",),
@@ -205,21 +206,25 @@ def test_reprobe_budget_is_respected():
             "measurementDenominator": (),
             "constraintProperties": ("bucket",),
             "observationProperties": (),
-            "bucket": (f"Bucket{i:02d}",),
+            "bucket": (f"Bucket{i:03d}",),
         }
-        for i in range(40)
+        for i in range(_REPROBE_BUDGET + 8)
     }
     reader = FlakyMemberArcReader(arcs=arcs, drop_first_batch=dict.fromkeys(arcs, "statType"))
 
     group = enumerate_members(
-        five_tuple=_COUNT_FIVE_TUPLE, slots={"bucket": _UNBOUND}, graph=reader, member_cap=32
+        five_tuple=_COUNT_FIVE_TUPLE,
+        slots={"bucket": _UNBOUND},
+        graph=reader,
+        member_cap=_REPROBE_BUDGET,
     )
 
-    assert len(group.members) == 32
+    assert len(group.members) == _REPROBE_BUDGET
     assert group.inconsistent_candidates == tuple(
-        f"Count_Person_Bucket{i:02d}" for i in range(32, 40)
+        f"Count_Person_Bucket{i:03d}" for i in range(_REPROBE_BUDGET, _REPROBE_BUDGET + 8)
     )
     assert group.undismissed_candidates == group.inconsistent_candidates
-    # Calls are the initial batch, 32-candidate re-probe, and 32-winner verification. The
+    assert group.undismissed_rereadable
+    # Calls are the initial batch, the re-probe, and the winners' verification. The
     # incomparable members have no subset relation or single-dcid fallback.
     assert reader.calls["node_arcs_many"] == 3

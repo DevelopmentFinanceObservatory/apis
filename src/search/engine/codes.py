@@ -307,7 +307,8 @@ WARNING_CODES: frozenset[str] = frozenset(
         # Time-text warnings from parsed and dataset-entry handlers.
         "time_text_not_parsed",
         "time_window_defaulted",
-        # A dataset_resubmit part restated as a stub without graph or LLM calls.
+        # Registered, and no stage emits it: a dataset_resubmit placeholder restates its
+        # part's own warnings (`ResubmitPlaceholderEntry.warnings`).
         "part_restated",
         # A projected rate or deflator supplied the conversion facet.
         "deflator_projected",

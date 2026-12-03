@@ -51,7 +51,10 @@ class StatVarShape:
     resolved for admits, and `None` when member resolution could not state it.
     `stub_candidates` holds the `dcid:` refs the graph walk left out of that family because
     a trusted read of each carries no definition arc or finds no node, and no read showed one
-    (`MemberGroup.stub_candidates`).
+    (`MemberGroup.stub_candidates`). `multi_valued_candidates` holds those it left out of
+    that family because a constraint arc of each carries two values
+    (`MemberGroup.multi_valued_candidates`), empty when `family` is `None`. Its entries keep
+    batch-read standing: their `typeOf` is unchecked.
     `component` is the component of a composite identity the shape was resolved for
     (`code_index.composites.component_identities`), and `None` for a plain identity's shape.
     `stat_type` and `measurement_denominator` are the StatVar's arcs as `resolve_shape` reads
@@ -67,6 +70,7 @@ class StatVarShape:
     dataset: ElectedDataset | None = None
     family: MemberFamily | None = None
     stub_candidates: tuple[str, ...] = ()
+    multi_valued_candidates: tuple[str, ...] = ()
     component: ComponentIdentity | None = field(default=None, compare=False)
     stat_type: str | None = None
     measurement_denominator: str | None = None

@@ -66,10 +66,12 @@ from assembler.errors import (
 )
 from assembler.frame_view import dimension_columns, facet_dimension_names, hashable_cell
 from assembler.limits import (
+    COMPONENT_SERIES_LIMIT,
     MAX_ENVELOPE_BYTES,
-    MAX_POINTS_PER_SERIES,
-    MAX_SERIES_PER_COMPONENT,
-    MAX_TABLE_ROWS,
+    Limit,
+    line_chart_limit,
+    points_per_series_limit,
+    table_rows_limit,
 )
 from assembler.merge import merge_intent
 from assembler.mint import (
@@ -84,9 +86,7 @@ from assembler.mint.provenance import LeftOut, _with_left_out_warning
 from assembler.order import order_series
 from assembler.ports import FrameRef, FrameStore, NamedSeries, ResolvedFrame, RevisionRecord
 from assembler.resolve import (
-    COMPONENT_SERIES_LIMIT,
     ResolvedSeries,
-    SeriesLimit,
     check_resolved_series,
     resolve_selectors,
     series_limit_exhausted,
@@ -177,7 +177,7 @@ def _build_candidate(
     )
     if held_to_line_chart_cap:
         _refuse_line_chart_list_past_cap(
-            select=cast("Mapping[str, object]", merged["select"]), limit=_line_chart_limit(release)
+            select=cast("Mapping[str, object]", merged["select"]), limit=line_chart_limit(release)
         )
 
     if member == "note_narration":
@@ -223,7 +223,7 @@ def _build_candidate(
         # Tables use the cross-product of every arrayed dimension.
         check_single_arrayed_dimension(select=select)
     selectors = normalize_select(select=select)
-    series_limit = _line_chart_limit(release) if held_to_line_chart_cap else COMPONENT_SERIES_LIMIT
+    series_limit = line_chart_limit(release) if held_to_line_chart_cap else COMPONENT_SERIES_LIMIT
     if member == "line_chart" and resolved_frame.structural_view.span is not None:
         # The refusal reads the selected series, before the window, which a span frame's
         # line chart never reaches.
@@ -340,7 +340,7 @@ def _draw(
         )
 
     effective_window, period_count = _window_periods(resolved_frame=resolved_frame, window=window)
-    _check_points(period_count=period_count)
+    _check_points(period_count=period_count, limit=points_per_series_limit(release))
     # A table over a frame keeping a selection in each period lists only the points the
     # selection kept (`without_unselected_points`), counted before a single row is built.
     # Any other table lists one row per (resolved coordinate, period in the window).
@@ -351,6 +351,7 @@ def _draw(
             series=series,
             window=effective_window,
             period_count=period_count,
+            limit=table_rows_limit(release),
         )
     bound = bind_all(resolved_frame=resolved_frame, series=series, window=effective_window)
     if selected:
@@ -582,15 +583,15 @@ def _window_periods(
     return effective_window, period_count
 
 
-def _check_points(*, period_count: int) -> None:
-    """Refuses a window spanning more than `MAX_POINTS_PER_SERIES` periods."""
-    if period_count > MAX_POINTS_PER_SERIES:
+def _check_points(*, period_count: int, limit: Limit) -> None:
+    """Refuses a window spanning more than `limit.cap` periods (`points_per_series_limit`)."""
+    if period_count > limit.cap:
         raise ResourceExhausted(
             pointer="/window",
-            limit_name="MAX_POINTS_PER_SERIES",
+            limit_name=limit.name,
             detail=(
                 f"window spans {period_count} periods at this frame's grain, over the "
-                f"maximum of {MAX_POINTS_PER_SERIES} points per series"
+                f"maximum of {limit.cap} points per series"
             ),
         )
 
@@ -601,40 +602,41 @@ def _check_table_rows(
     series: Sequence[ResolvedSeries],
     window: Mapping[str, object],
     period_count: int,
+    limit: Limit,
 ) -> None:
-    """Refuses a table of `series` over `period_count` periods past `MAX_TABLE_ROWS`. A
-    table over a frame keeping a selection in each period counts the points the selection
-    kept. Any other counts series times periods, and its detail says how many series or
-    periods fit."""
+    """Refuses a table of `series` over `period_count` periods past `limit.cap`
+    (`table_rows_limit`). A table over a frame keeping a selection in each period counts the
+    points the selection kept. Any other counts series times periods, and its detail says how
+    many series or periods fit."""
+    cap = limit.cap
     if selects_per_period(resolved_frame=resolved_frame):
         row_count = count_selected_points(
             resolved_frame=resolved_frame, series=series, window=window
         )
-        if row_count <= MAX_TABLE_ROWS:
+        if row_count <= cap:
             return
         detail = (
             f"selection keeps {row_count} rows over {len(series)} series and {period_count} "
-            f"periods, over the maximum of {MAX_TABLE_ROWS}; bind fewer series or narrow "
-            "the window"
+            f"periods, over the maximum of {cap}; bind fewer series or narrow the window"
         )
     else:
         row_count = len(series) * period_count
-        if row_count <= MAX_TABLE_ROWS:
+        if row_count <= cap:
             return
         detail = (
             f"selection resolves to {len(series)} series x {period_count} periods = "
-            f"{row_count} rows, over the maximum of {MAX_TABLE_ROWS}; bind the select to at "
-            f"most {max(1, MAX_TABLE_ROWS // period_count)} series over these periods, or "
-            f"narrow the window to at most {max(1, MAX_TABLE_ROWS // len(series))} periods"
+            f"{row_count} rows, over the maximum of {cap}; bind the select to at "
+            f"most {max(1, cap // period_count)} series over these periods, or "
+            f"narrow the window to at most {max(1, cap // len(series))} periods"
         )
-    raise ResourceExhausted(pointer="/select", limit_name="MAX_TABLE_ROWS", detail=detail)
+    raise ResourceExhausted(pointer="/select", limit_name=limit.name, detail=detail)
 
 
 def _check_line_chart_series(
     *,
     series: Sequence[ResolvedSeries],
     selectors: Sequence[Mapping[str, object]],
-    limit: SeriesLimit,
+    limit: Limit,
     others: Callable[[], list[str]],
 ) -> None:
     """Refuses a line chart that resolves to more series than `limit.cap`
@@ -708,7 +710,7 @@ def _comparable_values(
 ) -> tuple[str, tuple[str, ...]] | None:
     """The first dimension, in frame order and other than a facet, with two or more values
     that each hold exactly one series alongside the values `one` holds on the other
-    dimensions select binds, with those values up to `MAX_SERIES_PER_COMPONENT`. Select
+    dimensions select binds, with those values up to `COMPONENT_SERIES_LIMIT`'s cap. Select
     with that dimension listing them resolves one series per value, so a bar chart draws one
     bar each. A dimension is a candidate only when select binds no other dimension to a
     list. `None` when no dimension qualifies."""
@@ -737,7 +739,7 @@ def _comparable_values(
                 )
         values = tuple(value for value, keys in series_by_value.items() if len(keys) == 1)
         if len(values) > 1:
-            return dimension, values[:MAX_SERIES_PER_COMPONENT]
+            return dimension, values[: COMPONENT_SERIES_LIMIT.cap]
     return None
 
 
@@ -903,13 +905,7 @@ def _validate_intent(
     )
 
 
-def _line_chart_limit(release: CatalogueRelease) -> SeriesLimit:
-    """The line chart's series cap, the `maxItems` of the catalogue's `line_chart` select
-    array."""
-    return SeriesLimit(name="MAX_LINE_CHART_SERIES", cap=release.line_chart_max_series)
-
-
-def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: SeriesLimit) -> None:
+def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: Limit) -> None:
     """Refuses the first of a line chart's select lists naming more distinct values than
     `limit.cap` at that list's pointer, with the advice a select resolving past the cap gets
     (`series_limit_exhausted`, as `check_resolved_series` raises it): the list's dimension,

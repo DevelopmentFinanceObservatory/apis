@@ -479,6 +479,7 @@ def to_materialisation_request(
         dataset=shape.dataset,
         family=admitted_family(identity, shape),
         stub_candidates=shape.stub_candidates,
+        multi_valued_candidates=shape.multi_valued_candidates,
         component=component.role if component is not None else None,
         stat_type=shape.stat_type,
         measurement_denominator=shape.measurement_denominator,
@@ -955,7 +956,10 @@ def resolve_definition_members(
     single-dcid, or a batch read with no probe budget) carries no definition arc or finds no
     node, and which no read showed a definition arc, is settled out under the root
     (`MemberGroup.stub_candidates`), and each shape names it (`StatVarShape.stub_candidates`)
-    for the trace.
+    for the trace. A candidate the root dominates whose constraint arc carries two or more
+    values is set aside likewise (`MemberGroup.multi_valued_candidates`), and each shape names
+    it (`StatVarShape.multi_valued_candidates`) only when it states the family, from a walk
+    that read every candidate.
     Both paths elect one role class (`statvar_members.elect_role_class`): the
     members whose declared roles cover the role keys `entities` is bound under,
     least-constrained first, then those declaring the fewest roles, so a member
@@ -1093,6 +1097,13 @@ def resolve_definition_members(
     walked = frozenset(group.family)
     stated = member_family_of(group.stated_family) if group.stated_family is not None else None
     stubs = tuple(f"{_STAT_VAR_PREFIX}{candidate}" for candidate in group.stub_candidates)
+    # Named only beside a stated family, since a truncated page's list is a sample of unknown
+    # cover.
+    multi_valued = (
+        tuple(f"{_STAT_VAR_PREFIX}{candidate}" for candidate in group.multi_valued_candidates)
+        if stated is not None
+        else ()
+    )
     shapes = tuple(
         StatVarShape(
             stat_var=f"{_STAT_VAR_PREFIX}{member.stat_var}",
@@ -1102,6 +1113,7 @@ def resolve_definition_members(
             population_type=five_tuple.population_type,
             family=stated,
             stub_candidates=stubs,
+            multi_valued_candidates=multi_valued,
         )
         for member in group.members
     )

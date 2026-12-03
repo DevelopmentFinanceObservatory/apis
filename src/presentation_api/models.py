@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Literal, Self
 
 from dfo_frame_grammar import DeflationBasis
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from pydantic_core import PydanticCustomError
 
 from datasets_api.manifest_models import RetentionModel
@@ -35,6 +35,7 @@ __all__ = [
     "NewestFrameStructuralViewResponse",
     "NewestFrameViewResponse",
     "ReleaseDocumentResponse",
+    "ReleaseLimits",
     "ShareCardModel",
     "ShareFrameModel",
     "ShareHistoryResponse",
@@ -785,6 +786,48 @@ NewestFrameViewResponse = (
 # -- release (presentation_api.doors.release) -------------------------------
 
 
+class ReleaseLimits(BaseModel):
+    """The cap of each limit a chart's select and window can reach, keyed by limit name.
+    The catalogue's schemas own `MAX_LINE_CHART_SERIES`, `MAX_TABLE_ROWS` and
+    `MAX_POINTS_PER_SERIES`; a release builds only when its `line_chart` intent schema caps
+    its select array, its `table` component schema caps `rows`, and its `line_chart` and
+    `bar_chart` component schemas cap a series' `points` and their `series` alike. The
+    assembler's policy owns `MAX_SERIES_PER_COMPONENT`, no looser than the chart schemas'
+    `series` cap (`CatalogueRelease.chart_max_series`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    MAX_LINE_CHART_SERIES: StrictInt = Field(
+        gt=0,
+        description="series a line chart draws, the `maxItems` of the select array in the "
+        "catalogue's `line_chart` intent schema, which a release must state to build; "
+        "checked where a write creates a line chart or changes its select",
+    )
+    MAX_SERIES_PER_COMPONENT: StrictInt = Field(
+        gt=0,
+        description="series any component may resolve, the assembler's policy; a release "
+        "builds only when its `line_chart` and `bar_chart` component schemas hold at least "
+        "this many `series`. It is checked against an estimate before any frame row is "
+        "grouped: over each coordinate dimension, the length of a bound list, 1 for a bound "
+        "value or an unbound facet, and the frame-wide count of any other unbound dimension, "
+        "multiplied",
+    )
+    MAX_TABLE_ROWS: StrictInt = Field(
+        gt=0,
+        description="rows a table lists, the `maxItems` of `rows` in the catalogue's `table` "
+        "component schema, which a release must state to build: its series times the periods "
+        "of its window, or, on a frame keeping a selection in each period, the points the "
+        "selection keeps",
+    )
+    MAX_POINTS_PER_SERIES: StrictInt = Field(
+        gt=0,
+        description="periods a window spans at the frame's grain, for every component type, "
+        "tables included: the `maxItems` of a series' `points` in the catalogue's "
+        "`line_chart` and `bar_chart` component schemas, which a release must state alike "
+        "to build",
+    )
+
+
 class ReleaseDocumentResponse(BaseModel):
     """`GET /api/presentation/release`'s body. It carries the pinned
     catalogue release's own identity and the vocabulary a client needs
@@ -824,4 +867,9 @@ class ReleaseDocumentResponse(BaseModel):
     )
     minimal_intents: dict[str, dict[str, object]] = Field(
         description="each member type's own minimal legal intent"
+    )
+    limits: ReleaseLimits = Field(
+        description="the chart limits a write is checked against, keyed by the `limit_name` "
+        "a refusal of each states. A write over one is refused `resource_exhausted` with that "
+        "`limit_name`"
     )

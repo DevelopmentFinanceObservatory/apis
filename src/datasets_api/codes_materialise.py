@@ -170,9 +170,12 @@ class MemberNotResolvable(Refusal):
 
     This maps to `member_not_resolvable` with one issue per member at `issue_pointer`, which
     `kinds.spec_id` sets and which defaults to `kinds.statvar_set`'s `/input/statvars`.
-    `truncated` marks a capped list of disagreeing members. `retryable` marks members a
-    member walk left unsettled on reads that can drop an arc
-    (`MemberGroup.undismissed_rereadable`), which a later walk can settle.
+    `truncated` marks a capped list of disagreeing members. `retryable` marks a refusal
+    naming a candidate a later member walk can settle (`MemberGroup.undismissed_rereadable`):
+    one a probe budget left on a batch read, which can drop an arc, or one whose trusted read
+    found no node or no definition arc while another read showed it defined. A candidate a
+    trusted read settles, such as a read alone that contradicts the reverse index, refuses
+    without it.
     """
 
     code = "member_not_resolvable"

@@ -26,8 +26,17 @@ _SEARCH_SRC = _REPO_ROOT / "src" / "search"
 # Every unresolved `code=` shape either sweep below finds is a hard failure
 # (see test_every_warning_code_kwarg_resolves_statically and
 # test_every_refusal_code_kwarg_resolves_statically); no site currently needs
-# an exact (file, expression) exemption from the warning sweep.
-_WARNING_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset()
+# an exact (file, expression) exemption from the warning sweep, except a
+# warning restated from what an entry echoed, whose code was minted, and
+# registered, at its original site.
+_WARNING_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
+    {
+        # Restates a reading warning a part's `asked` carried
+        # (`asked.restated_warnings`, `restated_response_warnings`); its code is a
+        # `ReadingWarningCode` literal, each minted elsewhere in src/search.
+        ("engine/asked.py", "item.code"),
+    }
+)
 
 # Every `EngineInputError(code=<non-literal expression>)` site the refusal
 # sweep cannot resolve to a string, but that mints no new code: a rewritten

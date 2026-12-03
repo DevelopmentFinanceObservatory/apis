@@ -2359,11 +2359,14 @@ def _unread_qualifier_runs(
     whose every row is bilateral. On a shape with a denominator,
     function words count as read too: "as a share of GNI" in "ODA as a share of GNI", type
     of finance 2 in every system together, is read on the GNI share shape and is a run on
-    an amount shape.
+    an amount shape. A noun naming what the shape counts is read too (`_counted_nouns`):
+    "population" in "urban population" is read on a person-count shape.
     """
     variable = state.variable
-    stated = _series_words(state.shape_draft) | _dataset_stated_words(
-        state.shape_draft, get_index(), state
+    stated = (
+        _series_words(state.shape_draft)
+        | _dataset_stated_words(state.shape_draft, get_index(), state)
+        | _counted_nouns(state.shape_draft)
     )
     if _ratio_words(state.shape_draft):
         stated |= FUNCTION_WORDS
@@ -2445,7 +2448,10 @@ def _undeclared_qualifiers(
     refused on a CRS part: the CRS reading holds "ODA" and leaves "multilateral" unread.
     A word the shape's datasets state of the rows the part reads (`_dataset_stated_words`,
     which reads the text and places of `state`) is read: "bilateral" in "bilateral ODA
-    grants" on a CRS part.
+    grants" on a CRS part. So is a noun naming what the shape counts (`_counted_nouns`).
+    "Population" names type of finance `CRSTypeOfFinance4`, which no table counting persons
+    holds, and is the measure of `Count_Person`, so "urban population" on a part naming a
+    source reads that source's urban population.
     The phrases the bind model's menu choices read (`chosen`, `_menu_choices`) count as
     such spans: "population" in "population policies" yields to the purpose chosen for
     the phrase.
@@ -2487,6 +2493,7 @@ def _undeclared_qualifiers(
             *read_on(shape, codes),
             *chosen,
             *_word_ranges(variable, _dataset_stated_words(shape, index, state)),
+            *_word_ranges(variable, _counted_nouns(shape)),
             *_measure_named_ranges(
                 named, spans, shape, state.denominator_reads if state is not None else {}
             ),
@@ -4709,8 +4716,7 @@ def _free_readers(
     (`_coverage_reading`), and the nomination of each menu shape's words before it
     (`_nominated_words`)."""
     named_base = state.named_denominator
-    counts = measures_count(shape)
-    persons = counts_persons(shape)
+    counted = _counted_nouns(shape)
     try:
         axes = frozenset(role_names_by_axis(shape))
     except ValueError:
@@ -4745,10 +4751,23 @@ def _free_readers(
         conversational=("conversational", _conversational_words(state, index, shape)),
         count=(
             "count",
-            lambda word: (counts and word in COUNT_WORDS) or (persons and word in PERSON_WORDS),
+            lambda word: word in counted,
         ),
         role=("role", lambda word: role_axis_for_text(fold_word(word)) in axes),
     )
+
+
+def _counted_nouns(shape: ShapeDraft) -> frozenset[str]:
+    """The nouns that name what `shape` counts, none of which restricts it: `COUNT_WORDS` on
+    a shape that measures a count (`measures_count`) and `PERSON_WORDS` on one that counts
+    persons (`counts_persons`). "Population" is the measure of `Count_Person`, so it
+    qualifies nothing on it."""
+    words: frozenset[str] = frozenset()
+    if measures_count(shape):
+        words |= COUNT_WORDS
+    if counts_persons(shape):
+        words |= PERSON_WORDS
+    return words
 
 
 def _measure_reader(words: AbstractSet[str]) -> Callable[[str], bool]:
