@@ -19,6 +19,7 @@ from contextlib import (
     asynccontextmanager,
 )
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Annotated, Any
 
 from dfo_spec_kit.registry import REGISTRY
@@ -29,7 +30,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.routing import BaseRoute, Match
+from starlette.routing import BaseRoute, Match, compile_path
 from starlette.types import ASGIApp, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
@@ -174,6 +175,11 @@ class Surface:
 
 
 _CODES_TAG = "Codes"
+
+_CODES_PATH = "/codes/{code}"
+
+# The code registry endpoint the `/codes/{code}` route serves.
+_CODES_REGISTRY_ENDPOINT = "platform.codes"
 
 _CODES_TAG_DESCRIPTION = (
     "Look up the codes every DFO API uses for refusals and warnings. Every error body names "
@@ -347,12 +353,19 @@ _OPENAPI_HTTP_METHODS = frozenset(
 )
 
 
-def _openapi_operations(schema: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    """Yield HTTP operation objects, skipping non-method Path Item keys."""
-    for path_item in schema.get("paths", {}).values():
+def _openapi_path_operations(schema: dict[str, Any]) -> Iterator[tuple[str, str, dict[str, Any]]]:
+    """Yield each HTTP operation object with its path and method, skipping non-method Path Item
+    keys."""
+    for path, path_item in schema.get("paths", {}).items():
         for method, operation in path_item.items():
             if method in _OPENAPI_HTTP_METHODS:
-                yield operation
+                yield path, method, operation
+
+
+def _openapi_operations(schema: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Yield HTTP operation objects, skipping non-method Path Item keys."""
+    for _, _, operation in _openapi_path_operations(schema):
+        yield operation
 
 
 def _openapi_refs(node: object) -> Iterator[str]:
@@ -435,14 +448,72 @@ def _problem_details_response(description: str) -> dict[str, Any]:
     }
 
 
-def _install_problem_details_openapi(app: FastAPI) -> None:
+# What a validation failure's `request_invalid` means, in place of the catalogue's bare title.
+_VALIDATION_MEANING = (
+    "The request body or parameters failed validation. `pointer` names the first member at "
+    "fault, where one can be named."
+)
+
+
+def _code_line(code: str, doors: tuple[str, ...] | None, catalogue: CodeCatalogue) -> str:
+    """One Markdown list item naming `code`, the doors it is limited to, and its default detail."""
+    meaning = _VALIDATION_MEANING if code == "request_invalid" else catalogue.get(code, ("", ""))[1]
+    scope = f" ({', '.join(f'`{door}`' for door in doors)} only)" if doors else ""
+    return f"- `{code}`{scope}: {meaning}" if meaning else f"- `{code}`{scope}"
+
+
+def _operation_refusals(
+    endpoint: str | None, *, validates: bool
+) -> dict[int, dict[str, tuple[str, ...] | None]]:
+    """The codes an operation can refuse with, by status: those the code registry binds to its
+    `endpoint`, and `request_invalid` under `400` when it `validates` a body or parameters."""
+    refusals = {
+        status: dict(by_code)
+        for status, by_code in (codes.endpoint_refusals(endpoint) if endpoint else {}).items()
+    }
+    if validates:
+        refusals.setdefault(400, {})["request_invalid"] = None
+    return refusals
+
+
+def _document_refusals(
+    responses: dict[str, Any],
+    refusals: Mapping[int, Mapping[str, tuple[str, ...] | None]],
+    catalogue: CodeCatalogue,
+) -> None:
+    """Give each status in `refusals` a response listing its codes. A response the route
+    declares keeps its content and description, and the list follows that description."""
+    for status, by_code in refusals.items():
+        lines = "\n".join(
+            _code_line(code, doors, catalogue) for code, doors in sorted(by_code.items())
+        )
+        declared = responses.get(str(status))
+        if declared is None:
+            responses[str(status)] = _problem_details_response(lines)
+            continue
+        lead = declared.get("description", "")
+        declared["description"] = f"{lead}\n\n{lines}" if lead else lines
+        declared.setdefault("content", _problem_details_response("")["content"])
+
+
+def _install_problem_details_openapi(
+    app: FastAPI,
+    *,
+    registry_endpoints: Mapping[RouteKey, str] = MappingProxyType({}),
+    catalogue: CodeCatalogue = MappingProxyType({}),
+) -> None:
     """Document the responses this app emits in its OpenAPI schema.
 
-    Every operation gets a default RFC 9457 `ProblemDetails` response.
-    Operations with request bodies or parameters also get `400` validation
-    responses. FastAPI's stock `HTTPValidationError`/422 schema is removed.
-    Registered refusal codes use the default response.
+    Every operation gets a default RFC 9457 `ProblemDetails` response, and one response per
+    status the code registry binds codes to on the operation's endpoint (`registry_endpoints`,
+    keyed as `Surface.registry_endpoints`), listing those codes with their default detail from
+    `catalogue`. Operations with request bodies or parameters list `request_invalid` under
+    `400`. FastAPI's stock `HTTPValidationError`/422 schema is removed.
     """
+    endpoints = {
+        (compile_path(path)[1], method.lower()): endpoint
+        for (method, path), endpoint in registry_endpoints.items()
+    }
 
     def _openapi() -> dict[str, Any]:
         # Match FastAPI's private route-version cache invalidation check.
@@ -484,18 +555,20 @@ def _install_problem_details_openapi(app: FastAPI) -> None:
                 "only a genuine shape mismatch reaches this error."
             )
         existing_schemas.update(injected_schemas)
-        for operation in _openapi_operations(schema):
+        for path, method, operation in _openapi_path_operations(schema):
             responses = operation.setdefault("responses", {})
+            refusals = _operation_refusals(
+                endpoints.get((path, method)),
+                validates="requestBody" in operation or bool(operation.get("parameters")),
+            )
+            _document_refusals(responses, refusals, catalogue)
             responses["default"] = _problem_details_response(
                 "An error. Every non-2xx response carries a problem body: branch on `code`, "
                 "and check `retryable` before sending the request again."
             )
-            if "requestBody" in operation or operation.get("parameters"):
-                responses["400"] = _problem_details_response(
-                    "The request body or parameters failed validation, with code "
-                    "`request_invalid`. `pointer` names the first member at fault, where one can be "
-                    "named."
-                )
+            operation["responses"] = dict(
+                sorted(responses.items(), key=lambda item: (not item[0].isdigit(), item[0]))
+            )
 
         app.openapi_schema = schema
         app._openapi_routes_version = routes_version
@@ -1194,7 +1267,18 @@ def create_app(
             _lifespan, surfaces=surfaces, executor_max_workers=executor_max_workers
         ),
     )
-    _install_problem_details_openapi(app)
+    _install_problem_details_openapi(
+        app,
+        registry_endpoints={
+            ("GET", _CODES_PATH): _CODES_REGISTRY_ENDPOINT,
+            **{
+                key: endpoint
+                for surface in surfaces
+                for key, endpoint in surface.registry_endpoints.items()
+            },
+        },
+        catalogue=registry,
+    )
 
     # Empty origins disable CORS outside the surfaces' public paths. `expose_headers`
     # controls which response headers browser scripts can read, beside each response's own.
@@ -1253,7 +1337,7 @@ def create_app(
 
     platform_router = APIRouter()
     platform_router.add_api_route(
-        "/codes/{code}",
+        _CODES_PATH,
         _code_registry_route(ctx),
         methods=["GET"],
         response_model=CodeRegistryEntry,

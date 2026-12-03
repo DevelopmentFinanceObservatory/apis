@@ -59,10 +59,18 @@ def test_no_stock_validation_error_schema_survives(app: FastAPI):
     assert "HTTPValidationError" not in json.dumps(schema)
 
 
-def test_no_operation_declares_a_422_response(app: FastAPI):
+def test_every_422_response_carries_a_problem_body(app: FastAPI):
     schema = app.openapi()
+    found_422 = False
     for path, method, operation in _operations(schema):
-        assert "422" not in operation["responses"], f"{method.upper()} {path} still declares 422"
+        response = operation["responses"].get("422")
+        if response is None:
+            continue
+        found_422 = True
+        assert response["content"] == {
+            PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/ProblemDetails"}}
+        }, f"{method.upper()} {path} declares a 422 other than a problem body"
+    assert found_422, "no operation declares 422, so the check would pass vacuously"
 
 
 def test_every_operation_declares_a_problem_details_default_response(app: FastAPI):

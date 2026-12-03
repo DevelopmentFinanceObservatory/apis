@@ -1,8 +1,9 @@
 """Requires reader-facing prose on the operations the website publishes from the OpenAPI document.
 
 For each surface in `PROSE_ENFORCED`, every operation needs a summary and a description set on its
-route, every parameter a description, and every field of every schema those operations reach a
-description. No description, summary or tag text names an internal: a Python module path, an
+route, every parameter a description, every field of every schema those operations reach a
+description, and a response for each status the code registry binds codes to on its endpoint,
+listing those codes. No description, summary or tag text names an internal: a Python module path, an
 environment variable, an internal package, or a backticked identifier or call that the document
 does not expose. `docs/api-prose.md` sets out how to write each.
 """
@@ -24,8 +25,9 @@ from fastapi.routing import APIRoute
 from starlette.routing import BaseRoute
 
 from dfo_apis.app import all_surfaces
-from dfo_platform.app import create_app
+from dfo_platform.app import Surface, create_app
 from dfo_platform.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
+from dfo_platform.problem import PROBLEM_JSON
 
 # The surfaces held to the prose rules, by key in `PUBLISHED_SURFACES`. Add a surface here once
 # every operation, parameter and schema field it publishes carries its prose.
@@ -68,10 +70,15 @@ _GRAPH_ENV_VARS = (
 
 
 @pytest.fixture(scope="module")
-def app() -> FastAPI:
+def surfaces() -> list[Surface]:
     for var in _GRAPH_ENV_VARS:
         os.environ.pop(var, None)
-    return create_app(all_surfaces())
+    return all_surfaces()
+
+
+@pytest.fixture(scope="module")
+def app(surfaces: list[Surface]) -> FastAPI:
+    return create_app(surfaces)
 
 
 @pytest.fixture(scope="module")
@@ -203,6 +210,40 @@ def test_published_schema_fields_carry_descriptions(document: dict[str, Any], su
         field for name in reached for field in _fields_without_description(schemas[name], name)
     )
     assert not faults, "fields without a description:\n" + "\n".join(faults)
+
+
+@pytest.mark.parametrize("surface", PROSE_ENFORCED)
+def test_responses_list_every_registry_bound_code(
+    app: FastAPI, surfaces: list[Surface], document: dict[str, Any], surface: str
+):
+    """Every code the registry binds to an operation's endpoint is listed under its status."""
+    endpoints = {
+        key: endpoint for each in surfaces for key, endpoint in each.registry_endpoints.items()
+    }
+    endpoints[("GET", "/codes/{code}")] = "platform.codes"
+    routes = _routes(app)
+    checked = 0
+    faults: list[str] = []
+    for path, method, operation in _operations(document, PUBLISHED_SURFACES[surface]):
+        endpoint = endpoints.get((method.upper(), routes[(path, method)].path))
+        bound = {
+            (mapping.http_status, entry.code)
+            for entry in REGISTRY.entries
+            if entry.lifecycle == "active"
+            for mapping in entry.mappings
+            if mapping.endpoint == endpoint
+            and mapping.channel == "problem_details"
+            and mapping.http_status is not None
+        }
+        for status, code in sorted(bound):
+            checked += 1
+            response = operation["responses"].get(str(status), {})
+            if f"`{code}`" not in response.get("description", ""):
+                faults.append(f"{method.upper()} {path}: {status} does not list `{code}`")
+            elif PROBLEM_JSON not in response.get("content", {}):
+                faults.append(f"{method.upper()} {path}: {status} carries no problem body")
+    assert checked, f"{surface} binds no registry code, so the check would pass vacuously"
+    assert not faults, "registry codes missing from responses:\n" + "\n".join(faults)
 
 
 # Internal package and component names that mean nothing to an API reader.
