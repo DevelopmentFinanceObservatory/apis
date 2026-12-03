@@ -618,14 +618,23 @@ def test_a_resolution_answering_catalogue_streams_its_recall_then_the_answer(
 ):
     """A resolution that answers catalogue once its recall ends keeps the interpretation and
     the per-part step events it streamed, and the answer that follows has no parts, with
-    the recall's step timings on its diagnostics."""
+    the recall's step timings on its diagnostics. The parts' legs run side by side, so
+    their step events interleave in any order and each part's own steps keep theirs."""
     llm = _ExtractOnlyLLM(
         _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
     )
     with bound_catalogue(catalogue):
         events = _disposition_events(query, llm, _StubResolver(), graph=FakeGraph())
 
-    assert _disposition_shape(events) == shape
+    seen = _disposition_shape(events)
+    assert seen[:2] == shape[:2]
+    assert seen[-2:] == shape[-2:]
+    assert sorted(seen[2:-2]) == sorted(shape[2:-2])
+    part_steps = [
+        ev for ev in events if isinstance(ev, StepEvent) and ev.variable_index is not None
+    ]
+    for index in range(len(variables)):
+        assert [ev.step for ev in part_steps if ev.variable_index == index] == ["recall", "shape"]
     response = _disposition_answer(events)
     assert response.kind == "catalogue"
     assert "parts" not in response.model_dump()
