@@ -1,4 +1,4 @@
-"""The Parquet body of `GET /api/graph/variables/table/{digest}`: every StatVar Search serves,
+"""The Parquet body of `GET /api/graph/variables/table`: every StatVar Search serves,
 one row per StatVar in dcid order, the rows `GET /api/graph/variables` pages.
 
 Columns, in order (`TABLE_SCHEMA`):

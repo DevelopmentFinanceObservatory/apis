@@ -25,8 +25,8 @@ Routes: `GET /healthz`, `GET /capabilities`, `GET /json-schema`, `POST /resolve`
 `GET /documentation/{dcid}`, `GET /sources`, `GET /schema`, `GET /schema/terms`,
 `GET /schema/terms/un_system`, `GET /schema/usage`, `GET /schema/usage/base`,
 `GET /schema/usage/un_system`, `GET /schema/node/{dcid}`, `GET /schema/search`,
-`POST /schema/check`, `GET /variables`, `GET /variables/table`, and
-`GET /variables/table/{digest}`, all under `/api/graph`.
+`POST /schema/check`, `GET /variables` and `GET /variables/table`, all under `/api/graph`.
+`GET /variables` and `GET /variables/table` are public paths any origin may read.
 `GET /schema`, `GET /schema/terms` and `POST /schema/check` share one build per graph
 generation and code index, held in a cache the lifespan registers beside the source-document
 and node-envelope caches. `GET /schema/usage` reads each Provenance node's name and
@@ -668,4 +668,5 @@ def graph_surface(
             key: endpoint for door in doors for key, endpoint in door.registry_endpoints.items()
         },
         request_scope=request_scope,
+        public_paths=frozenset(path for door in doors for path in door.public_paths),
     )

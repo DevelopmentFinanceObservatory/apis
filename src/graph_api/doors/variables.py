@@ -47,33 +47,35 @@ gzip-encoded on a worker thread, so the event loop only sends it. A page holds
 `VARIABLES_PAGE_DEFAULT` items unless `limit` asks for up to `VARIABLES_PAGE_MAX`, in dcid
 order. The cursor
 (`graph_api.cursor`) is bound to the filters and continues after the last item's dcid, so a
-page read after a rebuild repeats no item and skips none present in both builds; `built_from`
-names the builds each page read, so a client can tell a list read across two. `complete` is
+page read after a rebuild repeats no item and skips none present in both builds. `built_from`
+names the builds each page read and `origins_served` the origin groups its build served, the
+UN switch being part of the build key. A walk reads one listing when every page's `built_from`
+and `origins_served` match. `complete` is
 true when the page ends a whole list, and `total` is the list's length, `null` where the list
 is partial.
 
 The door refuses 400 `request_invalid` at `/origin` for an origin outside the three groups, at
-`/limit` for a limit outside 1 to `VARIABLES_PAGE_MAX`, at `/cursor` for a cursor that does not
-decode or was issued under other filters, and at `/dataset` for a member provenance of a
-Dataset, naming the Dataset. It refuses 404 `node_not_held` at `/source` or `/dataset` for a
-source or entry the catalogue does not list. A deployment whose catalogue is not a loaded
+`/limit` for a limit that is no whole number from 1 to `VARIABLES_PAGE_MAX`, at `/cursor` for a
+cursor that does not decode or was issued under other filters, and at `/dataset` for a member
+provenance of a Dataset, naming the Dataset. It refuses 404 `node_not_held` at `/source` or
+`/dataset` for a source or entry the catalogue does not list. A deployment whose catalogue is not a loaded
 `CatalogueSnapshot` holds no tables to list from and refuses 404 `not_found` with the cause
 `origin_not_served`, as the schema door's origin usage routes do.
 
 Every page answers `public, max-age=300` with an `ETag`, since each of its gaps is permanent.
 
 The whole unfiltered list is also one Parquet file (`graph_api.variables_table`), built with the
-rows and held in memory beside them, gzip-encoded where gzip saves bytes:
+rows and held in memory beside them, gzip-encoded where gzip saves bytes.
+`GET /api/graph/variables/table` answers the file as `application/vnd.apache.parquet` with
+`public, max-age=60`, so a client learns a new build within a minute, and the weak `ETag`
+`W/"<digest>"`, the sha256 hex of the identity Parquet bytes, on the gzip and identity encodings
+alike. An `If-None-Match` naming the digest, with or without `W/`, or `*`, answers 304 with no
+body. The body and the digest naming it leave in one response, so no request can meet an
+instance on another build. Identical rows give identical bytes on every instance of one image,
+so a digest one instance gave revalidates on another bound to the same builds.
 
-- `GET /api/graph/variables/table` answers 303 to `/api/graph/variables/table/{digest}`, the
-  sha256 hex of the identity Parquet bytes, with `public, max-age=60`, so a client learns a new
-  build within a minute.
-- `GET /api/graph/variables/table/{digest}` answers the file as `application/vnd.apache.parquet`
-  with `public, max-age=31536000, immutable` and a strong `ETag`, as each digest names one body
-  for good. A digest this instance does not hold, such as one a superseded build gave, answers
-  404 `not_found`, and the client then follows the 303 again for the current digest. Identical
-  rows give identical bytes on every instance of one image, so a digest one instance gave
-  serves on another bound to the same builds.
+Both routes are public paths: any origin may `GET` them, and they expose `ETag` to browser
+scripts, so a page can keep the file by digest and revalidate it.
 
 Clients filter the table themselves, since `origins`, `datasets` and `sources` hold what
 `origin`, `dataset` and `source` match on the JSON route. `graph_api.variables_table` lists the
@@ -109,7 +111,12 @@ from dfo_platform.static_response import FrozenBody, freeze_public_body
 from dfo_platform.wire import ResponseModel
 from graph_api import cursor
 from graph_api.deps import GraphDepsDep
-from graph_api.doors.members import ListRequestInvalid, _catalogue_lists
+from graph_api.doors.members import (
+    ListRequestInvalid,
+    _catalogue_lists,
+    limit_openapi,
+    page_limit,
+)
 from graph_api.node_models import BuiltFromTable
 from graph_api.variables_table import TABLE_MEDIA_TYPE, encode_table
 from graph_release.context import served_origin_key
@@ -129,11 +136,11 @@ VARIABLES_PAGE_DEFAULT = 1000
 
 _PATH = "/api/graph/variables"
 _TABLE_PATH = "/api/graph/variables/table"
-_TABLE_REDIRECT_CACHE = "public, max-age=60"
-_TABLE_CACHE = "public, max-age=31536000, immutable"
+_TABLE_CACHE = "public, max-age=60"
 _ORIGIN_NOT_SERVED = "origin_not_served"
 _LABELS_NOT_HELD = "labels_not_held"
 _PAGE_CACHE = "public, max-age=300"
+_EXPOSED = "ETag"
 _SELECTIONS_KEPT = 64
 _BUILDS_KEPT = 2
 
@@ -171,6 +178,9 @@ class VariablesPage(ResponseModel):
     built_from: dict[BuiltFromTable, str] = Field(
         description="the build of each table the list read"
     )
+    origins_served: list[OriginGroup] = Field(
+        description="the origin groups the deployment serves, as the Parquet table names them"
+    )
 
 
 class VariablesNotServed(Exception):
@@ -179,18 +189,6 @@ class VariablesNotServed(Exception):
 
     def __init__(self) -> None:
         super().__init__("this deployment holds no origin catalogue to list StatVars from")
-
-
-class TableNotHeld(Exception):
-    """A table digest names no body this instance holds, such as one a superseded build gave.
-    The door refuses 404 `not_found`, and the client follows `GET /api/graph/variables/table`
-    again for the current digest."""
-
-    def __init__(self, digest: str) -> None:
-        super().__init__(
-            f"this instance holds no variables table {digest!r}; "
-            f"GET {_TABLE_PATH} redirects to the current one"
-        )
 
 
 class FilterNotHeld(Exception):
@@ -228,7 +226,8 @@ class _Selection(NamedTuple):
 @dataclass(slots=True)
 class _Variables:
     """Every served StatVar's row in dcid order, the rows of each origin group, dataset and
-    source, the gaps of the unfiltered list (every filtered page carries them), the sources and
+    source, the gaps of the unfiltered list (every filtered page carries them), the origin
+    groups the deployment serves (every page and the table name them), the sources and
     entries the source index lists, the Parquet table of every row and the sha256 hex of its
     identity bytes, and the filtered lists asked for most recently."""
 
@@ -237,6 +236,7 @@ class _Variables:
     by_dataset: dict[str, tuple[VariableRow, ...]]
     by_source: dict[str, tuple[VariableRow, ...]]
     gaps: tuple[str, ...]
+    origins_served: tuple[OriginGroup, ...]
     sources: frozenset[str]
     entries: frozenset[str]
     table: FrozenBody
@@ -359,20 +359,24 @@ def _build(bound: _Bound) -> _Variables:
             unlabelled.add(row.ref)
     rows_built = time.monotonic()
     gaps = (_LABELS_NOT_HELD,) if unlabelled else ()
+    origins_served = tuple(
+        group for group in ORIGIN_GROUPS if group != "un" or catalogue.un_system_enabled
+    )
     sources = frozenset(lists.datasets_by_source)
     entries = frozenset(lists.provenances_by_dataset)
     body = encode_table(
         built.rows,
         built_from=bound.built_from,
         gaps=gaps,
-        origins_served=tuple(
-            group for group in ORIGIN_GROUPS if group != "un" or catalogue.un_system_enabled
-        ),
+        origins_served=origins_served,
         # The refs `_check_filters` accepts, from the sets `_Variables` holds for it.
         sources_held=sources,
         datasets_held=entries | by_dataset.keys(),
     )
-    table = freeze_public_body(body, media_type=TABLE_MEDIA_TYPE, cache_control=_TABLE_CACHE)
+    digest = hashlib.sha256(body).hexdigest()
+    table = freeze_public_body(
+        body, media_type=TABLE_MEDIA_TYPE, cache_control=_TABLE_CACHE, etag=f'W/"{digest}"'
+    )
     logger.info(
         "served variables under catalogue %s took %d ms: %d rows, %d unlabelled, rows %d ms, "
         "table %d ms, %d bytes, %d gzip",
@@ -391,10 +395,11 @@ def _build(bound: _Bound) -> _Variables:
         by_dataset={dataset: tuple(rows) for dataset, rows in by_dataset.items()},
         by_source={source: tuple(rows) for source, rows in by_source.items()},
         gaps=gaps,
+        origins_served=origins_served,
         sources=sources,
         entries=entries,
         table=table,
-        digest=hashlib.sha256(body).hexdigest(),
+        digest=digest,
     )
 
 
@@ -562,7 +567,6 @@ def _page_json(
     variables: _Variables,
     filters: _Filters,
     *,
-    origin_served: bool,
     binding: cursor.Binding,
     after: str | None,
     limit: int,
@@ -572,10 +576,13 @@ def _page_json(
     """The page body of `VariablesPage`'s shape as plain JSON, encoded and gzip-encoded for
     `accept_encoding`. Runs on a worker thread, since it may scan every row and the body of
     5,000 items is about 2 MB."""
-    if origin_served:
+    origin = filters[0]
+    if origin is None or origin in variables.origins_served:
         selection = variables.select(filters)
     else:
-        selection = _Selection(rows=(), gaps=(_ORIGIN_NOT_SERVED,), whole=False)
+        # The build's gaps first, then the filter's, as a filtered selection carries them.
+        gaps = tuple(dict.fromkeys((*variables.gaps, _ORIGIN_NOT_SERVED)))
+        selection = _Selection(rows=(), gaps=gaps, whole=False)
     rows, next_cursor = _page(selection.rows, binding, after, limit)
     payload = {
         "items": [
@@ -593,6 +600,7 @@ def _page_json(
         "total": len(selection.rows) if selection.whole else None,
         "gaps": list(selection.gaps),
         "built_from": built_from,
+        "origins_served": list(variables.origins_served),
     }
     return encode_json(payload, accept_encoding=accept_encoding)
 
@@ -613,13 +621,10 @@ async def list_variables(
     dataset: Annotated[
         str | None, Query(description="keep the StatVars this source-index entry holds")
     ] = None,
-    limit: int = VARIABLES_PAGE_DEFAULT,
     cursor_token: Annotated[str | None, Query(alias="cursor")] = None,
 ) -> Response:
     group = _origin(origin)
-    # Checked here, as a query-parameter bound would refuse without a pointer.
-    if not 1 <= limit <= VARIABLES_PAGE_MAX:
-        raise ListRequestInvalid("/limit", f"limit must be between 1 and {VARIABLES_PAGE_MAX}")
+    limit = page_limit(request, default=VARIABLES_PAGE_DEFAULT, maximum=VARIABLES_PAGE_MAX)
     bound = _bind(deps.coverage)
     variables = await _variables(bound)
     _check_filters(bound.catalogue, variables, source, dataset)
@@ -636,7 +641,6 @@ async def list_variables(
         _page_json,
         variables,
         (group, source, dataset),
-        origin_served=group != "un" or bound.catalogue.un_system_enabled,
         binding=binding,
         after=cursor_token,
         limit=limit,
@@ -644,29 +648,20 @@ async def list_variables(
         accept_encoding=", ".join(request.headers.getlist("accept-encoding")),
     )
     # Every gap is permanent, so the page is public with an `ETag`.
-    return encoded.respond(request, cache_control=_PAGE_CACHE)
+    response = encoded.respond(request, cache_control=_PAGE_CACHE)
+    response.headers["Access-Control-Expose-Headers"] = _EXPOSED
+    return response
 
 
-async def get_variables_table(deps: GraphDepsDep) -> Response:
-    """Redirect to the Parquet table of every StatVar Search serves, named by its digest."""
+async def get_variables_table(request: Request, deps: GraphDepsDep) -> Response:
+    """The Parquet table of every StatVar Search serves, under the weak `ETag` of its digest,
+    the sha256 hex of its identity bytes. An `If-None-Match` naming the digest answers 304.
+    The body and its digest arrive in one response, so no request can meet an instance on
+    another build."""
     variables = await _variables(_bind(deps.coverage))
-    return Response(
-        status_code=303,
-        headers={
-            "Location": f"{_TABLE_PATH}/{variables.digest}",
-            "Cache-Control": _TABLE_REDIRECT_CACHE,
-        },
-    )
-
-
-async def get_variables_table_file(digest: str, request: Request, deps: GraphDepsDep) -> Response:
-    """The Parquet table `digest` names, while it is the one this instance holds. Any other
-    digest refuses 404 `not_found`, and the client follows `GET /api/graph/variables/table`
-    again for the current one."""
-    variables = await _variables(_bind(deps.coverage))
-    if digest != variables.digest:
-        raise TableNotHeld(digest)
-    return variables.table.respond(request)
+    response = variables.table.respond(request)
+    response.headers["Access-Control-Expose-Headers"] = _EXPOSED
+    return response
 
 
 def classify_variables_exception(exc: BaseException) -> ProblemSpec | None:
@@ -686,8 +681,6 @@ def classify_variables_exception(exc: BaseException) -> ProblemSpec | None:
             pointer=exc.pointer,
             retryable=False,
         )
-    if isinstance(exc, TableNotHeld):
-        return ProblemSpec(status=404, code="not_found", detail=str(exc), retryable=False)
     if isinstance(exc, VariablesNotServed):
         return ProblemSpec(
             status=404,
@@ -699,56 +692,53 @@ def classify_variables_exception(exc: BaseException) -> ProblemSpec | None:
     return None
 
 
-_TABLE_REDIRECT_RESPONSE = {
-    "description": "a redirect to the current table, named by the sha256 of its bytes",
-    "headers": {
-        "Location": {
-            "description": "`/api/graph/variables/table/{digest}`",
-            "schema": {"type": "string"},
-        }
-    },
-}
-
 _TABLE_RESPONSE = {
     "description": (
         "the Parquet table of every StatVar Search serves: stat_var, name, origins, datasets "
         "and sources"
     ),
     "content": {TABLE_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
+    "headers": {
+        "ETag": {
+            "description": '`W/"{digest}"`, the sha256 hex of the identity Parquet bytes',
+            "schema": {"type": "string"},
+        }
+    },
 }
+
+_TABLE_NOT_MODIFIED_RESPONSE = {"description": "`If-None-Match` names the current digest"}
 
 
 def build_variables_door() -> DoorContribution:
-    """The variables routes. Their literal paths sit apart from the node route's. The table
-    routes refuse only `not_found`, a platform code, so they bind no registry endpoint."""
+    """The variables routes, both public paths. Their literal paths sit apart from the node
+    route's. The table route refuses only `not_found`, a platform code, so it binds no registry
+    endpoint."""
     router = APIRouter()
     # `response_model` documents the response body in OpenAPI. The handler's response passes
     # through.
-    router.add_api_route(_PATH, list_variables, methods=["GET"], response_model=VariablesPage)
+    router.add_api_route(
+        _PATH,
+        list_variables,
+        methods=["GET"],
+        response_model=VariablesPage,
+        openapi_extra=limit_openapi(default=VARIABLES_PAGE_DEFAULT, maximum=VARIABLES_PAGE_MAX),
+    )
     router.add_api_route(
         _TABLE_PATH,
         get_variables_table,
         methods=["GET"],
-        status_code=303,
         response_class=Response,
-        responses={303: _TABLE_REDIRECT_RESPONSE},
-    )
-    router.add_api_route(
-        f"{_TABLE_PATH}/{{digest}}",
-        get_variables_table_file,
-        methods=["GET"],
-        response_class=Response,
-        responses={200: _TABLE_RESPONSE},
+        responses={200: _TABLE_RESPONSE, 304: _TABLE_NOT_MODIFIED_RESPONSE},
     )
     return DoorContribution(
         router=router,
         registry_endpoints=path_registry_endpoints(router, {_PATH: "graph.variables"}),
         classify=classify_variables_exception,
-        exception_types=(ListRequestInvalid, FilterNotHeld, VariablesNotServed, TableNotHeld),
+        public_paths=frozenset((_PATH, _TABLE_PATH)),
+        exception_types=(ListRequestInvalid, FilterNotHeld, VariablesNotServed),
         exception_exemplars=(
             ListRequestInvalid("/cursor", "exemplar"),
             FilterNotHeld("/source", "exemplar/dcid"),
             VariablesNotServed(),
-            TableNotHeld("exemplar"),
         ),
     )

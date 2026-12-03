@@ -47,8 +47,9 @@ and for `facets` to the filter values, and continues after the last item's sort 
 when the page reaches the end of a whole list, and `total` is the list's length, `null` where
 the list is partial. `built_from` names the build of each table the list read.
 
-Refusals are 400 `request_invalid` with a pointer: `/cursor` for a cursor that does not decode
-or belongs to another walk, `/relation` for a relation a held node lacks, `/projection` and
+Refusals are 400 `request_invalid` with a pointer: `/limit` for a limit that is no whole
+number from 1 to `MEMBERS_PAGE_MAX`, `/cursor` for a cursor that does not decode or belongs to
+another walk, `/relation` for a relation a held node lacks, `/projection` and
 `/as_of` for a parameter the relation does not take, and `/as_of` for a date asked of an
 undated membership. A dcid the deployment does not hold answers 404 `node_not_held` in place
 of the `/relation` refusal, as the node route does; one node read (`holds_node`) tells the two
@@ -78,7 +79,7 @@ import weakref
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import ConfigDict, Field
@@ -230,6 +231,42 @@ class ListRequestInvalid(Exception):
     def __init__(self, pointer: str, detail: str) -> None:
         super().__init__(detail)
         self.pointer = pointer
+
+
+def page_limit(request: Request, *, default: int, maximum: int) -> int:
+    """The `limit` query parameter, `default` where the request names none. The handler reads it
+    from the query string, so a value that is no whole number refuses `ListRequestInvalid` at
+    `/limit` as one outside 1 to `maximum` does. A declared `int` parameter would refuse
+    through the platform's query validation, which names no pointer."""
+    raw = request.query_params.get("limit")
+    if raw is None:
+        return default
+    # Nine digits bound the parse, and any value that long is past every route's maximum.
+    if raw.isascii() and raw.isdigit() and len(raw) <= 9 and 1 <= (value := int(raw)) <= maximum:
+        return value
+    raise ListRequestInvalid("/limit", f"limit must be a whole number from 1 to {maximum}")
+
+
+def limit_openapi(*, default: int, maximum: int) -> dict[str, Any]:
+    """The `openapi_extra` documenting the `limit` parameter `page_limit` reads, with its
+    bounds."""
+    return {
+        "parameters": [
+            {
+                "name": "limit",
+                "in": "query",
+                "required": False,
+                "description": f"items per page, 1 to {maximum}",
+                "schema": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": maximum,
+                    "default": default,
+                    "title": "Limit",
+                },
+            }
+        ]
+    }
 
 
 class RelationLacked(ListRequestInvalid):
@@ -653,7 +690,6 @@ async def list_members(
     request: Request,
     deps: GraphDepsDep,
     relation: MembersRelation,
-    limit: int = MEMBERS_PAGE_DEFAULT,
     cursor_token: Annotated[str | None, Query(alias="cursor")] = None,
     projection: Projection | None = None,
     as_of: date | None = None,
@@ -663,9 +699,7 @@ async def list_members(
 ) -> Response:
     if len(dcid) > routing.DCID_MAX_LENGTH:
         raise DcidTooLong(len(dcid))
-    # Checked here, as a query-parameter bound would refuse without a pointer.
-    if not 1 <= limit <= MEMBERS_PAGE_MAX:
-        raise ListRequestInvalid("/limit", f"limit must be between 1 and {MEMBERS_PAGE_MAX}")
+    limit = page_limit(request, default=MEMBERS_PAGE_DEFAULT, maximum=MEMBERS_PAGE_MAX)
     if relation in _MEMBERSHIP_KINDS:
         projection = projection or DEFAULT_PROJECTION
     elif projection is not None:
@@ -797,6 +831,7 @@ def build_members_door() -> DoorContribution:
         list_members,
         methods=["GET"],
         response_model=MembersPage,
+        openapi_extra=limit_openapi(default=MEMBERS_PAGE_DEFAULT, maximum=MEMBERS_PAGE_MAX),
     )
     router.add_api_route("/api/graph/roots", list_roots, methods=["GET"], response_model=Roots)
     return DoorContribution(

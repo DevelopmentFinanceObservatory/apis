@@ -580,6 +580,18 @@ class TestRefusals:
                 id="as-of-undated",
             ),
             pytest.param("groups/T", {"relation": "members", "limit": 0}, "/limit", id="limit-0"),
+            pytest.param(
+                "groups/T", {"relation": "members", "limit": 1001}, "/limit", id="limit-past-max"
+            ),
+            pytest.param(
+                "groups/T", {"relation": "members", "limit": "1.5"}, "/limit", id="limit-fraction"
+            ),
+            pytest.param(
+                "groups/T",
+                {"relation": "members", "limit": "abc"},
+                "/limit",
+                id="limit-not-a-number",
+            ),
         ],
     )
     def test_a_request_the_list_cannot_take_is_refused_at_its_member(

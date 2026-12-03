@@ -29,7 +29,6 @@ _UNBOUND_PATHS = frozenset(
         "/api/graph/json-schema",
         "/api/graph/sources",
         "/api/graph/variables/table",
-        "/api/graph/variables/table/{digest}",
         "/api/graph/schema",
         "/api/graph/schema/terms",
         "/api/graph/schema/terms/un_system",

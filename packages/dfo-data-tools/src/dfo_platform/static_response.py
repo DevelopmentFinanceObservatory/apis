@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -53,14 +54,20 @@ def _strong_etag(body: bytes) -> str:
     return f'"{digest}"'
 
 
+_ENTITY_TAG = re.compile(r'(?:W/)?"([^"]*)"')
+
+
 def not_modified(request: Request, etag: str) -> bool:
     """Return whether the request's `If-None-Match` names `etag` or `*`.
 
-    The fixed-length quoted ETag matches as a token, including inside weak `W/` entries. A bare
-    `*` matches because the response always has a current representation."""
+    Tags compare weakly under RFC 9110 section 8.8.3.2. A listed entity tag matches when its
+    opaque tag, with any `W/` dropped, equals `etag`'s, so `"x"` and `W/"x"` each match either
+    form. A bare `*` matches because the response always has a current representation."""
     if_none_match = ", ".join(request.headers.getlist("if-none-match"))
-    tokens = [token.strip() for token in if_none_match.split(",")]
-    return "*" in tokens or etag in if_none_match
+    if "*" in (token.strip() for token in if_none_match.split(",")):
+        return True
+    opaque = etag.removeprefix("W/").strip('"')
+    return opaque in _ENTITY_TAG.findall(if_none_match)
 
 
 def _conditional_response(
@@ -151,19 +158,26 @@ def freeze_public_json(payload: Any, *, max_age: int) -> FrozenJSON:
     )
 
 
-def freeze_public_body(body: bytes, *, media_type: str, cache_control: str) -> FrozenBody:
+def freeze_public_body(
+    body: bytes, *, media_type: str, cache_control: str, etag: str | None = None
+) -> FrozenBody:
     """Prepare public response representations of `body`, already encoded as `media_type`,
     each answered with `cache_control`.
 
     Gzip at level 6 is kept only when smaller than identity. `mtime=0` gives identical gzip
-    bytes and ETags across processes serving the same body."""
+    bytes and ETags across processes serving the same body. Each encoding takes a strong ETag
+    of its own bytes, or `etag` on both where the caller gives one, such as a weak tag naming
+    the identity bytes."""
     gzip_candidate = gzip.compress(body, compresslevel=6, mtime=0)
     gzip_body = gzip_candidate if len(gzip_candidate) < len(body) else None
+    etag_gzip = None
+    if gzip_body is not None:
+        etag_gzip = etag if etag is not None else _strong_etag(gzip_body)
     return FrozenBody(
         identity=body,
         gzip=gzip_body,
-        etag_identity=_strong_etag(body),
-        etag_gzip=_strong_etag(gzip_body) if gzip_body is not None else None,
+        etag_identity=etag if etag is not None else _strong_etag(body),
+        etag_gzip=etag_gzip,
         cache_control=cache_control,
         media_type=media_type,
     )

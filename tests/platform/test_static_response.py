@@ -103,6 +103,41 @@ def test_304_for_identity_etag_when_client_does_not_accept_gzip():
     assert resp.content == b""
 
 
+@pytest.mark.parametrize(
+    ("if_none_match", "status"),
+    [
+        pytest.param("{etag}", 304, id="strong"),
+        pytest.param("W/{etag}", 304, id="weak"),
+        pytest.param('"other", W/{etag}', 304, id="listed"),
+        pytest.param('"other", W/"other"', 200, id="other"),
+        # A truncated tag names another body.
+        pytest.param('"{opaque_prefix}"', 200, id="prefix"),
+    ],
+)
+def test_if_none_match_compares_entity_tags_weakly(if_none_match: str, status: int):
+    """RFC 9110 section 8.8.3.2: a listed tag matches when its opaque tag, `W/` dropped, equals
+    the response's."""
+    etag = freeze_public_json(_COMPRESSIBLE_PAYLOAD, max_age=60).etag_identity
+    header = if_none_match.format(etag=etag, opaque_prefix=etag.strip('"')[:-1])
+
+    resp = _client().get(
+        "/compressible", headers={"if-none-match": header, "accept-encoding": "identity"}
+    )
+
+    assert resp.status_code == status
+    assert resp.headers["etag"] == etag
+
+
+def test_a_frozen_body_with_a_given_etag_answers_it_in_either_encoding():
+    etag = '"given"'
+    frozen = freeze_public_body(
+        _BODY, media_type=_BODY_MEDIA_TYPE, cache_control=_BODY_CACHE_CONTROL, etag=etag
+    )
+
+    assert frozen.gzip is not None
+    assert frozen.etag_identity == frozen.etag_gzip == etag
+
+
 def test_if_none_match_star_yields_304():
     client = _client()
     resp = client.get(

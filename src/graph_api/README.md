@@ -7,7 +7,7 @@ The surface mounts at `/api/graph` and operates as an independent composition ro
 ```
  POST /resolve        GET /node/{dcid}      GET /node/{dcid}/members     GET /documentation/{dcid}
                       POST /nodes           GET /roots                   GET /sources
-                      GET /variables  GET /variables/table  GET /variables/table/{digest}
+                      GET /variables  GET /variables/table
                       GET /schema  GET /schema/terms  GET /schema/usage  POST /schema/check
                       GET /schema/terms/un_system
                       GET /schema/usage/base  GET /schema/usage/un_system
@@ -519,7 +519,7 @@ Lists what belongs to a node under one `relation`. The route must be mounted ahe
 #### Parameters
 
 - `relation`: required.
-- `limit`: items per page, 1 to 1000 (`MEMBERS_PAGE_MAX`); default 200 (`MEMBERS_PAGE_DEFAULT`).
+- `limit`: items per page, a whole number from 1 to 1000 (`MEMBERS_PAGE_MAX`); default 200 (`MEMBERS_PAGE_DEFAULT`). Any other value, `1.5` and `abc` included, is refused at `/limit`.
 - `cursor`: the `next_cursor` of the previous page. The cursor is opaque, bound to the node, relation, projection, `as_of` date, order, the revision of the sort keys and, for `facets`, the filter values. It continues after the last item's sort key, with the dcid breaking ties, so a page read after a rebuild repeats no item and skips none present in both builds. A cursor that does not decode or belongs to another walk is refused at `/cursor`.
 - `projection`: for `members` and `countries` only, one of `countries` (the default), `other_states`, `territories`, `former_states` or `institutions`. Any other relation refuses it at `/projection`.
 - `as_of`: for `members` and `countries` only, an ISO date. An undated membership (every region, and the 20 groups whose authority records no dates) refuses it at `/as_of`.
@@ -669,21 +669,21 @@ Lists every StatVar DFO Search serves, one item per StatVar in dcid order. The l
 - `origin`: one of `dfo`, `data_commons` or `un`. Keeps that origin group's StatVars. Any other value is refused at `/origin`.
 - `source`: a source dcid `GET /api/graph/sources` lists. Keeps the StatVars naming it in `sources`, those any of its Datasets holds.
 - `dataset`: a source-index entry, a Dataset or a Provenance with no Dataset, as `GET /api/graph/sources` and the members route's `datasets` list name it. Keeps the StatVars naming it. A base Data Commons Dataset holds the StatVars with data at the catalogue's scan places, which can be fewer than the graph holds for it. A DFO Dataset holds what `GET /api/graph/node/{dcid}/members?relation=variables` lists for it, and the coverage variables on its facets.
-- `limit`: items per page, 1 to 5000 (`VARIABLES_PAGE_MAX`), default 1000 (`VARIABLES_PAGE_DEFAULT`).
-- `cursor`: the `next_cursor` of the previous page, bound to the filters and continuing after the last item's dcid. A page read after a rebuild repeats no item and skips none present in both builds. Compare `built_from` across pages to tell a list read across two builds.
+- `limit`: items per page, a whole number from 1 to 5000 (`VARIABLES_PAGE_MAX`), default 1000 (`VARIABLES_PAGE_DEFAULT`). Any other value, `1.5` and `abc` included, is refused at `/limit`.
+- `cursor`: the `next_cursor` of the previous page, bound to the filters and continuing after the last item's dcid. A page read after a rebuild repeats no item and skips none present in both builds. A walk reads one listing when every page's `built_from` and `origins_served` match.
 
 The filters combine.
 
 #### Page
 
-`items` holds the page. Each item is `{ref, label, origins, datasets, sources}`, holding the StatVar's dcid, its name, the origin groups serving it, the sorted source-index entries holding it, each a value `dataset` takes, and the sorted sources `GET /api/graph/sources` lists those entries under, each a value `source` takes. `label` comes from memory, from the UN tables' names for a UN variable, else the bound release's or the arc tables' arcs (`Catalogue.held_arcs`). It is `null` where its owner holds no name, and where no in-memory table holds the variable. `next_cursor`, `complete`, `total`, `gaps` and `built_from` (`origin_catalogue`, `coverage_index`, `code_index`) read as on the members route.
+`items` holds the page. Each item is `{ref, label, origins, datasets, sources}`, holding the StatVar's dcid, its name, the origin groups serving it, the sorted Dataset refs holding it, each a source-index entry or the code index's Dataset id where the catalogue holds none of its provenances and each a value `dataset` takes, and the sorted sources `GET /api/graph/sources` lists the source-index entries under, each a value `source` takes. `label` comes from memory, from the UN tables' names for a UN variable, else the bound release's or the arc tables' arcs (`Catalogue.held_arcs`). It is `null` where its owner holds no name, and where no in-memory table holds the variable. `next_cursor`, `complete`, `total`, `gaps` and `built_from` (`origin_catalogue`, `coverage_index`, `code_index`) read as on the members route. `origins_served` lists the origin groups the deployment serves, in the order `dfo`, `data_commons`, `un`, as the Parquet table's `origins_served` metadata does. It holds no `un` with the UN origin off. The UN switch is part of the build key but no table build, so `built_from` cannot show it, and two listings that differ only in the switch differ in `origins_served`.
 
 Gaps:
 
 - `labels_not_held`: the list holds a StatVar no in-memory table names, such as a coverage variable no arc table holds, so its label is `null`. The list stays complete. It describes the build, so every filtered page carries it exactly when the unfiltered list does, whether or not a kept row is unlabelled.
-- `origin_not_served`: `origin=un` on a deployment with the UN origin off. The page has no items, `complete: false` and `total: null`.
+- `origin_not_served`: `origin=un` on a deployment with the UN origin off. The page has no items, `complete: false` and `total: null`, and carries the build's own gaps before this one.
 
-Each gap is permanent, so every page answers `public, max-age=300` with an `ETag`.
+Each gap is permanent, so every page answers `public, max-age=300` with an `ETag`. Any origin may read the route: a `GET` answers `Access-Control-Allow-Origin: *` and exposes `ETag`, and a preflight allows `If-None-Match`.
 
 #### Refusals
 
@@ -714,7 +714,8 @@ The response comes from the app `tests/graph_api/test_variables_door.py` builds 
     "origin_catalogue": "build-a",
     "coverage_index": "coverage-0",
     "code_index": "4cca1fe7ac6b4a9c7b91f7d445f7917f77ae0dac6d6bf8200d68fbc364b2ceb5"
-  }
+  },
+  "origins_served": ["dfo", "data_commons", "un"]
 }
 ```
 
@@ -722,11 +723,13 @@ The response comes from the app `tests/graph_api/test_variables_door.py` builds 
 
 ### GET /api/graph/variables/table
 
-Redirects to the whole unfiltered list of `GET /api/graph/variables` as one Parquet file. It answers `303` with `Location: /api/graph/variables/table/{digest}` and `Cache-Control: public, max-age=60`, where `digest` is the sha256 hex of the file's identity bytes. A client that already holds the file under that digest reads nothing more. The redirect is cached for a minute, so a client sees a new build within a minute.
+Answers the whole unfiltered list of `GET /api/graph/variables` as one Parquet file, `application/vnd.apache.parquet`, with `Cache-Control: public, max-age=60`, `Vary: Accept-Encoding, Origin` and the weak `ETag` `W/"{digest}"`, where `digest` is the lowercase sha256 hex of the file's identity bytes. The body is gzip-encoded for a client that accepts gzip where gzip is smaller, and both encodings carry the same `ETag`, so a client checks the decoded body against it. A request whose `If-None-Match` names the digest, with or without `W/`, or is `*`, answers `304` with the same `ETag`, `Cache-Control` and `Vary` and no body. A client keeps the file by digest and sends it back in `If-None-Match`. The cache lifetime is a minute, so a client sees a new build within a minute.
 
-### GET /api/graph/variables/table/{digest}
+The body and the digest naming it arrive in one response, so no request can meet an instance on another build.
 
-Answers the file `digest` names as `application/vnd.apache.parquet` with `Cache-Control: public, max-age=31536000, immutable` and a strong `ETag`, gzip-encoded for a client that accepts gzip. The file is built with the rows, from the same builds, and held in memory beside them (`graph_api.variables_table`). It holds one row per StatVar in dcid order, the rows the JSON route pages, in these columns:
+Any origin may read the route: a `GET` answers `Access-Control-Allow-Origin: *` and exposes `ETag`, and a preflight allows `If-None-Match`. The other graph routes answer only the origins `DFO_CORS_ORIGINS` lists.
+
+The file is built with the rows, from the same builds, and held in memory beside them (`graph_api.variables_table`). It holds one row per StatVar in dcid order, the rows the JSON route pages, in these columns:
 
 | Column | Type | Holds |
 |---|---|---|
@@ -736,11 +739,10 @@ Answers the file `digest` names as `application/vnd.apache.parquet` with `Cache-
 | `datasets` | list<string> | the item's `datasets` |
 | `sources` | list<string> | the item's `sources` |
 
-The key-value metadata holds `built_from` (a JSON object, as on the JSON route), `gaps` (a JSON array of the gaps the unfiltered JSON route answers, `labels_not_held` where a row's label is `null` because no in-memory table names it), `origins_served` (a JSON array of the origin groups the deployment serves, in the order `dfo`, `data_commons`, `un`), `sources_held` and `datasets_held` (JSON arrays, sorted, of every source dcid and dataset entry ref the JSON route's `source` and `dataset` filters accept, where any other ref answers 404 `node_not_held` and a held ref no row names is a filter with no rows) and `complete` (`true`). The table is unfiltered, so a client filters `origins`, `datasets` and `sources` itself, keeping the rows the JSON route's `origin`, `dataset` and `source` keep. With the UN origin off, `origins_served` is `["dfo", "data_commons"]`, and a client filtering to `un` answers as `origin=un` does, with no rows, `complete: false` and the gap `origin_not_served`. The file is snappy-compressed with dictionary-encoded columns, which hyparquet and pyarrow both read. On the dfo-dev build it is 5.1 MB, or 3.5 MB with gzip. Every writer option is pinned, so every instance of one image writes identical bytes for identical rows and a digest one instance gave serves on another bound to the same builds.
+The key-value metadata holds `built_from` (a JSON object, as on the JSON route), `gaps` (a JSON array of the gaps the unfiltered JSON route answers, `labels_not_held` where a row's label is `null` because no in-memory table names it), `origins_served` (a JSON array of the origin groups the deployment serves, in the order `dfo`, `data_commons`, `un`), `sources_held` and `datasets_held` (JSON arrays, sorted, of every source dcid and dataset entry ref the JSON route's `source` and `dataset` filters accept, where any other ref answers 404 `node_not_held` and a held ref no row names is a filter with no rows) and `complete` (`true`). The table is unfiltered, so a client filters `origins`, `datasets` and `sources` itself, keeping the rows the JSON route's `origin`, `dataset` and `source` keep. With the UN origin off, `origins_served` is `["dfo", "data_commons"]`, and a client filtering to `un` answers as `origin=un` does, with no rows, `complete: false` and the gap `origin_not_served`. The file is snappy-compressed with dictionary-encoded columns, which hyparquet and pyarrow both read. On the dfo-dev build it is 5.1 MB, or 3.5 MB with gzip. Every writer option is pinned, so every instance of one image writes identical bytes for identical rows and a digest one instance gave revalidates on another bound to the same builds.
 
 #### Refusals
 
-- `404 not_found` for a digest this instance does not hold, such as one a superseded build gave. The client follows `GET /api/graph/variables/table` again for the current digest.
 - `404 not_found` with `cause.code` `origin_not_served`, on both routes, where the deployment's catalogue is not a loaded `CatalogueSnapshot`.
 
 ---

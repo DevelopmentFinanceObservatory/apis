@@ -1,8 +1,8 @@
 """`GET /api/graph/variables` and its Parquet table over the origin catalogue sample build and
 the coverage fixture: a paged walk of the whole list, each filter, the total against the catalogue
-counts, the cursor's binding to the filters, the gaps and the refusals; the table's redirect,
-digest, columns and rows, its bytes in a second process, and one build per key shared by the
-startup warm-up and concurrent first requests."""
+counts, the cursor's binding to the filters, the gaps and the refusals; the table's weak `ETag`
+and 304, columns and rows, its bytes in a second process, both routes read from any origin, and
+one build per key shared by the startup warm-up and concurrent first requests."""
 
 from __future__ import annotations
 
@@ -145,6 +145,7 @@ def _app(
                 exception_exemplars=tuple(e for door in doors for e in door.exception_exemplars),
                 lifespan=lifespan,
                 request_scope=lambda: bound_catalogue(catalogue),
+                public_paths=frozenset(path for door in doors for path in door.public_paths),
             )
         ]
     )
@@ -302,6 +303,8 @@ def test_a_cursor_reused_under_other_filters_is_refused(client):
         pytest.param({"origin": "base"}, 400, "request_invalid", "/origin", id="origin"),
         pytest.param({"limit": 0}, 400, "request_invalid", "/limit", id="limit-0"),
         pytest.param({"limit": 5001}, 400, "request_invalid", "/limit", id="limit-past-max"),
+        pytest.param({"limit": "1.5"}, 400, "request_invalid", "/limit", id="limit-fraction"),
+        pytest.param({"limit": "abc"}, 400, "request_invalid", "/limit", id="limit-not-a-number"),
         pytest.param({"source": "dc/s/Nothing"}, 404, "node_not_held", "/source", id="source"),
         pytest.param({"dataset": "dc/d/Nothing"}, 404, "node_not_held", "/dataset", id="dataset"),
         pytest.param({"cursor": "not-a-cursor"}, 400, "request_invalid", "/cursor", id="cursor"),
@@ -322,25 +325,50 @@ def test_a_member_provenance_is_refused_naming_its_dataset(client):
 
 @pytest.mark.parametrize(
     "path",
-    ["/api/graph/variables", "/api/graph/variables/table", "/api/graph/variables/table/0"],
-    ids=["page", "table", "table-digest"],
+    ["/api/graph/variables", "/api/graph/variables/table"],
+    ids=["page", "table"],
 )
 def test_a_catalogue_holding_no_tables_is_refused_as_not_served(serve, path):
     with serve(FakeCatalogue()) as client:
-        response = client.get(path, follow_redirects=False)
+        response = client.get(path)
 
     _assert_refused(response, 404, "not_found", None)
     assert response.json()["cause"]["code"] == "origin_not_served"
 
 
-def test_the_un_origin_off_answers_a_partial_list(serve, snapshot):
+@pytest.mark.parametrize(
+    ("every_variable_held", "gaps"),
+    [
+        pytest.param(True, ["origin_not_served"], id="labelled-build"),
+        # The build's own gap comes first, as on every other page of the build.
+        pytest.param(False, ["labels_not_held", "origin_not_served"], id="unlabelled-build"),
+    ],
+)
+def test_the_un_origin_off_answers_a_partial_list(
+    serve, snapshot, monkeypatch, every_variable_held, gaps
+):
+    if every_variable_held:
+        monkeypatch.setattr(CatalogueSnapshot, "held_arcs", lambda self, ref: {})
     with serve(replace(snapshot, un_system_enabled=False)) as client:
         page = _page(client, origin="un")
 
     assert page["items"] == []
     assert page["complete"] is False
     assert page["total"] is None
-    assert page["gaps"] == ["origin_not_served"]
+    assert page["gaps"] == gaps
+
+
+def test_a_page_names_the_un_switch_its_build_bound(serve, snapshot):
+    """The UN switch is part of the build key but no table build, so two listings that differ
+    only in it share `built_from` and differ in `origins_served`."""
+    with serve(snapshot) as client:
+        on = _page(client, limit=1)
+    with serve(replace(snapshot, un_system_enabled=False)) as client:
+        off = _page(client, limit=1)
+
+    assert on["built_from"] == off["built_from"]
+    assert on["origins_served"] == ["dfo", "data_commons", "un"]
+    assert off["origins_served"] == ["dfo", "data_commons"]
 
 
 @pytest.mark.parametrize(
@@ -460,49 +488,103 @@ finally:
 """
 
 
-def _table(client: TestClient) -> tuple[str, Any]:
-    """The digest the redirect names, and the response serving it identity-encoded."""
-    redirect = client.get(_TABLE, follow_redirects=False)
-    assert redirect.status_code == 303, redirect.text
-    location = redirect.headers["location"]
-    assert location.startswith(f"{_TABLE}/")
-    return location.removeprefix(f"{_TABLE}/"), client.get(
-        location, headers={"accept-encoding": "identity"}
-    )
-
-
-def test_the_redirect_names_the_sha256_of_the_table_it_serves(client):
-    redirect = client.get(_TABLE, follow_redirects=False)
-    digest, response = _table(client)
-
-    assert redirect.headers["cache-control"] == "public, max-age=60"
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "application/vnd.apache.parquet"
-    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
-    assert hashlib.sha256(response.content).hexdigest() == digest
+def _table(client: TestClient, **headers: str) -> tuple[str, Any]:
+    """The digest the weak `ETag` names, and the 200 carrying it, identity-encoded unless
+    `headers` ask otherwise."""
+    response = client.get(_TABLE, headers={"accept-encoding": "identity", **headers})
+    assert response.status_code == 200, response.text
     etag = response.headers["etag"]
-    assert not etag.startswith("W/")
-    revalidated = client.get(
-        f"{_TABLE}/{digest}", headers={"accept-encoding": "identity", "if-none-match": etag}
-    )
-    assert revalidated.status_code == 304
+    assert etag.startswith('W/"') and etag.endswith('"')
+    return etag.removeprefix('W/"').removesuffix('"'), response
 
 
-def test_the_table_answers_gzip_for_a_client_that_takes_it(client):
-    digest, identity = _table(client)
+@pytest.mark.parametrize("encoding", ["identity", "gzip"])
+def test_the_table_answers_under_the_weak_etag_of_its_identity_bytes(client, encoding):
+    """The tag names the identity Parquet bytes, so both encodings carry one tag and a client
+    checks the decoded body against it."""
+    identity_digest, _ = _table(client)
+    digest, response = _table(client, **{"accept-encoding": encoding})
 
-    response = client.get(f"{_TABLE}/{digest}", headers={"accept-encoding": "gzip"})
+    assert digest == identity_digest
+    assert len(digest) == 64 and digest == digest.lower()
+    assert hashlib.sha256(response.content).hexdigest() == digest
+    assert response.headers.get("content-encoding", "identity") == encoding
+    assert response.headers["content-type"] == "application/vnd.apache.parquet"
+    assert response.headers["cache-control"] == "public, max-age=60"
+    assert response.headers["vary"] == "Accept-Encoding, Origin"
 
-    assert response.headers["content-encoding"] == "gzip"
-    assert response.headers["etag"] != identity.headers["etag"]
-    assert response.content == identity.content
 
-
-def test_a_digest_the_instance_does_not_hold_is_not_found(client):
+@pytest.mark.parametrize("encoding", ["identity", "gzip"])
+@pytest.mark.parametrize(
+    "if_none_match",
+    [
+        pytest.param('W/"{digest}"', id="weak"),
+        pytest.param('"{digest}"', id="strong"),
+        pytest.param('W/"{other}", "{digest}"', id="listed"),
+        pytest.param("*", id="star"),
+    ],
+)
+def test_a_request_naming_the_digest_answers_304(client, if_none_match, encoding):
     digest, _ = _table(client)
     other = hashlib.sha256(digest.encode()).hexdigest()
 
-    _assert_refused(client.get(f"{_TABLE}/{other}"), 404, "not_found", None)
+    response = client.get(
+        _TABLE,
+        headers={
+            "accept-encoding": encoding,
+            "if-none-match": if_none_match.format(digest=digest, other=other),
+        },
+    )
+
+    assert response.status_code == 304
+    assert response.content == b""
+    assert response.headers["etag"] == f'W/"{digest}"'
+    assert response.headers["cache-control"] == "public, max-age=60"
+    assert response.headers["vary"] == "Accept-Encoding, Origin"
+
+
+def test_a_request_naming_another_digest_answers_the_table(client):
+    digest, _ = _table(client)
+    other = hashlib.sha256(digest.encode()).hexdigest()
+
+    response = client.get(_TABLE, headers={"if-none-match": f'W/"{other}"'})
+
+    assert response.status_code == 200
+    assert response.headers["etag"] == f'W/"{digest}"'
+
+
+def test_no_route_serves_the_table_by_digest(client):
+    digest, _ = _table(client)
+
+    response = client.get(f"{_TABLE}/{digest}")
+
+    _assert_refused(response, 404, "not_found", None)
+    assert "cause" not in response.json()
+
+
+@pytest.mark.parametrize("path", ["/api/graph/variables", _TABLE], ids=["page", "table"])
+def test_any_origin_reads_both_routes_and_their_etag(client, path):
+    origin = "https://elsewhere.example"
+
+    response = client.get(path, headers={"origin": origin})
+    preflight = client.options(
+        path,
+        headers={
+            "origin": origin,
+            "access-control-request-method": "GET",
+            "access-control-request-headers": "if-none-match",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "*"
+    exposed = [
+        name.strip() for name in response.headers["access-control-expose-headers"].split(",")
+    ]
+    assert "ETag" in exposed
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == "*"
+    assert "if-none-match" in preflight.headers["access-control-allow-headers"]
 
 
 def test_the_table_holds_the_json_route_s_whole_list(client):
@@ -567,7 +649,7 @@ def test_the_table_names_the_origins_the_deployment_serves(
         page = _page(client, origin="un")
 
     metadata = pq.read_schema(io.BytesIO(response.content)).metadata
-    assert json.loads(metadata[b"origins_served"]) == served
+    assert json.loads(metadata[b"origins_served"]) == page["origins_served"] == served
     assert page["complete"] is ("un" in served)
 
 
@@ -654,15 +736,15 @@ def test_concurrent_first_requests_share_one_build(client, monkeypatch):
     contexts = [contextvars.copy_context() for _ in paths]
 
     def get(at: int) -> Any:
-        return contexts[at].run(client.get, paths[at], follow_redirects=False)
+        return contexts[at].run(client.get, paths[at])
 
     with ThreadPoolExecutor(len(paths)) as pool:
         responses = list(pool.map(get, range(len(paths))))
 
     assert started.is_set()
     assert built == [1]
-    assert {response.status_code for response in responses} == {200, 303}
-    assert len({response.headers["location"] for response in responses[::2]}) == 1
+    assert {response.status_code for response in responses} == {200}
+    assert len({response.headers["etag"] for response in responses[::2]}) == 1
 
 
 def test_a_failed_build_is_not_kept(client, monkeypatch):
@@ -677,8 +759,8 @@ def test_a_failed_build_is_not_kept(client, monkeypatch):
 
     monkeypatch.setattr(variables, "_build", failing_once)
 
-    assert client.get(_TABLE, follow_redirects=False).status_code == 500
-    assert client.get(_TABLE, follow_redirects=False).status_code == 303
+    assert client.get(_TABLE).status_code == 500
+    assert client.get(_TABLE).status_code == 200
     assert len(calls) == 2
 
 
