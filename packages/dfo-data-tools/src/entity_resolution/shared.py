@@ -356,6 +356,7 @@ def _build_pack(
     started = time.monotonic()
     key = _wordings_key(entities)
     wordings_ms = 0.0
+    queue_ms = 0.0
     try:
         group_wordings = _cached_wordings.get(key)
         if group_wordings is None:
@@ -367,27 +368,34 @@ def _build_pack(
                 curated=load_query_aliases(),
             )
 
+            submitted: float | None = None
+
             def build() -> GroupWordings:
-                nonlocal wordings_ms
+                nonlocal wordings_ms, queue_ms
                 build_started = time.perf_counter()
+                if submitted is not None:
+                    queue_ms = (build_started - submitted) * 1000
                 try:
                     return build_wordings()
                 finally:
                     wordings_ms = (time.perf_counter() - build_started) * 1000
 
-            # The worker builds them, unless the build runs on the worker already.
+            # The worker builds them, unless the build runs on the worker already. The queue
+            # time spans submission to the worker's start, so an inline build has none.
             on_worker = threading.current_thread().name.startswith(_WORKER_PREFIX)
-            group_wordings = build() if on_worker else executor.submit(build).result()
+            if on_worker:
+                group_wordings = build()
+            else:
+                submitted = time.perf_counter()
+                group_wordings = executor.submit(build).result()
             _cached_wordings.clear()
             _cached_wordings[key] = group_wordings
     except BaseException:
         _discard(resolver, pack_dir)
         raise
-    # The worker's queue wait is the rest of the span, since only the build itself is timed.
-    waited_ms = (time.perf_counter() - step_started) * 1000 - wordings_ms
     mark("group_wordings")
     step_ms["group_wordings"] = round(wordings_ms, 1)
-    step_ms["group_wordings_queue"] = round(max(waited_ms, 0.0), 1)
+    step_ms["group_wordings_queue"] = round(queue_ms, 1)
     logger.info(
         "group wordings ready in %.2f s: %d aliases, %d skipped, %d unnamed names",
         time.monotonic() - started,
